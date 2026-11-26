@@ -1,11 +1,12 @@
-"""operations/backup/backup_status.py — which backup sets exist, and how old they are.
+"""operations/backup/backup_sets.py — which backup sets exist, and how old they are.
 
 The backup root holds one folder per store (``postgres``, ``duckdb``,
-``bundle``). Each store holds one folder per set, named by the run's UTC start
-time (``%Y%m%dT%H%M%SZ``). A set is complete only when its ``manifest.json``
-exists and reads as a JSON object; the writer writes it last. A ``.partial``
-folder is a set in progress or one a dead run left. A set whose manifest does
-not read is broken: no reader counts it, and no prune deletes it.
+``bundle``), and ``drills`` for the restore drill's reports. Each store holds
+one folder per set, named by the run's UTC start time (``%Y%m%dT%H%M%SZ``). A
+set is complete only when its ``manifest.json`` exists and reads as a JSON
+object; the writer writes it last. A ``.partial`` folder is a set in progress
+or one a dead run left. A set whose manifest does not read is broken: no
+reader counts it, and no prune deletes it.
 
 The API imports this module for its backup-age gauges, so it is pure standard
 library and never imports duckdb.
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 #: The three stores, in the order the reports list them.
@@ -29,6 +30,13 @@ PARTIAL_SUFFIX = ".partial"
 
 #: The format of a set id: the run's UTC start time.
 SET_ID_FORMAT = "%Y%m%dT%H%M%SZ"
+
+#: The folder under a backup root that holds the restore drill's reports.
+DRILLS = "drills"
+
+#: A folder with no passed drill in this many days is overdue: the schedule
+#: drills each folder once a month.
+DRILL_DUE_DAYS = 35
 
 
 @dataclass(frozen=True)
@@ -143,3 +151,68 @@ def age_hours(info: SetInfo | None, now: datetime) -> float:
     if info is None:
         return -1.0
     return (now - info.created_at).total_seconds() / 3600.0
+
+
+@dataclass(frozen=True)
+class DrillInfo:
+    """The newest restore drill report under one backup root."""
+
+    drill_id: str
+    started_at: datetime
+    #: PASS, FAIL, REFUSED, CRASHED, or UNREADABLE for a report that does not parse.
+    verdict: str
+
+
+def _verdict(path: Path) -> str:
+    """Return the verdict of one drill report."""
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "UNREADABLE"
+    if not isinstance(report, dict):
+        return "UNREADABLE"
+    if report.get("refused"):
+        return "REFUSED"
+    if report.get("crashed"):
+        return "CRASHED"
+    return "PASS" if report.get("ok") is True else "FAIL"
+
+
+def drill_reports(root: Path) -> list[DrillInfo]:
+    """Return every drill report in ``root/drills``, the oldest first.
+
+    The drill names each report by its UTC start time.
+    """
+    dated = sorted(
+        (started, path)
+        for path in (Path(root) / DRILLS).glob("*.json")
+        if (started := parse_set_id(path.stem)) is not None
+    )
+    return [DrillInfo(path.stem, started, _verdict(path)) for started, path in dated]
+
+
+def newest_drill(root: Path) -> DrillInfo | None:
+    """Return the newest drill report in ``root/drills``, or None when there is none."""
+    reports = drill_reports(root)
+    return reports[-1] if reports else None
+
+
+def drill_line(root: Path, now: datetime) -> str:
+    """Return the status line of the newest drill under ``root``.
+
+    The line ends OVERDUE when no drill passed in the last ``DRILL_DUE_DAYS``,
+    so a run of refusals still shows as overdue.
+    """
+    reports = drill_reports(root)
+    if not reports:
+        return "  drill    none"
+    newest = reports[-1]
+    days = (now - newest.started_at).total_seconds() / 86400.0
+    passes = [r.started_at for r in reports if r.verdict == "PASS"]
+    due = timedelta(days=DRILL_DUE_DAYS)
+    late = (
+        ""
+        if passes and now - passes[-1] <= due
+        else f"  OVERDUE (no pass in {DRILL_DUE_DAYS} days)"
+    )
+    return f"  drill    {newest.drill_id}  {newest.verdict}  age {days:.1f} d{late}"

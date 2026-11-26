@@ -54,13 +54,14 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from operations.backup.backup_status import (
+from operations.backup.backup_sets import (
     MANIFEST,
     PARTIAL_SUFFIX,
     STORES,
     SetInfo,
     age_hours,
     complete_sets,
+    drill_line,
     newest_complete_set,
     read_manifest_file,
 )
@@ -890,6 +891,7 @@ def print_status(backups_root: Path, offsite_root: Path, as_json: bool) -> None:
         )
         verdict = "none" if local is None else ("MIRRORED" if row["mirrored"] else "BEHIND")
         print(f"  {store:<8} local {local_text}  off-site {off_text}  {verdict}")
+    print(drill_line(offsite_root, datetime.now(UTC)))
 
 
 # ---------------------------------------------------------------------------

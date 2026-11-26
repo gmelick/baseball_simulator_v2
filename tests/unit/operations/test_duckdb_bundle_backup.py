@@ -1,5 +1,5 @@
 """SIM-525 — the backups of the DuckDB file and the engine bundle
-(operations/backup/back_up_data_stores.py).
+(operations/backup/duckdb_bundle_backup.py).
 
 Every test runs on tmp_path: a real small DuckDB file, a fake bundle tree with
 a relative link, and fake clocks, sleeps and openers, so the waits take no time.
@@ -16,8 +16,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from operations.backup import back_up_data_stores as ds
-from operations.backup.backup_status import complete_sets
+from operations.backup import duckdb_bundle_backup as ds
+from operations.backup.backup_sets import complete_sets
 
 BUILD_ID = "20261014T080000Z"
 
@@ -145,7 +145,7 @@ def test_the_duckdb_copy_round_trips_with_the_manifest_counts(backups, data_root
     (info,) = complete_sets(backups, "duckdb")
     manifest = _manifest(info.path)
     assert manifest["store"] == "duckdb"
-    assert manifest["tool"] == "operations.backup.back_up_data_stores"
+    assert manifest["tool"] == "operations.backup.duckdb_bundle_backup"
     assert manifest["counts"] == {"derived.batters": 7, "main.misc": 0, "sim.pool": 3}
     assert manifest["wal_included"] is False
     assert ds.count_copy(info.path / "baseball_sim.duckdb") == manifest["counts"]
@@ -643,3 +643,14 @@ def test_a_bad_file_list_or_count_is_a_backup_error(tmp_path, manifest):
     info = complete_sets(tmp_path, "duckdb")[0]
     with pytest.raises(ds.BackupError, match="the manifest of duckdb/20261005T100000Z"):
         ds.read_manifest(info)
+
+
+def test_the_status_text_ends_with_the_newest_drill(backups, capsys):
+    """SIM-658: make backup-status shows the local folder's newest restore drill."""
+    _fake_set(backups, "duckdb", "20261015T100000Z")
+    assert ds.main(["--backups-root", str(backups), "--status"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "  drill    none"
+    (backups / "drills").mkdir()
+    (backups / "drills" / "20261015T120000Z.json").write_text('{"ok": true}', encoding="utf-8")
+    assert ds.main(["--backups-root", str(backups), "--status"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1].startswith("  drill    20261015T120000Z  PASS")

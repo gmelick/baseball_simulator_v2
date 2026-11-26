@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from operations.backup import back_up_data_stores as ds
 from operations.backup import common
 from operations.backup import copy_offsite as off
+from operations.backup import duckdb_bundle_backup as ds
 
 
 class FakeClock:

@@ -1,7 +1,7 @@
 # Tests and CI
 
 The test suite checks the platform in layers, from one function to the production
-simulator on real data. It holds 343 tracked files under `tests/`: 284 unit-test
+simulator on real data. It holds 346 tracked files under `tests/`: 286 unit-test
 modules, the acceptance, regression, integration and performance lanes, their
 conftests (the pytest setup files of a folder) and the recorded payloads they read.
 Four Playwright specs (browser tests) under `frontend/e2e/` test the web app. Six
@@ -391,7 +391,7 @@ in the same commit as the change.
 
 ## Unit tests by code area
 
-The tables group the 285 modules by the code they cover. "slow" marks a module with
+The tables group the 286 modules by the code they cover. "slow" marks a module with
 `@pytest.mark.slow` tests.
 
 ### The simulation loop (`simulation/sim_loop.py`, `simulation/loop/`)
@@ -563,8 +563,8 @@ The tables group the 285 modules by the code they cover. "slow" marks a module w
 
 | File | What it pins |
 |---|---|
-| [test_backup_data_stores.py](../../tests/unit/operations/test_backup_data_stores.py), [test_backup_common.py](../../tests/unit/operations/test_backup_common.py), [test_backup_status.py](../../tests/unit/operations/test_backup_status.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py) | The DuckDB and bundle backups, their shared helpers, the set reader, the off-site copy |
-| [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_pg_backup_script.py](../../tests/unit/operations/test_pg_backup_script.py) | The restore drill; the scheduler wiring; the Postgres dump and restore scripts |
+| [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_common.py](../../tests/unit/operations/test_backup_common.py), [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py) | The DuckDB and bundle backups, their shared helpers, the set reader, the off-site copy |
+| [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_pg_backup_script.py](../../tests/unit/operations/test_pg_backup_script.py), [test_schedule_drill.py](../../tests/unit/operations/test_schedule_drill.py) | The restore drill; the scheduler wiring; the Postgres dump and restore scripts; the drill's two Windows scheduled tasks |
 | [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_retry_wrapper.py](../../tests/unit/operations/test_retry_wrapper.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py) | The rebuild waits for the finals; the crash-retry wrapper; the shell scripts need `BASEBALL_DB_DSN` |
 | [test_no_default_password.py](../../tests/unit/test_no_default_password.py), [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py), [test_gen_secrets.py](../../tests/unit/operations/test_gen_secrets.py) | No default password; the secrets baseline; the secrets generator |
 | [test_nginx_resolve.py](../../tests/unit/test_nginx_resolve.py), [test_check_file_integrity.py](../../tests/unit/test_check_file_integrity.py) | nginx re-resolves the app; the file-integrity guard |

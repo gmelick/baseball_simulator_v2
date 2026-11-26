@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from operations.backup import copy_offsite as off
-from operations.backup.backup_status import STORES, complete_sets, parse_set_id
+from operations.backup.backup_sets import STORES, complete_sets, parse_set_id
 from operations.backup.common import GIB
 
 SET_ID = "20261015T100000Z"
@@ -789,9 +789,9 @@ def test_offsite_and_common_never_import_duckdb():
     assert result.returncode == 0, result.stderr
 
 
-def test_data_stores_reuses_the_common_helpers(tmp_path):
-    from operations.backup import back_up_data_stores as ds
+def test_duckdb_bundle_backup_reuses_the_common_helpers(tmp_path):
     from operations.backup import common
+    from operations.backup import duckdb_bundle_backup as ds
 
     assert ds.sha256_file is common.sha256_file
     assert ds.GIB == common.GIB
@@ -806,3 +806,17 @@ def test_an_off_site_copy_whose_manifest_does_not_read_is_dead(offsite):
     (broken / "manifest.json").write_text("{not json", encoding="utf-8")
     assert off.dead_folders(offsite, "duckdb", wanted=set()) == [broken]
     assert good.is_dir()
+
+
+def test_the_status_text_ends_with_the_offsite_drill(backups, offsite, capsys):
+    """SIM-658: the off-site status line reads the drills folder of the off-site copy."""
+    (backups / "drills").mkdir()
+    (backups / "drills" / "20261101T140000Z.json").write_text('{"ok": true}', encoding="utf-8")
+    (offsite / "drills").mkdir()
+    (offsite / "drills" / "20261115T140000Z.json").write_text(
+        '{"ok": false, "refused": "Docker does not answer"}', encoding="utf-8"
+    )
+    argv = ["--backups-root", str(backups), "--offsite-root", str(offsite), "--status"]
+    assert off.main(argv) == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("  drill    20261115T140000Z  REFUSED")

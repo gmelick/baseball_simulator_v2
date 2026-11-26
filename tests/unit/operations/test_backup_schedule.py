@@ -37,7 +37,7 @@ DB_CONTAINER = "baseball_simulator_v2-db-1"
 JOBS_CONTAINER = "baseball_simulator_v2-jobs-1"
 DATA_COMMAND = (
     "sh /app/operations/jobs/with_mark.sh nightly-backup sh /app/operations/jobs/with_retry.sh 2 "
-    "python -m operations.backup.back_up_data_stores"
+    "python -m operations.backup.duckdb_bundle_backup"
 )
 OFFSITE_COMMAND = (
     "sh /app/operations/jobs/with_mark.sh nightly-backup-offsite sh /app/operations/jobs/with_retry.sh 2 "
@@ -260,7 +260,7 @@ def test_the_makefile_has_the_five_backup_targets() -> None:
         assert f"\n{target}:" in text, target
         assert target in phony, target
     assert "sh /opt/baseball/backup/pg_backup.sh" in text
-    assert "python -m operations.backup.back_up_data_stores --status" in text
+    assert "python -m operations.backup.duckdb_bundle_backup --status" in text
     assert "py operations/backup/backup_drill.py --set $(or $(SET),latest)" in text
     assert "sh /opt/baseball/backup/pg_restore.sh /backups/postgres/$(SET)" in text
     assert "Take a backup first: make backup" in text
@@ -347,7 +347,7 @@ def test_the_offsite_guard_refuses_only_while_a_fresh_mark_exists(tmp_path: Path
 def test_the_backup_status_shows_the_offsite_copy() -> None:
     text = MAKEFILE.read_text(encoding="utf-8")
     assert _recipe(text, "backup-status") == [
-        "docker compose exec -T jobs python -m operations.backup.back_up_data_stores --status",
+        "docker compose exec -T jobs python -m operations.backup.duckdb_bundle_backup --status",
         "docker compose exec -T jobs python -m operations.backup.copy_offsite --status",
     ]
 

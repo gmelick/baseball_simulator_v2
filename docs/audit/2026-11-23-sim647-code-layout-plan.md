@@ -92,9 +92,9 @@ in brackets is the class or function that moves.
 |---|---|
 | `scripts/nightly_ingest.sh`, `nightly_finals.sh`, `nightly_rebuild.sh`, `nightly_closing_lines.sh`, `weekly_refresh.sh` | `operations/jobs/` (same names) |
 | `scripts/wait_for_ingest.sh`, `with_mark.sh`, `with_retry.sh` | `operations/jobs/` |
-| `pipeline/backup/data_stores.py` | `operations/backup/back_up_data_stores.py` |
+| `pipeline/backup/data_stores.py` | `operations/backup/back_up_data_stores.py`; renamed `duckdb_bundle_backup.py` (SIM-658, 2026-11-25) |
 | `pipeline/backup/offsite.py` | `operations/backup/copy_offsite.py` |
-| `pipeline/backup/status.py` | `operations/backup/backup_status.py` |
+| `pipeline/backup/status.py` | `operations/backup/backup_status.py`; renamed `backup_sets.py` (SIM-658, 2026-11-25) |
 | `pipeline/backup/common.py` | `operations/backup/common.py` |
 | `scripts/backup_drill.py` | `operations/backup/backup_drill.py` |
 | `db/backup/pg_backup.sh`, `pg_restore.sh` | `operations/backup/postgres/` (as built: the `db` container mounts only this folder) |

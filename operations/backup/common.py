@@ -1,6 +1,6 @@
 """operations/backup/common.py — the helpers the two backup jobs share.
 
-The data-store backup and the off-site copy use them. The module is pure
+The DuckDB and bundle backup and the off-site copy use them. The module is pure
 standard library, because the off-site copy must never import duckdb.
 """
 

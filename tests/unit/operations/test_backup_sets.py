@@ -1,4 +1,4 @@
-"""SIM-525 — the reader of the backup sets (operations/backup/backup_status.py).
+"""SIM-525 — the reader of the backup sets (operations/backup/backup_sets.py).
 
 A set is complete only when its manifest exists. The API's backup-age gauge
 reads this module, so it must not import duckdb.
@@ -12,7 +12,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from operations.backup import backup_status as status
+from operations.backup import backup_sets as status
 
 
 def _make_set(root: Path, store: str, set_id: str, *, complete: bool = True, **manifest) -> Path:
@@ -70,7 +70,7 @@ def test_age_hours(tmp_path):
 
 
 def test_status_does_not_import_duckdb():
-    code = "import sys; import operations.backup.backup_status; sys.exit(1 if 'duckdb' in sys.modules else 0)"
+    code = "import sys; import operations.backup.backup_sets; sys.exit(1 if 'duckdb' in sys.modules else 0)"
     root = Path(__file__).resolve().parents[3]
     result = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True)
     assert result.returncode == 0, result.stderr
@@ -90,3 +90,70 @@ def test_a_set_whose_manifest_does_not_read_is_broken_not_complete(tmp_path):
     # The age gauge reads the newest set that reads, never a broken one.
     newest = status.newest_complete_set(tmp_path, "duckdb")
     assert newest is not None and newest.set_id == "20261013T100000Z"
+
+
+# --- the restore drill's reports (SIM-658) -------------------------------------------
+
+
+def _drill(root: Path, drill_id: str, body: object) -> None:
+    drills = root / "drills"
+    drills.mkdir(parents=True, exist_ok=True)
+    text = body if isinstance(body, str) else json.dumps(body)
+    (drills / f"{drill_id}.json").write_text(text, encoding="utf-8")
+
+
+def test_no_drill_folder_reads_none(tmp_path):
+    assert status.newest_drill(tmp_path) is None
+    assert status.drill_line(tmp_path, datetime(2026, 11, 25, tzinfo=UTC)) == "  drill    none"
+
+
+def test_the_newest_report_by_name_gives_the_verdict(tmp_path):
+    _drill(tmp_path, "20261015T051919Z", {"ok": False})
+    _drill(tmp_path, "20261117T154450Z", {"ok": True})
+    (tmp_path / "drills" / "notes.json").write_text("{}", encoding="utf-8")
+    info = status.newest_drill(tmp_path)
+    assert info is not None
+    assert info.drill_id == "20261117T154450Z"
+    assert info.started_at == datetime(2026, 11, 17, 15, 44, 50, tzinfo=UTC)
+    assert info.verdict == "PASS"
+
+
+def test_each_verdict(tmp_path):
+    cases = [
+        ({"ok": True}, "PASS"),
+        ({"ok": False}, "FAIL"),
+        ({"ok": "yes"}, "FAIL"),
+        ({"ok": False, "refused": "waited 6.0 h, and Docker does not answer"}, "REFUSED"),
+        ({"ok": False, "crashed": "OSError: docker is not on PATH"}, "CRASHED"),
+        ("not json", "UNREADABLE"),
+        ([1, 2], "UNREADABLE"),
+    ]
+    for i, (body, verdict) in enumerate(cases):
+        root = tmp_path / str(i)
+        _drill(root, "20261101T140000Z", body)
+        info = status.newest_drill(root)
+        assert info is not None and info.verdict == verdict, body
+
+
+def test_the_drill_line_marks_an_old_drill_overdue(tmp_path):
+    _drill(tmp_path, "20261015T000000Z", {"ok": True})
+    fresh = status.drill_line(tmp_path, datetime(2026, 11, 18, tzinfo=UTC))
+    assert fresh == "  drill    20261015T000000Z  PASS  age 34.0 d"
+    late = status.drill_line(tmp_path, datetime(2026, 11, 20, tzinfo=UTC))
+    assert late == "  drill    20261015T000000Z  PASS  age 36.0 d  OVERDUE (no pass in 35 days)"
+
+
+def test_refusals_after_an_old_pass_still_read_overdue(tmp_path):
+    _drill(tmp_path, "20261001T140000Z", {"ok": True})
+    _drill(tmp_path, "20261115T140000Z", {"ok": False, "refused": "Docker does not answer"})
+    line = status.drill_line(tmp_path, datetime(2026, 11, 16, 14, tzinfo=UTC))
+    assert line == ("  drill    20261115T140000Z  REFUSED  age 1.0 d  OVERDUE (no pass in 35 days)")
+    _drill(tmp_path, "20261116T000000Z", {"ok": True})
+    line = status.drill_line(tmp_path, datetime(2026, 11, 16, 14, tzinfo=UTC))
+    assert line == "  drill    20261116T000000Z  PASS  age 0.6 d"
+
+
+def test_failures_alone_read_overdue(tmp_path):
+    _drill(tmp_path, "20261115T140000Z", {"ok": False})
+    line = status.drill_line(tmp_path, datetime(2026, 11, 15, 15, tzinfo=UTC))
+    assert line.endswith("FAIL  age 0.0 d  OVERDUE (no pass in 35 days)")

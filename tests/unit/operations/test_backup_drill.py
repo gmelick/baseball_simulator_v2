@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,14 @@ def _no_compose_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.delenv("BACKUP_DIR", raising=False)
     monkeypatch.delenv("OFFSITE_BACKUP_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _private_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Give each test its own drill lock, so no test touches the real one."""
+    lock = tmp_path / "drill.lock"
+    monkeypatch.setattr(drill, "LOCK_PATH", lock)
+    return lock
 
 
 def _make_set(root: Path, store: str, ts: str, complete: bool = True) -> Path:
@@ -277,7 +286,7 @@ def test_a_good_drill_exits_0_and_writes_the_report(
             "jobs",
             "python",
             "-m",
-            "operations.backup.back_up_data_stores",
+            "operations.backup.duckdb_bundle_backup",
             "--verify-set",
             "20261014T100000Z",
         ]
@@ -620,7 +629,7 @@ def test_offsite_restores_from_the_env_folder_and_verifies_under_offsite(
             "jobs",
             "python",
             "-m",
-            "operations.backup.back_up_data_stores",
+            "operations.backup.duckdb_bundle_backup",
             "--verify-set",
             "20261015T100000Z",
             "--backups-root",
@@ -777,3 +786,318 @@ def test_the_drill_skips_a_set_whose_manifest_does_not_read(tmp_path):
         (tmp_path / name / "manifest.json").write_text(body, encoding="utf-8")
     assert drill.complete_sets(tmp_path) == ["20261013T100000Z"]
     assert drill.pick_set(tmp_path, "latest") == "20261013T100000Z"
+
+
+# ---------------------------------------------------------------- the scheduled run (SIM-658)
+
+
+NOON = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+NIGHT = datetime(2026, 11, 25, 8, 0, tzinfo=UTC)
+
+
+class BusyDocker(FakeDocker):
+    """A FakeDocker whose engine answers only after ``down`` probes, with marks for ``marked`` probes."""
+
+    def __init__(self, down: int = 0, marked: int = 0, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.down = down
+        self.marked = marked
+
+    def __call__(
+        self,
+        argv: Sequence[str],
+        cwd: Path | None = None,
+        capture: bool = True,
+        timeout: float | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        args = list(argv)
+        if args[:2] == ["docker", "info"]:
+            self.calls.append(args)
+            if self.down > 0:
+                self.down -= 1
+                return subprocess.CompletedProcess(args, 1, "", "cannot connect")
+            return subprocess.CompletedProcess(args, 0, "29.0.1\n", "")
+        if args[:3] == ["docker", "compose", "exec"]:
+            self.calls.append(args)
+            if self.marked > 0:
+                self.marked -= 1
+                out = "/data/ingest_marks/nightly-rebuild.running\n"
+                return subprocess.CompletedProcess(args, 0, out, "")
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return super().__call__(argv, cwd=cwd, capture=capture, timeout=timeout)
+
+
+def test_the_busy_reason_checks_docker_then_the_window_then_the_marks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    window = "the time is inside the nightly jobs' window (05:00-11:15 UTC)"
+    # Docker down inside the window: Docker is the reason.
+    monkeypatch.setattr(drill, "_run", BusyDocker(down=1))
+    assert drill.busy_reason(NIGHT) == "Docker does not answer"
+    # A mark inside the window: the window is the reason, and no exec runs.
+    fake = BusyDocker(marked=1)
+    monkeypatch.setattr(drill, "_run", fake)
+    assert drill.busy_reason(NIGHT) == window
+    assert not fake.find("docker", "compose", "exec")
+    assert drill.busy_reason(NIGHT.replace(hour=5, minute=0)) == window
+    assert drill.busy_reason(NOON) == "a nightly job runs (nightly-rebuild.running)"
+    # The window's edges, with no mark.
+    monkeypatch.setattr(drill, "_run", BusyDocker())
+    assert drill.busy_reason(NIGHT.replace(hour=4, minute=59)) is None
+    assert drill.busy_reason(NIGHT.replace(hour=11, minute=15)) is None
+
+
+def test_a_probe_that_hangs_reads_as_busy(monkeypatch: pytest.MonkeyPatch) -> None:
+    def hang(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("timeout"), argv
+        raise subprocess.TimeoutExpired(list(argv), kwargs["timeout"])
+
+    monkeypatch.setattr(drill, "_run", hang)
+    assert drill.busy_reason(NOON) == "Docker does not answer"
+
+    def exec_hangs(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if list(argv)[:2] == ["docker", "info"]:
+            return subprocess.CompletedProcess(list(argv), 0, "29\n", "")
+        raise subprocess.TimeoutExpired(list(argv), kwargs["timeout"])
+
+    monkeypatch.setattr(drill, "_run", exec_hangs)
+    assert drill.busy_reason(NOON) == "the jobs container does not answer"
+
+
+def test_the_marks_come_from_find_in_the_jobs_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = BusyDocker(marked=1)
+    monkeypatch.setattr(drill, "_run", fake)
+    assert drill.running_marks() == ["nightly-rebuild.running"]
+    assert fake.find("docker", "compose", "exec")[0] == [
+        "docker",
+        "compose",
+        "exec",
+        "-T",
+        "jobs",
+        "find",
+        "/data/ingest_marks",
+        "-maxdepth",
+        "1",
+        "-name",
+        "*.running",
+        "-mmin",
+        "-360",
+    ]
+
+
+def test_a_failed_exec_reads_as_no_running_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_jobs(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(argv), 1, "", "service jobs is not running")
+
+    monkeypatch.setattr(drill, "_run", no_jobs)
+    assert drill.running_marks() == []
+
+
+def test_the_wait_returns_once_free_and_logs_each_reason_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(drill, "_run", BusyDocker(down=2, marked=1))
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+    sleeps: list[float] = []
+    monkeypatch.setattr(drill, "_sleep", sleeps.append)
+    drill.wait_for_a_free_moment(timeout_s=600, poll_s=60, clock=lambda: 0.0)
+    assert sleeps == [60, 60, 60]
+    out = capsys.readouterr().out
+    assert out.count("waiting: Docker does not answer") == 1
+    assert out.count("waiting: a nightly job runs (nightly-rebuild.running)") == 1
+
+
+def test_the_wait_refuses_after_its_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(drill, "_run", BusyDocker(down=100))
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+    monkeypatch.setattr(drill, "_sleep", lambda s: None)
+    ticks = iter(range(0, 100_000, 60))
+    with pytest.raises(drill.DrillError, match=r"waited 0\.1 h, and Docker does not answer"):
+        drill.wait_for_a_free_moment(timeout_s=360, poll_s=60, clock=lambda: float(next(ticks)))
+
+
+def test_a_scheduled_drill_waits_for_docker_then_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = BusyDocker(down=2)
+    backups = _setup(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+    assert drill.main(["--backup-dir", str(backups), "--scheduled"]) == 0
+    assert len(fake.find("docker", "info")) == 3
+    report = _report(backups)
+    assert report["ok"] is True
+    assert "refused" not in report
+    # The probes ran before the leftover check, and the drill ran after them.
+    first_ps = fake.calls.index(fake.find("docker", "ps", "-a")[0])
+    last_info = max(i for i, c in enumerate(fake.calls) if c[:2] == ["docker", "info"])
+    assert last_info < first_ps
+
+
+def test_a_manual_drill_never_waits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = BusyDocker(down=5)
+    backups = _setup(tmp_path, monkeypatch, fake)
+    assert drill.main(["--backup-dir", str(backups), "--skip-data"]) == 0
+    assert not fake.find("docker", "info")
+    assert not fake.find("docker", "compose", "exec")
+
+
+def test_a_scheduled_refusal_writes_a_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = BusyDocker(leftovers="sim525_drill_pg\n")
+    backups = _setup(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+    assert drill.main(["--backup-dir", str(backups), "--scheduled"]) == 2
+    assert not fake.find("docker", "run")
+    reports = list((backups / "drills").glob("*.json"))
+    assert [p.name for p in reports] == ["20261125T120000Z.json"]
+    report = json.loads(reports[0].read_text(encoding="utf-8"))
+    assert report["ok"] is False
+    assert report["source"] == "local"
+    assert report["postgres"] is None and report["data"] is None
+    assert "a scratch container or volume already exists" in report["refused"]
+
+
+def test_a_scheduled_timeout_refuses_with_a_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = BusyDocker(down=10_000)
+    backups = _setup(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+    monkeypatch.setattr(drill, "SCHEDULED_WAIT_S", 0.0)
+    assert drill.main(["--backup-dir", str(backups), "--scheduled"]) == 2
+    report = _report(backups)
+    assert report["refused"] == "waited 0.0 h, and Docker does not answer"
+    assert not fake.find("docker", "ps")
+
+
+def test_a_scheduled_refusal_with_no_backup_folder_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = BusyDocker()
+    _setup(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+    missing = tmp_path / "absent"
+    assert drill.main(["--backup-dir", str(missing), "--scheduled", "--skip-data"]) == 2
+    assert not missing.exists()
+
+
+# ---------------------------------------------------------------- one drill at a time
+
+
+def test_the_lock_admits_one_drill_and_frees_on_release(_private_lock: Path) -> None:
+    assert drill.take_lock() is True
+    assert _private_lock.exists()
+    assert drill.take_lock() is False
+    drill.release_lock()
+    assert not _private_lock.exists()
+    assert drill.take_lock() is True
+
+
+def test_a_stale_lock_is_removed(_private_lock: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _private_lock.write_text("123\n", encoding="utf-8")
+    monkeypatch.setattr(drill, "LOCK_STALE_S", 0.0)
+    assert drill.take_lock() is True
+
+
+def test_a_manual_drill_refuses_while_another_holds_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _private_lock: Path
+) -> None:
+    fake = FakeDocker()
+    backups = _setup(tmp_path, monkeypatch, fake)
+    _private_lock.write_text("123\n", encoding="utf-8")
+    assert drill.main(["--backup-dir", str(backups)]) == 2
+    assert not fake.find("docker", "ps")
+    # The refusal leaves the other drill's lock in place.
+    assert _private_lock.exists()
+
+
+def test_every_drill_releases_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _private_lock: Path
+) -> None:
+    fake = FakeDocker()
+    backups = _setup(tmp_path, monkeypatch, fake)
+    assert drill.main(["--backup-dir", str(backups)]) == 0
+    assert not _private_lock.exists()
+    assert drill.main(["--backup-dir", str(backups), "--set", "20991231T000000Z"]) == 2
+    assert not _private_lock.exists()
+    monkeypatch.setattr(drill, "wait_ready", lambda **kw: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        drill.main(["--backup-dir", str(backups)])
+    assert not _private_lock.exists()
+
+
+def test_a_scheduled_drill_waits_for_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _private_lock: Path
+) -> None:
+    fake = BusyDocker()
+    backups = _setup(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+    _private_lock.write_text("123\n", encoding="utf-8")
+    polls: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        # The other drill ends after the second look.
+        polls.append(seconds)
+        if len(polls) == 2:
+            _private_lock.unlink()
+
+    monkeypatch.setattr(drill, "_sleep", sleep)
+    assert drill.main(["--backup-dir", str(backups), "--scheduled"]) == 0
+    assert polls == [60.0, 60.0]
+    assert _report(backups)["ok"] is True
+    assert not _private_lock.exists()
+
+
+def test_a_scheduled_crash_writes_a_report_and_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _private_lock: Path
+) -> None:
+    fake = BusyDocker()
+    backups = _setup(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(drill, "_utcnow", lambda: NOON)
+
+    def boom(*args: Any, **kwargs: Any) -> None:
+        raise OSError("docker is not on PATH")
+
+    monkeypatch.setattr(drill, "leftovers", boom)
+    with pytest.raises(OSError):
+        drill.main(["--backup-dir", str(backups), "--scheduled"])
+    report = _report(backups)
+    assert report["crashed"] == "OSError: docker is not on PATH"
+    assert report["ok"] is False
+    assert not _private_lock.exists()
+
+
+def test_a_manual_crash_writes_no_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeDocker()
+    backups = _setup(tmp_path, monkeypatch, fake)
+    monkeypatch.setattr(drill, "leftovers", lambda: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        drill.main(["--backup-dir", str(backups)])
+    assert not (backups / "drills").exists()
+
+
+# ---------------------------------------------------------------- the bounded runner
+
+
+def test_the_bounded_runner_returns_the_output_and_exit_code() -> None:
+    code = "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"
+    result = drill._run([sys.executable, "-c", code], timeout=30)
+    assert result.returncode == 3
+    assert result.stdout.strip() == "out"
+    assert result.stderr.strip() == "err"
+
+
+def test_the_bounded_runner_does_not_wait_for_a_child_that_holds_the_output() -> None:
+    """A parent that times out while its child keeps the output open still returns at once."""
+    import time
+
+    child = "import time; time.sleep(8)"
+    parent = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(8)"
+    )
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        drill._run([sys.executable, "-c", parent], timeout=1)
+    assert time.monotonic() - started < 6
