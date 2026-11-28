@@ -16,7 +16,7 @@
 .PHONY: help dev down build migrate test test-unit test-integration test-regression lint \
         type-check format shell logs clean nuke profile-computor engine-artifacts calibrate \
         validate-props load-historical-odds ingest-catch-up live-logs db-roles gen-secrets \
-        backup backup-status backup-drill restore-postgres backup-offsite
+        backup backup-status backup-drill backup-drill-schedule restore-postgres backup-offsite
 
 # Default target — show help.
 ##
@@ -24,7 +24,7 @@
 ## Windows cmd.exe prints the literal "" instead of a blank line for
 ## `echo ""`, so the bash form was visually broken under Windows GNU Make.
 help:
-	@py -c "print('''\nMLB Baseball Simulation Platform\n=================================\n\n  make dev               Build + start all services (foreground)\n  make down              Stop and remove containers + networks\n  make build             Force rebuild Docker images\n  make migrate           Apply all Alembic migrations (requires db healthy)\n  make gen-secrets       Append any missing secret to .env (passwords, keys)\n  make db-roles          Create/refresh the baseball_app + baseball_ro roles\n                         (ROTATE_ADMIN_PASSWORD=1 also resets baseball_user)\n\n  make test              Run full test suite (unit + integration)\n  make test-unit         Unit tests only (no Docker deps)\n  make test-regression   Regression gate (engine invariant tests)\n  make test-integration  Integration tests (spins up testcontainers)\n\n  make lint              Ruff lint check\n  make format            Ruff auto-format\n  make type-check        Mypy static type analysis\n\n  make shell             Open a bash shell inside the app container\n  make logs              Tail logs for all services\n  make clean             Remove Python artifacts (__pycache__, .coverage, etc.)\n  make nuke              Full teardown: containers + volumes (destructive!)\n\n  make backup            Back up Postgres, DuckDB and the bundle into BACKUP_DIR\n  make backup-offsite    Copy the newest sets to OFFSITE_BACKUP_DIR (OneDrive) now\n  make backup-status     Show the newest backup set of each store and its age,\n                         and whether the off-site copy mirrors it\n  make backup-drill      Restore the newest set into a scratch cluster and check it\n                         (SET=<ts> picks a set; OFFSITE=1 restores from the copy)\n  make restore-postgres  Restore SET=<ts> into an EMPTY database (refuses a full one)\n''')"
+	@py -c "print('''\nMLB Baseball Simulation Platform\n=================================\n\n  make dev               Build + start all services (foreground)\n  make down              Stop and remove containers + networks\n  make build             Force rebuild Docker images\n  make migrate           Apply all Alembic migrations (requires db healthy)\n  make gen-secrets       Append any missing secret to .env (passwords, keys)\n  make db-roles          Create/refresh the baseball_app + baseball_ro roles\n                         (ROTATE_ADMIN_PASSWORD=1 also resets baseball_user)\n\n  make test              Run full test suite (unit + integration)\n  make test-unit         Unit tests only (no Docker deps)\n  make test-regression   Regression gate (engine invariant tests)\n  make test-integration  Integration tests (spins up testcontainers)\n\n  make lint              Ruff lint check\n  make format            Ruff auto-format\n  make type-check        Mypy static type analysis\n\n  make shell             Open a bash shell inside the app container\n  make logs              Tail logs for all services\n  make clean             Remove Python artifacts (__pycache__, .coverage, etc.)\n  make nuke              Full teardown: containers + volumes (destructive!)\n\n  make backup            Back up Postgres, DuckDB and the bundle into BACKUP_DIR\n  make backup-offsite    Copy the newest sets to OFFSITE_BACKUP_DIR (OneDrive) now\n  make backup-status     Show the newest backup set of each store and its age,\n                         and whether the off-site copy mirrors it\n  make backup-drill      Restore the newest set into a scratch cluster and check it\n                         (SET=<ts> picks a set; OFFSITE=1 restores from the copy)\n  make backup-drill-schedule  Register the two monthly drills as Windows tasks\n                         (REMOVE=1 deletes them)\n  make restore-postgres  Restore SET=<ts> into an EMPTY database (refuses a full one)\n''')"
 
 # ---------------------------------------------------------------------------
 # Docker Compose shortcuts
@@ -91,13 +91,13 @@ gen-secrets:
 ## Run it from cmd.exe: Git Bash rewrites the container paths (CLAUDE.md 2a).
 backup: _require_env_file
 	docker compose exec -T -u postgres db sh /opt/baseball/backup/pg_backup.sh
-	docker compose exec -T jobs sh /app/operations/jobs/with_mark.sh nightly-backup python -m operations.backup.back_up_data_stores --new-set
+	docker compose exec -T jobs sh /app/operations/jobs/with_mark.sh nightly-backup python -m operations.backup.duckdb_bundle_backup --new-set
 
 ## Show the newest complete set of each store, its age and its size. The
 ## second line shows the off-site copy of each store (SIM-568): MIRRORED when
 ## it holds the newest local set, else BEHIND or none.
 backup-status: _require_env_file
-	docker compose exec -T jobs python -m operations.backup.back_up_data_stores --status
+	docker compose exec -T jobs python -m operations.backup.duckdb_bundle_backup --status
 	docker compose exec -T jobs python -m operations.backup.copy_offsite --status
 
 ## The off-site copy now (SIM-568): copy the newest complete set of each store
@@ -126,6 +126,15 @@ backup-offsite: _require_env_file
 ##   make backup-drill OFFSITE=1
 backup-drill: _require_env_file
 	py operations/backup/backup_drill.py --set $(or $(SET),latest) $(if $(filter 1,$(OFFSITE)),--offsite,)
+
+## Put the restore drill on a schedule: two Windows scheduled tasks run it on
+## the local folder on the 1st and on the off-site folder on the 15th of each
+## month, at 14:00 local time (operations/backup/schedule_drill.py). Each waits
+## for Docker Desktop and the nightly jobs. `make backup-status` shows the
+## newest drill of each folder. Run it again after a Python reinstall.
+## REMOVE=1 deletes both tasks.
+backup-drill-schedule:
+	py operations/backup/schedule_drill.py $(if $(filter 1,$(REMOVE)),--remove,)
 
 ## Restore one Postgres set into the running db container. The script refuses
 ## a database that still holds the raw or sim schema, so it never overwrites

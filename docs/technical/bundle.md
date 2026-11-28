@@ -9,7 +9,7 @@ bundle is on the [simulation page](simulation.md). The engines behind the scores
 
 Two other parts touch the bundle. The app pins the version it boots with and restarts
 itself on a new one ([API](api.md#apibundle_watchpy)). The nightly data backup copies the
-current version ([Operations](operations.md#operationsbackupback_up_data_storespy)).
+current version ([Operations](operations.md#operationsbackupduckdb_bundle_backuppy)).
 
 | Part | Folder or file |
 |---|---|
@@ -147,7 +147,7 @@ version. The [API page](api.md#apibundle_watchpy) describes the watch.
 
 The nightly data backup copies the current version, without the in-use markers. A restore
 copies a set into the versions folder and publishes it. The restore drill loads the copy
-with `EngineArtifacts.load` ([Operations](operations.md#operationsbackupback_up_data_storespy)).
+with `EngineArtifacts.load` ([Operations](operations.md#operationsbackupduckdb_bundle_backuppy)).
 
 ---
 
@@ -219,10 +219,10 @@ half-written file.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/startup.py`, `api/bundle_watch.py`, `simulation/production_factory.py`, `operations/backup/back_up_data_stores.py`, `scripts/accuracy/selection.py`, the pool-rebuild scripts, `scripts/running_game_replay.py`, `scripts/probes/fatigue_kernel_scan.py` |
-| `versions_root` / `resolve_bundle_dir` | The folder that holds the versions (`engine_artifacts.versions`); the real folder the link points to. | this module; `api/bundle_watch.py`; `back_up_data_stores.py` |
+| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/startup.py`, `api/bundle_watch.py`, `simulation/production_factory.py`, `operations/backup/duckdb_bundle_backup.py`, `scripts/accuracy/selection.py`, the pool-rebuild scripts, `scripts/running_game_replay.py`, `scripts/probes/fatigue_kernel_scan.py` |
+| `versions_root` / `resolve_bundle_dir` | The folder that holds the versions (`engine_artifacts.versions`); the real folder the link points to. | this module; `api/bundle_watch.py`; `duckdb_bundle_backup.py` |
 | `stage_bundle_version` | Creates `engine_artifacts.versions/<build id>/` and copies the current version into it. The copy leaves out the in-use markers, the `tmp_*` files and `.published`. With no current bundle, the folder starts empty. | `build_bundle.main` |
-| `publish_bundle_version` | Converts a legacy folder first. Writes `.published` into the version, then moves a temporary relative link onto the link with `os.replace`. | `build_bundle.main`, `back_up_data_stores.restore_bundle` |
+| `publish_bundle_version` | Converts a legacy folder first. Writes `.published` into the version, then moves a temporary relative link onto the link with `os.replace`. | `build_bundle.main`, `duckdb_bundle_backup.restore_bundle` |
 | `discard_bundle_version` | Deletes a staged version that failed. | `build_bundle.main` |
 | `prune_bundle_versions` | Keeps the newest `KEEP_VERSIONS` (3) published versions, the current one and every version with an in-use marker. Deletes an unpublished folder older than the current version: a build whose process died. Keeps a newer unpublished folder, which may be a build in progress. | `build_bundle.main` |
 | `convert_legacy_bundle` | Moves a real folder at the link's path to `engine_artifacts.versions/legacy-<build id>` and links to it. | `publish_bundle_version`, `api/bundle_watch.pin_bundle_version` |
@@ -605,7 +605,7 @@ shared memory. Every worker loads it again over the shared views.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `EngineArtifacts` | The loaded bundle: both hands' pitch and batted-ball pools; the steal, advancement and change pools; the reliever role table; the pitcher score table and its index; the actor score tables and embeddings; the park geometry; the receiving document; the reference tables. A missing part loads as empty or None, and its factor stays neutral. | `simulation/production_factory._build_full_pool_sampler`, `api/startup.py`, `synthetic_bundle.synthetic_artifacts`; `FullPoolSampler` reads it |
-| `EngineArtifacts.load` | Reads one folder, one loader per artifact, through an in-memory DuckDB connection for the parquet files. With `shared_views`, each shared array comes from its view and skips the disk. | `_build_full_pool_sampler`, `api/startup.py`, `back_up_data_stores.load_bundle` (the restore drill); `scripts/behaviour_fingerprint.py` wraps it |
+| `EngineArtifacts.load` | Reads one folder, one loader per artifact, through an in-memory DuckDB connection for the parquet files. With `shared_views`, each shared array comes from its view and skips the disk. | `_build_full_pool_sampler`, `api/startup.py`, `duckdb_bundle_backup.load_bundle` (the restore drill); `scripts/behaviour_fingerprint.py` wraps it |
 | `EngineArtifacts.extract_shared_arrays` | Returns every shareable numeric array, keyed `"<prefix>.<sub>.<attr>"` (for example `pool.R.geom`, `actor_sim.batter.matrix`, `pitcher_sim.matrix`). The values are the loaded buffers, not copies. | `api/startup.py`, which passes the result to `BatchRunner(shared_arrays=...)` |
 | `_load_actor_sim` | Loads each score table that `actor_sim/manifest.json` names, the matrix from its shared view when one exists. | `EngineArtifacts.load` |
 

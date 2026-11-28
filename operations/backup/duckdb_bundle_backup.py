@@ -1,12 +1,12 @@
-"""operations/backup/back_up_data_stores.py — back up, verify and restore the DuckDB file and the bundle.
+"""operations/backup/duckdb_bundle_backup.py — back up, verify and restore the DuckDB file and the bundle.
 
 Run it in the jobs container as ``appuser``:
 
-    python -m operations.backup.back_up_data_stores                 # back up both stores
-    python -m operations.backup.back_up_data_stores --status        # the newest set of each store
-    python -m operations.backup.back_up_data_stores --verify-set latest
-    python -m operations.backup.back_up_data_stores --restore-duckdb <set> --yes
-    python -m operations.backup.back_up_data_stores --restore-bundle <set> --yes
+    python -m operations.backup.duckdb_bundle_backup                 # back up both stores
+    python -m operations.backup.duckdb_bundle_backup --status        # the newest set of each store
+    python -m operations.backup.duckdb_bundle_backup --verify-set latest
+    python -m operations.backup.duckdb_bundle_backup --restore-duckdb <set> --yes
+    python -m operations.backup.duckdb_bundle_backup --restore-bundle <set> --yes
 
 A backup run:
 
@@ -54,7 +54,7 @@ from bundle.versions import (
     resolve_bundle_dir,
     versions_root,
 )
-from operations.backup.backup_status import (
+from operations.backup.backup_sets import (
     MANIFEST,
     PARTIAL_SUFFIX,
     SET_ID_FORMAT,
@@ -63,6 +63,7 @@ from operations.backup.backup_status import (
     age_hours,
     broken_sets,
     complete_sets,
+    drill_line,
     newest_complete_set,
     parse_set_id,
     read_manifest_file,
@@ -83,7 +84,7 @@ from operations.backup.common import (
     wait_while_busy,
 )
 
-TOOL = "operations.backup.back_up_data_stores"
+TOOL = "operations.backup.duckdb_bundle_backup"
 
 #: The stores this module backs up. The db container backs up Postgres.
 DATA_STORES = ("duckdb", "bundle")
@@ -719,6 +720,7 @@ def print_status(root: Path, as_json: bool) -> None:
             f"  {store:<8} {row['set']}  created {row['created_at']}  "
             f"age {row['age_hours']:.1f} h  {human_bytes(row['bytes'])}  ({row['sets']} sets)"
         )
+    print(drill_line(root, datetime.now(UTC)))
 
 
 # ---------------------------------------------------------------------------
@@ -729,7 +731,7 @@ def print_status(root: Path, as_json: bool) -> None:
 def _parser() -> argparse.ArgumentParser:
     """Return the command-line parser."""
     p = argparse.ArgumentParser(
-        prog="python -m operations.backup.back_up_data_stores",
+        prog="python -m operations.backup.duckdb_bundle_backup",
         description="Back up, verify and restore the DuckDB file and the engine bundle.",
     )
     p.add_argument("--only", action="append", choices=DATA_STORES, help="back up this store only")

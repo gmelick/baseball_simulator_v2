@@ -286,9 +286,15 @@ inside `operations/jobs/with_mark.sh` and the crash wrapper `operations/jobs/wit
 | 08:00 Sunday | `weekly-refresh` | jobs | Sweeps the current season for any final game the nightly window missed. |
 | 08:00 daily | `nightly-rebuild` | jobs | Waits for the finals load, rebuilds the current season's profiles and pools into DuckDB, then builds and publishes a new bundle version (`operations/jobs/nightly_rebuild.sh`). |
 | 10:00 daily | `nightly-backup-postgres` | db | Dumps Postgres into `/backups` (`operations/backup/postgres/pg_backup.sh`). |
-| 10:00 daily | `nightly-backup-data` | jobs | Copies the DuckDB file, the small `/data` files and the bundle version into `/backups` (`operations.backup.back_up_data_stores`). It waits while a writer's mark is present. |
+| 10:00 daily | `nightly-backup-data` | jobs | Copies the DuckDB file, the small `/data` files and the bundle version into `/backups` (`operations.backup.duckdb_bundle_backup`). It waits while a writer's mark is present. |
 | 10:30 daily | `nightly-backup-offsite` | jobs | Copies the newest complete sets into the OneDrive folder (`operations.backup.copy_offsite`). |
 | 10:30 daily | `nightly-closing-lines` | app | Loads the opening and closing lines of the finished games missing them, last season and this one; the closing lines are the fallback to the live promotion (`operations/jobs/nightly_closing_lines.sh`). |
+
+Two Windows scheduled tasks on the host, outside Docker, run the restore drill
+(`operations/backup/backup_drill.py --scheduled`) once a month: the local folder on the
+1st and the off-site folder on the 15th, at 14:00 local time. Each waits for Docker
+Desktop and for the nightly jobs' marks, and never starts between 05:00 and 11:15 UTC.
+`operations/backup/schedule_drill.py` registers them.
 
 The rebuild is the step that reaches users. The profile build
 ([`profiles/build_profiles.py`](../../profiles/build_profiles.py))

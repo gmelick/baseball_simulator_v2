@@ -188,7 +188,7 @@ times are UTC; Eastern time is four hours earlier in summer and five in winter.
 | 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals load and the Sunday sweep (see below) |
 | after the rebuild | the app's restart | `app` | When the bundle link moves, the app waits for its running simulation jobs (at most 10 minutes) and for any DuckDB writer, then restarts itself to load the new data ([`api/bundle_watch.py`](api/bundle_watch.py)). It is down for a few minutes. | the run jobs |
 | 10:00 daily | `nightly-backup-postgres` | `db`, `postgres` | `operations/backup/postgres/pg_backup.sh`: dumps the statistics database. | its own lock |
-| 10:00 daily | `nightly-backup-data` | `jobs`, `appuser` | `python -m operations.backup.back_up_data_stores`: copies the analytics file, the bundle and the small `/data` files. | the rebuild, finals and sweep marks |
+| 10:00 daily | `nightly-backup-data` | `jobs`, `appuser` | `python -m operations.backup.duckdb_bundle_backup`: copies the analytics file, the bundle and the small `/data` files. | the rebuild, finals and sweep marks |
 | 10:30 daily | `nightly-backup-offsite` | `jobs`, `appuser` | `python -m operations.backup.copy_offsite`: copies the newest backup sets into the OneDrive folder. Takes about 10 to 25 minutes. | the data backup's mark and the Postgres backup's lock |
 | 10:30 daily | `nightly-closing-lines` | `app`, root | `operations/jobs/nightly_closing_lines.sh`: runs `python -m betting.historical_loader` over last season and this one; the loader loads only the finished games missing an opening or a closing row. It fills the games the live service missed; the opening rows come only from this job. Exits 1 without `ODDS_API_KEY` in `.env`. | nothing |
 
@@ -510,7 +510,8 @@ make backup
 make backup-offsite
 :: Expected per set: COPY OK <store> <TS> ...   or   COPY SKIP <store> <TS> (already off-site)
 make backup-status
-:: Expected: each store's newest set under 24 h old, 3 sets each; the off-site block ends MIRRORED per store.
+:: Expected: each store's newest set under 24 h old, 3 sets each; MIRRORED on each off-site store line.
+:: Each block ends with its folder's newest drill: PASS, and no OVERDUE.
 docker compose exec -T jobs cat /data/ingest_marks/nightly-backup.last
 docker compose exec -T jobs cat /data/ingest_marks/nightly-backup-offsite.last
 :: Expected: today's UTC date, then 0, then the end time.
@@ -542,6 +543,24 @@ or volume exists. The scratch cluster lives on a Docker volume, so it needs
 about 20 GB inside Docker's disk image while it runs. `OFFSITE=1` restores from
 the off-site copy; a set that OneDrive made online-only downloads first.
 
+One drill runs at a time; a second one refuses, or with `--scheduled` waits.
+
+Two Windows scheduled tasks run the drill once a month: the local folder on the
+1st and the off-site folder on the 15th, at 14:00 local time. Each waits up to seven
+hours for Docker Desktop, for the nightly jobs and for another drill. It never
+starts between 05:00 and 11:15 UTC. It writes a report even when it refuses or
+crashes. `make backup-status` ends each folder's lines with its newest drill:
+PASS, FAIL, REFUSED, CRASHED, UNREADABLE or `none`. OVERDUE follows when no drill
+of that folder passed in 35 days. A task runs only while you are logged on,
+because Docker Desktop runs only then.
+
+```bat
+:: Register (or replace) both tasks, from the main checkout. Run it again after a Python reinstall.
+make backup-drill-schedule
+:: Delete both tasks.
+make backup-drill-schedule REMOVE=1
+```
+
 ### 8.4 Restore a store
 
 The full run books are
@@ -563,12 +582,12 @@ docker compose run --rm migrate alembic current
 
 :: The analytics file: checks the size and sha256, moves a live .wal aside, replaces the file.
 docker compose stop scheduler
-docker compose exec -T jobs python -m operations.backup.back_up_data_stores --restore-duckdb PASTE_TS --yes
+docker compose exec -T jobs python -m operations.backup.duckdb_bundle_backup --restore-duckdb PASTE_TS --yes
 docker compose restart app
 docker compose start scheduler
 
 :: The bundle: copies the version back and publishes it; the app restarts itself.
-docker compose exec -T jobs python -m operations.backup.back_up_data_stores --restore-bundle PASTE_TS --yes
+docker compose exec -T jobs python -m operations.backup.duckdb_bundle_backup --restore-bundle PASTE_TS --yes
 ```
 
 The Postgres restore carries no owners or grants, so `make db-roles` puts the

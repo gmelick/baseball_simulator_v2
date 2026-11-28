@@ -1,4 +1,4 @@
-<!-- file-index-key: 97daee2d9788918d -->
+<!-- file-index-key: 379f18cdd5ced248 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -23,10 +23,10 @@ Every source and config file in the repository, in the order of the [code review
 | [10. The API](#stage-10) | 41 | 13,762 |
 | [11. Game day: the live service](#stage-11) | 11 | 2,945 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
-| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 41 | 7,040 |
+| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 42 | 7,630 |
 | [14. Measurement and maintenance tools](#stage-14) | 75 | 37,374 |
-| [15. Tests and CI](#stage-15) | 317 | 124,923 |
-| **All** | **793** | **281,850** |
+| [15. Tests and CI](#stage-15) | 318 | 125,536 |
+| **All** | **795** | **283,053** |
 
 <a id="stage-1"></a>
 
@@ -506,7 +506,7 @@ How the services run, what runs every night, and how the data is backed up. The 
 |---|--:|---|---|
 | [`docker-compose.yml`](../../docker-compose.yml) | 809 | MLB Baseball Simulation Platform — Docker Compose | — |
 | [`Dockerfile`](../../Dockerfile) | 186 | MLB Baseball Simulation Platform — Dockerfile | — |
-| [`Makefile`](../../Makefile) | 318 | MLB Baseball Simulation Platform — Makefile | — |
+| [`Makefile`](../../Makefile) | 327 | MLB Baseball Simulation Platform — Makefile | — |
 | [`.env.example`](../../.env.example) | 263 | MLB Baseball Simulation Platform — Environment Variables | — |
 | [`.env.staging.example`](../../.env.staging.example) | 132 | MLB Baseball Simulation Platform — STAGING environment template | — |
 | [`.env.production.example`](../../.env.production.example) | 126 | MLB Baseball Simulation Platform — PRODUCTION environment template | — |
@@ -520,14 +520,15 @@ How the services run, what runs every night, and how the data is backed up. The 
 | [`operations/jobs/nightly_closing_lines.sh`](../../operations/jobs/nightly_closing_lines.sh) | 38 | operations/jobs/nightly_closing_lines.sh — load the odds of every finished game that is missing them. | — |
 | [`operations/jobs/nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) | 32 | operations/jobs/nightly_rebuild.sh — rebuild the current season's profiles and the engine bundle. | — |
 | [`operations/jobs/weekly_refresh.sh`](../../operations/jobs/weekly_refresh.sh) | 36 | operations/jobs/weekly_refresh.sh — sweep the current season for any final game the nightly window missed. | — |
-| [`operations/backup/__init__.py`](../../operations/backup/__init__.py) | 14 | operations/backup — the backups of the data stores and their off-site copy. | 4: `test_backup_common.py`, `test_backup_status.py`, `test_backup_offsite.py` +1 |
-| [`operations/backup/back_up_data_stores.py`](../../operations/backup/back_up_data_stores.py) | 918 | operations/backup/back_up_data_stores.py — back up, verify and restore the DuckDB file and the bundle. | 3: `test_backup_common.py`, `test_backup_offsite.py`, `test_backup_data_stores.py` |
-| [`operations/backup/backup_status.py`](../../operations/backup/backup_status.py) | 145 | operations/backup/backup_status.py — which backup sets exist, and how old they are. | 4: `test_backup_status.py`, `test_backup_offsite.py`, `test_backup_age_gauge.py` +1 |
+| [`operations/backup/__init__.py`](../../operations/backup/__init__.py) | 18 | operations/backup — the backups of the three data stores and their off-site copy. | 4: `test_backup_sets.py`, `test_backup_common.py`, `test_backup_offsite.py` +1 |
+| [`operations/backup/backup_sets.py`](../../operations/backup/backup_sets.py) | 218 | operations/backup/backup_sets.py — which backup sets exist, and how old they are. | 4: `test_backup_sets.py`, `test_backup_offsite.py`, `test_backup_age_gauge.py` +1 |
 | [`operations/backup/common.py`](../../operations/backup/common.py) | 146 | operations/backup/common.py — the helpers the two backup jobs share. | 2: `test_backup_common.py`, `test_backup_offsite.py` |
-| [`operations/backup/copy_offsite.py`](../../operations/backup/copy_offsite.py) | 955 | operations/backup/copy_offsite.py — the off-site copy of the backup sets. | 2: `test_backup_common.py`, `test_backup_offsite.py` |
+| [`operations/backup/copy_offsite.py`](../../operations/backup/copy_offsite.py) | 957 | operations/backup/copy_offsite.py — the off-site copy of the backup sets. | 2: `test_backup_common.py`, `test_backup_offsite.py` |
+| [`operations/backup/duckdb_bundle_backup.py`](../../operations/backup/duckdb_bundle_backup.py) | 920 | operations/backup/duckdb_bundle_backup.py — back up, verify and restore the DuckDB file and the bundle. | 3: `test_duckdb_bundle_backup.py`, `test_backup_common.py`, `test_backup_offsite.py` |
+| [`operations/backup/schedule_drill.py`](../../operations/backup/schedule_drill.py) | 258 | operations/backup/schedule_drill.py — run the restore drill once a month on each backup folder. | 1: `test_schedule_drill.py` |
 | [`operations/backup/postgres/pg_backup.sh`](../../operations/backup/postgres/pg_backup.sh) | 298 | operations/backup/postgres/pg_backup.sh — the nightly Postgres backup. | — |
 | [`operations/backup/postgres/pg_restore.sh`](../../operations/backup/postgres/pg_restore.sh) | 144 | operations/backup/postgres/pg_restore.sh — restore one Postgres backup set into an empty database. | — |
-| [`operations/backup/backup_drill.py`](../../operations/backup/backup_drill.py) | 505 | operations/backup/backup_drill.py — prove that a backup set restores. | 1: `test_backup_drill.py` |
+| [`operations/backup/backup_drill.py`](../../operations/backup/backup_drill.py) | 747 | operations/backup/backup_drill.py — prove that a backup set restores. | 1: `test_backup_drill.py` |
 | [`db/roles/setup_roles.sh`](../../db/roles/setup_roles.sh) | 79 | SIM-443b: create the two least-privilege Postgres roles and grant them. | — |
 | [`db/roles/setup_roles.sql`](../../db/roles/setup_roles.sql) | 72 | SIM-443b: the two least-privilege roles and their grants (idempotent). | — |
 | [`operations/gen_secrets.py`](../../operations/gen_secrets.py) | 202 | operations/gen_secrets.py — generate the stack's secrets into `.env`. | 1: `test_gen_secrets.py` |
@@ -684,15 +685,16 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/ingest/test_venue_resolution.py`](../../tests/unit/ingest/test_venue_resolution.py) | 162 | SIM-447: venue resolution for games whose feed omits `gameData.venue`. | — |
 | [`tests/unit/operations/test_backup_age_gauge.py`](../../tests/unit/operations/test_backup_age_gauge.py) | 570 | The backup-age gauge on /metrics (the scheduled backups, SIM-525). | — |
 | [`tests/unit/operations/test_backup_common.py`](../../tests/unit/operations/test_backup_common.py) | 149 | The helpers that the data-store backup and the off-site copy share. | — |
-| [`tests/unit/operations/test_backup_data_stores.py`](../../tests/unit/operations/test_backup_data_stores.py) | 645 | SIM-525 — the backups of the DuckDB file and the engine bundle (operations/backup/back_up_data_stores.py). | — |
-| [`tests/unit/operations/test_backup_drill.py`](../../tests/unit/operations/test_backup_drill.py) | 779 | The restore drill for the scheduled backups. | — |
-| [`tests/unit/operations/test_backup_offsite.py`](../../tests/unit/operations/test_backup_offsite.py) | 808 | SIM-568 — the off-site copy of the backup sets (operations/backup/copy_offsite.py). | — |
+| [`tests/unit/operations/test_backup_drill.py`](../../tests/unit/operations/test_backup_drill.py) | 1,103 | The restore drill for the scheduled backups. | — |
+| [`tests/unit/operations/test_backup_offsite.py`](../../tests/unit/operations/test_backup_offsite.py) | 822 | SIM-568 — the off-site copy of the backup sets (operations/backup/copy_offsite.py). | — |
 | [`tests/unit/operations/test_backup_schedule.py`](../../tests/unit/operations/test_backup_schedule.py) | 384 | The scheduled backups of the three data stores: the wiring. | — |
-| [`tests/unit/operations/test_backup_status.py`](../../tests/unit/operations/test_backup_status.py) | 92 | SIM-525 — the reader of the backup sets (operations/backup/backup_status.py). | — |
+| [`tests/unit/operations/test_backup_sets.py`](../../tests/unit/operations/test_backup_sets.py) | 159 | SIM-525 — the reader of the backup sets (operations/backup/backup_sets.py). | — |
+| [`tests/unit/operations/test_duckdb_bundle_backup.py`](../../tests/unit/operations/test_duckdb_bundle_backup.py) | 656 | SIM-525 — the backups of the DuckDB file and the engine bundle (operations/backup/duckdb_bundle_backup.py). | — |
 | [`tests/unit/operations/test_gen_secrets.py`](../../tests/unit/operations/test_gen_secrets.py) | 147 | The secrets generator writes the eight secrets; `--append` and `--check` never print one. | — |
 | [`tests/unit/operations/test_ingest_wait.py`](../../tests/unit/operations/test_ingest_wait.py) | 163 | The nightly rebuild waits for the finals load. | — |
 | [`tests/unit/operations/test_pg_backup_script.py`](../../tests/unit/operations/test_pg_backup_script.py) | 500 | The scheduled Postgres backup and its restore (operations/backup/postgres). | — |
 | [`tests/unit/operations/test_retry_wrapper.py`](../../tests/unit/operations/test_retry_wrapper.py) | 84 | The crash-retry wrapper (`operations/jobs/with_retry.sh`). | — |
+| [`tests/unit/operations/test_schedule_drill.py`](../../tests/unit/operations/test_schedule_drill.py) | 197 | SIM-658 — the two monthly restore drills as Windows scheduled tasks. | — |
 | [`tests/unit/operations/test_shell_dsn_guards.py`](../../tests/unit/operations/test_shell_dsn_guards.py) | 66 | The nightly shell scripts carry no default DSN. | — |
 | [`tests/unit/pools/test_ibb_rates.py`](../../tests/unit/pools/test_ibb_rates.py) | 170 | The measured intentional-walk (IBB) rate table. | — |
 | [`tests/unit/pools/test_pool_chain.py`](../../tests/unit/pools/test_pool_chain.py) | 845 | The count chain of the pitch pool and the label check. | — |

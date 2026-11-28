@@ -1,3 +1,96 @@
+# BUILT — the backup files named for what they do, and the restore drill on a monthly schedule — SIM-658, 2026-11-25
+
+**Why it matters.** Two backup file names misled a reader. A backup proves nothing until a set
+restores, and the restore drill ran only by hand: twice in October, and not since the code
+layout moved and changed the backup code (part 1, 2026-11-23 and 11-24). The drill now runs
+once a month on each backup folder, and `make backup-status` shows each folder's newest drill.
+
+**The owner's decisions (2026-11-25).** Keep `operations/backup/postgres/` as its own folder:
+it is the only part the `db` container mounts, because that container has no Python and no
+copy of the repository. Rename the two modules. Run the drill. Put the drill on a schedule.
+
+**The renames (Data Engineer).**
+
+| Was | Is | Why |
+|---|---|---|
+| `operations/backup/back_up_data_stores.py` | `operations/backup/duckdb_bundle_backup.py` | It backs up the DuckDB file and the engine bundle; Postgres is a data store too. |
+| `operations/backup/backup_status.py` | `operations/backup/backup_sets.py` | It reads which sets exist and how old each is. It is not the command behind `make backup-status`. |
+
+Their two test files follow. The Makefile, the scheduler's `nightly-backup-data` command, the
+app's backup-age gauges, the drill's verify step, the compose comments and the living docs
+name the new modules. A manifest's `tool` field now names the new module; no reader checks it,
+so the old sets still verify. The Ofelia job names and the `nightly-backup` mark keep their
+names.
+
+**The drill on a schedule (QA / DevOps).**
+
+- `operations/backup/schedule_drill.py` (new) registers two Windows scheduled tasks in the
+  task folder `\baseball-sim\`: `restore-drill-local` on the 1st and `restore-drill-offsite`
+  on the 15th of each month, at 14:00 local time. Each runs `backup_drill.py --scheduled` from
+  the main checkout in a hidden PowerShell window. A task runs only while the owner is logged
+  on (Docker Desktop runs only then), so it stores no password. A missed time runs at the next
+  chance. `make backup-drill-schedule` registers both; `REMOVE=1` deletes them. The script
+  refuses in a worktree, because a task runs the checkout that registered it. The task sets
+  `$ErrorActionPreference = 'Stop'`, so a missing Python exits 1, not 0.
+- `backup_drill.py --scheduled` waits up to six hours while Docker does not answer within a
+  minute, the time is inside 05:00 to 11:15 UTC (a drill of two hours that starts at 04:59 ends
+  before the 07:00 finals load), a nightly job's `.running` mark under six hours old exists,
+  or another drill holds the lock. A refusal in this mode writes a report with the reason in
+  `refused`; a crash writes one with the error in `crashed`.
+- One drill at a time: a lock file in the host's temp folder, stale after 12 hours. A drill by
+  hand refuses while another holds it; otherwise a run by hand behaves as before. Without the
+  lock, both monthly tasks start at the same logon after a laptop is off from the 1st to the
+  15th, and the second drill's clean-up removes the first one's scratch cluster.
+- `backup_sets.py` reads the reports in each folder's `drills/`. The `--status` text of both
+  backup modules ends with the newest: PASS, FAIL, REFUSED, CRASHED or UNREADABLE, then
+  OVERDUE when no drill of that folder passed in 35 days. The JSON output is unchanged.
+
+**The drill runs (2026-11-25, on the code that runs today).** Both passed. The local drill
+(report `drills/20261125T231846Z.json`) restored the Postgres set 20261125T100000Z in 1,271 s
+and verified the DuckDB and bundle set 20261125T100001Z in 150 s. The off-site drill
+(`20261125T234240Z`) restored the same Postgres set in 784 s and verified the data set
+20261124T100000Z in 187 s. The restore took longer than October's 349 s: the database has
+grown, and the unit tests ran beside it.
+
+**Found: today's off-site DuckDB copy failed.** The 10:30 UTC copy exited 1: the read-back of
+`duckdb/20261125T100001Z/baseball_sim.duckdb` did not match the source. The folder holds the
+file but no manifest, so every reader counts it as incomplete; the newest complete off-site
+DuckDB set is 2026-11-24's, and `make backup-status` reads BEHIND. The next nightly copy
+retries the set. The scheduler's log starts at its restart on 2026-11-24, so the log cannot
+say whether this happened before. Not filed.
+
+**Checks (QA / DevOps).** The unit lane, in four pieces in the app image: 6,461 passed, 5
+skipped, none failed; the first piece hit one segfault (the known crash class) and passed on
+its retry. The operations tests and the doc guards on the final code: 319 passed, 3 skipped.
+ruff and mypy are clean. Windows accepted the task definition: a throwaway copy registered as
+monthly, day 15, 14:00, interactive only, and was then deleted. A real test kills a command
+whose child holds its output, on the host (Windows) and in the image (Linux).
+
+**The independent review.** Two rounds found 15 points, all fixed. The ones that change
+behaviour:
+
+- The task's `exit $LASTEXITCODE` exited 0 when Python was missing (checked on this host), so
+  a task would read "success" and run nothing. It now sets `$ErrorActionPreference = 'Stop'`.
+- Two drills could run at once and wreck each other's scratch cluster. The lock prevents it.
+- The window was 06:45 to 11:15 UTC and checked only at the start, so a drill could start at
+  06:44 and run into the finals load. It is now 05:00 to 11:15, and the wait is seven hours, so
+  a drill that wakes at 05:00 still starts at 11:15.
+- A Docker probe had no time limit, and `subprocess.run` waits for a pipe the compose plugin
+  holds even after a timeout. The probes now write to temporary files and kill the whole
+  process tree on a timeout.
+- OVERDUE read only the newest report, so a run of refusals hid it. It now needs a PASS.
+- A crash left no report. A scheduled crash now writes one.
+- Registering from a worktree would point the tasks at a folder that the merge deletes. The
+  script refuses.
+
+**The deploy (not yet).** The merge deletes the module that the scheduler's
+`nightly-backup-data` command names, because compose mounts `operations/` into `jobs`, and
+the scheduler keeps its old command until it is recreated. So merge and recreate the
+scheduler in one step, after about 11:00 UTC with no `.running` mark. Restart `app`, so the
+backup-age gauges import `backup_sets`; no image rebuild is needed. Then register the two
+tasks from the main checkout (`make backup-drill-schedule`) and run each once from Task
+Scheduler as the proof.
+
 # DEPLOYED — the code layout, part 3: the profile build, the pools and the bundle move into profiles/, pools/ and bundle/, and the clean-up — SIM-647, 2026-11-25
 
 **Why it matters.** Part 3 of the code-layout plan

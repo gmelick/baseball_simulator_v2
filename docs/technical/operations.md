@@ -3,7 +3,7 @@
 The `operations/` folder keeps the stack running. It holds the nightly shell jobs and
 their wrappers, the backups of the three data stores with their off-site copy, and the
 secrets generator. No file here serves a user request; the API imports only
-`operations.backup.backup_status`, for its backup-age gauges. The scheduler, the `make`
+`operations.backup.backup_sets`, for its backup-age gauges. The scheduler, the `make`
 targets and the operator run the rest.
 
 | Part | Folder |
@@ -30,8 +30,10 @@ The run book (how to run, check and recover each job) is the operator's manual,
 3. **The `db` container.** The Postgres backup and restore scripts run there as the
    `postgres` OS user. Compose mounts `operations/backup/postgres/` at
    `/opt/baseball/backup`.
-4. **The host.** The restore drill and the secrets generator run with the Windows `py`
-   launcher. Both use the standard library only.
+4. **The host.** The restore drill, its schedule script and the secrets generator run
+   with the Windows `py` launcher. All three use the standard library only. Two Windows
+   scheduled tasks (Task Scheduler, folder `\baseball-sim\`) run the drill once a
+   month; `schedule_drill.py` registers them.
 
 **The mount.** [docker-compose.yml](../../docker-compose.yml) mounts `./operations` at
 `/app/operations` in the `app`, `live` and `jobs` services. An edit to a job or a backup
@@ -53,7 +55,7 @@ ends. `with_retry.sh` reruns a job after a crash.
    current season for any Final game the three-day window missed.
 4. **10:00** — the backups. `nightly-backup-postgres` runs
    `operations/backup/postgres/pg_backup.sh` in the `db` container. `nightly-backup-data`
-   runs `python -m operations.backup.back_up_data_stores` in `jobs`; it waits while the
+   runs `python -m operations.backup.duckdb_bundle_backup` in `jobs`; it waits while the
    rebuild, the finals load or the Sunday sweep runs.
 5. **10:30** — `nightly-backup-offsite` runs `python -m operations.backup.copy_offsite`. It
    waits for both backups, then copies the newest complete sets into the OneDrive folder.
@@ -74,10 +76,11 @@ the host folder `BACKUP_DIR`. The off-site copies land in `/offsite`, the host f
 | Target | What it runs |
 |---|---|
 | `make ingest-catch-up DAYS=14` | `nightly_finals.sh` in a fresh `app` container, inside `with_mark.sh nightly-finals` and `with_retry.sh 6` |
-| `make backup` | `pg_backup.sh` in `db`, then `back_up_data_stores --new-set` in `jobs` inside `with_mark.sh nightly-backup` |
+| `make backup` | `pg_backup.sh` in `db`, then `duckdb_bundle_backup --new-set` in `jobs` inside `with_mark.sh nightly-backup` |
 | `make backup-offsite` | `copy_offsite` in `jobs`, inside `with_mark.sh nightly-backup-offsite`; it refuses while another copy's mark is under 6 hours old |
-| `make backup-status` | `back_up_data_stores --status` and `copy_offsite --status` in `jobs` |
+| `make backup-status` | `duckdb_bundle_backup --status` and `copy_offsite --status` in `jobs` |
 | `make backup-drill` | `backup_drill.py` on the host (`SET=<ts>` picks a set; `OFFSITE=1` restores from the off-site copy) |
+| `make backup-drill-schedule` | `schedule_drill.py` on the host: registers the two monthly drill tasks (`REMOVE=1` deletes them). Run it from the main checkout |
 | `make restore-postgres SET=<ts>` | `pg_restore.sh` in `db` |
 | `make gen-secrets` | `gen_secrets.py --append .env` on the host |
 
@@ -187,22 +190,25 @@ the finals load first. It never fails the rebuild.
 
 ### `operations/backup/__init__.py`
 
-[Source](../../operations/backup/__init__.py) · 14 lines · Tests: none
+[Source](../../operations/backup/__init__.py) · 18 lines · Tests: none
 
-The package docstring: which module does what.
+The package docstring: which module does what, and why `postgres/` is a folder of its
+own (it is the only part the `db` container mounts).
 
-### `operations/backup/backup_status.py`
+### `operations/backup/backup_sets.py`
 
-[Source](../../operations/backup/backup_status.py) · 145 lines · Tests: [test_backup_status.py](../../tests/unit/operations/test_backup_status.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py)
+[Source](../../operations/backup/backup_sets.py) · 218 lines · Tests: [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py)
 
-Which sets exist and how old they are. It is pure standard library, because the API
-imports it.
+Which sets exist, how old they are, and the newest restore drill. It is pure standard
+library, because the API imports it.
 
 | Function / class | What it does | Called from |
 |---|---|---|
 | `SetInfo` | One complete set: store, set id, path, creation time, bytes. | the backup modules |
-| `complete_sets` / `newest_complete_set` / `newest_complete_sets` | Every complete set of a store (oldest first); the newest; the newest of each store (`postgres`, `duckdb`, `bundle`). | `back_up_data_stores`, `copy_offsite`, `api/routes/metrics.py` |
+| `complete_sets` / `newest_complete_set` / `newest_complete_sets` | Every complete set of a store (oldest first); the newest; the newest of each store (`postgres`, `duckdb`, `bundle`). | `duckdb_bundle_backup`, `copy_offsite`, `api/routes/metrics.py` |
 | `age_hours` | Hours since a set's creation; −1.0 when there is none. | `api/routes/metrics.py` (the gauges `baseball_sim_backup_age_hours` and `baseball_sim_offsite_backup_age_hours`) |
+| `drill_reports` / `newest_drill` / `DrillInfo` | The reports in `<root>/drills/` by name, oldest first, each with its verdict: PASS, FAIL, REFUSED, CRASHED, or UNREADABLE when the report does not parse. | `drill_line` |
+| `drill_line` | The status line of the newest drill. It ends OVERDUE when no drill passed in `DRILL_DUE_DAYS` (35), so a run of refusals still reads overdue. | `duckdb_bundle_backup.print_status`, `copy_offsite.print_status` |
 
 ### `operations/backup/common.py`
 
@@ -214,9 +220,9 @@ The helpers both backup jobs share, pure standard library: `iso_utc`, `root_path
 than the stale limit), `wait_while_busy` (the poll loop behind `wait_for_marks` and
 `wait_until_quiet`) and `prune_victims` (the set ids to prune, for both jobs).
 
-### `operations/backup/back_up_data_stores.py`
+### `operations/backup/duckdb_bundle_backup.py`
 
-[Source](../../operations/backup/back_up_data_stores.py) · 918 lines · Tests: [test_backup_data_stores.py](../../tests/unit/operations/test_backup_data_stores.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py)
+[Source](../../operations/backup/duckdb_bundle_backup.py) · 920 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py)
 
 Backs up, verifies and restores the DuckDB file and the bundle. The module docstring is
 the design. Exit codes: 0 every store succeeded; 1 a store failed (the job still tried
@@ -231,15 +237,15 @@ the other); 2 a refusal before any write.
 | `free_space_ok` | Needs max(`BACKUP_MIN_FREE_GB` 10 GiB, `BACKUP_FREE_FACTOR` 1.5 × the newest set) free. When short, deletes the oldest set while more than two remain, then refuses. | `run_backup` |
 | `verify_set` / `check_hashes` | Checks every file's size and sha256, then the DuckDB copy's counts or a bundle load. | `main --verify-set`, `operations/backup/backup_drill.py` |
 | `restore_duckdb` / `restore_bundle` | Puts a DuckDB set back with `os.replace`; copies a bundle set back as a new version and publishes it. Both need `--yes`. | `main` |
-| `status_rows` / `print_status` | The newest set of each store, as text or JSON. | `main --status`, `make backup-status` |
+| `status_rows` / `print_status` | The newest set of each store, as text or JSON. The text ends with the newest drill of the local folder. | `main --status`, `make backup-status` |
 
 ### `operations/backup/copy_offsite.py`
 
-[Source](../../operations/backup/copy_offsite.py) · 955 lines · Tests: [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
+[Source](../../operations/backup/copy_offsite.py) · 957 lines · Tests: [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
 
 The off-site copy (SIM-568). It copies the newest complete sets of each store from
 `/backups` to `/offsite`. The OneDrive client uploads them, and this module cannot see
-that upload. Pure standard library. The exit codes are those of `back_up_data_stores`.
+that upload. Pure standard library. The exit codes are those of `duckdb_bundle_backup`.
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -250,28 +256,68 @@ that upload. Pure standard library. The exit codes are those of `back_up_data_st
 | `is_mirrored` | True when the off-site manifest equals the local one byte for byte and every listed file has its size. | `plan_store`, `status_rows` |
 | `prune_offsite` | Keeps the newest `keep` complete off-site sets and never prunes a set the local side still wants. | `mirror_store` |
 | `resolve_keep` | `--keep`, else `OFFSITE_KEEP`, else `BACKUP_KEEP`, else 3. | `main` |
+| `status_rows` / `print_status` | Per store, the newest local and off-site set and whether the copy mirrors it. The text ends with the newest drill of the off-site folder. | `main --status`, `make backup-status` |
 
-**Watch out:** `backup_status.py`, `common.py` and `copy_offsite.py` import no duckdb, and
-their docstrings forbid it: the API imports `backup_status.py`. The API reads the backup
+**Watch out:** `backup_sets.py`, `common.py` and `copy_offsite.py` import no duckdb, and
+their docstrings forbid it: the API imports `backup_sets.py`. The API reads the backup
 root from `BACKUPS_ROOT`; the backup jobs read `BACKUP_ROOT`. Both default to `/backups`.
 
 ### `operations/backup/backup_drill.py`
 
-[Source](../../operations/backup/backup_drill.py) · 505 lines · Tests: [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
+[Source](../../operations/backup/backup_drill.py) · 747 lines · Tests: [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
 
 The restore drill. It proves a backup set restores, without touching the live database:
 
 1. It starts a scratch Postgres cluster with no network.
 2. It runs the real `operations/backup/postgres/pg_restore.sh` against that cluster.
 3. It verifies the DuckDB and bundle copies in the `jobs` container
-   (`python -m operations.backup.back_up_data_stores --verify-set`).
+   (`python -m operations.backup.duckdb_bundle_backup --verify-set`).
 4. It removes the scratch cluster, whatever happened.
 
 It writes `<backup dir>/drills/<start>.json`. `--offsite` restores from the OneDrive copy
 instead. It exits 0 on a pass, 1 when a step fails, 2 when it refuses to start. It uses
 the standard library only. It needs about 20 GB free in Docker's disk image while it runs.
 
+One drill runs at a time: `take_lock` creates `sim525_drill.lock` in the host's temp
+folder, and a lock over 12 hours old belongs to a dead drill. A drill by hand refuses
+while another holds the lock.
+
+`--scheduled` is the mode of the two scheduled tasks. Before it starts, the drill waits
+(`wait_for_a_free_moment`, up to `SCHEDULED_WAIT_S`, seven hours) while `busy_reason`
+gives a reason or another drill holds the lock. The reasons: Docker does not answer
+within a minute; the time is inside 05:00 to 11:15 UTC (`NIGHTLY_WINDOW_UTC`: the
+finals load starts at 07:00, so a drill of up to two hours that starts at 04:59 ends
+before it); a `.running` mark under six hours old is in `/data/ingest_marks`
+(`running_marks`); or that probe hangs. A probe with a time limit writes its output to
+temporary files and, on a timeout, kills its whole process tree (`_run_bounded`): a
+pipe held by the compose plugin would block `subprocess.run`. The drill checks the window only at its start.
+A refusal in this mode also writes a report, with the reason in `refused`, and a crash
+writes one with the error in `crashed`, so `make backup-status` shows both.
+
 Run on the host: `make backup-drill` or `make backup-drill OFFSITE=1`.
+
+### `operations/backup/schedule_drill.py`
+
+[Source](../../operations/backup/schedule_drill.py) · 258 lines · Tests: [test_schedule_drill.py](../../tests/unit/operations/test_schedule_drill.py)
+
+Registers the two monthly drills as Windows scheduled tasks in the task folder
+`\baseball-sim\`. `restore-drill-local` drills the local folder on the 1st and
+`restore-drill-offsite` the off-site folder on the 15th, at 14:00 local time. Each runs
+`backup_drill.py --scheduled` from this checkout, in a hidden PowerShell window, with the
+Python that registered it. A task runs only while the owner is logged on (Docker Desktop
+runs only then), so it stores no password. A missed time runs at the next chance.
+
+| Function / class | What it does | Called from |
+|---|---|---|
+| `TASKS` / `DrillTask` | The two tasks: name, day of the month, folder. | `register`, `remove`, `main --show` |
+| `task_xml` | One task's Task Scheduler definition. Settings: start when available, run on battery, one instance, a 12-hour limit. | `register`, `main --show` |
+| `drill_command` | The PowerShell command the task runs; its exit code is the drill's. It sets `$ErrorActionPreference = 'Stop'`, so a missing Python exits 1, not 0. | `task_xml` |
+| `in_worktree` | True for a checkout under `.claude/worktrees`, which is deleted on merge. | `register` |
+| `register` / `remove` | `schtasks /Create /XML … /F` for each task (a UTF-16 file); `schtasks /Delete … /F`. `register` refuses (exit 2) in a worktree. | `main` |
+
+Run on the host, from the main checkout: `make backup-drill-schedule` (or `REMOVE=1`).
+Run it again after a Python reinstall. The hidden window keeps no output: a task's
+result is its report, Task Scheduler's last run result and the status line.
 
 ### `operations/backup/postgres/`
 

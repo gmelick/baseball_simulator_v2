@@ -592,7 +592,7 @@ off the machine.
 - Does a backup set count as complete only once its manifest lands?
 - Does no password have a default anywhere?
 
-**Tests.** `test_backup_data_stores.py`, `test_backup_offsite.py`,
+**Tests.** `test_duckdb_bundle_backup.py`, `test_backup_offsite.py`,
 `test_backup_schedule.py`, `test_retry_wrapper.py`, `test_ingest_wait.py`,
 `test_no_default_password.py`, `test_nginx_resolve.py`.
 

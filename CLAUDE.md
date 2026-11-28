@@ -101,6 +101,9 @@
   `docker compose exec` lines. The data job skips a store that has a set under an hour old;
   `--new-set` turns the skip off, and `make backup` passes it. The restore drill
   (`make backup-drill`) needs about 20 GB inside Docker's disk image while it runs.
+  Two Windows scheduled tasks run it monthly (the local folder on the 1st, the off-site
+  folder on the 15th, 14:00 local); `make backup-drill-schedule` registers them, and
+  `make backup-status` shows each folder's newest drill.
 - **The off-site copy lands in a OneDrive folder (SIM-568).** `.env` sets
   `OFFSITE_BACKUP_DIR=C:/Users/grego/OneDrive/Documents/baseball_backups`; compose mounts it at
   `/offsite`. Without the value, compose uses `./backups_offsite`, which is NOT off the machine.
@@ -478,6 +481,7 @@ make backup              # back up the three stores into BACKUP_DIR now (from cm
 make backup-offsite      # copy the newest sets into OFFSITE_BACKUP_DIR now (from cmd.exe)
 make backup-status       # each store's newest set and its age, and the off-site mirror
 make backup-drill        # restore the newest set into a scratch cluster and check it (SET=<ts>, OFFSITE=1)
+make backup-drill-schedule  # register the two monthly drill tasks in Windows (REMOVE=1 deletes them)
 make restore-postgres SET=<ts>  # restore one Postgres set (refuses a populated database)
 ```
 
