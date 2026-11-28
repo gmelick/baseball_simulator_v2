@@ -1,4 +1,4 @@
-# BUILT — the backup files named for what they do, and the restore drill on a monthly schedule — SIM-658, 2026-11-25
+# DEPLOYED — the backup files named for what they do, and the restore drill on a monthly schedule — SIM-658, 2026-11-28
 
 **Why it matters.** Two backup file names misled a reader. A backup proves nothing until a set
 restores, and the restore drill ran only by hand: twice in October, and not since the code
@@ -32,7 +32,7 @@ names.
   chance. `make backup-drill-schedule` registers both; `REMOVE=1` deletes them. The script
   refuses in a worktree, because a task runs the checkout that registered it. The task sets
   `$ErrorActionPreference = 'Stop'`, so a missing Python exits 1, not 0.
-- `backup_drill.py --scheduled` waits up to six hours while Docker does not answer within a
+- `backup_drill.py --scheduled` waits up to seven hours while Docker does not answer within a
   minute, the time is inside 05:00 to 11:15 UTC (a drill of two hours that starts at 04:59 ends
   before the 07:00 finals load), a nightly job's `.running` mark under six hours old exists,
   or another drill holds the lock. A refusal in this mode writes a report with the reason in
@@ -52,12 +52,13 @@ and verified the DuckDB and bundle set 20261125T100001Z in 150 s. The off-site d
 20261124T100000Z in 187 s. The restore took longer than October's 349 s: the database has
 grown, and the unit tests ran beside it.
 
-**Found: today's off-site DuckDB copy failed.** The 10:30 UTC copy exited 1: the read-back of
-`duckdb/20261125T100001Z/baseball_sim.duckdb` did not match the source. The folder holds the
-file but no manifest, so every reader counts it as incomplete; the newest complete off-site
-DuckDB set is 2026-11-24's, and `make backup-status` reads BEHIND. The next nightly copy
-retries the set. The scheduler's log starts at its restart on 2026-11-24, so the log cannot
-say whether this happened before. Not filed.
+**Found: the off-site DuckDB copy of 2026-11-25 failed once.** The 10:30 UTC copy exited 1:
+the read-back of `duckdb/20261125T100001Z/baseball_sim.duckdb` did not match the source. The
+folder held the file but no manifest, so every reader counted it as incomplete, and
+`make backup-status` read BEHIND. The next night's copy (2026-11-26) wrote the set: the
+2026-11-27 copy skips it as already off-site. Every off-site store has read MIRRORED since.
+The scheduler's log started at its restart on 2026-11-24, so the log cannot say whether this
+happened before. Not filed.
 
 **Checks (QA / DevOps).** The unit lane, in four pieces in the app image: 6,461 passed, 5
 skipped, none failed; the first piece hit one segfault (the known crash class) and passed on
@@ -83,13 +84,27 @@ behaviour:
 - Registering from a worktree would point the tasks at a folder that the merge deletes. The
   script refuses.
 
-**The deploy (not yet).** The merge deletes the module that the scheduler's
-`nightly-backup-data` command names, because compose mounts `operations/` into `jobs`, and
-the scheduler keeps its old command until it is recreated. So merge and recreate the
-scheduler in one step, after about 11:00 UTC with no `.running` mark. Restart `app`, so the
-backup-age gauges import `backup_sets`; no image rebuild is needed. Then register the two
-tasks from the main checkout (`make backup-drill-schedule`) and run each once from Task
-Scheduler as the proof.
+**The deploy (2026-11-28, 07:20 UTC, master 46c62a6).** The merge deletes the module that the
+scheduler's `nightly-backup-data` command named, so the merge and the scheduler recreate ran
+four seconds apart, with no `.running` mark. The owner chose 07:20 UTC, outside the usual
+window. The reason: the laptop slept overnight, and the Docker VM lost about 8.7 hours of
+clock time. So the old scheduler's timer would have fired all of the day's jobs at once near
+15:45 UTC (the laptop-pause delay, SIM-640). The recreate skipped the 07:00 finals load; in
+the offseason it had loaded no game the day before. The 08:00 rebuild's first step ran it
+(`wait_for_ingest.sh`: "no finals load today ... running it first"). Then the day ran on time
+on the new code: the rebuild (1 h 40 m), the data backup through `duckdb_bundle_backup`
+(12 m), the Postgres backup and the off-site copy, all OK. `app` was recreated: the
+backup-age gauges read through `backup_sets`, and Prometheus scrapes the app. No image was
+rebuilt.
+
+**The schedule's proof (2026-11-28).** `make backup-drill-schedule`, run from the main
+checkout, registered both tasks. Their next runs are 2026-12-01 and 2026-12-15, at 14:00
+local time (19:00 UTC). Both tasks ran by hand at 07:22 UTC, inside the no-drill window, so
+both waited. The local drill started at 11:17 UTC (report `20261128T111702Z`). It restored the
+Postgres set 20261128T100000Z in 1,085 s and verified the data set 20261128T100000Z in 215 s.
+The off-site drill waited for the lock and started 36 s after the local drill ended
+(`20261128T113921Z`): Postgres in 768 s, the data set in 124 s. Both passed, and both tasks
+exited 0. The lock file is gone, and no scratch container is left.
 
 # DEPLOYED — the code layout, part 3: the profile build, the pools and the bundle move into profiles/, pools/ and bundle/, and the clean-up — SIM-647, 2026-11-25
 
