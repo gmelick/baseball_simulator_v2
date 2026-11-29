@@ -51,9 +51,10 @@ The command
 
 The command loads every Final game that is not loaded yet; the 07:00 UTC
 scheduler job runs it. A failed load writes a ``failed`` record in
-``raw.etl_game_ingest`` with its try count. After ``GIVE_UP_AFTER`` failed tries
-the sweep skips the game and names it in the log. The command exits 1 when a
-game failed in this run.
+``raw.etl_game_ingest``; its ``attempts`` counts the UTC days with a failure.
+After ``GIVE_UP_AFTER`` days the sweep skips the game and names it in the log.
+Five failures in a row stop the run and count against no game. The command
+exits 1 when a game failed in this run.
 
 Usage
 -----
@@ -160,8 +161,8 @@ def _connect(url: str, params: dict | None = None) -> dict:
 def _empty_summary() -> dict[str, int]:
     """The counts a range load returns, all zero.
 
-    ``given_up`` counts the games the season sweep skipped because they failed
-    ``GIVE_UP_AFTER`` times.
+    ``given_up`` counts the games the season sweep skipped because they failed on
+    ``GIVE_UP_AFTER`` days.
     """
     return {
         "attempted": 0,
@@ -760,6 +761,10 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
     #: outside a sweep.
     _given_up: frozenset[int] = frozenset()
 
+    #: The failed loads of the current failure streak, not yet recorded (see
+    #: ``_dispatch_game``): ``(game_pk, season, error)``.
+    _pending_failures: tuple[tuple[int, int, BaseException], ...] = ()
+
     def __init__(self, dsn: str | None = None) -> None:
         # An explicit DSN overrides BASEBALL_DB_DSN (test fixtures, ad-hoc
         # backfills). require_dsn raises a clear error when neither is set,
@@ -910,8 +915,8 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
         """Load every Final game of the seasons from ``start_year`` to ``end_year``.
 
         Returns the summary counts. ``end_year`` defaults to last season. The
-        default skips a game already loaded, and a game that failed
-        ``GIVE_UP_AFTER`` times (``retry_failed=True`` tries it again).
+        default skips a game already loaded, and a game that failed on
+        ``GIVE_UP_AFTER`` days (``retry_failed=True`` tries it again).
         ``reload=True`` sends every Final game through :meth:`reload_game`,
         which replaces its stored rows: the way to re-ingest seasons after a
         parser fix.
@@ -933,7 +938,7 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
             given_up = frozenset() if reload or retry_failed else self._given_up_games(season)
             if given_up:
                 log.warning(
-                    "%d game(s) of %d failed %d times and are not retried (--retry-failed "
+                    "%d game(s) of %d failed on %d days and are not retried (--retry-failed "
                     "retries them): %s",
                     len(given_up),
                     season,
@@ -975,7 +980,8 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
         run picks up the games newly Final.
 
         ``date_log`` is the caller's log line for each date. ``season`` is the
-        season of every game; without it, each game takes its date's year.
+        season of every game; without it, each game takes its date's year. At
+        the end it records the failed loads that its last streak held.
         """
         for date_entry in schedule:
             log.info(date_log, date_entry["date"])
@@ -991,6 +997,7 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
                     reload=reload,
                     summary=summary,
                 )
+        self._record_pending_failures()
 
     def _dispatch_game(
         self,
@@ -1013,9 +1020,12 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
         a database that rejects every row, must fail loudly, not finish a run that
         loaded almost nothing.
 
-        A failed load (not a reload) writes a ``failed`` record with its try
-        count (``_record_failed_load``). The season sweep skips a game that
-        failed ``GIVE_UP_AFTER`` times and counts it in ``given_up``.
+        A failed load (not a reload) writes a ``failed`` record
+        (``_record_failed_load``) once its streak ends: at the next game that
+        loads or is skipped as loaded, or at the end of the schedule. A streak
+        that stops the run records nothing, so an outage never counts against
+        the games it hit. The season sweep skips a game that failed on
+        ``GIVE_UP_AFTER`` days and counts it in ``given_up``.
         """
         if not reload and game_pk in self._given_up:
             summary["given_up"] += 1
@@ -1029,6 +1039,7 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
                     summary["attempted"] -= 1
                     summary["skipped"] += 1
                     self._consecutive_failures = 0
+                    self._record_pending_failures()
                     return
                 result = self.load_game(game_pk, season, batter_hand_cache)
         except Exception as exc:  # noqa: BLE001 — one bad feed must not kill the run
@@ -1042,8 +1053,16 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
                 exc,
             )
             if not reload:
-                self._record_failed_load(game_pk, season, exc)
+                self._pending_failures = (*self._pending_failures, (game_pk, season, exc))
             if self._consecutive_failures >= _CONSECUTIVE_FAILURE_LIMIT:
+                if self._pending_failures:
+                    log.warning(
+                        "  the run stops on %d failures in a row; they are not counted "
+                        "against the games: %s",
+                        len(self._pending_failures),
+                        [pk for pk, _season, _exc in self._pending_failures],
+                    )
+                self._pending_failures = ()
                 raise RuntimeError(
                     f"aborting: {self._consecutive_failures} consecutive game failures "
                     f"(last was game {game_pk}: {exc}). This is a systemic failure — an "
@@ -1053,10 +1072,17 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
             return
 
         self._consecutive_failures = 0
+        self._record_pending_failures()
         summary["loaded"] += 1
         # Carry the measured row count up: the game counts alone cannot tell a
         # full rewrite from a write of nothing.
         summary["rows_written"] += int(result.get("inserted", 0))
+
+    def _record_pending_failures(self) -> None:
+        """Write the ``failed`` record of each failed load the streak held, then clear it."""
+        pending, self._pending_failures = self._pending_failures, ()
+        for game_pk, season, exc in pending:
+            self._record_failed_load(game_pk, season, exc)
 
     # ------------------------------------------------------------------
     # The foreign-key parents, written before every raw.pitches insert
@@ -1492,7 +1518,7 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
     parser.add_argument(
         "--retry-failed",
         action="store_true",
-        help=f"also try the games that failed {GIVE_UP_AFTER} times",
+        help=f"also try the games that failed on {GIVE_UP_AFTER} days",
     )
     args = parser.parse_args(argv)
     logging.basicConfig(

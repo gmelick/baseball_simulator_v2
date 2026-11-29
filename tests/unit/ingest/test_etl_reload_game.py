@@ -470,8 +470,8 @@ class TestReloadSweeps:
         assert loader.load_game.call_count == _CONSECUTIVE_FAILURE_LIMIT, (
             "must abort at the threshold, not grind through all 20 games"
         )
-        # Every failed game is on the record, the last one included.
-        assert loader._record_failed_load.call_count == _CONSECUTIVE_FAILURE_LIMIT
+        # A streak that stops the run is an outage, not five bad games: no record.
+        loader._record_failed_load.assert_not_called()
 
     def test_a_success_resets_the_failure_counter(self):
         """Scattered bad games across a long sweep must not accumulate to an abort."""

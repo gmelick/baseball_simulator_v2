@@ -6,8 +6,10 @@ only two of them need a reload:
   A. STALE       rows in ``raw.pitches`` but NO ``raw.etl_game_ingest`` row. The
                  sweep never loaded the game, so its rows come from an older
                  parser. **This case looks loaded and is not.**
-  B. FAILED      a ledger row whose outcome is not ``loaded``, for a game whose
-                 status IS ``Final``. A real failure; it needs a reload.
+  B. FAILED      a ledger row with outcome ``failed`` (the nightly sweep's record
+                 of a failed load, whatever the game's status), or a row whose
+                 outcome is not ``loaded`` for a game whose status IS ``Final``. A
+                 real failure; it needs a reload.
   C. NOT PLAYED  a ledger row with outcome ``empty`` for a ``Cancelled`` or
                  ``Postponed`` game. Zero pitches is the CORRECT answer, and the
                  ``empty`` outcome stops the nightly run from retrying the game.
@@ -64,21 +66,23 @@ _Q_STALE = """
     ORDER BY 1, 2
 """
 
-# Ledger says not-loaded, but the game WAS played -> a real failure (class B).
+# A failed load, or a not-loaded game that WAS played -> a real failure (class B).
+# A failed load may have written no raw.games row, so its status is unknown.
 _Q_FAILED = """
     SELECT e.season, e.game_pk, coalesce(e.pitch_rows, 0), coalesce(g.status, '?')
     FROM raw.etl_game_ingest e
     LEFT JOIN raw.games g ON g.game_pk = e.game_pk
-    WHERE e.outcome <> 'loaded' AND coalesce(g.status, '') = 'Final'
+    WHERE e.outcome = 'failed'
+       OR (e.outcome <> 'loaded' AND coalesce(g.status, '') = 'Final')
     ORDER BY 1, 2
 """
 
-# Ledger says not-loaded and the game was NOT played -> correct as-is (class C).
+# An empty game that was NOT played -> correct as-is (class C).
 _Q_NOT_PLAYED = """
     SELECT e.season, e.game_pk, e.outcome, coalesce(g.status, '?')
     FROM raw.etl_game_ingest e
     LEFT JOIN raw.games g ON g.game_pk = e.game_pk
-    WHERE e.outcome <> 'loaded' AND coalesce(g.status, '') <> 'Final'
+    WHERE e.outcome = 'empty' AND coalesce(g.status, '') <> 'Final'
     ORDER BY 1, 2
 """
 
@@ -218,9 +222,18 @@ def main() -> int:
             (list(args.game_pk),),
         )
         found = {pk: s for s, pk in rows}
+        # A failed load may have written no raw.games row; its ledger row has the season.
+        unknown = [p for p in args.game_pk if p not in found]
+        if unknown:
+            rows = _fetch(
+                dsn,
+                "SELECT season, game_pk FROM raw.etl_game_ingest WHERE game_pk = ANY(%s)",
+                (unknown,),
+            )
+            found.update({pk: s for s, pk in rows})
         missing = [p for p in args.game_pk if p not in found]
         if missing:
-            print(f"unknown game_pk(s), not in raw.games: {missing}")
+            print(f"unknown game_pk(s), in neither raw.games nor raw.etl_game_ingest: {missing}")
             return 1
         targets = [(found[p], p, "explicitly requested") for p in args.game_pk]
         not_played: list[tuple] = []

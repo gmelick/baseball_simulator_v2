@@ -85,8 +85,9 @@
   root). A stopped `jobs` container fails all four; Ofelia logs the exec error. The jobs
   share the container's memory cap (`JOBS_MEM_LIMIT`, default 10g). The finals load is
   `python -m ingest.games.load_games`: every Final game of last season and this season that
-  is not loaded yet; a game that failed three times waits for `--retry-failed`. Recreate the scheduler after an edit of `deploy/ofelia/config.ini`. The jobs' shell scripts
-  and backup modules live in `operations/`, which compose mounts into `jobs`. A job runs the
+  is not loaded yet; a game that failed on three days waits for `--retry-failed`. Recreate
+  the scheduler after an edit of `deploy/ofelia/config.ini`. The jobs' shell scripts and
+  backup modules live in `operations/`, which compose mounts into `jobs`. A job runs the
   checkout's copy at its next start, with no image rebuild.
 - **The deploy window.** The off-site copy runs from 10:30 to about 10:45 UTC. Recreate `jobs`,
   `app` or `scheduler` only after about 11:00 UTC, and only when `/data/ingest_marks/` holds no

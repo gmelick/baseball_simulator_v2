@@ -21,7 +21,9 @@ log = logging.getLogger(__name__)
 
 BATCH_SIZE = 500  # rows per execute_batch call
 
-#: After this many failed tries, the season sweep stops retrying a game.
+#: After failed tries on this many different UTC days, the season sweep stops
+#: retrying a game. A rerun on the same day (a crash rerun, a run by hand) adds
+#: no count.
 GIVE_UP_AFTER = 3
 
 #: The longest error text a failed-load record keeps.
@@ -208,9 +210,12 @@ class WritesMixin(LoaderBase):
         """Record a failed load in ``raw.etl_game_ingest``, in a transaction of its own.
 
         The load's own transaction rolled back, so this write opens a new one. The
-        record counts the game's failed tries in ``attempts`` and keeps the last
-        error. It never downgrades a ``loaded`` or ``empty`` record. A write that
-        fails is logged and dropped, so the record never stops the run.
+        record's ``attempts`` counts the UTC days with a failed try: a second
+        failure on the same day keeps the count and updates the error. The record
+        keeps the last error. It never downgrades a ``loaded`` or ``empty``
+        record. A write that fails is logged and dropped, so the record never
+        stops the run. When the count reaches ``GIVE_UP_AFTER``, an ERROR line
+        names the game.
         """
         error = f"{type(exc).__name__}: {exc}"[:_FAILED_ERROR_CHARS]
         try:
@@ -223,13 +228,19 @@ class WritesMixin(LoaderBase):
                                 (game_pk, season, outcome, last_error)
                             VALUES (%s, %s, 'failed', %s)
                             ON CONFLICT (game_pk) DO UPDATE SET
-                                attempts = raw.etl_game_ingest.attempts + 1,
+                                attempts = raw.etl_game_ingest.attempts
+                                    + CASE WHEN (raw.etl_game_ingest.updated_at
+                                                 AT TIME ZONE 'UTC')::date
+                                                < (NOW() AT TIME ZONE 'UTC')::date
+                                           THEN 1 ELSE 0 END,
                                 last_error = EXCLUDED.last_error,
                                 updated_at = NOW()
                             WHERE raw.etl_game_ingest.outcome = 'failed'
+                            RETURNING attempts
                             """,
                             (game_pk, season, error),
                         )
+                        row = cur.fetchone()
                     conn.commit()
                 except Exception:
                     conn.rollback()
@@ -237,6 +248,16 @@ class WritesMixin(LoaderBase):
         except Exception as write_exc:  # noqa: BLE001 — the record must never stop the run
             log.warning(
                 "  the failed-load record of game %s was not written: %s", game_pk, write_exc
+            )
+            return
+        attempts = row[0] if row else None
+        if isinstance(attempts, int) and attempts >= GIVE_UP_AFTER:
+            log.error(
+                "  game %s has failed on %d days; the season sweep stops retrying it "
+                "(--retry-failed retries it): %s",
+                game_pk,
+                attempts,
+                error,
             )
 
     def _given_up_games(self, season: int) -> frozenset[int]:

@@ -182,7 +182,7 @@ times are UTC; Eastern time is four hours earlier in summer and five in winter.
 
 | Time (UTC) | Job | Runs in, as | What it does | What it waits for |
 |---|---|---|---|---|
-| 07:00 daily | `nightly-finals` | `jobs`, `appuser` | `python -m ingest.games.load_games`: loads every Final game of last season and this season that is not loaded yet. A game that failed three times is skipped and named in the log. Postgres only. | nothing |
+| 07:00 daily | `nightly-finals` | `jobs`, `appuser` | `python -m ingest.games.load_games`: loads every Final game of last season and this season that is not loaded yet. A game that failed on three days is skipped and named in the log. Postgres only. | nothing |
 | 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals load (see below) |
 | after the rebuild | the app's restart | `app` | When the bundle link moves, the app waits for its running simulation jobs (at most 10 minutes) and for any DuckDB writer, then restarts itself to load the new data ([`api/bundle_watch.py`](api/bundle_watch.py)). It is down for a few minutes. | the run jobs |
 | 10:00 daily | `nightly-backup-postgres` | `db`, `postgres` | `operations/backup/postgres/pg_backup.sh`: dumps the statistics database. | its own lock |
@@ -345,15 +345,22 @@ and this season that is not loaded yet, through the crash wrapper. The second
 names other seasons. It writes Postgres only, so it is safe while the app runs.
 The next nightly rebuild picks the games up.
 
-A game that failed three times is skipped and named in the log every night. To
-try such games again:
+A game that failed on three different days (UTC) is skipped. An ERROR line
+names it on the day it reaches the limit, and a WARNING line names it every
+night after. A rerun on the same day adds no count, so a crash rerun cannot give
+a game up. Five failures in a row stop the run and count against no game: that
+is an outage, not five bad games. To list the failed games:
+
+```bat
+docker compose exec db psql -U baseball_user -d baseball_sim -c "SELECT season, game_pk, attempts, updated_at, left(last_error, 80) FROM raw.etl_game_ingest WHERE outcome = 'failed' ORDER BY updated_at DESC;"
+```
+
+To try them again (an older season needs `--seasons`):
 
 ```bat
 docker compose run --rm app python -m ingest.games.load_games --retry-failed
+docker compose run --rm app python -m ingest.games.load_games --seasons 2024 --retry-failed
 ```
-
-`raw.etl_game_ingest` keeps each failed game's try count (`attempts`) and its
-last error (`last_error`).
 
 ### 5.2 Rebuild the profiles and pools
 
