@@ -121,7 +121,7 @@ writer computes an odds hash and skips a duplicate. The code that writes both ta
 |---|---|---|---|
 | `raw.etl_data_freshness` | The last game loaded per pitcher and batter. | the historical loader | the loader, the Data Health route |
 | `raw.etl_errors` | One row per pitch the loader skipped on a hard error; unique per natural key, so a rerun adds no duplicate. | the historical loader | the loader's reprocess path |
-| `raw.etl_game_ingest` | The terminal outcome per game (`loaded`, `empty`, `failed`), so a game with no pitches is not fetched forever. A reload ignores it on purpose. | the historical loader | the loader; `ingest/games/reload_games.py` |
+| `raw.etl_game_ingest` | The outcome per game the loader tried: `loaded`, `empty` (no pitch row; never fetched again) or `failed` (retried each night; `attempts` counts the UTC days with a failure, and after three the nightly sweep stops). A reload ignores it on purpose. | the historical loader | the loader; `ingest/games/reload_games.py` |
 | `raw.pipeline_run_log` | A run log of the venue backfill. | `ingest/venues/backfill_venues.py` | no reader today |
 
 ### The `sim` schema

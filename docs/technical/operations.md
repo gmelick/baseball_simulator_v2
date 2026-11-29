@@ -45,19 +45,18 @@ through marks. Every scheduled job in `jobs` runs inside `with_mark.sh`. That wr
 writes `/data/ingest_marks/<job>.running` while the job runs, and `<job>.last` when it
 ends. `with_retry.sh` reruns a job after a crash.
 
-1. **07:00** — `nightly-finals` runs `nightly_finals.sh`: the last three days' Final games
-   into Postgres.
+1. **07:00** — `nightly-finals` runs `python -m ingest.games.load_games`: every Final game
+   of last season and this season that is not loaded yet, into Postgres. A night with no
+   new game loads nothing ([Data ingestion](ingest.md)).
 2. **08:00** — `nightly-rebuild` runs `nightly_rebuild.sh`. It waits for the finals load
    (`wait_for_ingest.sh`), rebuilds the current season's profiles and pools, then builds
    and publishes a new engine-artifact bundle. The app sees the new bundle and restarts
    itself.
-3. **08:00 on Sunday** — `weekly-refresh` runs `weekly_refresh.sh`: a sweep of the whole
-   current season for any Final game the three-day window missed.
-4. **10:00** — the backups. `nightly-backup-postgres` runs
+3. **10:00** — the backups. `nightly-backup-postgres` runs
    `operations/backup/postgres/pg_backup.sh` in the `db` container. `nightly-backup-data`
    runs `python -m operations.backup.duckdb_bundle_backup` in `jobs`; it waits while the
-   rebuild, the finals load or the Sunday sweep runs.
-5. **10:30** — `nightly-backup-offsite` runs `python -m operations.backup.copy_offsite`. It
+   rebuild or the finals load runs.
+4. **10:30** — `nightly-backup-offsite` runs `python -m operations.backup.copy_offsite`. It
    waits for both backups, then copies the newest complete sets into the OneDrive folder.
    `nightly-closing-lines` runs `nightly_closing_lines.sh` in the `app` container.
 
@@ -75,7 +74,7 @@ the host folder `BACKUP_DIR`. The off-site copies land in `/offsite`, the host f
 
 | Target | What it runs |
 |---|---|
-| `make ingest-catch-up DAYS=14` | `nightly_finals.sh` in a fresh `app` container, inside `with_mark.sh nightly-finals` and `with_retry.sh 6` |
+| `make ingest-catch-up` | `python -m ingest.games.load_games` in a fresh `app` container, inside `with_mark.sh nightly-finals` and `with_retry.sh 6`. `SEASONS="2023 2024"` names other seasons |
 | `make backup` | `pg_backup.sh` in `db`, then `duckdb_bundle_backup --new-set` in `jobs` inside `with_mark.sh nightly-backup` |
 | `make backup-offsite` | `copy_offsite` in `jobs`, inside `with_mark.sh nightly-backup-offsite`; it refuses while another copy's mark is under 6 hours old |
 | `make backup-status` | `duckdb_bundle_backup --status` and `copy_offsite --status` in `jobs` |
@@ -95,30 +94,12 @@ All of these are POSIX `sh` scripts that run in the Debian app image. Each job s
 once without `BASEBALL_DB_DSN`. [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
 and [test_no_default_password.py](../../tests/unit/test_no_default_password.py) hold that rule.
 
-### `operations/jobs/nightly_finals.sh`
-
-[Source](../../operations/jobs/nightly_finals.sh) · 54 lines · Tests: [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py), [test_no_default_password.py](../../tests/unit/test_no_default_password.py)
-
-Loads every game that became Final from today minus `DAYS` (default 3) to today, with
-"today" in Eastern time, the league's day. It calls `HistoricalDataLoader.load_date_range`,
-which skips games already loaded. It writes Postgres only, so it runs while the app
-serves. It exits 1 when any game failed.
-
-Run: the scheduler at 07:00 UTC, as `with_mark.sh nightly-finals with_retry.sh 6 nightly_finals.sh`. By hand: `make ingest-catch-up DAYS=14`.
-
-### `operations/jobs/weekly_refresh.sh`
-
-[Source](../../operations/jobs/weekly_refresh.sh) · 36 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py), [test_no_default_password.py](../../tests/unit/test_no_default_password.py)
-
-Calls `HistoricalDataLoader.refresh_seasons(year, year)` on the current season. It catches
-a Final game that the three-day window missed. It writes Postgres only. It exits 1 when
-any game failed.
-
-**Watch out:** the Python heredoc's delimiter is quoted (`'PY'`), so the shell does not
-expand `${YEAR}` inside it. The year crosses into Python through the environment
-(`os.environ["YEAR"]`).
-
-Run: the scheduler on Sunday at 08:00 UTC, through `with_mark.sh weekly-refresh` and `with_retry.sh 6`.
+The finals load has no script of its own. The scheduler runs the loader's command inside
+the two wrappers:
+`with_mark.sh nightly-finals with_retry.sh 6 python -m ingest.games.load_games`. The
+command stops at once without `BASEBALL_DB_DSN` too. [Data ingestion](ingest.md)
+describes it, and [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py)
+holds the wiring.
 
 ### `operations/jobs/nightly_rebuild.sh`
 
@@ -179,10 +160,11 @@ written, the command still runs, unmarked.
 
 The rebuild's first step. It makes sure the finals load ran today before the rebuild
 reads Postgres. It waits `INGEST_GRACE_S` (60 s), so a job fired in the same second can
-write its mark. Then it waits while a fresh `nightly-finals` or `weekly-refresh` mark
-exists: at most `INGEST_WAIT_S` (2 hours), and a mark older than 6 hours is stale. When
+write its mark. Then it waits while a fresh `nightly-finals` mark exists: at most
+`INGEST_WAIT_S` (2 hours), and a mark older than 6 hours is stale. When
 `nightly-finals.last` shows today, the rebuild goes on. When it does not, the script runs
-the finals load first. It never fails the rebuild.
+the finals load first, with the scheduler's command (`INGEST_FINALS_CMD` overrides it).
+It never fails the rebuild.
 
 ---
 
@@ -222,7 +204,7 @@ than the stale limit), `wait_while_busy` (the poll loop behind `wait_for_marks` 
 
 ### `operations/backup/duckdb_bundle_backup.py`
 
-[Source](../../operations/backup/duckdb_bundle_backup.py) · 920 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py)
+[Source](../../operations/backup/duckdb_bundle_backup.py) · 919 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py)
 
 Backs up, verifies and restores the DuckDB file and the bundle. The module docstring is
 the design. Exit codes: 0 every store succeeded; 1 a store failed (the job still tried
@@ -231,7 +213,7 @@ the other); 2 a refusal before any write.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `run_backup` | Refuses when the backup root is missing or read-only; deletes dead `*.partial` sets; checks free space; waits for the writer jobs; backs up each store under one set id; prunes each store to `BACKUP_KEEP` (3) sets only when every store succeeded. A crash retry within an hour skips a store that already has its set (`recent_sets`); `--new-set` turns that off. | `main` |
-| `wait_for_marks` | Waits while the rebuild, the finals load or the Sunday sweep runs (their `.running` marks), up to two hours. | `run_backup` |
+| `wait_for_marks` | Waits while the rebuild or the finals load runs (their `.running` marks, `WRITER_MARKS`), up to two hours. | `run_backup` |
 | `backup_duckdb` | Opens the file read-only, counts every table, copies the file and its `.wal` while it holds the handle, then opens the copy and requires the same counts. Adds the small files (`backup_small_files`: the calibration report, the prop validation, the `*.last` marks). | `run_backup` |
 | `backup_bundle` | Copies the published version behind the link into `bundle/<set>/<build id>/`, without the in-use markers. | `run_backup` |
 | `free_space_ok` | Needs max(`BACKUP_MIN_FREE_GB` 10 GiB, `BACKUP_FREE_FACTOR` 1.5 × the newest set) free. When short, deletes the oldest set while more than two remain, then refuses. | `run_backup` |

@@ -923,6 +923,7 @@ class TestLoaderOrchestration:
 
     def test_refresh_seasons_defaults_end_year_to_last_year(self):
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        loader._given_up_games = MagicMock(return_value=frozenset())
         loader._game_already_loaded = MagicMock(return_value=True)
         loader.load_game = MagicMock()
         empty_schedule = {"dates": []}
@@ -936,6 +937,7 @@ class TestLoaderOrchestration:
 
     def test_refresh_seasons_explicit_end_year(self):
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        loader._given_up_games = MagicMock(return_value=frozenset())
         loader._game_already_loaded = MagicMock(return_value=True)
         loader.load_game = MagicMock()
         empty_schedule = {"dates": []}
@@ -949,6 +951,7 @@ class TestLoaderOrchestration:
 
     def test_refresh_seasons_skips_rescheduled(self):
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        loader._given_up_games = MagicMock(return_value=frozenset())
         loader._game_already_loaded = MagicMock(return_value=False)
         loader.load_game = MagicMock()
         schedule = {

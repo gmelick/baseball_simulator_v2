@@ -1,7 +1,7 @@
 # Tests and CI
 
 The test suite checks the platform in layers, from one function to the production
-simulator on real data. It holds 346 tracked files under `tests/`: 286 unit-test
+simulator on real data. It holds 347 tracked files under `tests/`: 287 unit-test
 modules, the acceptance, regression, integration and performance lanes, their
 conftests (the pytest setup files of a folder) and the recorded payloads they read.
 Four Playwright specs (browser tests) under `frontend/e2e/` test the web app. Six
@@ -391,7 +391,7 @@ in the same commit as the change.
 
 ## Unit tests by code area
 
-The tables group the 286 modules by the code they cover. "slow" marks a module with
+The tables group the 287 modules by the code they cover. "slow" marks a module with
 `@pytest.mark.slow` tests.
 
 ### The simulation loop (`simulation/sim_loop.py`, `simulation/loop/`)
@@ -506,6 +506,7 @@ The tables group the 286 modules by the code they cover. "slow" marks a module w
 | [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py) | The one MLB Stats API client: the sync GET, its retry policy, no compressed body, the async reader, and the policy of the game, box-score and bullpen loads |
 | [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py) | The historical loader's row builders, its connection pool, its prerequisite writers |
 | [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_sweep_streaming.py](../../tests/unit/ingest/test_sweep_streaming.py) | The error ledger; per-game isolation and the circuit breaker; the corrective reload; the sweep wrapper streams its child's output |
+| [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py) | The nightly finals load's command: its default seasons, its exit code, the failed-load record, the give-up rule and the scheduler wiring |
 | [test_etl_schedule_final_filter.py](../../tests/unit/ingest/test_etl_schedule_final_filter.py), [test_etl_starting_lineups.py](../../tests/unit/ingest/test_etl_starting_lineups.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py) | Only final games load; the starting lineup rows; each starter's starting position (SIM-559) |
 | [test_release_speed_bounds.py](../../tests/unit/ingest/test_release_speed_bounds.py), [test_play_events.py](../../tests/unit/ingest/test_play_events.py) | The 50–110 mph bounds; the non-pitch play events |
 | [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py) | Venue resolution and the NULL venue |

@@ -666,46 +666,6 @@ class TestManagerIdsAreNullable:
         assert "away_manager_id" not in ALWAYS_REQUIRED
 
 
-class TestWeeklyRefreshScript:
-    """The weekly sweep must fail on an incomplete season, and must actually run.
-
-    The gate was first written with `${YEAR}` interpolated INSIDE a quoted
-    heredoc (`<<'PY'`). A quoted delimiter suppresses shell parameter expansion,
-    so Python received the literal string `${YEAR}` and `int()` raised
-    ValueError — the nightly job would have died on line 1, every night. The year
-    is passed through the environment instead.
-    """
-
-    @staticmethod
-    def _script() -> str:
-        return (_REPO_ROOT / "operations" / "jobs" / "weekly_refresh.sh").read_text(
-            encoding="utf-8"
-        )
-
-    def test_no_shell_interpolation_inside_a_quoted_heredoc(self):
-        script = self._script()
-        for block in script.split("<<'PY'")[1:]:
-            body = block.split("\nPY")[0]
-            assert "${" not in body, (
-                "a quoted heredoc does NOT expand shell variables — this would "
-                f"reach Python as a literal. Pass it via the environment instead:\n{body}"
-            )
-
-    def test_year_is_exported_for_the_python_step(self):
-        script = self._script()
-        assert "export YEAR" in script
-        assert 'os.environ["YEAR"]' in script
-
-    def test_the_job_fails_when_any_game_failed(self):
-        """A failed game must reach the crash wrapper and the scheduler log."""
-        script = self._script()
-        assert 'summary["failed"]' in script
-        assert 'sys.exit(1 if summary["failed"]' in script
-
-    def test_still_runs_under_set_eu(self):
-        assert "set -eu" in self._script()
-
-
 class TestHttpHygiene:
     def test_every_outbound_call_goes_through_the_one_client(self):
         """The loader makes no request of its own: every read goes through

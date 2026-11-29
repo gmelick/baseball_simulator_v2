@@ -133,7 +133,7 @@ def test_the_wait_holds_while_the_finals_load_runs(tmp_path):
 def test_a_stale_mark_does_not_hold_the_rebuild(tmp_path):
     marks = tmp_path / "marks"
     marks.mkdir()
-    (marks / "weekly-refresh.running").write_text(str(int(time.time()) - 7 * 3600))
+    (marks / "nightly-finals.running").write_text(str(int(time.time()) - 7 * 3600))
     (marks / "nightly-finals.last").write_text(f"{_today()} 0 x\n")
     res = _run("wait_for_ingest.sh", env=_env(marks), timeout=20)
     assert res.returncode == 0

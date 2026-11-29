@@ -17,9 +17,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[3] / "operations" / "jobs"
 
 GUARDED = (
-    "nightly_finals.sh",
     "nightly_rebuild.sh",
-    "weekly_refresh.sh",
     "nightly_closing_lines.sh",
 )
 

@@ -43,9 +43,7 @@ SECRETS = (
     "GRAFANA_ADMIN_PASSWORD",
 )
 GUARDED_SCRIPTS = (
-    "nightly_finals.sh",
     "nightly_rebuild.sh",
-    "weekly_refresh.sh",
     "nightly_closing_lines.sh",
 )
 JOBS_CONTAINER = "baseball_simulator_v2-jobs-1"
@@ -210,12 +208,11 @@ def test_the_ofelia_ini_holds_no_credential() -> None:
     assert "environment =" not in text
     assert "postgresql://" not in text
     assert RETIRED_PASSWORD not in text
-    # The data backup is the fourth job in the jobs container, and the
-    # off-site copy of the backup sets the fifth.
-    assert text.count(f"container = {JOBS_CONTAINER}") == 5
+    # The finals load, the rebuild, the data backup and the off-site copy of
+    # the backup sets run in the jobs container.
+    assert text.count(f"container = {JOBS_CONTAINER}") == 4
     for job in (
         "nightly-finals",
-        "weekly-refresh",
         "nightly-rebuild",
         "nightly-backup-data",
         "nightly-backup-offsite",

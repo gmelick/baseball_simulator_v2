@@ -340,6 +340,7 @@ class TestReloadSweeps:
 
     def test_refresh_seasons_default_keeps_the_skip(self):
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        loader._given_up_games = MagicMock(return_value=frozenset())
         loader._game_already_loaded = MagicMock(return_value=True)
         loader.load_game = MagicMock()
         loader.reload_game = MagicMock()
@@ -422,6 +423,8 @@ class TestReloadSweeps:
         the same game every night with nothing alerting.
         """
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        loader._given_up_games = MagicMock(return_value=frozenset())
+        loader._record_failed_load = MagicMock()
         loader._game_already_loaded = MagicMock(return_value=False)
         loader.load_game = MagicMock(
             side_effect=[
@@ -438,6 +441,8 @@ class TestReloadSweeps:
 
         assert loader.load_game.call_count == 3, "the run must continue past the bad game"
         assert summary["failed"] == 1
+        loader._record_failed_load.assert_called_once()
+        assert loader._record_failed_load.call_args.args[:2] == (745000, 2024)
         assert summary["loaded"] == 2
         assert summary["rows_written"] == 565
 
@@ -449,6 +454,8 @@ class TestReloadSweeps:
         loaded almost nothing.
         """
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        loader._given_up_games = MagicMock(return_value=frozenset())
+        loader._record_failed_load = MagicMock()
         loader._game_already_loaded = MagicMock(return_value=False)
         loader.load_game = MagicMock(side_effect=RuntimeError("MLB API down"))
         with (
@@ -463,10 +470,14 @@ class TestReloadSweeps:
         assert loader.load_game.call_count == _CONSECUTIVE_FAILURE_LIMIT, (
             "must abort at the threshold, not grind through all 20 games"
         )
+        # A streak that stops the run is an outage, not five bad games: no record.
+        loader._record_failed_load.assert_not_called()
 
     def test_a_success_resets_the_failure_counter(self):
         """Scattered bad games across a long sweep must not accumulate to an abort."""
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        loader._given_up_games = MagicMock(return_value=frozenset())
+        loader._record_failed_load = MagicMock()
         loader._game_already_loaded = MagicMock(return_value=False)
         ok = {"inserted": 1, "skipped": 0, "flagged": 0}
         loader.load_game = MagicMock(

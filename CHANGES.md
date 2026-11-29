@@ -1,3 +1,76 @@
+# BUILT — every missing finished game loaded each night, and the Sunday sweep removed — SIM-659, 2026-11-29
+
+**Why it matters.** Two jobs loaded the finished games. The 07:00 job loaded the last three
+days; a Sunday job swept the whole season for any game the window missed. Both pasted the
+same Python into a shell file, where the linter, the type checker and the tests never saw
+it. The loader's own command, run with no arguments, re-swept every season from 2017, and
+nothing said so. A failed game left no record, so a game that failed every night was
+retried every night with no count. Now one nightly job loads every missing game of the two
+seasons in play, the way the nightly odds load does.
+
+**The owner's decision (2026-11-28).** The nightly finals load looks back over every game
+that is missing, like the odds load, and the weekly job goes. A game that keeps failing
+stops being retried after a few tries and stays on the record (the recommendation the owner
+took with "build it").
+
+**The sweep (Data Engineer).**
+
+- `python -m ingest.games.load_games` (`main` in `ingest/games/load_games.py`) sweeps last
+  season and this season by the UTC year; `--seasons` names other seasons. Each season costs
+  one schedule read and a quick check per Final game; only a game that is not loaded is
+  fetched. It exits 1 when a game failed in this run, and it stops without `BASEBALL_DB_DSN`
+  before any read.
+- The 07:00 scheduler job, `wait_for_ingest.sh` (when the finals load did not run that day)
+  and `make ingest-catch-up` (`SEASONS="2023 2024"` optional) run the command inside
+  `with_mark.sh nightly-finals` and `with_retry.sh 6`.
+- Deleted: `operations/jobs/nightly_finals.sh`, `operations/jobs/weekly_refresh.sh`, the
+  `weekly-refresh` scheduler job and its mark name in the rebuild's wait and the data
+  backup's wait. The `jobs` container now runs four scheduled jobs.
+- `load_date_range` stays as a library call; nothing scheduled calls it.
+
+**The failure record and the give-up rule (Data Engineer).**
+
+- A failed load writes a `failed` row in `raw.etl_game_ingest` in a transaction of its own
+  (`_record_failed_load`): `attempts` counts the UTC days with a failure, and `last_error`
+  keeps the last error (at most 2,000 characters). The schema allowed the outcome since
+  2026-08; no code wrote it. A `failed` row never overwrites a `loaded` or `empty` row.
+- A failure is held until its streak ends: the next game that loads or is skipped as loaded,
+  or the end of the schedule, writes it. Five failures in a row stop the run, as before, and
+  that streak writes nothing: an outage is not five bad games.
+- After failures on three different days, the season sweep skips the game, counts it as
+  `given_up` and names it in a WARNING line every night. An ERROR line names it on the day it
+  reaches the limit. `--retry-failed` tries it again; an older season needs
+  `--seasons <year> --retry-failed`.
+- The repair tool (`ingest/games/reload_games.py`) treats every `failed` row as a failure to
+  reload, whatever the game's status, and `--game-pk` finds a failed game's season in the
+  ledger when the load wrote no `raw.games` row.
+
+**The timed sweep (2026-11-29, 07:00 UTC, the live database, the branch's code).** It checked
+4,947 Final games (2,477 of 2025 and 2,470 of 2026) in about 6 seconds, found none missing,
+and exited 0. No game has a `failed` row today.
+
+**Checks (QA / DevOps).** The unit lane, in four pieces in the app image on commit e2b693a: 6,482 passed, 5 skipped, none failed; no piece crashed. The shell-script tests run there (they skip on Windows). ruff and mypy are clean. The loader tests on the host:
+all pass. The new test file holds the command, the failure record, the day rule, the
+streak rule, the give-up rule, the repair tool's queries and the scheduler wiring.
+
+**The independent review.** One round found six points; all are fixed. The ones that change
+behaviour:
+
+- An MLB outage of three nights gave up the healthy games it hit, and the job then exited 0.
+  The streak rule and the day rule close it.
+- A crash rerun on the same night counted again, so a short glitch plus two crashes could
+  give a game up in one night. The day rule closes it.
+- The repair tool listed a failed game that has no `raw.games` row as "never played", and
+  `--game-pk` refused it.
+- Comments in `docker-compose.yml` and `.env.example` and two ledger descriptions still
+  named the Sunday sweep or called `failed` terminal; the wiring test now reads both files.
+
+**The deploy (not yet).** Merge, then recreate the scheduler in the same step, after about
+11:00 UTC with no `.running` mark: the merge deletes `nightly_finals.sh`, which the running
+scheduler's 07:00 command names. No image rebuild and no app restart: compose mounts
+`ingest/` and `operations/` into `jobs`. Delete the stale `/data/ingest_marks/weekly-refresh.last`.
+The next 07:00 run is the proof: its log shows the sweep's counts.
+
 # DEPLOYED — the backup files named for what they do, and the restore drill on a monthly schedule — SIM-658, 2026-11-28
 
 **Why it matters.** Two backup file names misled a reader. A backup proves nothing until a set
