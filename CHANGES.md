@@ -1,4 +1,4 @@
-# BUILT — every missing finished game loaded each night, and the Sunday sweep removed — SIM-659, 2026-11-29
+# DEPLOYED — every missing finished game loaded each night, and the Sunday sweep removed — SIM-659, 2026-11-29
 
 **Why it matters.** Two jobs loaded the finished games. The 07:00 job loaded the last three
 days; a Sunday job swept the whole season for any game the window missed. Both pasted the
@@ -65,11 +65,18 @@ behaviour:
 - Comments in `docker-compose.yml` and `.env.example` and two ledger descriptions still
   named the Sunday sweep or called `failed` terminal; the wiring test now reads both files.
 
-**The deploy (not yet).** Merge, then recreate the scheduler in the same step, after about
-11:00 UTC with no `.running` mark: the merge deletes `nightly_finals.sh`, which the running
-scheduler's 07:00 command names. No image rebuild and no app restart: compose mounts
-`ingest/` and `operations/` into `jobs`. Delete the stale `/data/ingest_marks/weekly-refresh.last`.
-The next 07:00 run is the proof: its log shows the sweep's counts.
+**The deploy (QA / DevOps, 2026-11-29, 11:03 UTC).** The merge (master 959569c) and the
+scheduler recreate ran in one step, after the off-site copy finished and with no `.running`
+mark. The scheduler registered six jobs: no `weekly-refresh`, and `nightly-finals` runs
+`with_mark.sh nightly-finals with_retry.sh 6 python -m ingest.games.load_games`. No image
+rebuild and no app restart: compose mounts `ingest/` and `operations/` into `jobs`. The stale
+`/data/ingest_marks/weekly-refresh.last` is deleted.
+
+- **The proof.** The sweep ran in the `jobs` container as `appuser`, with the deployed code:
+  4,947 Final games checked (2,477 of 2025, 2,470 of 2026), none missing, none failed, none
+  given up, in 6.5 seconds; exit 0.
+- **What is left to watch.** The 07:00 UTC run on 2026-11-30 is the first scheduled one. Its
+  log line `the sweep of 2025, 2026: …` gives the counts.
 
 # DEPLOYED — the backup files named for what they do, and the restore drill on a monthly schedule — SIM-658, 2026-11-28
 
