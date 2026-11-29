@@ -21,6 +21,12 @@ log = logging.getLogger(__name__)
 
 BATCH_SIZE = 500  # rows per execute_batch call
 
+#: After this many failed tries, the season sweep stops retrying a game.
+GIVE_UP_AFTER = 3
+
+#: The longest error text a failed-load record keeps.
+_FAILED_ERROR_CHARS = 2000
+
 
 class ReloadShrinkError(RuntimeError):
     """A reload would replace a game's pitch rows with fewer rows.
@@ -197,6 +203,54 @@ class WritesMixin(LoaderBase):
             """,
             (game_pk, season, outcome, pitch_rows, skipped_rows),
         )
+
+    def _record_failed_load(self, game_pk: int, season: int, exc: BaseException) -> None:
+        """Record a failed load in ``raw.etl_game_ingest``, in a transaction of its own.
+
+        The load's own transaction rolled back, so this write opens a new one. The
+        record counts the game's failed tries in ``attempts`` and keeps the last
+        error. It never downgrades a ``loaded`` or ``empty`` record. A write that
+        fails is logged and dropped, so the record never stops the run.
+        """
+        error = f"{type(exc).__name__}: {exc}"[:_FAILED_ERROR_CHARS]
+        try:
+            with self._get_conn() as conn:
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO raw.etl_game_ingest
+                                (game_pk, season, outcome, last_error)
+                            VALUES (%s, %s, 'failed', %s)
+                            ON CONFLICT (game_pk) DO UPDATE SET
+                                attempts = raw.etl_game_ingest.attempts + 1,
+                                last_error = EXCLUDED.last_error,
+                                updated_at = NOW()
+                            WHERE raw.etl_game_ingest.outcome = 'failed'
+                            """,
+                            (game_pk, season, error),
+                        )
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+        except Exception as write_exc:  # noqa: BLE001 — the record must never stop the run
+            log.warning(
+                "  the failed-load record of game %s was not written: %s", game_pk, write_exc
+            )
+
+    def _given_up_games(self, season: int) -> frozenset[int]:
+        """Return the games of ``season`` that failed ``GIVE_UP_AFTER`` times or more."""
+        with self._get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT game_pk FROM raw.etl_game_ingest
+                 WHERE outcome = 'failed' AND attempts >= %s AND season = %s
+                """,
+                (GIVE_UP_AFTER, season),
+            )
+            rows = cur.fetchall()
+        return frozenset(int(row[0]) for row in rows)
 
     #: Whether ``raw.play_events`` exists: ``None`` until the first probe (see
     #: ``LoaderBase._exists_once``).

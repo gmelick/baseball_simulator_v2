@@ -9,8 +9,8 @@
 # Reading the marks that with_mark.sh writes, the script:
 #   1. waits INGEST_GRACE_S (60 s), so a job fired in the same second can
 #      write its mark;
-#   2. waits while the finals load or the Sunday sweep runs (at most
-#      INGEST_WAIT_S, 2 hours; a mark older than 6 hours is stale);
+#   2. waits while the finals load runs (at most INGEST_WAIT_S, 2 hours; a
+#      mark older than 6 hours is stale);
 #   3. lets the rebuild go on when the finals load finished today (UTC),
 #      whatever its exit code;
 #   4. otherwise runs the finals load first.
@@ -23,7 +23,7 @@ GRACE_S="${INGEST_GRACE_S:-60}"
 WAIT_S="${INGEST_WAIT_S:-7200}"
 POLL_S="${INGEST_POLL_S:-30}"
 STALE_S="${INGEST_STALE_S:-21600}"
-FINALS_CMD="${INGEST_FINALS_CMD:-sh /app/operations/jobs/with_mark.sh nightly-finals sh /app/operations/jobs/with_retry.sh 6 sh /app/operations/jobs/nightly_finals.sh}"
+FINALS_CMD="${INGEST_FINALS_CMD:-sh /app/operations/jobs/with_mark.sh nightly-finals sh /app/operations/jobs/with_retry.sh 6 python -m ingest.games.load_games}"
 
 log() { echo "[wait-for-ingest $(date -u '+%Y-%m-%dT%H:%M:%SZ')] $*"; }
 
@@ -40,7 +40,7 @@ sleep "$GRACE_S"
 deadline=$(( $(date -u +%s) + WAIT_S ))
 today="$(date -u +%F)"
 
-while running nightly-finals || running weekly-refresh; do
+while running nightly-finals; do
   if [ "$(date -u +%s)" -ge "$deadline" ]; then
     log "an ingest job still runs after ${WAIT_S}s; the rebuild goes on"
     exit 0

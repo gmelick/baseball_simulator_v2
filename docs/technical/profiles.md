@@ -60,15 +60,15 @@ date and the exit code. Inside the mark,
 crash: exit 139, or "Fatal Python error" in the output. Any other failure stops it at once.
 
 1. **07:00 UTC: the finals load** (`nightly-finals`).
-   [`nightly_finals.sh`](../../operations/jobs/nightly_finals.sh) loads the last three days'
-   final games into Postgres, with up to six attempts ([Data ingestion](ingest.md)). On
-   Sunday at 08:00, `weekly-refresh` also sweeps the whole season.
+   `python -m ingest.games.load_games` loads every final game of last season and this
+   season that is not loaded yet into Postgres, with up to six attempts
+   ([Data ingestion](ingest.md)).
 2. **08:00 UTC: the rebuild** (`nightly-rebuild`).
    [`nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) runs in the `jobs`
    container, with up to three attempts. It runs a wait step, then two build steps:
    1. [`wait_for_ingest.sh`](../../operations/jobs/wait_for_ingest.sh) waits 60 seconds.
-      Then it waits while the finals load or the Sunday sweep runs, at most two hours. When
-      the finals load did not run today, it runs it first. It never fails the rebuild.
+      Then it waits while the finals load runs, at most two hours. When the finals load
+      did not run today, it runs it first. It never fails the rebuild.
    2. `python -m profiles.build_profiles --seasons <year>`. `PlayerProfileComputor.run`
       rebuilds the current season's profiles and pools. The entry point then runs
       `LeagueAverageProfiles.compute`.
@@ -83,8 +83,8 @@ crash: exit 139, or "Fatal Python error" in the output. Any other failure stops 
    (`SIM_RESTART_ON_NEW_BUNDLE`). The rebuild ends at about 09:30.
 4. **10:00 UTC: the backups.** `nightly-backup-postgres` dumps Postgres in the `db`
    container. `nightly-backup-data` copies the DuckDB file and the bundle in the `jobs`
-   container. The data backup waits while the rebuild, the finals load or the Sunday sweep
-   runs ([Operations](operations.md#the-backups)).
+   container. The data backup waits while the rebuild or the finals load runs
+   ([Operations](operations.md#the-backups)).
 5. **10:30 UTC: the off-site copy** (`nightly-backup-offsite`). It waits for both backups.
    Then it copies the newest complete sets into the OneDrive folder.
 

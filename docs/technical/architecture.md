@@ -282,8 +282,7 @@ inside `operations/jobs/with_mark.sh` and the crash wrapper `operations/jobs/wit
 
 | Time (UTC) | Job | Container | What it does |
 |---|---|---|---|
-| 07:00 daily | `nightly-finals` | jobs | Loads every game that became Final in the last three days into Postgres (`operations/jobs/nightly_finals.sh`). |
-| 08:00 Sunday | `weekly-refresh` | jobs | Sweeps the current season for any final game the nightly window missed. |
+| 07:00 daily | `nightly-finals` | jobs | Loads every Final game of last season and this season that is not loaded yet into Postgres (`python -m ingest.games.load_games`). |
 | 08:00 daily | `nightly-rebuild` | jobs | Waits for the finals load, rebuilds the current season's profiles and pools into DuckDB, then builds and publishes a new bundle version (`operations/jobs/nightly_rebuild.sh`). |
 | 10:00 daily | `nightly-backup-postgres` | db | Dumps Postgres into `/backups` (`operations/backup/postgres/pg_backup.sh`). |
 | 10:00 daily | `nightly-backup-data` | jobs | Copies the DuckDB file, the small `/data` files and the bundle version into `/backups` (`operations.backup.duckdb_bundle_backup`). It waits while a writer's mark is present. |

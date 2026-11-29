@@ -146,8 +146,7 @@ already loaded, so a rerun resumes.
 
 | Step | Command | What it fills |
 |---|---|---|
-| 1a. The completed seasons | `docker compose run -d --rm --name first-load app sh /app/operations/jobs/with_retry.sh 6 python -m ingest.games.load_games` | Every Final game from 2017 through last season: `raw.games`, `raw.pitches`, `raw.play_events`, the lineups, the official box score (`raw.game_player_stats`) and the bullpen listing (`raw.game_bullpen`). Follow it with `docker logs -f first-load`. |
-| 1b. The current season | `docker compose run --rm app sh /app/operations/jobs/with_retry.sh 6 sh /app/operations/jobs/weekly_refresh.sh` | The same tables for this season's Final games. The bare loader of step 1a stops at last season. |
+| 1. The games | `docker compose run -d --rm --name first-load app sh /app/operations/jobs/with_retry.sh 6 python -m ingest.games.load_games --seasons 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026` | Every Final game of the ten seasons: `raw.games`, `raw.pitches`, `raw.play_events`, the lineups, the official box score (`raw.game_player_stats`) and the bullpen listing (`raw.game_bullpen`). Follow it with `docker logs -f first-load`. Without `--seasons` the command loads only last season and this one. |
 | 2. Sprint speed | `docker compose run --rm app python -m ingest.savant.load_sprint_speed --seasons 2023 2024 2025 2026` | `raw.sprint_speed` |
 | 3. The Savant leaderboards | `docker compose run --rm app python -m ingest.savant.load_leaderboards --seasons 2023 2024 2025 2026` | the `raw.savant_*` tables |
 | 4. The profiles and pools | `docker compose run --rm app python -m profiles.build_profiles --seasons 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026 --full-rebuild` | the `derived.*` profiles and the `sim.*` play pools in the analytics file |
@@ -183,12 +182,11 @@ times are UTC; Eastern time is four hours earlier in summer and five in winter.
 
 | Time (UTC) | Job | Runs in, as | What it does | What it waits for |
 |---|---|---|---|---|
-| 07:00 daily | `nightly-finals` | `jobs`, `appuser` | `operations/jobs/nightly_finals.sh`: loads the Final games of the last three days (Eastern dates). Postgres only. | nothing |
-| 08:00 Sunday | `weekly-refresh` | `jobs`, `appuser` | `operations/jobs/weekly_refresh.sh`: sweeps the whole current season for a Final game the window missed. Postgres only. | nothing |
-| 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals load and the Sunday sweep (see below) |
+| 07:00 daily | `nightly-finals` | `jobs`, `appuser` | `python -m ingest.games.load_games`: loads every Final game of last season and this season that is not loaded yet. A game that failed three times is skipped and named in the log. Postgres only. | nothing |
+| 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals load (see below) |
 | after the rebuild | the app's restart | `app` | When the bundle link moves, the app waits for its running simulation jobs (at most 10 minutes) and for any DuckDB writer, then restarts itself to load the new data ([`api/bundle_watch.py`](api/bundle_watch.py)). It is down for a few minutes. | the run jobs |
 | 10:00 daily | `nightly-backup-postgres` | `db`, `postgres` | `operations/backup/postgres/pg_backup.sh`: dumps the statistics database. | its own lock |
-| 10:00 daily | `nightly-backup-data` | `jobs`, `appuser` | `python -m operations.backup.duckdb_bundle_backup`: copies the analytics file, the bundle and the small `/data` files. | the rebuild, finals and sweep marks |
+| 10:00 daily | `nightly-backup-data` | `jobs`, `appuser` | `python -m operations.backup.duckdb_bundle_backup`: copies the analytics file, the bundle and the small `/data` files. | the rebuild and finals marks |
 | 10:30 daily | `nightly-backup-offsite` | `jobs`, `appuser` | `python -m operations.backup.copy_offsite`: copies the newest backup sets into the OneDrive folder. Takes about 10 to 25 minutes. | the data backup's mark and the Postgres backup's lock |
 | 10:30 daily | `nightly-closing-lines` | `app`, root | `operations/jobs/nightly_closing_lines.sh`: runs `python -m betting.historical_loader` over last season and this one; the loader loads only the finished games missing an opening or a closing row. It fills the games the live service missed; the opening rows come only from this job. Exits 1 without `ODDS_API_KEY` in `.env`. | nothing |
 
@@ -202,13 +200,13 @@ Each data job runs inside two wrappers:
   `<job>.last` with one line: `<UTC date> <exit code> <UTC timestamp>`.
 
 The waits read those marks. The rebuild waits 60 s, then waits while the finals
-load or the Sunday sweep runs (at most 2 hours). When the finals load has not
+load runs (at most 2 hours). When the finals load has not
 run that day, the rebuild runs it first ([`operations/jobs/wait_for_ingest.sh`](operations/jobs/wait_for_ingest.sh)).
 A mark older than 6 hours counts as a dead run's.
 
 **The deploy window.** Recreate `jobs`, `app` or `scheduler` only after about
 11:00 UTC, and only when `/data/ingest_marks/` holds no `.running` mark. A
-stopped `jobs` container fails all five of its jobs; Ofelia logs the error.
+stopped `jobs` container fails all four of its jobs; Ofelia logs the error.
 
 **Check last night.**
 
@@ -338,12 +336,24 @@ test lanes and the rest of the code reference.
 ### 5.1 Catch up on missed games
 
 ```bat
-make ingest-catch-up DAYS=14
+make ingest-catch-up
+make ingest-catch-up SEASONS="2023 2024"
 ```
 
-It loads the Final games of the last 14 days through the crash wrapper. It
-writes Postgres only, so it is safe while the app runs. The next nightly rebuild
-picks the games up.
+The first line runs the 07:00 finals load now: every Final game of last season
+and this season that is not loaded yet, through the crash wrapper. The second
+names other seasons. It writes Postgres only, so it is safe while the app runs.
+The next nightly rebuild picks the games up.
+
+A game that failed three times is skipped and named in the log every night. To
+try such games again:
+
+```bat
+docker compose run --rm app python -m ingest.games.load_games --retry-failed
+```
+
+`raw.etl_game_ingest` keeps each failed game's try count (`attempts`) and its
+last error (`last_error`).
 
 ### 5.2 Rebuild the profiles and pools
 

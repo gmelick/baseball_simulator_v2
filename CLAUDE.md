@@ -80,11 +80,12 @@
 - **`make migrate` runs the `migrate` service**, the only service that logs in as the cluster
   owner. Run another Alembic command through it: `docker compose run --rm migrate alembic current`.
 - **The nightly data jobs exec into the `jobs` container.** Ofelia runs `nightly-finals`,
-  `weekly-refresh`, `nightly-rebuild`, `nightly-backup-data` and `nightly-backup-offsite` with
-  `docker exec` into `baseball_simulator_v2-jobs-1` as `appuser` (an exec with no `user =`
-  line runs as root). A stopped `jobs` container fails all five; Ofelia logs the exec error.
-  The Sunday 08:00 pair shares the container's memory cap (`JOBS_MEM_LIMIT`, default 10g).
-  Recreate the scheduler after an edit of `deploy/ofelia/config.ini`. The jobs' shell scripts
+  `nightly-rebuild`, `nightly-backup-data` and `nightly-backup-offsite` with `docker exec`
+  into `baseball_simulator_v2-jobs-1` as `appuser` (an exec with no `user =` line runs as
+  root). A stopped `jobs` container fails all four; Ofelia logs the exec error. The jobs
+  share the container's memory cap (`JOBS_MEM_LIMIT`, default 10g). The finals load is
+  `python -m ingest.games.load_games`: every Final game of last season and this season that
+  is not loaded yet; a game that failed three times waits for `--retry-failed`. Recreate the scheduler after an edit of `deploy/ofelia/config.ini`. The jobs' shell scripts
   and backup modules live in `operations/`, which compose mounts into `jobs`. A job runs the
   checkout's copy at its next start, with no image rebuild.
 - **The deploy window.** The off-site copy runs from 10:30 to about 10:45 UTC. Recreate `jobs`,
@@ -475,7 +476,7 @@ make engine-artifacts    # build + publish a new bundle version
 make calibrate           # fit /data/calibration.json (drops the reliability curve — §2b)
 make validate-props      # prop-PMF / win-prob validation (FLAGS="... --write-calibration" writes the curve)
 make load-historical-odds FLAGS="--seasons 2024"
-make ingest-catch-up DAYS=14   # load the last N days' finals, crash-wrapped (Postgres only)
+make ingest-catch-up     # the finals load now: missing games of last + this season (SEASONS="..." names others)
 make live-logs           # follow the live service's log
 make backup              # back up the three stores into BACKUP_DIR now (from cmd.exe)
 make backup-offsite      # copy the newest sets into OFFSITE_BACKUP_DIR now (from cmd.exe)

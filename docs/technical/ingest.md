@@ -56,28 +56,31 @@ Each caller sets its own policy:
 | BettingPros ([`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py)) | its own setting | its own setting | its own setting |
 | `LeagueFeed`: the app's slate and game page, the live service, the venue backfill | none | — | 5 s (`SLATE_FEED_TIMEOUT_S`); 10 s in the live service and the venue backfill |
 
-**1. The nightly finals and the weekly refresh.**
+**1. The nightly finals load.**
 
-1. The `nightly-finals` job runs [`operations/jobs/nightly_finals.sh`](../../operations/jobs/nightly_finals.sh)
-   at 07:00 UTC. The script calls `HistoricalDataLoader.load_date_range` over the last
-   three days in Eastern time.
-2. On Sunday at 08:00 UTC, the `weekly-refresh` job runs
-   [`weekly_refresh.sh`](../../operations/jobs/weekly_refresh.sh). It calls
-   `refresh_seasons` on the current season.
-3. The loader reads the schedule. `load_date_range` asks for windows of at most 364 days.
-4. `_load_schedule_dates` skips a rescheduled or resumed entry, and every game that is not Final.
-5. `_dispatch_game` skips a game already loaded and loads the rest. Five failures in a row stop the run.
-6. `_fetch_game_pitches` reads the feed with `hydrate=alignment`, and both teams' coaches.
+1. The `nightly-finals` job runs `python -m ingest.games.load_games` at 07:00 UTC
+   (`main`). The command sweeps last season and this season (UTC); `--seasons` names
+   other seasons.
+2. For each season, `refresh_seasons` reads the season's schedule once. It reads the
+   games that failed three times (`_given_up_games`) once too.
+3. `_load_schedule_dates` skips a rescheduled or resumed entry, and every game that is not Final.
+4. `_dispatch_game` skips a game that failed three times, and a game already loaded. It
+   loads the rest, so a night with no new game loads nothing. A failed load writes a
+   `failed` record with its try count (`_record_failed_load`). Five failures in a row
+   stop the run.
+5. `_fetch_game_pitches` reads the feed with `hydrate=alignment`, and both teams' coaches.
    It returns one dict per pitch and collects the non-pitch events.
-7. `_ensure_prerequisites` writes every parent row the pitches need, in foreign-key
+6. `_ensure_prerequisites` writes every parent row the pitches need, in foreign-key
    order: `raw.venues`, `raw.teams`, `raw.players`, `raw.managers`, `raw.games`.
-8. The same step writes `raw.game_lineups`, the box (`raw.game_player_stats`) and the
+7. The same step writes `raw.game_lineups`, the box (`raw.game_player_stats`) and the
    box's bullpen listing (`raw.game_bullpen`), from the feed in hand.
-9. `_process_and_insert` builds and checks each pitch row. One transaction writes
+8. `_process_and_insert` builds and checks each pitch row. One transaction writes
    `raw.pitches`, `raw.play_events`, the error ledger and the ingest ledger.
-10. `_log_freshness` updates `raw.etl_data_freshness`.
+9. `_log_freshness` updates `raw.etl_data_freshness`.
+10. The command exits 1 when a game failed in this run. A game that failed three times
+    does not fail the run; the log names it every night until `--retry-failed` loads it.
 
-The operations page describes the two jobs and their wrappers ([Operations](operations.md)).
+The operations page describes the job and its wrappers ([Operations](operations.md)).
 
 **2. The box-score backfill.** `python -m ingest.load_boxscores` loads the box and the
 bullpen listing of every Final game in `raw.games` that lacks them. It reads
@@ -103,7 +106,7 @@ containers without an image rebuild. A scheduled job runs the mounted copy at it
 
 | Loader | Run by | Writes |
 |---|---|---|
-| `HistoricalDataLoader` ([`ingest/games/load_games.py`](../../ingest/games/load_games.py)) | the `nightly-finals` job (`load_date_range`); the `weekly-refresh` job (`refresh_seasons`); `make ingest-catch-up DAYS=14`; `reload_games.py`; `resumable_sweep.py` | `raw.venues`, `raw.teams`, `raw.players`, `raw.managers`, `raw.games`, `raw.game_lineups`, `raw.game_player_stats`, `raw.game_bullpen`, `raw.pitches`, `raw.play_events`, `raw.etl_errors`, `raw.etl_game_ingest`, `raw.etl_data_freshness` |
+| `HistoricalDataLoader` ([`ingest/games/load_games.py`](../../ingest/games/load_games.py)) | the `nightly-finals` job and `make ingest-catch-up` (`python -m ingest.games.load_games`, through `refresh_seasons`); `reload_games.py`; `resumable_sweep.py` | `raw.venues`, `raw.teams`, `raw.players`, `raw.managers`, `raw.games`, `raw.game_lineups`, `raw.game_player_stats`, `raw.game_bullpen`, `raw.pitches`, `raw.play_events`, `raw.etl_errors`, `raw.etl_game_ingest`, `raw.etl_data_freshness` |
 | The box-score backfill (`python -m ingest.load_boxscores`) | by hand | `raw.game_player_stats`, `raw.game_bullpen` |
 | `BullpenAvailabilityIngest` (`python -m ingest.load_bullpen_availability`) | by hand | `raw.game_bullpen_availability` |
 | `VenueBackfillJob` (`python -m ingest.venues.backfill_venues`) | by hand | `raw.games.venue_id`, `raw.pipeline_run_log` |
@@ -211,19 +214,20 @@ declares. Each other module holds one job. The sections follow one game through 
 
 ### `ingest/games/load_games.py`
 
-[Source](../../ingest/games/load_games.py) · 1415 lines · Tests: [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_play_events.py](../../tests/unit/ingest/test_play_events.py), [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py), [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
+[Source](../../ingest/games/load_games.py) · 1524 lines · Tests: [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_play_events.py](../../tests/unit/ingest/test_play_events.py), [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py), [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
 
-The loader of finished games. The tests patch `_connect`, `_http_get` and
-`_fetch_game_pitches` by name, so those names stay in this file.
+The loader of finished games, and the nightly finals load's command. The tests patch
+`_connect`, `_http_get` and `_fetch_game_pitches` by name, so those names stay in this file.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `HistoricalDataLoader.load_date_range` | Loads every Final game between two dates. It reads the schedule in windows of at most 364 days, and warns when a window's answer stops short. `reload=True` sends every game through `reload_game`. | `operations/jobs/nightly_finals.sh` |
-| `HistoricalDataLoader.refresh_seasons` | Loads every Final game of a range of seasons, one schedule read per season. The default end is last season. `reload=True` re-ingests. | `operations/jobs/weekly_refresh.sh`, `resumable_sweep.py`, this module's `__main__` |
+| `main` | The command `python -m ingest.games.load_games`. It sweeps last season and this season (`_default_seasons`), or the seasons of `--seasons`, one season at a time. `--retry-failed` also tries the games that failed three times. It logs the summed counts and returns 1 when a game failed in this run. The loader reads `BASEBALL_DB_DSN` before any read. | the `nightly-finals` scheduler job; `wait_for_ingest.sh`; `make ingest-catch-up` |
+| `HistoricalDataLoader.refresh_seasons` | Loads every Final game of a range of seasons that is not loaded yet, one schedule read per season. The default end is last season. It skips a game that failed `GIVE_UP_AFTER` (3) times and logs the list, unless `retry_failed=True`. `reload=True` re-ingests every game and ignores the list. | `main`, `resumable_sweep.py` |
+| `HistoricalDataLoader.load_date_range` | Loads every Final game between two dates. It reads the schedule in windows of at most 364 days, and warns when a window's answer stops short. It knows no give-up list. `reload=True` sends every game through `reload_game`. | by hand only |
 | `HistoricalDataLoader.load_game` | Loads one game. The pitch insert skips a row that exists. | `_dispatch_game` |
 | `HistoricalDataLoader.reload_game` | Deletes and re-inserts one game's pitch rows and play events in one transaction. It refuses to store fewer rows than it deleted (`ReloadShrinkError`), unless `allow_shrink=True`. | `_dispatch_game`, `reload_games.py` |
 | `HistoricalDataLoader._load_schedule_dates` | Sends every Final game of the schedule's dates to `_dispatch_game`. It skips the entry of a rescheduled or resumed game. | `load_date_range`, `refresh_seasons` |
-| `HistoricalDataLoader._dispatch_game` | Loads or reloads one game, and adds its outcome to the run's counts. It contains one game's failure. `ETL_CONSECUTIVE_FAILURE_LIMIT` failures in a row raise `RuntimeError`. | `_load_schedule_dates`; `resumable_sweep.py` wraps it |
+| `HistoricalDataLoader._dispatch_game` | Loads or reloads one game, and adds its outcome to the run's counts (`attempted`, `loaded`, `skipped`, `failed`, `given_up`, `rows_written`). It skips a game on the sweep's give-up list. It contains one game's failure, and a failed load (not a reload) writes a `failed` record. `ETL_CONSECUTIVE_FAILURE_LIMIT` failures in a row raise `RuntimeError`. | `_load_schedule_dates`; `resumable_sweep.py` wraps it |
 | `HistoricalDataLoader._ensure_prerequisites` | Writes every parent row of `raw.pitches` in foreign-key order, then the starting lineups and the box. Each step asks the database which ids are missing and fetches only those. | `_load_game` |
 | `HistoricalDataLoader._ensure_venue` | Upserts a missing venue-season. The fence distances and heights come from Savant's park-factor page, else its venue page. The location, surface and roof come from the MLB venue endpoint. `force=True` corrects a stored row. | `_ensure_prerequisites`, `ReferenceRowsMixin._ensure_teams`, `reload_games.py --refresh-venues` |
 | `HistoricalDataLoader._ensure_players` | Upserts every player of the game's box. The person record comes from the feed, then the box, then `/people/{id}`. A player whose batting or throwing hand stays unknown is skipped, never guessed. | `_ensure_prerequisites` |
@@ -238,7 +242,8 @@ The loader of finished games. The tests patch `_connect`, `_http_get` and
 `ON CONFLICT ... DO NOTHING`, so a rerun after a parser fix writes nothing. Use
 `reload_game`, `refresh_seasons(reload=True)` or `load_date_range(reload=True)`. A range
 load skips a game with a pitch row, or with a `loaded` or `empty` outcome in the ingest
-ledger.
+ledger. The season sweep also skips a game whose `failed` record counts three tries or
+more; `python -m ingest.games.load_games --retry-failed` tries it again.
 
 ### `ingest/games/date_windows.py`
 
@@ -355,7 +360,7 @@ migration and an edit of `db/schemas/01_postgres_schema.sql`.
 
 ### `ingest/games/write_rows.py`
 
-[Source](../../ingest/games/write_rows.py) · 528 lines · Tests: [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py); through `HistoricalDataLoader`: [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py)
+[Source](../../ingest/games/write_rows.py) · 582 lines · Tests: [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py); through `HistoricalDataLoader`: [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py)
 
 `WritesMixin`: a game's rows and the run's records.
 
@@ -365,11 +370,14 @@ migration and an edit of `db/schemas/01_postgres_schema.sql`.
 | `_process_and_insert` | Builds and checks each pitch row, then writes the game. It returns the rows inserted, skipped and flagged. | `_load_game` |
 | `_batch_insert` | One transaction per game: the optional delete, the play events, the pitch rows in 500-row batches, the error ledger and the ingest outcome. A count before and after measures the rows written. | `_process_and_insert` |
 | `_write_play_events` / `_write_error_ledger` / `_write_ingest_outcome` | The three writes on the caller's cursor, inside the game's transaction. The outcome `empty` marks a game with no pitch row, so the nightly run stops re-fetching it. | `_batch_insert` |
+| `_record_failed_load` | Writes or updates a game's `failed` record in its own transaction, after the load rolled back: `attempts` counts the tries, `last_error` keeps the error (at most 2,000 characters). It never overwrites a `loaded` or `empty` record. A write that fails is logged and dropped. | `_dispatch_game` |
+| `_given_up_games` | The games of one season whose `failed` record counts `GIVE_UP_AFTER` (3) tries or more. | `refresh_seasons` |
 | `_log_freshness` | Each pitcher's and batter's last loaded game in `raw.etl_data_freshness`. An older game never overwrites a newer one. | `_process_and_insert` |
 | `ReloadShrinkError` | A reload would store fewer rows than it deleted. It raises before the commit, so the delete rolls back. | `_batch_insert` |
 
 **Watch out:** the reload path never reads the ingest ledger, so a reload still reaches a
-game marked `empty`.
+game marked `empty` or `failed`. A game's `attempts` counts every try, the loaded ones
+included; only a `failed` record's count decides the give-up rule.
 
 ### `ingest/games/coercion.py`
 

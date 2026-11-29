@@ -43,6 +43,18 @@ The flow
        ▼
   _log_freshness()         ← upserts raw.etl_data_freshness after each game
 
+The command
+-----------
+  python -m ingest.games.load_games                      # last season and this one
+  python -m ingest.games.load_games --seasons 2023 2024  # other seasons
+  python -m ingest.games.load_games --retry-failed       # also the given-up games
+
+The command loads every Final game that is not loaded yet; the 07:00 UTC
+scheduler job runs it. A failed load writes a ``failed`` record in
+``raw.etl_game_ingest`` with its try count. After ``GIVE_UP_AFTER`` failed tries
+the sweep skips the game and names it in the log. The command exits 1 when a
+game failed in this run.
+
 Usage
 -----
   loader = HistoricalDataLoader()   # the DSN comes from BASEBALL_DB_DSN
@@ -67,10 +79,12 @@ malformed feed cannot stop a reload of every season.
 
 from __future__ import annotations
 
+import argparse
 import logging
 import math
+import sys
 import threading
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import psycopg2
@@ -97,7 +111,7 @@ from ingest.games.venues import (
     _resolve_venue,
     _resolve_venue_id,
 )
-from ingest.games.write_rows import WritesMixin
+from ingest.games.write_rows import GIVE_UP_AFTER, WritesMixin
 from ingest.load_boxscores import (
     parse_boxscore,
     parse_bullpen_listing,
@@ -144,19 +158,32 @@ def _connect(url: str, params: dict | None = None) -> dict:
 
 
 def _empty_summary() -> dict[str, int]:
-    """The counts a range load returns, all zero."""
-    return {"attempted": 0, "loaded": 0, "failed": 0, "skipped": 0, "rows_written": 0}
+    """The counts a range load returns, all zero.
+
+    ``given_up`` counts the games the season sweep skipped because they failed
+    ``GIVE_UP_AFTER`` times.
+    """
+    return {
+        "attempted": 0,
+        "loaded": 0,
+        "failed": 0,
+        "skipped": 0,
+        "given_up": 0,
+        "rows_written": 0,
+    }
 
 
 def _log_summary(label: str, summary: dict[str, int]) -> None:
     """Log a range load's closing counts under the caller's label."""
     log.info(
-        "%s: %d attempted, %d loaded, %d already-loaded, %d failed, %d pitch rows written",
+        "%s: %d attempted, %d loaded, %d already-loaded, %d failed, %d given up, "
+        "%d pitch rows written",
         label,
         summary["attempted"],
         summary["loaded"],
         summary["skipped"],
         summary["failed"],
+        summary["given_up"],
         summary["rows_written"],
     )
 
@@ -729,6 +756,10 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
     ``dsn`` is a psycopg2 connection string; it defaults to ``BASEBALL_DB_DSN``.
     """
 
+    #: The games the running season sweep skips (see ``refresh_seasons``); empty
+    #: outside a sweep.
+    _given_up: frozenset[int] = frozenset()
+
     def __init__(self, dsn: str | None = None) -> None:
         # An explicit DSN overrides BASEBALL_DB_DSN (test fixtures, ad-hoc
         # backfills). require_dsn raises a clear error when neither is set,
@@ -874,13 +905,16 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
         end_year: int | None = None,
         *,
         reload: bool = False,
+        retry_failed: bool = False,
     ) -> dict[str, int]:
         """Load every Final game of the seasons from ``start_year`` to ``end_year``.
 
         Returns the summary counts. ``end_year`` defaults to last season. The
-        default skips a game already loaded. ``reload=True`` sends every Final
-        game through :meth:`reload_game`, which replaces its stored rows: the way
-        to re-ingest seasons after a parser fix.
+        default skips a game already loaded, and a game that failed
+        ``GIVE_UP_AFTER`` times (``retry_failed=True`` tries it again).
+        ``reload=True`` sends every Final game through :meth:`reload_game`,
+        which replaces its stored rows: the way to re-ingest seasons after a
+        parser fix.
         """
         if end_year is None:
             end_year = datetime.today().year - 1  # the current season is left out
@@ -896,14 +930,28 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
             }
             schedule = _connect(mlb_client.SCHEDULE_URL, params)["dates"]
             batter_hand_cache: dict[int, str] = {}
-            self._load_schedule_dates(
-                schedule,
-                batter_hand_cache,
-                reload=reload,
-                summary=summary,
-                date_log="  %s",
-                season=season,
-            )
+            given_up = frozenset() if reload or retry_failed else self._given_up_games(season)
+            if given_up:
+                log.warning(
+                    "%d game(s) of %d failed %d times and are not retried (--retry-failed "
+                    "retries them): %s",
+                    len(given_up),
+                    season,
+                    GIVE_UP_AFTER,
+                    sorted(given_up),
+                )
+            self._given_up = given_up
+            try:
+                self._load_schedule_dates(
+                    schedule,
+                    batter_hand_cache,
+                    reload=reload,
+                    summary=summary,
+                    date_log="  %s",
+                    season=season,
+                )
+            finally:
+                self._given_up = frozenset()
 
         _log_summary(f"refresh_seasons {start_year}–{end_year}", summary)
         return summary
@@ -964,7 +1012,14 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
         row raise RuntimeError. One bad game must be survivable. An API outage, or
         a database that rejects every row, must fail loudly, not finish a run that
         loaded almost nothing.
+
+        A failed load (not a reload) writes a ``failed`` record with its try
+        count (``_record_failed_load``). The season sweep skips a game that
+        failed ``GIVE_UP_AFTER`` times and counts it in ``given_up``.
         """
+        if not reload and game_pk in self._given_up:
+            summary["given_up"] += 1
+            return
         summary["attempted"] += 1
         try:
             if reload:
@@ -986,6 +1041,8 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
                 self._consecutive_failures,
                 exc,
             )
+            if not reload:
+                self._record_failed_load(game_pk, season, exc)
             if self._consecutive_failures >= _CONSECUTIVE_FAILURE_LIMIT:
                 raise RuntimeError(
                     f"aborting: {self._consecutive_failures} consecutive game failures "
@@ -1401,15 +1458,67 @@ class HistoricalDataLoader(ReferenceRowsMixin, WritesMixin, LoaderBase):
 # Entry point
 # ---------------------------------------------------------------------------
 
-if __name__ == "__main__":
+
+def _default_seasons(today: date) -> list[int]:
+    """Return the nightly sweep's seasons: last season and this one.
+
+    Last season stays in the sweep so a late game is still loaded after New
+    Year's Day.
+    """
+    return [today.year - 1, today.year]
+
+
+def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
+    """Load every missing Final game of the seasons; return 1 when a game failed.
+
+    With no ``--seasons``, the sweep covers last season and this season (UTC).
+    Each season costs one schedule read and a quick check per Final game; only
+    a game that is not loaded is fetched. ``today`` is the tests' seam.
+    """
+    parser = argparse.ArgumentParser(
+        prog="python -m ingest.games.load_games",
+        description=(
+            "Load every Final game that is not loaded yet. The default seasons are "
+            "last season and this season."
+        ),
+    )
+    parser.add_argument(
+        "--seasons",
+        type=int,
+        nargs="+",
+        metavar="YEAR",
+        help="sweep these seasons instead of last season and this season",
+    )
+    parser.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help=f"also try the games that failed {GIVE_UP_AFTER} times",
+    )
+    args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s  %(levelname)-8s  %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-    # The loader reads BASEBALL_DB_DSN and raises a clear error when it is unset.
+    seasons = (
+        sorted(set(args.seasons))
+        if args.seasons
+        else _default_seasons(today or datetime.now(UTC).date())
+    )
+    # The loader reads BASEBALL_DB_DSN and raises a clear error when it is unset,
+    # before any read.
     loader = HistoricalDataLoader()
+    total = _empty_summary()
     try:
-        loader.refresh_seasons()
+        for season in seasons:
+            summary = loader.refresh_seasons(season, season, retry_failed=args.retry_failed)
+            for key in total:
+                total[key] += summary[key]
     finally:
         loader.close()
+    _log_summary(f"the sweep of {', '.join(map(str, seasons))}", total)
+    return 1 if total["failed"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

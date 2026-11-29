@@ -12,9 +12,8 @@ A backup run:
 
 1. Refuses when the backup root is missing or read-only, or when the disk is
    short of space after pruning.
-2. Waits while the rebuild, the finals load or the weekly refresh runs. A
-   rebuild writes the DuckDB file, and our read-only handle would make its
-   connect fail.
+2. Waits while the rebuild or the finals load runs. A rebuild writes the
+   DuckDB file, and our read-only handle would make its connect fail.
 3. Copies the DuckDB file and its ``.wal`` while it holds a read-only handle,
    then requires the copy's table counts to equal the source's. The small
    data files go into the same set.
@@ -97,7 +96,7 @@ WAL_SUFFIX = ".wal"
 DATA_FILES_DIR = "data_files"
 
 #: The jobs that write the data stores. A backup waits while one runs.
-WRITER_MARKS = ("nightly-rebuild", "nightly-finals", "weekly-refresh")
+WRITER_MARKS = ("nightly-rebuild", "nightly-finals")
 
 #: The default waits, in seconds. Each one has a command-line flag.
 DEFAULTS: dict[str, float] = {

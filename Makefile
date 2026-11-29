@@ -154,11 +154,13 @@ restore-postgres: _require_env_file
 # build MUST run AFTER the profile computor (operations/jobs/nightly_rebuild.sh runs
 # both in order).
 
-## SIM-519 Part D: load the final games of the last DAYS days (default 3) by
-## hand, through the crash wrapper. Postgres only; safe while the app runs.
-##   make ingest-catch-up DAYS=14
+## The finals load by hand (SIM-659): every Final game of last season and this
+## season that is not loaded yet, through the crash wrapper. SEASONS names other
+## seasons. Postgres only; safe while the app runs.
+##   make ingest-catch-up
+##   make ingest-catch-up SEASONS="2023 2024"
 ingest-catch-up: _require_env_file
-	docker compose run --rm -e DAYS=$(or $(DAYS),3) app sh /app/operations/jobs/with_mark.sh nightly-finals sh /app/operations/jobs/with_retry.sh 6 sh /app/operations/jobs/nightly_finals.sh
+	docker compose run --rm app sh /app/operations/jobs/with_mark.sh nightly-finals sh /app/operations/jobs/with_retry.sh 6 python -m ingest.games.load_games$(if $(SEASONS), --seasons $(SEASONS),)
 
 ## SIM-519 Part C: follow the live service's log (schedule polls, lineup writes,
 ## push subscriptions).
