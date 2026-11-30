@@ -21,6 +21,9 @@ from profiles.sql import (
 
 log = logging.getLogger("player_profile_computor")
 
+#: The season a pitch pool row's recency weight reads: the year of its game date.
+SEASON_OF_ROW = "CAST(EXTRACT(year FROM game_date) AS SMALLINT)"
+
 #: The got-away label of a ``raw.pitches`` row: TRUE on the parser's per-pitch
 #: passed-ball or wild-pitch flag, or on an uncaught third strike (the last pitch
 #: of a strikeout whose description names a wild pitch or a passed ball).
@@ -50,14 +53,14 @@ class PitchPoolMixin(ComputorBase):
         ⚠ The INSERT is positional (no column list): the SELECT order MUST match
         the DDL column order in db/schemas/02_duckdb_schema.sql.
         """
-        plan = _seasons_to_build(self._conn, "pitch_pool", seasons, incremental)
+        plan = _seasons_to_build(
+            self._conn, "pitch_pool", seasons, incremental, season_expr=SEASON_OF_ROW
+        )
         if plan is None:
             return
         seasons, ref_season = plan
         season_list = sql_seasons(seasons)
-        recency_expr = _recency_weight_sql(
-            "CAST(EXTRACT(year FROM game_date) AS SMALLINT)", ref_season
-        )
+        recency_expr = _recency_weight_sql(SEASON_OF_ROW, ref_season)
 
         self._conn.execute(f"DELETE FROM sim.pitch_pool WHERE season IN ({season_list})")
 

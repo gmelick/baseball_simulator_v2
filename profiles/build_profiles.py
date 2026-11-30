@@ -227,9 +227,9 @@ class PlayerProfileComputor(
             # The outfield arm block: an UPDATE over the fielder rows
             # aggregated above, from the advancement pool.
             self._fill_outfield_arm_block(seasons, asof=asof)
-            # The intentional-walk rates: a full recompute from this run's
-            # seasons only (the nightly passes one season; SIM-649).
-            self._build_ibb_rates(seasons)
+            # The intentional-walk rates: a full recompute over the pool
+            # window, whatever seasons this run builds.
+            self._build_ibb_rates()
 
             # The plate-appearance situations the situation engine reads
             # (INSERT OR REPLACE, so no incremental gating).

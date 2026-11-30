@@ -7,6 +7,9 @@ Three layers under test, mirroring the seams:
     numerator (play_events intent_walk rows, which carry the pre-play cell),
     the denominator (pitched PAs by their FIRST pitch's state, plus no-pitch
     IBB PAs, which have no raw.pitches rows at all), and the rate<=1 clamp;
+  * the window: the build reads the four newest seasons of ``sim.pitch_pool``
+    (the seasons the bundle exports), so a new year with no game keeps the
+    rates of the window before it;
   * the factory loader (``_load_ibb_rates``) turns the table into the
     {cell: rate} dict and caches per worker;
   * the loop consumer tests live in ``test_manager_decisions.py``
@@ -50,27 +53,34 @@ def _conn() -> duckdb.DuckDBPyConnection:
     )
     c.execute("CREATE SCHEMA sim")
     c.execute(_real_ddl("sim.ibb_rates"))
+    # The window reads only the pool's seasons.
+    c.execute("CREATE TABLE sim.pitch_pool (season SMALLINT)")
+    _pool_seasons(c, 2025)
     return c
 
 
-def _pitch(c, pk, ab, n, *, on_2b=None, outs=0, inning=9, bat=3, fld=3):
+def _pool_seasons(c, *seasons: int) -> None:
+    c.executemany("INSERT INTO sim.pitch_pool VALUES (?)", [[s] for s in seasons])
+
+
+def _pitch(c, pk, ab, n, *, on_2b=None, outs=0, inning=9, bat=3, fld=3, season=2025):
     c.execute(
-        "INSERT INTO pg.raw.pitches VALUES (?,?,?,2025,FALSE,NULL,?,NULL,?,?,?,?)",
-        [pk, ab, n, on_2b, outs, inning, bat, fld],
+        "INSERT INTO pg.raw.pitches VALUES (?,?,?,?,FALSE,NULL,?,NULL,?,?,?,?)",
+        [pk, ab, n, season, on_2b, outs, inning, bat, fld],
     )
 
 
-def _ibb(c, pk, ab, *, rs=2, outs=0, inning=9, bat=3, fld=3):
+def _ibb(c, pk, ab, *, rs=2, outs=0, inning=9, bat=3, fld=3, season=2025):
     c.execute(
-        "INSERT INTO pg.raw.play_events VALUES (?,?,2025,'intent_walk',?,?,?,?,?)",
-        [pk, ab, rs, outs, inning, bat, fld],
+        "INSERT INTO pg.raw.play_events VALUES (?,?,?,'intent_walk',?,?,?,?,?)",
+        [pk, ab, season, rs, outs, inning, bat, fld],
     )
 
 
 def _build(c) -> None:
     comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
     comp._conn = c
-    comp._build_ibb_rates([2025])
+    comp._build_ibb_rates()
 
 
 def _rows(c):
@@ -137,6 +147,47 @@ class TestTheBuilder:
         c.execute("INSERT INTO pg.raw.pitches VALUES (1,1,1,2025,TRUE,NULL,22,NULL,0,9,3,3)")
         _build(c)
         assert _rows(c) == []
+
+
+class TestTheWindow:
+    """The rates cover the pool window, whatever seasons the run builds."""
+
+    def test_the_rates_read_the_four_newest_pool_seasons(self):
+        c = _conn()
+        _pool_seasons(c, 2021, 2022, 2023, 2024, 2026)  # 2025 is already in
+        for pk, season in enumerate(range(2021, 2027), start=1):
+            _pitch(c, pk, 1, 1, on_2b=22, season=season)
+            _ibb(c, pk, 2, season=season)  # a no-pitch walk in every season
+        _build(c)
+        # 2023-2026: four pitched plate appearances and four walks; 2021-2022 left out.
+        assert _rows(c) == [(2, 0, True, True, 8, 4)]
+
+    def test_the_first_nightly_of_a_new_year_keeps_the_window(self):
+        # The year turned: the run builds 2027, which has no game and no pool row.
+        # The rates still cover 2023-2026, the seasons the bundle exports.
+        c = _conn()
+        _pool_seasons(c, 2023, 2024, 2026)
+        for pk, season in enumerate((2023, 2024, 2025, 2026), start=1):
+            _pitch(c, pk, 1, 1, on_2b=22, season=season)
+        _ibb(c, 4, 2, season=2026)
+        _build(c)
+        assert _rows(c) == [(2, 0, True, True, 5, 1)]
+
+    def test_an_empty_pool_keeps_the_table(self, caplog):
+        c = _conn()
+        c.execute("DELETE FROM sim.pitch_pool")
+        c.execute("INSERT INTO sim.ibb_rates VALUES (2, 0, TRUE, TRUE, 200, 30)")
+        with caplog.at_level("WARNING"):
+            _build(c)
+        assert _rows(c) == [(2, 0, True, True, 200, 30)]
+        assert "sim.ibb_rates keeps its rows" in caplog.text
+
+    def test_the_build_takes_no_season_list(self):
+        # The window comes from the pool, so the run's seasons have no say.
+        import inspect
+
+        params = inspect.signature(PlayerProfileComputor._build_ibb_rates).parameters
+        assert list(params) == ["self"]
 
 
 class TestTheLoader:

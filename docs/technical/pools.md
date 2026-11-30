@@ -79,7 +79,7 @@ reads the advancement pool. So the order matters.
    pools. Both join the pitch pool.
 7. `_build_advancement_opportunity_pool` writes the advancement pool from the batted-ball pool.
 8. `_fill_outfield_arm_block` fills the fielders' arm columns from the advancement pool.
-9. `_build_ibb_rates` rewrites the intentional-walk rates.
+9. `_build_ibb_rates` rewrites the intentional-walk rates over the pool window.
 10. `_build_at_bat_situations` writes the plate-appearance situations.
 11. The script then runs `python -m bundle.build_bundle --what all`, which exports the pools.
 
@@ -99,9 +99,11 @@ drops the later plays at draw time, through each row's game date
    returns the newest `game_date` and the row count.
 4. A season is stale when it has no record or its date moved forward. A changed row
    count or builder version also makes it stale.
-5. When no season is stale, the build logs "all seasons fresh" and skips.
-6. Otherwise the build deletes the stale seasons' rows and inserts them again.
-7. `_record_pool_build` writes one build record per season it built.
+5. `_reweight_to_reference` gives the rows of every season the build leaves alone the
+   reference season's weight. It writes only the rows whose weight differs.
+6. When no season is stale, the build logs "all seasons fresh" and skips.
+7. Otherwise the build deletes the stale seasons' rows and inserts them again.
+8. `_record_pool_build` writes one build record per season it built.
 
 The row count catches a late game or a double-header on a date already seen. Such a row
 does not move the newest date.
@@ -119,6 +121,12 @@ season, the pool window reads:
 | Weight | 2.0 | 2.0 | 1.5 | 1.125 |
 
 The older seasons read 0.84, 0.63, 0.47, 0.36 and 0.27, then 0.25.
+
+The first nightly of a new year takes the new year as the reference season, though the
+year has no game yet. Step 5 of the gate then moves every older row one step down: with
+2027 as the reference, 2026 reads 2.0, 2025 1.5, 2024 1.125 and 2023 0.84. The
+pitch pool reads a row's season from the year of its game date (`SEASON_OF_ROW`); the
+other pools read the `season` column.
 
 **The export into the bundle.** The bundle build opens the DuckDB file read-only. It takes
 the pool window from `last_n_seasons` and writes one file set per pool. A worker reads
@@ -154,7 +162,7 @@ after (`similarity/`, `bundle/`). Import every name from its own module.
 
 ### `pools/pool_metadata.py`
 
-[Source](../../pools/pool_metadata.py) · 227 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py)
+[Source](../../pools/pool_metadata.py) · 267 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py)
 
 The parts every pool builder shares: the builder version, the recency weights, the
 incremental gate, the build records and two situation columns.
@@ -166,19 +174,17 @@ incremental gate, the build records and two situation columns.
 | `recency_weight` | The recency weight of a season against a reference season, in Python. | the tests: the oracle of `_recency_weight_sql` |
 | `_recency_weight_sql` | The same formula as a SQL `CASE` over a season column. | the five pool builders |
 | `_canonical_ref_season` | The reference season: the newest season asked for, or a newer `recency_ref_season` from any build record. With no build-record table, the newest season asked for. | `_seasons_to_build` |
-| `_seasons_to_build` | Returns the seasons to write and the reference season, or None when every season is fresh. The reference reads the full list, before the gate narrows it. | the five pool builders |
+| `_seasons_to_build` | Returns the seasons to write and the reference season, or None when every season is fresh. The reference reads the full list, before the gate narrows it. `season_expr` is the SQL season the build's weight reads. | the five pool builders |
+| `_reweight_to_reference` | Rewrites the recency weight of every row outside the seasons being rebuilt, where it differs from the reference season's weight. The build records of those seasons take the new reference. A night with no move writes nothing. | `_seasons_to_build` |
 | `_source_state` | `(MAX(game_date), COUNT(*))` of a season's clean pitches in `pg.raw.pitches`. | `_seasons_needing_rebuild`, `_record_pool_build`; `scripts/steal_pool_rebuild/preflight.py` |
 | `_seasons_needing_rebuild` | The stale seasons of one pool. A missing build-record table makes every season stale. | `_seasons_to_build` |
 | `_record_pool_build` | Inserts or replaces the build record of each season built. | the five pool builders |
 | `read_pool_builds` / `pool_builder_versions` | One pool's build records per season; the builder version per season. | `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py`, `scripts/pitch_pool_rebuild/checks.py` and `preflight.py`, `scripts/steal_pool_rebuild/checks.py` and `preflight.py` |
 | `sql_runners_state` / `sql_score_diff` | The SQL of `runners_state` and of the score margin. `q` prefixes the column names. | `sql_runners_state`: the pitch pool, the stolen-base pool and the intentional-walk rates. `sql_score_diff`: the pitch pool and the two steal pools. |
 
-**Watch out:** each row stores its recency weight, and a run rewrites only the seasons it
-builds. At the year turn, the nightly takes the new year as the reference season. It
-rewrites only that season's rows. The older seasons keep the weights of the old
-reference. 2025 keeps 2.0 where it should read 1.5. Each older season stays one step too
-heavy. The bundle exports the stored weights (re-weight the older seasons' rows when
-the year turns, SIM-650).
+**Watch out:** each row stores its recency weight, and the bundle exports the stored
+weight. A script that writes pool rows outside `_seasons_to_build` must write them at
+the reference season of the build records, or the next nightly rewrites them.
 
 The gate checks only the seasons a run passes, and the nightly passes the current season.
 A raised `POOL_BUILDER_VERSION` therefore rebuilds only the current season at night.
@@ -195,7 +201,7 @@ Each builder is a method of a mixin that subclasses `ComputorBase` (`profiles/ba
 
 ### `pools/build_pitch_pool.py`
 
-[Source](../../pools/build_pitch_pool.py) · 173 lines · Tests: [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py); through `PlayerProfileComputor`: [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py)
+[Source](../../pools/build_pitch_pool.py) · 176 lines · Tests: [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py), [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py); through `PlayerProfileComputor`: [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py)
 
 `PitchPoolMixin` writes `sim.pitch_pool`: one row per clean pitch. The pitch draw and
 the pitch-result draw sample it. The batted-ball pool and the two steal pools read it, so
@@ -204,6 +210,7 @@ it builds first.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `PitchPoolMixin._build_pitch_pool` | Deletes the seasons' rows, then inserts one row per clean pitch. Each row adds the `pitch_id` key: the game, the at-bat and the pitch number. It adds `runners_state`, the score margin and the pitch class. It adds the previous pitch's speed, movement and result code. It adds the recency weight, the catcher (`fielder_2`) and the got-away label. Last come the batting side (`bat_home`) and the two fatigue columns. | `PlayerProfileComputor.run`; `scripts/rebuild_pitch_pool.py` |
+| `SEASON_OF_ROW` | The season a row's recency weight reads: the year of its game date. The gate's re-weight reads the same expression. | `_build_pitch_pool` |
 | `SQL_GOT_AWAY` | The got-away label: the parser's wild-pitch or passed-ball flag, or a strikeout whose description names a wild pitch or a passed ball. | `_build_pitch_pool`; `scripts/pitch_pool_rebuild/common.py` |
 
 The build takes three expressions from `profiles/sql.py`. `SQL_OUTCOME_TYPE` gives the
@@ -341,7 +348,7 @@ only as many bases as the hit, so no extra base counts twice.
 
 ### `pools/build_ibb_rates.py`
 
-[Source](../../pools/build_ibb_rates.py) · 98 lines · Tests: through `PlayerProfileComputor`: [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py)
+[Source](../../pools/build_ibb_rates.py) · 106 lines · Tests: through `PlayerProfileComputor`: [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py)
 
 `IbbRatesMixin` writes `sim.ibb_rates`: the real intentional-walk rate of each cell. The
 cell is `runners_state`, the outs, a late inning and a close score. A late inning is the
@@ -352,9 +359,12 @@ weight applies.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `IbbRatesMixin._build_ibb_rates` | Deletes the whole table and rebuilds it from the run's seasons. The numerator counts the `intent_walk` rows of `raw.play_events`. The denominator counts the pitched plate appearances, at their first pitch, and the intentional walks with no pitch. `GREATEST` keeps each rate at 1 or less. | `PlayerProfileComputor.run` |
+| `IbbRatesMixin._build_ibb_rates` | Deletes the whole table and rebuilds it over the pool window (`last_n_seasons`), whatever seasons the run builds. The numerator counts the `intent_walk` rows of `raw.play_events`. The denominator counts the pitched plate appearances, at their first pitch, and the intentional walks with no pitch. `GREATEST` keeps each rate at 1 or less. With no season in the pitch pool, the table keeps its rows. | `PlayerProfileComputor.run` |
 
-The table has no season column, no build record and no recency weight.
+The table has no season column, no build record and no recency weight. The window is
+the bundle's: the four newest seasons of `sim.pitch_pool`. The first nightly of a new
+year therefore keeps the rates of the four seasons before it, until the new year's first
+game reaches the pool.
 
 **Flags:** `SIM_MANAGER` (default 0, production 1). The loop reads the rates only with a
 manager wired.

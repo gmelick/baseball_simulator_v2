@@ -195,7 +195,7 @@ completed seasons plus the current one (`RECENCY_FLOOR_SEASONS = 4` in
 | `sim.outcome_pool` | The balls in play, with the batted ball, the venue, the batting side, the fielders on the play and the whole base-out transition the play made. | `pools/build_batted_ball_pool.py` | the bundle's batted-ball pool, the park geometry builder, the batted-ball engine |
 | `sim.steal_opportunity_pool` | One row per pitch where a steal was possible, attempted or not, plus the pickoff outcomes and their own rows (`is_pickoff_row`); `pitch_class` is the class of the pitch the row rode. | `pools/build_steal_pool.py`; `scripts/rebuild_steal_pool.py` | the bundle's steal pool |
 | `sim.advancement_opportunity_pool` | One row per discretionary runner decision (five scenarios), attempted or not. Built from the outcome pool. | `pools/build_advancement_pool.py` | the bundle's advancement pool, the fielder engine |
-| `sim.ibb_rates` | The measured intentional-walk rate per situation cell. | `pools/build_ibb_rates.py` | the bundle's reference file (the loop reads it from there) |
+| `sim.ibb_rates` | The measured intentional-walk rate per situation cell, over the pool window. | `pools/build_ibb_rates.py` | the bundle's reference file (the loop reads it from there) |
 | `sim.stolen_base_pool` | Every steal attempt. | `pools/build_steal_pool.py` | no draw reads it |
 | `sim.pool_build_metadata` | One row per pool and season: the last build, its source watermark and its builder version. A season is rebuilt only when its source moved or the builder version changed. | `pools/pool_metadata.py` | the computor, the two rebuild scripts |
 

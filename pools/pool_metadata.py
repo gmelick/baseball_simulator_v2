@@ -62,10 +62,10 @@ def _canonical_ref_season(conn, seasons: list[int]) -> int:
 
     It is the newest of the seasons this run asks for and of every
     ``recency_ref_season`` already recorded in ``sim.pool_build_metadata``, so
-    the pools that one run builds share one reference. A season the run does
-    not rebuild keeps the weights of the reference it was built under: a move
-    of the reference does not rewrite its rows. With no metadata table, the
-    reference is the newest season asked for.
+    the pools that one run builds share one reference. The first nightly of a
+    new year moves it to the new year; :func:`_reweight_to_reference` then
+    moves the rows of the older seasons. With no metadata table, the reference
+    is the newest season asked for.
     """
     ref = max(seasons)
     try:
@@ -80,22 +80,62 @@ def _canonical_ref_season(conn, seasons: list[int]) -> int:
 
 
 def _seasons_to_build(
-    conn, pool_name: str, seasons: list[int], incremental: bool
+    conn, pool_name: str, seasons: list[int], incremental: bool, season_expr: str = "season"
 ) -> tuple[list[int], int] | None:
     """Return ``(seasons, ref_season)`` for a build of ``sim.<pool_name>``, or None.
 
     ``seasons`` are the ones the build writes. None means the incremental gate
-    found every season fresh, so the build skips.
+    found every season fresh, so the build skips. Either way, every row of the
+    other seasons first takes the weight of ``ref_season``
+    (:func:`_reweight_to_reference`). ``season_expr`` is the SQL season the
+    build's recency weight reads.
     """
     # The reference reads the FULL season list, before the incremental gate narrows it.
     ref_season = _canonical_ref_season(conn, seasons)
     if incremental:
         seasons = _seasons_needing_rebuild(conn, pool_name, seasons)
-        if not seasons:
-            log.info("Building sim.%s … all seasons fresh; skipped.", pool_name)
-            return None
+    _reweight_to_reference(conn, pool_name, ref_season, seasons, season_expr)
+    if incremental and not seasons:
+        log.info("Building sim.%s … all seasons fresh; skipped.", pool_name)
+        return None
     log.info("Building sim.%s … (seasons=%s)", pool_name, seasons)
     return seasons, ref_season
+
+
+def _reweight_to_reference(
+    conn, pool_name: str, ref_season: int, rebuilt: list[int], season_expr: str = "season"
+) -> None:
+    """Give every row of ``sim.<pool_name>`` outside ``rebuilt`` the weight of ``ref_season``.
+
+    A row stores the weight of the reference season it was built under. The
+    first nightly of a new year moves the reference but rebuilds only the new
+    season, so the older rows still hold the old weights. This UPDATE rewrites
+    them, and their build records take the new reference. It writes only the
+    rows whose weight differs, so a night with no move writes nothing. The
+    build deletes and rewrites the ``rebuilt`` seasons itself.
+    """
+    expr = _recency_weight_sql(season_expr, ref_season)
+    others = f" AND season NOT IN ({sql_seasons(rebuilt)})" if rebuilt else ""
+    row = conn.execute(
+        f"UPDATE sim.{pool_name} SET recency_weight = {expr} "
+        f"WHERE recency_weight IS DISTINCT FROM CAST({expr} AS FLOAT){others}"
+    ).fetchone()
+    try:
+        conn.execute(
+            "UPDATE sim.pool_build_metadata SET recency_ref_season = ? "
+            f"WHERE pool_name = ? AND recency_ref_season IS DISTINCT FROM ?{others}",
+            [ref_season, pool_name, ref_season],
+        )
+    except Exception:  # no build-record table: nothing to record
+        pass
+    changed = row[0] if row else 0
+    if changed:
+        log.info(
+            "  sim.%s: %d rows re-weighted to the %d reference season.",
+            pool_name,
+            changed,
+            ref_season,
+        )
 
 
 def _source_state(conn, season: int):
