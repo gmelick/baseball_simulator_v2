@@ -3,7 +3,8 @@
 Status: IN PROGRESS. Every owner decision of section 8 is taken. Part 1 is deployed, Steps A
 to C (2026-11-24, master 0f0fd61). Part 2 is deployed, Steps A to C
 (2026-11-24, master 8775d1e). Part 3 is deployed, Steps A and C (2026-11-25, master
-80167d7); part 3 has no Step B. Parts 4 to 7 have not started.
+80167d7); part 3 has no Step B. Part 2b, `ingest/` split by processing step, is approved
+(2026-11-30) and runs next, after the two year-turn fixes. Parts 4 to 7 have not started.
 
 ## 1. Why
 
@@ -209,6 +210,70 @@ and the bundle exports read with no ORDER BY, so the bundle files hold the same 
 another order. Sums over the rows in that order differ only by float rounding. The pitcher
 fits differ only in their date stamp.
 
+### Part 2b — `ingest/` by processing step (approved 2026-11-30)
+
+Part 2 moved `ingest/` by data source, so most files still hold every step of their load.
+`ingest/games/load_games.py` holds five of the six steps of the nightly load, and six of the
+eight loaders keep every step in one file. This part splits each load into its steps.
+
+Every loader runs the same six steps, in this order:
+
+1. **Find:** decide what to load (the schedule, the ingest ledger, the give-up list).
+2. **Fetch:** read the source, one GET with retries.
+3. **Parse:** turn the payload into records.
+4. **Check:** make each record typed and valid; a broken row goes to the error ledger.
+5. **Write:** store the parent rows first, then the records.
+6. **Record:** note what happened (the ingest ledger, the failed-load record, the freshness
+   record, the counts and the exit code).
+
+The command that runs steps 1 to 6 and the repair tools sit around them. The folders stay one
+per kind of data, because a reader follows one load at a time. Inside a folder, each file is
+one step, named verb-first. Each folder's `__init__.py` states the run order.
+
+| Today | Moves to | Step |
+|---|---|---|
+| `ingest/games/coercion.py` | `ingest/convert_values.py` (B: the three other integer converters merge in: `_int` in `ingest/load_boxscores.py`, `_opt_int` in `ingest/load_bullpen_availability.py`, `int_or_none` in `ingest/mlb/schedule.py`) | 4 |
+| the played-entry rule written in `ingest/games/load_games.py`, `pipeline/live/live_ingestion_pipeline.py` and `pipeline/live/ingestion/odds_cycle.py` | B: deleted; each caller reads `played_index` and `is_postponed` in `ingest/mlb/schedule.py` | 1 |
+| `refresh_seasons`, `load_date_range`, `_load_schedule_dates`, `_default_seasons` (`load_games.py`); `ingest/games/date_windows.py`; `_game_already_loaded`, `_given_up_games` (`write_rows.py`) | `ingest/games/find_missing_games.py` | 1 |
+| `_http_get`, `_connect`, the retry policy (`load_games.py`) | `ingest/games/fetch_game.py` (B: the reads inside the feed parser and inside the parent-row writes move here) | 2 |
+| `_fetch_game_pitches` (`load_games.py`) | `ingest/games/parse_pitches.py` | 3 |
+| `ingest/games/play_events.py` | `ingest/games/parse_play_events.py` | 3 |
+| `ingest/games/game_values.py`, `ingest/games/venues.py` | `ingest/games/parse_game_details.py` | 3 |
+| `parse_boxscore`, `parse_bullpen_listing` and their row classes (`ingest/load_boxscores.py`) | `ingest/games/parse_box_score.py` | 3 |
+| `ingest/games/pitch_rows.py` | `ingest/games/check_pitch_rows.py` | 4 |
+| `ingest/games/reference_rows.py`; `_ensure_prerequisites`, `_ensure_venue`, `_ensure_players`, `_ensure_game_player_stats` (`load_games.py`) | `ingest/games/write_parent_rows.py` | 5 |
+| `persist`, `persist_sync` and the bullpen-listing writes (`ingest/load_boxscores.py`) | `ingest/games/write_box_score.py` | 5 |
+| `_process_and_insert`, `_batch_insert`, `_write_play_events`, `_write_error_ledger` (`write_rows.py`) | `ingest/games/write_game_rows.py` | 5 |
+| `_write_ingest_outcome`, `_record_failed_load`, `_log_freshness` (`write_rows.py`); `_record_pending_failures`, `_empty_summary`, `_log_summary` (`load_games.py`) | `ingest/games/record_outcome.py` | 6 |
+| `ingest/games/base.py` | `ingest/games/connection.py` | — |
+| the class, `load_game`, `reload_game`, `_dispatch_game`, `main` | stay in `ingest/games/load_games.py`; the command keeps its name, so the scheduler, `wait_for_ingest.sh` and the Makefile need no edit | run |
+| the rest of `ingest/load_boxscores.py` (its game query, its fetch, its run) | `ingest/games/backfill_box_scores.py` | run |
+| `ingest/games/reload_games.py`, `ingest/games/resumable_sweep.py` | `ingest/games/repair_games.py`, `ingest/games/reload_seasons.py` | repair |
+| `ingest/load_bullpen_availability.py` | `ingest/bullpens/`: `fetch_rosters.py` (2), `compute_workload.py` (3), `decide_availability.py` (4) and `load_bullpen_availability.py` (the run, with steps 1, 5 and 6). Its class becomes mixins, like the game loader's. | 1–6 |
+| `ingest/venues/load_venue_dimensions.py`, `ingest/venues/backfill_venues.py` | `ingest/parks/load_fence_distances.py`, `ingest/parks/fill_missing_venues.py`, one file each | run |
+| `ingest/savant/boards.py` | `ingest/savant/board_registry.py` | 1 |
+| `ingest/savant/page_json.py`; the CSV read and the season probe of the three Savant loaders | `ingest/savant/fetch_savant.py` (one copy) | 2 |
+| the type, season, unknown-player and day checks of the three Savant loaders | `ingest/savant/check_savant_rows.py` (one copy) | 4 |
+| the upserts of the three Savant loaders | `ingest/savant/write_savant_rows.py` (one copy) | 5 |
+| the rest of `load_leaderboards.py`, `load_pitch_tracking.py` and `load_sprint_speed.py` | the same names in `ingest/savant/` | run |
+| `ingest/statcast_events.py` | `db/statcast_codes.py`: the meaning of the `raw.pitches` codes. The profiles, the pools and the Data Lab routes read it; no loader does. | — |
+
+Two names do not change: `python -m ingest.games.load_games` and the `ingest/mlb/` modules
+that the app, the live service and the odds matcher import.
+
+Step B has three merges: one played-entry rule, one converter module, and the reads taken out
+of the feed parser and the parent-row writes. Taking the reads out of the parser is the one
+change with a behaviour risk. The check is the row comparison of part 2: record the MLB
+responses of 300 or more games with the old code, replay them through the new code, and
+compare every row each loader writes.
+
+Step C also gives two shared helpers public names: `_build_starting_lineup_rows` and
+`_parse_height`, which the API and the live service import.
+
+`docs/technical/ingest.md` is rewritten from the code, with the step table at its top, like
+the betting page. The deploy restarts `app`, `live` and `jobs` inside the deploy window, because
+compose mounts `ingest/` into all three. No image rebuild, and no scheduler change.
+
 ### Part 4 — `simulation/`, `runs/` and `outputs/`
 
 | Today | Moves to |
@@ -346,7 +411,11 @@ Part 3's review left one twin here: the strikeout event set of `pools/check_pool
 ## 7. Order and sequencing
 
 The parts run in the order of section 4. Part 1 is first because it is small and ends the
-baked-script trap. Part 2 is next because it is the one with the most duplicated code. A part's
+baked-script trap. Part 2 is next because it is the one with the most duplicated code. Part 2b
+runs after the two year-turn fixes, because they have a date: the intentional-walk rates
+(SIM-649) and the recency weights (SIM-650), both before 2027-01-01. The schedule for the
+hand-run Savant and bullpen loaders lands after part 2b, in its new files, so no file moves
+twice. A part's
 branch lives a few days at most. Open defect tickets that edit a part's files land before that
 part starts, or after it merges. The weight fit (SIM-548) is paused; no part changes a computed
 number, so the order does not touch the fit.
@@ -362,6 +431,13 @@ number, so the order does not touch the fit.
    (`components/slate`, `components/games`, `components/lab`).
 4. **The file names: section 4's names for now (decided, 2026-11-23).** The owner reviews them
    and names any change; the plan's file map then follows.
+5. **`ingest/` split by processing step (decided, 2026-11-30).** The owner approved part 2b
+   as proposed. `games/`, `savant/` and `bullpens/` split by step. The two park loaders stay
+   one file each: each is small enough to be one step.
+6. **The Statcast codes move to `db/statcast_codes.py` (decided, 2026-11-30).** The file
+   describes the `raw.pitches` codes, and no loader reads it.
+7. **The order (decided, 2026-11-30).** The year-turn fixes first, part 2b second, the Savant
+   and bullpen schedule third (section 7).
 
 ## 9. Out of scope
 
