@@ -1,3 +1,76 @@
+# BUILT — the intentional-walk rates and the recency weights survive the year turn — SIM-649, SIM-650, 2026-11-30
+
+**Why it matters.** Two defects hit on the first nightly of 2027, because the nightly rebuild
+builds only the current season. The intentional-walk rates (`sim.ibb_rates`) were rebuilt
+from that one season. On 2027-01-01 the season has no game, so the table empties, the bundle
+ships no rates, and no intentional walk fires in any simulated game. Each pool row also
+stores a recency weight set against a reference season. The first nightly of 2027 moves the
+reference to 2027 but rewrites only 2027's rows. The older rows keep their 2026 weights:
+2025 stays at 2.0 where it should read 1.5, and each older season stays one step too heavy.
+Both tickets had to land before 2027-01-01.
+
+**The walk rates over the pool window (Data Engineer, the intentional-walk rates, SIM-649).**
+
+- `_build_ibb_rates` (`pools/build_ibb_rates.py`) reads the pool window: the four newest
+  seasons of `sim.pitch_pool`, the ones the bundle exports (`bundle.common.last_n_seasons`).
+  It takes no season list, so the run's seasons have no say. It runs after the pitch pool,
+  so it reads the same window the bundle exports that night.
+- With no season in the pitch pool, the table keeps its rows and the build logs a warning.
+- This changes a computed number at the next nightly. The live table holds 2026 alone today
+  (186,845 chances, 556 walks). It will hold 2023–2026 (746,996 chances, 2,168 walks), as the
+  builder's and the loop's docstrings already said. The overall rate barely moves (0.298% to
+  0.290%); the thin late-and-close cells gain three seasons of data.
+
+**The weights follow the reference season (Data Engineer, the recency weights, SIM-650).**
+
+- `_seasons_to_build` (`pools/pool_metadata.py`) now calls `_reweight_to_reference` after the
+  incremental gate. It rewrites the weight of every row outside the seasons the build
+  rewrites, where the weight differs from the reference season's weight. Those seasons' build
+  records take the new reference. A night with no move writes nothing.
+- The pitch pool's weight reads the year of the game date. `SEASON_OF_ROW`
+  (`pools/build_pitch_pool.py`) names that expression once, for the build and the rewrite.
+- No row changes today: every row already holds its 2026 weight.
+
+**The simulated year turn (2026-11-30, two frozen copies of the live DuckDB file).** Each copy
+ran the first nightly of 2027: `python -m profiles.build_profiles --seasons 2027 --asof
+2027-01-01`. The cutoff date stands in for the clock: on 2026-11-30 the one-cutoff guard
+refuses a 2027 build stamped today.
+
+- The old code emptied the walk-rate table (0 cells). The bundle's reference export then
+  gives the loop no rates: no intentional walk fires. The older seasons kept their 2026
+  weights (2025 at 2.0, 2024 at 1.5, 2023 at 1.125).
+- The new code wrote 96 cells over 2023–2026, and the bundle's export carries all 96. All
+  10,865,127 rows of the five pools match the 2027 weights, and every build record names
+  2027. The pool step, the rewrites included, took about 6 seconds. A second run rewrote
+  nothing.
+- Nothing else broke at the turn. The profile build wrote no 2027 row to any profile
+  table. The run-expectancy matrix for 2027 is empty, and no production code reads the
+  stored matrix.
+
+**Checks (QA / DevOps).** The unit lane in the app image on commit 7423679, in four pieces: 6,495 passed, 5 skipped, none failed. The second piece hit the known random segfault twice and passed in four smaller chunks. ruff, the format check and mypy are clean. The new
+tests hold the window (the four newest pool seasons, the first nightly of a new year, an
+empty pool), the year-turn rewrite (every older season, a fresh pool, a season the build
+rewrites, no move, a full rebuild) and the pitch pool's shared season expression.
+
+**The independent review.** One round found no wrong weight. It found one stale paragraph (the
+walk-rate warning in the pools page still said the table empties at the year turn) and
+three test gaps: the night with no move, the four other pools' real tables, and the build
+order (the walk rates must run after the pitch pool). All four are fixed. Three points stay
+open as notes for the owner:
+
+- A cutoff build (`--asof`) now reads walk rates from the whole window, the seasons after
+  the cutoff included. The table has no game date, so the leak existed before, at one
+  season.
+- A run that names a future season by mistake (`--seasons 2028`) now moves every pool row
+  to that reference. The pools page says how to undo it.
+- From 1 January to the first game of 2027, the reference season is 2027 but the window is
+  still 2023–2026, so only 2026 carries the peak weight of 2.0. The ticket asks for this.
+
+**The deploy (not yet).** Merge outside the nightly rebuild (08:00 to about 09:30 UTC). No image
+rebuild and no restart: compose mounts `pools/`, `profiles/` and `bundle/` into `jobs`, and
+the nightly runs the mounted copy. The next nightly is the proof: its log names the pool
+window `[2023, 2024, 2025, 2026]` and about 2,168 walks, and no "re-weighted" line.
+
 # DEPLOYED — every missing finished game loaded each night, and the Sunday sweep removed — SIM-659, 2026-11-29
 
 **Why it matters.** Two jobs loaded the finished games. The 07:00 job loaded the last three
@@ -75,8 +148,8 @@ rebuild and no app restart: compose mounts `ingest/` and `operations/` into `job
 - **The proof.** The sweep ran in the `jobs` container as `appuser`, with the deployed code:
   4,947 Final games checked (2,477 of 2025, 2,470 of 2026), none missing, none failed, none
   given up, in 6.5 seconds; exit 0.
-- **What is left to watch.** The 07:00 UTC run on 2026-11-30 is the first scheduled one. Its
-  log line `the sweep of 2025, 2026: …` gives the counts.
+- **The first scheduled run (2026-11-30, 07:00 UTC).** It checked 4,947 Final games (2,477 of
+  2025, 2,470 of 2026) in 5.4 seconds, found none missing, and finished with no failure.
 
 # DEPLOYED — the backup files named for what they do, and the restore drill on a monthly schedule — SIM-658, 2026-11-28
 

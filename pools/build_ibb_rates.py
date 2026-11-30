@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from bundle.common import last_n_seasons
 from pools.pool_metadata import sql_runners_state
 from profiles.base import ComputorBase
 from profiles.sql import sql_seasons
@@ -14,8 +15,8 @@ log = logging.getLogger("player_profile_computor")
 class IbbRatesMixin(ComputorBase):
     """Build the intentional-walk rates."""
 
-    def _build_ibb_rates(self, seasons: list[int]) -> None:
-        """Rebuild ``sim.ibb_rates``: the real intentional-walk rate of each hard-filtered cell.
+    def _build_ibb_rates(self) -> None:
+        """Rebuild ``sim.ibb_rates`` over the pool window: the intentional-walk rate of each cell.
 
         A cell is the state a plate appearance enters: the base state, the outs,
         a late inning (the 7th or later) and a close score (a margin of 1 run or
@@ -30,12 +31,19 @@ class IbbRatesMixin(ComputorBase):
         and its opportunity in different cells, so ``GREATEST`` keeps each rate
         at 1 or less.
 
-        The table holds at most 96 cells, so each run deletes it whole and
-        rebuilds it with no per-season watermark. The rebuild reads only the
-        ``seasons`` of this run: the nightly run passes one season.
+        The rates cover the pool window: the four newest seasons of
+        ``sim.pitch_pool``, the ones the bundle exports (``last_n_seasons``),
+        whatever seasons the run builds. A new year with no game keeps the
+        window of the year before. The table has no season column and at most
+        96 cells, so each run deletes it whole and rebuilds it. With no season
+        in the pitch pool, the table keeps its rows.
         """
-        season_list = sql_seasons(seasons)
-        log.info("Building sim.ibb_rates … (seasons=%s)", seasons)
+        window = last_n_seasons(self._conn)
+        if not window:
+            log.warning("sim.ibb_rates keeps its rows: sim.pitch_pool holds no season.")
+            return
+        season_list = sql_seasons(window)
+        log.info("Building sim.ibb_rates … (the pool window %s)", window)
         self._conn.execute("DELETE FROM sim.ibb_rates")
         self._conn.execute(f"""
             INSERT INTO sim.ibb_rates

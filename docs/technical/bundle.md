@@ -248,7 +248,7 @@ when the parent published one, and reads the file otherwise.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `_GEOM_COLS` / `_SIT_COLS` | The ten pitch-geometry columns and the six situation columns, in array order. | the pitch and batted-ball exports; `scripts/pitch_pool_rebuild/preflight.py` |
-| `RECENCY_FLOOR_SEASONS` / `last_n_seasons` | The window: 4 seasons. `last_n_seasons` returns the four newest seasons of `sim.pitch_pool`, oldest first. | `build_bundle._build`; `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py`, `scripts/measure_filter_cells.py`; the two preflight modules |
+| `RECENCY_FLOOR_SEASONS` / `last_n_seasons` | The window: 4 seasons. `last_n_seasons` returns the four newest seasons of `sim.pitch_pool`, oldest first. | `build_bundle._build`; `pools/build_ibb_rates.py` (the walk rates cover the same window); `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py`, `scripts/measure_filter_cells.py`; the two preflight modules |
 | `DEFAULT_DUCKDB_PATH` | `$BASEBALL_DUCKDB_PATH`, else `/data/baseball_sim.duckdb`. | `build_bundle.main` |
 | `ymd_select` / `GAME_YMD_SQL` | The SELECT fragment that exports `game_date` as the `game_ymd` integer, or a blank when the table has no `game_date`. | the pitch, batted-ball, steal and advancement exports |
 | `join_rows` | For each key, the index of its first match in the targets, else −1. A negative key never matches. | `export_batted_ball_pool.pitch_join_rows` |

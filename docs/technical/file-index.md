@@ -16,7 +16,7 @@ Every source and config file in the repository, in the order of the [code review
 | [3. The draws: the sampler](#stage-3) | 13 | 4,540 |
 | [4. The sampler's data: the bundle](#stage-4) | 18 | 4,500 |
 | [5. The similarity scores](#stage-5) | 30 | 14,375 |
-| [6. Profiles and pools: the DuckDB layer](#stage-6) | 59 | 11,251 |
+| [6. Profiles and pools: the DuckDB layer](#stage-6) | 59 | 11,304 |
 | [7. Getting data in: the raw tables](#stage-7) | 64 | 15,225 |
 | [8. Running many games and reading the results](#stage-8) | 18 | 9,685 |
 | [9. Odds and betting](#stage-9) | 8 | 4,858 |
@@ -25,8 +25,8 @@ Every source and config file in the repository, in the order of the [code review
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 40 | 7,531 |
 | [14. Measurement and maintenance tools](#stage-14) | 75 | 37,372 |
-| [15. Tests and CI](#stage-15) | 319 | 125,921 |
-| **All** | **794** | **283,560** |
+| [15. Tests and CI](#stage-15) | 319 | 126,147 |
+| **All** | **794** | **283,839** |
 
 <a id="stage-1"></a>
 
@@ -174,13 +174,13 @@ The nightly computor that turns raw pitches into player profiles and pools of re
 | [`profiles/park_factors.py`](../../profiles/park_factors.py) | 237 | Build the park factors: each venue's event rates over the league's, shrunk toward 1.0. | — |
 | [`profiles/leverage.py`](../../profiles/leverage.py) | 170 | The run-expectancy matrix: the average runs from each state of outs and bases to the end of the half-inning. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
 | [`profiles/league_averages.py`](../../profiles/league_averages.py) | 308 | Compute the league-average profile rows: one row per entity type and season. | 5: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_league_average_profiles.py` +2 |
-| [`pools/build_pitch_pool.py`](../../pools/build_pitch_pool.py) | 173 | Build the pitch pool, `sim.pitch_pool`, the rows the pitch draw samples. | 1: `test_uncaught_strike_three.py` |
+| [`pools/build_pitch_pool.py`](../../pools/build_pitch_pool.py) | 176 | Build the pitch pool, `sim.pitch_pool`, the rows the pitch draw samples. | 2: `test_uncaught_strike_three.py`, `test_pool_recency_and_incremental_rebuild.py` |
 | [`pools/build_batted_ball_pool.py`](../../pools/build_batted_ball_pool.py) | 248 | Build the batted-ball pool, `sim.outcome_pool`: the in-play rows of the pitch pool. | — |
 | [`pools/build_steal_pool.py`](../../pools/build_steal_pool.py) | 498 | Build the two steal pools that the running-game draws sample. | — |
 | [`pools/build_advancement_pool.py`](../../pools/build_advancement_pool.py) | 190 | Build the advancement pool, the rows the runner-advancement draws sample. | — |
-| [`pools/build_ibb_rates.py`](../../pools/build_ibb_rates.py) | 98 | Build the intentional-walk rates, `sim.ibb_rates`. | — |
+| [`pools/build_ibb_rates.py`](../../pools/build_ibb_rates.py) | 106 | Build the intentional-walk rates, `sim.ibb_rates`. | — |
 | [`pools/build_at_bat_situations.py`](../../pools/build_at_bat_situations.py) | 90 | Build `derived.at_bat_situations`, the game state before each plate appearance. | — |
-| [`pools/pool_metadata.py`](../../pools/pool_metadata.py) | 227 | The parts the pool builders share: the builder version, the recency weights, the rebuild gate. | 9: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_steal_pool_data.py` +6 |
+| [`pools/pool_metadata.py`](../../pools/pool_metadata.py) | 269 | The parts the pool builders share: the builder version, the recency weights, the rebuild gate. | 9: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_steal_pool_data.py` +6 |
 | [`profiles/__init__.py`](../../profiles/__init__.py) | 10 | Build each player's season profile in DuckDB `derived.*`: the second step of the program. | 5: `test_hit_by_pitch.py`, `test_draw_conditioning.py`, `test_player_profile_computor.py` +2 |
 | [`pools/__init__.py`](../../pools/__init__.py) | 11 | Build the play pools in DuckDB `sim.*` that the draws sample, and check their labels. | 2: `test_pool_chain.py`, `test_pool_label_check.py` |
 | [`db/schemas/02_duckdb_schema.sql`](../../db/schemas/02_duckdb_schema.sql) | 1,482 | BASEBALL SIMULATION SYSTEM — DuckDB Schema | — |
@@ -695,11 +695,11 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/operations/test_retry_wrapper.py`](../../tests/unit/operations/test_retry_wrapper.py) | 84 | The crash-retry wrapper (`operations/jobs/with_retry.sh`). | — |
 | [`tests/unit/operations/test_schedule_drill.py`](../../tests/unit/operations/test_schedule_drill.py) | 197 | SIM-658 — the two monthly restore drills as Windows scheduled tasks. | — |
 | [`tests/unit/operations/test_shell_dsn_guards.py`](../../tests/unit/operations/test_shell_dsn_guards.py) | 64 | The nightly shell scripts carry no default DSN. | — |
-| [`tests/unit/pools/test_ibb_rates.py`](../../tests/unit/pools/test_ibb_rates.py) | 170 | The measured intentional-walk (IBB) rate table. | — |
+| [`tests/unit/pools/test_ibb_rates.py`](../../tests/unit/pools/test_ibb_rates.py) | 243 | The measured intentional-walk (IBB) rate table. | — |
 | [`tests/unit/pools/test_pool_chain.py`](../../tests/unit/pools/test_pool_chain.py) | 845 | The count chain of the pitch pool and the label check. | — |
 | [`tests/unit/pools/test_pool_cutoff.py`](../../tests/unit/pools/test_pool_cutoff.py) | 284 | The play pools must not offer plays that had not happened yet (the cutoff). | — |
 | [`tests/unit/pools/test_pool_pull_relative_spray.py`](../../tests/unit/pools/test_pool_pull_relative_spray.py) | 237 | Unit tests for SIM-051 — handedness-corrected `pull_relative_spray_angle` on `sim.outcome_pool`, as corrected by SIM-440. | — |
-| [`tests/unit/pools/test_pool_recency_and_incremental_rebuild.py`](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py) | 210 | Unit tests for SIM-076 (recency_weight + pool_build_metadata) and SIM-095 (incremental pool rebuild) helpers. | — |
+| [`tests/unit/pools/test_pool_recency_and_incremental_rebuild.py`](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py) | 363 | Unit tests for SIM-076 (recency_weight + pool_build_metadata) and SIM-095 (incremental pool rebuild) helpers. | — |
 | [`tests/unit/pools/test_recency_walk_forward.py`](../../tests/unit/pools/test_recency_walk_forward.py) | 208 | The recency walk-forward validation harness. | — |
 | [`tests/unit/profiles/test_arsenal_fit_reproducible.py`](../../tests/unit/profiles/test_arsenal_fit_reproducible.py) | 204 | The pitcher arsenal fit gives the same arsenal whatever order the pitch rows arrive in. | — |
 | [`tests/unit/profiles/test_barrel_definition.py`](../../tests/unit/profiles/test_barrel_definition.py) | 203 | Validates :func:`profiles.sql._barrel_case_sql`, the DuckDB boolean expression that classifies a batted ball as a *barrel*. | — |

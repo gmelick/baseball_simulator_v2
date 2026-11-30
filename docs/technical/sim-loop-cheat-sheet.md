@@ -80,7 +80,8 @@ Runs on the first pitch of every plate appearance when `SIM_MANAGER=1` and `SIM_
 
 On a plate appearance's first pitch, with a manager wired: one random number against the **real
 rate** of the plate appearance's cell — runners × outs × seventh inning or later × within one run
-— from `sim.ibb_rates` (carried in the bundle's reference data). No similarity weight.
+— from `sim.ibb_rates` over the pool window (carried in the bundle's reference data). No
+similarity weight.
 
 ### ④a The pickoff — `pickoff_draw` (before the pitch)
 
