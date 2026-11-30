@@ -1,4 +1,4 @@
-# BUILT — the intentional-walk rates and the recency weights survive the year turn — SIM-649, SIM-650, 2026-11-30
+# DEPLOYED — the intentional-walk rates and the recency weights survive the year turn — SIM-649, SIM-650, 2026-11-30
 
 **Why it matters.** Two defects hit on the first nightly of 2027, because the nightly rebuild
 builds only the current season. The intentional-walk rates (`sim.ibb_rates`) were rebuilt
@@ -47,7 +47,9 @@ refuses a 2027 build stamped today.
   table. The run-expectancy matrix for 2027 is empty, and no production code reads the
   stored matrix.
 
-**Checks (QA / DevOps).** The unit lane in the app image on commit 7423679, in four pieces: 6,495 passed, 5 skipped, none failed. The second piece hit the known random segfault twice and passed in four smaller chunks. ruff, the format check and mypy are clean. The new
+**Checks (QA / DevOps).** The unit lane ran in the app image on commit 7423679, in four
+pieces: 6,495 passed, 5 skipped, none failed. The second piece hit the known random segfault
+twice and passed in four smaller chunks. ruff, the format check and mypy are clean. The new
 tests hold the window (the four newest pool seasons, the first nightly of a new year, an
 empty pool), the year-turn rewrite (every older season, a fresh pool, a season the build
 rewrites, no move, a full rebuild) and the pitch pool's shared season expression.
@@ -66,10 +68,17 @@ open as notes for the owner:
 - From 1 January to the first game of 2027, the reference season is 2027 but the window is
   still 2023–2026, so only 2026 carries the peak weight of 2.0. The ticket asks for this.
 
-**The deploy (not yet).** Merge outside the nightly rebuild (08:00 to about 09:30 UTC). No image
-rebuild and no restart: compose mounts `pools/`, `profiles/` and `bundle/` into `jobs`, and
-the nightly runs the mounted copy. The next nightly is the proof: its log names the pool
-window `[2023, 2024, 2025, 2026]` and about 2,168 walks, and no "re-weighted" line.
+**The deploy (QA / DevOps, 2026-11-30, 14:15 UTC).** The merge (master 86cf576) ran after the
+off-site copy finished and with no `.running` mark. No image rebuild and no restart: compose
+mounts `pools/`, `profiles/` and `bundle/` into `jobs`, and the nightly runs the mounted copy.
+The `jobs` container reads the new code, and the changed modules import there. The app did
+not reload. The frozen copies in `/data/yearturn/` are deleted.
+
+- **The last nightly on the old code (2026-11-30, 08:13 UTC).** The scheduler log reads
+  "Building sim.ibb_rates … (seasons=[2026])" and "96 cells, 556 IBB events".
+- **What is left to watch.** The nightly of 2026-12-01 is the proof. Its scheduler log
+  (`docker compose logs scheduler`) must name the pool window `[2023, 2024, 2025, 2026]` and
+  about 2,168 walks, with no "re-weighted" line.
 
 # DEPLOYED — every missing finished game loaded each night, and the Sunday sweep removed — SIM-659, 2026-11-29
 
