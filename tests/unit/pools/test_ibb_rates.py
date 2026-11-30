@@ -182,6 +182,28 @@ class TestTheWindow:
         assert _rows(c) == [(2, 0, True, True, 200, 30)]
         assert "sim.ibb_rates keeps its rows" in caplog.text
 
+    def test_the_nightly_builds_the_rates_after_the_pitch_pool(self, monkeypatch):
+        # The window is the pitch pool's newest seasons, so the pitch pool builds first.
+        import profiles.build_profiles as bp
+
+        calls: list[str] = []
+        for name in dir(PlayerProfileComputor):
+            if name.startswith(("_compute_", "_build_", "_aggregate_", "_fill_")) or name in (
+                "_connect",
+                "_close",
+                "_refuse_a_mixed_cutoff",
+            ):
+                monkeypatch.setattr(
+                    PlayerProfileComputor,
+                    name,
+                    lambda self, *a, _n=name, **k: calls.append(_n),
+                )
+        monkeypatch.setattr(bp, "build_run_expectancy_matrix", lambda *a, **k: {})
+        comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
+        comp._conn = None
+        comp.run(seasons=[2027])
+        assert calls.index("_build_pitch_pool") < calls.index("_build_ibb_rates")
+
     def test_the_build_takes_no_season_list(self):
         # The window comes from the pool, so the run's seasons have no say.
         import inspect

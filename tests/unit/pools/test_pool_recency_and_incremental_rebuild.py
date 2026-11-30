@@ -30,6 +30,7 @@ from pools.pool_metadata import (  # noqa: E402
     RECENCY_FLOOR,
     _recency_weight_sql,
     _record_pool_build,
+    _reweight_to_reference,
     _seasons_needing_rebuild,
     _seasons_to_build,
     recency_weight,
@@ -248,6 +249,7 @@ class TestYearTurnReweight(unittest.TestCase):
         c = _conn_with_pg()
         _built_under(c, 2026)
         before = _weights(c)
+        self.assertEqual(_reweight_to_reference(c, "pitch_pool", 2026, []), 0)  # no row written
         self.assertIsNone(_seasons_to_build(c, "pitch_pool", [2026], incremental=True))
         self.assertEqual(_weights(c), before)
         self.assertEqual(_recorded_refs(c), dict.fromkeys((2023, 2024, 2025, 2026), 2026))
@@ -274,6 +276,39 @@ class TestYearTurnReweight(unittest.TestCase):
         plan = _seasons_to_build(c, "pitch_pool", [2023, 2024, 2025, 2026], incremental=False)
         self.assertEqual(plan, ([2023, 2024, 2025, 2026], 2026))
         self.assertEqual(_weights(c), {s: {9.0} for s in (2023, 2024, 2025, 2026)})
+
+
+class TestTheRealPoolTables(unittest.TestCase):
+    """The rewrite binds against every pool's real DDL, and counts what it writes."""
+
+    POOLS = (
+        "pitch_pool",
+        "outcome_pool",
+        "stolen_base_pool",
+        "steal_opportunity_pool",
+        "advancement_opportunity_pool",
+    )
+
+    def _real_ddl(self, table: str) -> str:
+        schema = open(
+            os.path.join(
+                os.path.dirname(__file__), "..", "..", "..", "db", "schemas", "02_duckdb_schema.sql"
+            ),
+            encoding="utf-8",
+        ).read()
+        start = schema.index(f"CREATE TABLE IF NOT EXISTS {table} (")
+        return schema[start : schema.index("\n);", start) + 3]
+
+    def test_every_pool_table_takes_the_rewrite(self):
+        from pools.build_pitch_pool import SEASON_OF_ROW
+
+        c = duckdb.connect(":memory:")
+        c.execute("CREATE SCHEMA sim")
+        c.execute(self._real_ddl("sim.pool_build_metadata"))
+        for pool in self.POOLS:
+            c.execute(self._real_ddl(f"sim.{pool}"))
+            expr = SEASON_OF_ROW if pool == "pitch_pool" else "season"
+            self.assertEqual(_reweight_to_reference(c, pool, 2027, [2027], expr), 0, pool)
 
 
 class TestThePitchPoolSeasonExpression(unittest.TestCase):

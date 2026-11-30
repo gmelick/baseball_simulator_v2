@@ -184,7 +184,10 @@ incremental gate, the build records and two situation columns.
 
 **Watch out:** each row stores its recency weight, and the bundle exports the stored
 weight. A script that writes pool rows outside `_seasons_to_build` must write them at
-the reference season of the build records, or the next nightly rewrites them.
+the reference season of the build records, or the next nightly rewrites them. A run
+that names a future season by mistake (`--seasons 2028`) moves the reference, and every
+pool row with it. To undo it, set `recency_ref_season` back in `sim.pool_build_metadata`;
+the next nightly then rewrites the weights.
 
 The gate checks only the seasons a run passes, and the nightly passes the current season.
 A raised `POOL_BUILDER_VERSION` therefore rebuilds only the current season at night.
@@ -369,13 +372,9 @@ game reaches the pool.
 **Flags:** `SIM_MANAGER` (default 0, production 1). The loop reads the rates only with a
 manager wired.
 
-**Watch out:** the build reads only the run's seasons, and the nightly passes the current
-season. So the table holds one season, not the pool window. The first nightly of a new
-year finds no games, and the table empties. An empty table loads as None. Then no
-intentional walk fires in any game (build the intentional-walk rates over the pool window
-every night, SIM-649). The docstring of `_should_issue_ibb` says the table covers the
-pool window. It does not. The table has no
-game date, so the backtest cutoff does not apply to it.
+**Watch out:** the table has no game date, so neither a cutoff build (`--asof`) nor the
+backtest's draw-time cutoff can cut it. A cutoff build's rates read the whole pool window,
+the seasons after the cutoff included.
 
 ### `pools/build_at_bat_situations.py`
 

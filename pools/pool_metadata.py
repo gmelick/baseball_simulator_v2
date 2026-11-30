@@ -104,7 +104,7 @@ def _seasons_to_build(
 
 def _reweight_to_reference(
     conn, pool_name: str, ref_season: int, rebuilt: list[int], season_expr: str = "season"
-) -> None:
+) -> int:
     """Give every row of ``sim.<pool_name>`` outside ``rebuilt`` the weight of ``ref_season``.
 
     A row stores the weight of the reference season it was built under. The
@@ -112,7 +112,8 @@ def _reweight_to_reference(
     season, so the older rows still hold the old weights. This UPDATE rewrites
     them, and their build records take the new reference. It writes only the
     rows whose weight differs, so a night with no move writes nothing. The
-    build deletes and rewrites the ``rebuilt`` seasons itself.
+    build deletes and rewrites the ``rebuilt`` seasons itself. Returns the
+    number of rows rewritten.
     """
     expr = _recency_weight_sql(season_expr, ref_season)
     others = f" AND season NOT IN ({sql_seasons(rebuilt)})" if rebuilt else ""
@@ -128,7 +129,7 @@ def _reweight_to_reference(
         )
     except Exception:  # no build-record table: nothing to record
         pass
-    changed = row[0] if row else 0
+    changed = int(row[0]) if row else 0
     if changed:
         log.info(
             "  sim.%s: %d rows re-weighted to the %d reference season.",
@@ -136,6 +137,7 @@ def _reweight_to_reference(
             changed,
             ref_season,
         )
+    return changed
 
 
 def _source_state(conn, season: int):
