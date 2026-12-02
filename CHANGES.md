@@ -1,3 +1,36 @@
+# INCIDENT — the bundle build of 2026-12-01 failed in the pitcher score step; a rerun of the same step passed — 2026-12-02
+
+**What happened.** The nightly rebuild of 2026-12-01 built the profiles and pools (step 1 of
+2) without error. The bundle build (step 2 of 2) failed at 08:33 UTC. The pitcher score step
+(`bundle/export_pitcher_scores.py`) had run 18 of its usual 80 minutes. The traceback ends in
+`similarity/engines/pitcher_similarity.py:439`, in the arsenal cost matrix:
+
+```
+cb.covariance,
+AttributeError: type object 'ArsenalSimilarity' has no attribute 'covariance'
+```
+
+`cb` is one mixture component of the second pitcher's arsenal. The line before it read
+`cb.mean` from the same object without error. Then the same name pointed at the engine class
+itself. Python code cannot do that. The likely cause is the random memory corruption in the
+app image (the SIM-445 crash class, CLAUDE.md §2a), which clusters on rebuild days. Here it
+raised an exception instead of a segfault.
+
+**What it cost.** The build discarded its staged version, as designed. The app kept serving
+the bundle of 2026-11-30 (`20261130T081315Z`). Nothing else failed: the backups, the closing
+lines and the off-site copy ran clean that morning. In the off-season, a bundle one day old
+changes no simulation.
+
+**Why no retry ran.** `operations/jobs/with_retry.sh` retries only a segfault (exit 139). This
+failure exited 1, so the wrapper logged "not a crash" and stopped. The mark reads
+`2026-12-01 1`.
+
+**The rerun (QA / DevOps, 2026-12-02, 05:20 to 06:41 UTC).** A throwaway container ran
+`bundle.build_bundle --what pitcher_sim` on the same DuckDB file (profiles as of 2026-12-01,
+the same 6,137 profiles and the same standardization), with the same code, into a scratch
+folder. It scored all 2,545 query pitchers and exited 0. The same inputs pass, so the failure
+is not in the data or the code. The nightly of 2026-12-02 builds a new bundle.
+
 # DEPLOYED — the intentional-walk rates and the recency weights survive the year turn — SIM-649, SIM-650, 2026-11-30
 
 **Why it matters.** Two defects hit on the first nightly of 2027, because the nightly rebuild
@@ -76,9 +109,10 @@ not reload. The frozen copies in `/data/yearturn/` are deleted.
 
 - **The last nightly on the old code (2026-11-30, 08:13 UTC).** The scheduler log reads
   "Building sim.ibb_rates … (seasons=[2026])" and "96 cells, 556 IBB events".
-- **What is left to watch.** The nightly of 2026-12-01 is the proof. Its scheduler log
-  (`docker compose logs scheduler`) must name the pool window `[2023, 2024, 2025, 2026]` and
-  about 2,168 walks, with no "re-weighted" line.
+- **The first nightly on the new code (2026-12-01, 08:14 UTC).** The scheduler log reads
+  "Building sim.ibb_rates … (the pool window [2023, 2024, 2025, 2026])" and "96 cells, 2168 IBB
+  events", with no "re-weighted" line. The proof holds. The same night's bundle build failed
+  in the pitcher score step, in code this change does not touch (the entry above records it).
 
 # DEPLOYED — every missing finished game loaded each night, and the Sunday sweep removed — SIM-659, 2026-11-29
 
