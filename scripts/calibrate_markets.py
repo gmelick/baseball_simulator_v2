@@ -73,8 +73,8 @@ def odds_row_key(params: dict[str, Any]) -> dict[str, Any]:
 
     The three stamps of :data:`ODDS_ROW_KEYS` (a missing key reads ``None``:
     the report was graded before SIM-555), plus ``odds_rows_rescored``: a
-    report re-scored onto the graded book (``scripts/probes/rescore_graded_book.py``
-    writes ``rescored_from``) re-prices its fixed-line records only, so its
+    report re-scored onto the graded book (it carries ``rescored_from``)
+    re-prices its fixed-line records only, so its
     totals, run lines and props keep the old rows' prices. The same key as
     ``scripts/market_skill.py`` builds for its merge."""
     return {

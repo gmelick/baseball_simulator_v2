@@ -156,7 +156,7 @@ if it pins `SIM_STEAL_PITCH_CLASS`.
 
 ### `tests/script_loader.py`
 
-[Source](../../tests/script_loader.py) · 60 lines · Tests: used by about 45 test files
+[Source](../../tests/script_loader.py) · 60 lines · Tests: used by 26 test files
 
 `scripts/` is not a package, so a test imports a script by its file path.
 
@@ -317,7 +317,7 @@ Session-scoped testcontainers fixtures: `pg_container` (postgres:15-alpine, with
 
 | File | Marker | What it proves |
 |---|---|---|
-| [test_schema_migrations.py](../../tests/integration/test_schema_migrations.py) | `integration` | `alembic upgrade head` builds exactly the canonical `raw.*` and `sim.*` tables, the lineup upsert's partial unique index, and the head revision; each odds archive holds the live columns in order, and a real retirement (`scripts/probes/retire_consensus_odds.py`) copies a row with its `last_seen_at` |
+| [test_schema_migrations.py](../../tests/integration/test_schema_migrations.py) | `integration` | `alembic upgrade head` builds exactly the canonical `raw.*` and `sim.*` tables, the lineup upsert's partial unique index, and the head revision; each odds archive holds the live columns in order |
 | [test_etl_flow.py](../../tests/integration/test_etl_flow.py) | `integration` | The ETL freshness writes to `raw.etl_data_freshness` |
 | [test_live_game_upsert.py](../../tests/integration/test_live_game_upsert.py) | `integration` | The live pipeline's game upsert supplies the season its foreign keys need |
 | [test_live_pipeline_upsert.py](../../tests/integration/test_live_pipeline_upsert.py) | `integration` | The live lineup-state upsert deduplicates and stays idempotent |
@@ -391,7 +391,7 @@ in the same commit as the change.
 
 ## Unit tests by code area
 
-The tables group the 287 modules by the code they cover. "slow" marks a module with
+The tables group the 277 modules by the code they cover. "slow" marks a module with
 `@pytest.mark.slow` tests.
 
 ### The simulation loop (`simulation/sim_loop.py`, `simulation/loop/`)
@@ -532,7 +532,7 @@ The tables group the 287 modules by the code they cover. "slow" marks a module w
 | [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py), [test_historical_odds_load.py](../../tests/unit/test_historical_odds_load.py), [test_odds_loader_retry.py](../../tests/unit/test_odds_loader_retry.py) | The BettingPros provider, the historical loader, its retry option |
 | [test_odds_vocabulary.py](../../tests/unit/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/test_odds_book_vocabulary.py) | The fifteen prop markets, the fifteen game markets, the book labels |
 | [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py), [test_odds_writers.py](../../tests/unit/test_odds_writers.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py), [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py) | One book per odds row (SIM-555): the guard, the writers, the readers, the played-schedule matcher; migrations 0028 and 0031 |
-| [test_odds_hash_dedup.py](../../tests/unit/test_odds_hash_dedup.py), [test_odds_last_seen.py](../../tests/unit/test_odds_last_seen.py), [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py), [test_backfill_odds_hash.py](../../tests/unit/test_backfill_odds_hash.py) | Quote dedup, the last-seen stamp, the live closing rows, the hash backfill |
+| [test_odds_hash_dedup.py](../../tests/unit/test_odds_hash_dedup.py), [test_odds_last_seen.py](../../tests/unit/test_odds_last_seen.py), [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py), [test_odds_hash.py](../../tests/unit/test_odds_hash.py) | Quote dedup, the last-seen stamp, the live closing rows, the odds hash and migration 0012 |
 | [test_bet_signal_pricing.py](../../tests/unit/test_bet_signal_pricing.py), [test_bet_signal_run_line.py](../../tests/unit/test_bet_signal_run_line.py), [test_bet_signal.py](../../tests/unit/test_bet_signal.py) | `betting/pricing.py`: prices, no-vig, edge and EV; the run line; the bet gate and stake |
 
 ### The API (`api/`) and the replay store (`db/sim_store.py`)
@@ -583,13 +583,11 @@ container and in CI.
 | [test_accuracy_hypothetical_return.py](../../tests/unit/test_accuracy_hypothetical_return.py), [test_accuracy_minimum_sample.py](../../tests/unit/test_accuracy_minimum_sample.py), [test_accuracy_fit_instruments.py](../../tests/unit/test_accuracy_fit_instruments.py) | The opt-in dollar return; the minimum sample sizes; the joint-fit instruments |
 | [test_pair_accuracy.py](../../tests/unit/test_pair_accuracy.py), [test_designed_experiment.py](../../tests/unit/test_designed_experiment.py), [test_market_calibration.py](../../tests/unit/test_market_calibration.py) | Pairing two reports; the designed experiment; the market calibration fit |
 | [test_validate_props.py](../../tests/unit/test_validate_props.py) | Prop validation and the win-probability reliability curve |
-| [test_book_sharpness.py](../../tests/unit/test_book_sharpness.py), [test_odds_book_census.py](../../tests/unit/test_odds_book_census.py), [test_odds_census_sql.py](../../tests/unit/test_odds_census_sql.py), [test_rescore_graded_book.py](../../tests/unit/test_rescore_graded_book.py), [test_rescore_runlines.py](../../tests/unit/test_rescore_runlines.py), [test_retire_consensus_odds.py](../../tests/unit/test_retire_consensus_odds.py) | The odds re-load scripts (SIM-555) and the run-line re-score |
 | [test_fence_check.py](../../tests/unit/test_fence_check.py), [test_fence_counters.py](../../tests/unit/test_fence_counters.py) | The fence certification metrics; the harness's fence counters |
 | [test_filter_cells.py](../../tests/unit/test_filter_cells.py) (slow), [test_fatigue_kernel_scan.py](../../tests/unit/test_fatigue_kernel_scan.py) | The filter-cell measurement; the fatigue-kernel scan |
-| [test_running_game_census.py](../../tests/unit/test_running_game_census.py), [test_running_game_replay.py](../../tests/unit/test_running_game_replay.py), [test_steal_weight_volume_probe.py](../../tests/unit/test_steal_weight_volume_probe.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py) | The running-game census and replay; the steal-weight probe; the steal-pool rebuild |
-| [test_fielder_profile_recompute.py](../../tests/unit/test_fielder_profile_recompute.py), [test_outfield_arm_recompute.py](../../tests/unit/test_outfield_arm_recompute.py) | The two fielder recompute scripts |
+| [test_running_game_replay.py](../../tests/unit/test_running_game_replay.py), [test_steal_weight_volume_probe.py](../../tests/unit/test_steal_weight_volume_probe.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py) | The running-game replay; the steal-weight probe; the steal-pool rebuild |
 | [test_smoke_outs_gate.py](../../tests/unit/test_smoke_outs_gate.py) | `scripts/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played |
-| [test_index_acceptance_harness.py](../../tests/unit/test_index_acceptance_harness.py), [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | The index-acceptance harness; the scripts' flag names |
+| [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | The scripts' flag names |
 
 ## CI workflows
 

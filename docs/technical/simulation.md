@@ -102,7 +102,7 @@ The loop's constants, its value objects and the count machine. Nothing here touc
 | `times_through_order` | The pitcher's time through the order from his batters faced (1 before any). | `StateMachine._full_pool_outcome` |
 | `FieldingSignal` | One drawn batted ball: its event, its counts, the live fielder, the geometry and the row's whole base-out transition. | `InPlayMixin` |
 | `StealResolution` | One staged steal or pickoff: the runner, the bases, safe or out, and whether it is a pickoff. | `RunningGameMixin` |
-| `RunningGameTally` | Counts of pickoffs, no-pitch third outs, voided steals and dropped-third-strike reaches. It changes no play; `scripts/probes/running_game_census.py` reads it. | `RunningGameMixin`, `TerminalsMixin`, `step_pitch` |
+| `RunningGameTally` | Counts of pickoffs, no-pitch third outs, voided steals and dropped-third-strike reaches. It changes no play. Only the tests read it. | `RunningGameMixin`, `TerminalsMixin`, `step_pitch` |
 
 ### `simulation/loop/boxscore.py`
 
@@ -314,7 +314,7 @@ whole base-out transition.
 
 ### `simulation/sampler/fence.py`
 
-[Source](../../simulation/sampler/fence.py) · 369 lines · Tests: [test_fence_stage.py](../../tests/unit/test_fence_stage.py), [test_fence_carry_and_margin.py](../../tests/unit/test_fence_carry_and_margin.py), [test_fence_season_groups.py](../../tests/unit/test_fence_season_groups.py), [test_fence_counters.py](../../tests/unit/test_fence_counters.py)
+[Source](../../simulation/sampler/fence.py) · 369 lines · Tests: [test_fence_stage.py](../../tests/unit/test_fence_stage.py), [test_fence_carry_and_margin.py](../../tests/unit/test_fence_carry_and_margin.py), [test_fence_season_groups.py](../../tests/unit/test_fence_season_groups.py)
 
 `FenceMixin`: the fence stage, the carry and the wall-margin band. Before the fielding draw, the
 born ball's carry meets the live park's fence at its direction (the park geometry document,
@@ -564,7 +564,7 @@ the live candidates then share one definition. Each query comes in two spellings
 | `usage_for_candidates_sql` / `fetch_usage_for_candidates` | The rest of a list of arms as of a date. | `fetch_pen_for_game` |
 | `rotation_starters_sql` | The team's rotation: the starters of its last 5 games who threw at least 45 pitches. An opener does not count. | `fetch_pen_for_game` |
 | `pen_from_listing` | PURE: the pen is the arms the box lists as `bullpen` or `pitched`, minus the rotation, minus today's starter. The arms who pitched come first. | `fetch_pen_for_game` |
-| `fetch_pen_for_game` | The pen and each arm's usage for one game and team, or None when the box lists nothing. | `lineup_resolver._attach_bullpens`, `scripts/probes/bullpen_check.py` |
+| `fetch_pen_for_game` | The pen and each arm's usage for one game and team, or None when the box lists nothing. | `lineup_resolver._attach_bullpens` |
 | `fetch_game_context_sync` | The pool builder's one Postgres read: each game's managers, each appearance's usage and each pitcher's hand. | `bundle/export_pitching_change_pool.py` |
 
 **Watch out:** every window ends strictly before the game DATE, so the two games of a
@@ -669,7 +669,7 @@ first team to score; and a run in the first inning. An unplayed half counts as z
 |---|---|---|
 | `SegmentRuns` | Per game: each team's full-game, first-inning and first-five runs, and who scored first. `from_inning_grids` builds it from a summary's grids; `from_official_grid` from one real game. | `segment_runs_from_summary`, `api/routes/betting.py`, `api/routes/betting_pricing.py`, `scripts/accuracy/` |
 | `market_probability` | The probability of the market's fixed reference side (home, or over) at a line; a run line also takes the away bet at its own spread. | `scripts/accuracy/grading.py` |
-| `market_outcome` | The 0/1 result of the reference side on one real game, or None on a push. A tied segment loses for home on a three-way market. | `api/routes/betting.py`, `scripts/accuracy/grading.py`, `scripts/probes/book_sharpness.py` |
+| `market_outcome` | The 0/1 result of the reference side on one real game, or None on a push. A tied segment loses for home on a three-way market. | `api/routes/betting.py`, `scripts/accuracy/grading.py` |
 | `total_probabilities` / `side_probabilities` / `cover_probabilities` | (over, under, push), (home, away, draw) and (home covers, away covers, push). | `market_probability`, `api/routes/betting_pricing.py` |
 | `segment_runs_from_summary` | The `SegmentRuns` of a summary, or None when it has no grids. | `api/routes/betting_pricing.py` |
 

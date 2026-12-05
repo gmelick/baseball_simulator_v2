@@ -198,7 +198,7 @@ field the feed lacks reads None, and the page hides it.
 |---|---|---|
 | `parse_game_feed` | The slate card's detail: the linescore, both box scores, the posted lineups and the probable pitchers. A live game adds the count, the runners, the fielders, the pitch count and the last play. | `api/routes/games_feed.py` (`/feed`), `api/routes/games_runs.py`, `api/routes/betting.py` |
 | `feed_state` | A feed's card state, through the schedule's mapper. | `api/routes/games_feed.py` |
-| `starting_position` | The position a player held when he entered: the first entry of `allPositions`, not the box's `position`, which is his LAST position. A two-way starter who pitches and bats as the designated hitter reads `P`. | `game_values._build_starting_lineup_rows`, this module's box and lineup rows, `scripts/probes/backfill_start_positions.py` |
+| `starting_position` | The position a player held when he entered: the first entry of `allPositions`, not the box's `position`, which is his LAST position. A two-way starter who pitches and bats as the designated hitter reads `P`. | `game_values._build_starting_lineup_rows`, this module's box and lineup rows |
 | `parse_plays` / `finished_flags` | The real game's plate appearances in order, with a name map. `finished_flags` keeps a batter's turn open when his half ends on an out on the bases. | `parse_plays`: `api/routes/games_feed.py` (`/feed/plays`) |
 | `state_at_pa` | The game as it stood at the start of one plate appearance: lineups, defense, runners, score, pitch counts, bench and pen. The what-if runs start here; `simulation/start_state.py` reads the result. It raises `PlateAppearanceNotFound` before the lineups or the starting pitchers are posted. | `api/routes/games_feed.py` (`/feed/state`), `api/routes/games_runs.py` |
 
@@ -475,8 +475,8 @@ for the game.
 | `parse_bullpen_listing` | PURE: the arms the box lists per side, as `BullpenListing` rows. The first pitcher reads `started`, the other pitchers `pitched`, the rest of the pen `bullpen`. | the same two |
 | `persist` / `persist_sync` | Upsert the player rows through asyncpg, or on a psycopg2 cursor. A conflict on `(game_pk, player_id)` refreshes the row. | `load_game`; `_ensure_game_player_stats` |
 | `persist_bullpen` / `persist_bullpen_sync` | The same for the listing, keyed on `(game_pk, pitcher_id)`. | `load_game`; `_ensure_game_player_stats` |
-| `side_team_id` | A side's team id from the box, else the caller's id from `raw.games`. | the two parsers; `scripts/probes/backfill_start_positions.py` |
-| `BoxscoreIngest` | Fetches `/game/{game_pk}/boxscore` through `_mlb_get`, the network seam the tests stub. It makes four attempts, the wait doubling from one second. | `load_game`; `scripts/probes/backfill_start_positions.py` |
+| `side_team_id` | A side's team id from the box, else the caller's id from `raw.games`. | the two parsers |
+| `BoxscoreIngest` | Fetches `/game/{game_pk}/boxscore` through `_mlb_get`, the network seam the tests stub. It makes four attempts, the wait doubling from one second. | `load_game` |
 | `run` / `main` | The backfill. `--only-missing` (the default) skips a game that has rows. `--bullpen-only` writes the listing alone, for the games that lack it. Five failures in a row stop the run (`--max-consecutive-failures`; 0 never stops). | the operator |
 
 Run in the app container: `python -m ingest.load_boxscores --seasons 2024`, or
@@ -558,7 +558,7 @@ write; load the venue first.
 
 ### `ingest/savant/boards.py`
 
-[Source](../../ingest/savant/boards.py) · 517 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py), [test_outfield_arm_recompute.py](../../tests/unit/test_outfield_arm_recompute.py)
+[Source](../../ingest/savant/boards.py) · 517 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py)
 
 The registry of the twelve Savant leaderboards. Each `SavantBoard` names its address, how
 its query names the season, its target table and its columns. Each board writes
@@ -575,7 +575,7 @@ its query names the season, its target table and its columns. Each board writes
 | `SavantBoard` | One board: the address, the season style, the table, the columns, the player column, the optional season column, the extra parameters, the split pulls and the date control. | `load_leaderboards.py` |
 | `SavantBoard.season_params` | The season part of the query, in the board's style: `year`, `camel`, `snake`, `bracket` or `startyear`. | `load_leaderboards.build_url` |
 | `SavantBoard.target_columns` | The table's columns in upsert order: the key, then the board's columns. | `load_leaderboards.upsert_sql` |
-| `BOARDS` | The registry, keyed by board name. | `load_leaderboards.py`, `scripts/probes/outfield_arm_recompute.py` |
+| `BOARDS` | The registry, keyed by board name. | `load_leaderboards.py` |
 | `BATTER_BOARDS` / `FIELDING_BOARDS` / `RUNNING_BOARDS` | The groups that `--boards` accepts as `batter`, `fielding` and `running`. | `load_leaderboards.resolve_boards` |
 | `PROBE_SEASON` | 1990, a season no board holds. | `load_leaderboards.probe_season_param` |
 
@@ -596,11 +596,11 @@ board and season of a run in one transaction.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `build_url` | The address of one pull: the board's extra parameters, its season style, the split value and the optional as-of window. | `load_board_season`, `probe_season_param`; `scripts/probes/outfield_arm_recompute.py` |
-| `fetch_csv` | One GET through the MLB client (three minutes per attempt; two retries, 2 s then 4 s apart). It removes a leading byte-order mark. | `load_board_season`, `probe_season_param`, `load_pitch_tracking.load_day`, `SprintSpeedLoader._fetch_csv`, `scripts/probes/outfield_arm_recompute.py` |
-| `parse_rows` | The CSV body to rows. An HTML page raises `SavantFetchError`. | `load_board_season`, `probe_season_param`, `load_pitch_tracking.load_day`, the probe |
+| `build_url` | The address of one pull: the board's extra parameters, its season style, the split value and the optional as-of window. | `load_board_season`, `probe_season_param` |
+| `fetch_csv` | One GET through the MLB client (three minutes per attempt; two retries, 2 s then 4 s apart). It removes a leading byte-order mark. | `load_board_season`, `probe_season_param`, `load_pitch_tracking.load_day`, `SprintSpeedLoader._fetch_csv` |
+| `parse_rows` | The CSV body to rows. An HTML page raises `SavantFetchError`. | `load_board_season`, `probe_season_param`, `load_pitch_tracking.load_day` |
 | `probe_season_param` | Asks the board for 1990. Any row raises `SeasonParamError`. | `main` |
-| `check_row_seasons` | On a board with a season column, every row must carry the season asked for. | `load_board_season`, the probe |
+| `check_row_seasons` | On a board with a season column, every row must carry the season asked for. | `load_board_season` |
 | `coerce_row` | One CSV row to one upsert payload; a blank reads None, never 0. An as-of board stamps the cutoff: the as-of date, else the earlier of the season's last day and today. | `load_board_season` |
 | `upsert_sql_for` / `upsert_sql` | The one Savant upsert builder: insert with `scraped_at = NOW()`, and on a key conflict overwrite every column outside the key. `upsert_sql` keys a board on the player, the season, the split and the cutoff. | `load_board_season`; `upsert_sql_for` also `load_pitch_tracking.py`, `load_sprint_speed.py` |
 | `filter_to_known_players` | Drops the rows whose player is not in `raw.players` (the foreign key). | `load_board_season`, `SprintSpeedLoader` |

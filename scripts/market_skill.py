@@ -150,8 +150,8 @@ def _provenance_key(report: dict[str, Any]) -> dict[str, Any]:
         # another book, another preference list or the mixed-book rows (a
         # report with no stamp) prices other lines; never merge them.
         **odds_row_key(p),
-        # A report re-scored onto the graded book (scripts/probes/rescore_graded_book.py,
-        # which writes ``rescored_from``) re-prices its fixed-line records only;
+        # A report re-scored onto the graded book (it carries ``rescored_from``)
+        # re-prices its fixed-line records only;
         # its totals, run lines and props keep the prices of the rows it was
         # first graded on. A fresh run prices every record from the graded book.
         "odds_rows_rescored": bool(p.get("rescored_from")),

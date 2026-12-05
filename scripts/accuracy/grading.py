@@ -227,8 +227,7 @@ async def _fetch_prop_ground_truth(pool: Any, game_pk: int) -> PropGroundTruth:
 # ---------------------------------------------------------------------------
 
 #: The report's stamp of this scoring of the run lines. The skill table and the
-#: paired read refuse to mix a stamped report with an unstamped one; the re-score
-#: probe refuses a report that already carries it.
+#: paired read refuse to mix a stamped report with an unstamped one.
 RUN_LINE_SCORING_VERSION = "sim549.1"
 
 #: A one-sided bet's closing line whose mean probability sits more than this many

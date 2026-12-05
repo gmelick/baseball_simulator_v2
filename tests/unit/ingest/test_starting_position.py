@@ -10,26 +10,15 @@ a fielder who moved mid-game held his final slot in the simulator's defense
 map, his starting slot was empty, and the player who really started at his
 final slot lost his glove (one team-game in four; 29 of the certifying set's
 90 team-games). These tests pin the new reading on the loader, the shared
-helper, the backfill parser and the defense map the resolver builds.
+helper and the defense map the resolver builds.
 Pure functions, no DB.
 """
 
 from __future__ import annotations
 
-import asyncio
-
-import pytest
-from tests.script_loader import load_script
-
 from ingest.games.game_values import _build_starting_lineup_rows
 from ingest.mlb.game_feed import starting_position
 from simulation.lineup_resolver import build_team_defense_map, resolve_lineup_from_rows
-
-_probe = load_script("backfill_start_positions")
-STARTING_POSITION_UPDATE_SQL_ASYNCPG = _probe.STARTING_POSITION_UPDATE_SQL_ASYNCPG
-StartingPosition = _probe.StartingPosition
-parse_starting_positions = _probe.parse_starting_positions
-persist_starting_positions = _probe.persist_starting_positions
 
 HOME, AWAY = 134, 119  # Pittsburgh, Los Angeles (NL) — the real game 823372's sides
 
@@ -280,81 +269,3 @@ def test_defense_map_from_the_old_reading_has_the_hole_the_fix_closes():
     assert "CF" not in defense
     assert defense["RF"] == 3 and defense["LF"] == 8  # the wrong men in both corners
     assert 7 not in defense.values()  # the real right fielder has no glove
-
-
-# ---------------------------------------------------------------------------
-# parse_starting_positions + persist_starting_positions — the backfill
-# ---------------------------------------------------------------------------
-
-
-def test_parse_starting_positions_one_row_per_batting_starter():
-    rows = parse_starting_positions({"home": _game_823372_home()}, game_pk=823372)
-    assert len(rows) == 9  # the DH-game starting pitcher (no batting order) and the sub are out
-    by_pid = {r.player_id: r for r in rows}
-    assert by_pid[3] == StartingPosition(823372, HOME, 3, 3, "LF", "RF")
-    assert by_pid[3].moved and not by_pid[7].moved
-    assert sorted(r.batting_order for r in rows) == list(range(1, 10))
-
-
-def test_parse_starting_positions_team_id_fallback_and_missing_side():
-    box = _game_823372_home()
-    del box["team"]
-    rows = parse_starting_positions({"home": box}, game_pk=823372, home_team_id=HOME)
-    assert {r.team_id for r in rows} == {HOME}
-    assert parse_starting_positions({"home": box}, game_pk=823372) == []  # no id anywhere: no rows
-
-
-def test_parse_starting_positions_skips_a_row_without_a_batting_order_or_a_position():
-    box = {
-        "team": {"id": HOME},
-        "players": {
-            "IDa": {"person": {"id": 1}, "battingOrder": "abc", "position": {"abbreviation": "C"}},
-            "IDb": {"person": {"id": 2}, "battingOrder": "200", "position": {}},
-            "IDc": {"person": {}, "battingOrder": "300", "position": {"abbreviation": "SS"}},
-        },
-    }
-    assert parse_starting_positions({"home": box}, game_pk=1) == []
-
-
-class _FakeConn:
-    def __init__(self, status: str = "UPDATE 2") -> None:
-        self.calls: list[tuple] = []
-        self._status = status
-
-    async def execute(self, sql: str, *args):
-        self.calls.append((sql, args))
-        return self._status
-
-
-def test_persist_starting_positions_sends_one_statement_with_the_arrays():
-    conn = _FakeConn("UPDATE 2")
-    rows = [
-        StartingPosition(823372, HOME, 3, 3, "LF", "RF"),
-        StartingPosition(823372, HOME, 8, 8, "CF", "LF"),
-    ]
-    changed = asyncio.run(persist_starting_positions(conn, rows))
-    assert changed == 2
-    assert len(conn.calls) == 1
-    sql, args = conn.calls[0]
-    assert sql == STARTING_POSITION_UPDATE_SQL_ASYNCPG
-    assert args == ([823372, 823372], [HOME, HOME], [3, 8], ["LF", "CF"])
-
-
-def test_persist_starting_positions_writes_nothing_for_no_rows():
-    conn = _FakeConn()
-    assert asyncio.run(persist_starting_positions(conn, [])) == 0
-    assert conn.calls == []
-
-
-@pytest.mark.parametrize("status,expected", [("UPDATE 7", 7), ("UPDATE 0", 0), ("", 0), (None, 0)])
-def test_persist_starting_positions_reads_the_command_tag(status, expected):
-    conn = _FakeConn(status)
-    rows = [StartingPosition(1, HOME, 3, 3, "LF", "RF")]
-    assert asyncio.run(persist_starting_positions(conn, rows)) == expected
-
-
-def test_update_sql_touches_only_starters_whose_code_differs():
-    sql = " ".join(STARTING_POSITION_UPDATE_SQL_ASYNCPG.split())
-    assert "l.sequence = 1" in sql
-    assert "l.is_starter" in sql
-    assert "l.position_code IS DISTINCT FROM v.position_code" in sql

@@ -470,7 +470,7 @@ class TestPickoffRowsBelongToThePickoffDraw:
 
 
 class TestTheOldOrderTalliesItsPickoffs:
-    """The census reads the tally for both arms, so the single pre-pitch draw
+    """The tally covers both arms, so the single pre-pitch draw
     must count the pickoffs it stages, at the count it drew them."""
 
     def test_a_pickoff_staged_before_the_pitch_is_counted(self):

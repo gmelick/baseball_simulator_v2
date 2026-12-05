@@ -4,8 +4,8 @@ The record behind section 10 of `docs/audit/2026-11-23-sim647-code-layout-plan.m
 this layout on 2026-12-05. Each row gives a target file, what it does, and where its code is on master
 4464d9f. `(part)` marks a source file that splits across targets. A row with no source keeps its file
 as it is. A script checked the map against the repository: every tracked program file has a place, and
-every source exists (255 files, 226 rows). The one-off probes in `scripts/probes/` are deleted and have
-no row.
+every source exists (255 files, 226 rows). The files of `scripts/probes/` have no row: the owner ruled on
+2026-12-05 that the folder goes.
 
 ## `ingest/` — Step 1 · Get the facts
 

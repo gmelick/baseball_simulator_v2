@@ -1,16 +1,10 @@
-"""tests/unit/test_backfill_odds_hash.py
-======================================
-Unit tests for the odds_hash backfill script
-(``scripts/probes/backfill_odds_hash.py``).  These tests confirm:
+"""tests/unit/test_odds_hash.py
+=============================
+Unit tests for the odds hash and its migration (SIM-157).  These tests confirm:
 
-  * The hashing logic in `betting.load_odds_to_db._odds_hash` is what the
-    backfill script uses (byte-for-byte identical fingerprints).
+  * The hash in `betting.load_odds_to_db._odds_hash` does not depend on the
+    order of the payload's keys, and two distinct payloads get two hashes.
   * The Alembic migration `0012` chains correctly off `0011`.
-
-No test here runs `_backfill_hashes` / `_dedup_rows`, because they need a
-running database. The dedup ranking SQL keeps the earliest row per
-`(game_pk, source, odds_hash)` group (smallest received_at; falls back to
-smallest id on ties).
 """
 
 from __future__ import annotations
@@ -18,64 +12,11 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from tests.script_loader import load_script
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _load_script_module():
-    """The backfill probe as a module; the tests run only its pure functions."""
-    return load_script("backfill_odds_hash")
-
-
 class TestOddsHashConsistency(unittest.TestCase):
-    """The backfill script must produce byte-identical hashes to the
-    live pipeline — otherwise post-backfill inserts won't dedup."""
-
-    def test_backfill_hash_matches_live_pipeline_hash(self):
-        from betting.load_odds_to_db import _odds_hash
-
-        mod = _load_script_module()
-        # Sanity: the script's column ordering matches the live pipeline's.
-        live_keys = (
-            "book",
-            "line_type",
-            "market_type",
-            "is_sharp_book",
-            "home_ml",
-            "away_ml",
-            "home_spread",
-            "home_spread_ml",
-            "away_spread",
-            "away_spread_ml",
-            "total_line",
-            "over_ml",
-            "under_ml",
-        )
-        self.assertEqual(mod.ODDS_COLUMNS, live_keys)
-
-        payload = {
-            "book": "consensus",
-            "line_type": "current",
-            "market_type": "moneyline",
-            "is_sharp_book": False,
-            "home_ml": -150,
-            "away_ml": +130,
-            "home_spread": -1.5,
-            "home_spread_ml": +120,
-            "away_spread": +1.5,
-            "away_spread_ml": -140,
-            "total_line": 9.0,
-            "over_ml": -110,
-            "under_ml": -110,
-        }
-        h_live = _odds_hash(payload)
-        # Backfill calls the same function — confirm it's wired correctly
-        # rather than reimplementing the format
-        self.assertIs(mod._odds_hash, _odds_hash)
-        h_via_script = mod._odds_hash(payload)
-        self.assertEqual(h_live, h_via_script)
-        self.assertEqual(len(h_live), 64, "SHA-256 hex digest must be 64 chars")
+    """The live pipeline's hash gives one fingerprint per quote."""
 
     def test_hash_is_stable_across_dict_orderings(self):
         from betting.load_odds_to_db import _odds_hash

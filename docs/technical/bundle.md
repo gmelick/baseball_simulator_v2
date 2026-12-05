@@ -219,7 +219,7 @@ half-written file.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/startup.py`, `api/bundle_watch.py`, `simulation/production_factory.py`, `operations/backup/duckdb_bundle_backup.py`, `scripts/accuracy/selection.py`, the pool-rebuild scripts, `scripts/running_game_replay.py`, `scripts/probes/fatigue_kernel_scan.py` |
+| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/startup.py`, `api/bundle_watch.py`, `simulation/production_factory.py`, `operations/backup/duckdb_bundle_backup.py`, `scripts/accuracy/selection.py`, the pool-rebuild scripts, `scripts/running_game_replay.py` |
 | `versions_root` / `resolve_bundle_dir` | The folder that holds the versions (`engine_artifacts.versions`); the real folder the link points to. | this module; `api/bundle_watch.py`; `duckdb_bundle_backup.py` |
 | `stage_bundle_version` | Creates `engine_artifacts.versions/<build id>/` and copies the current version into it. The copy leaves out the in-use markers, the `tmp_*` files and `.published`. With no current bundle, the folder starts empty. | `build_bundle.main` |
 | `publish_bundle_version` | Converts a legacy folder first. Writes `.published` into the version, then moves a temporary relative link onto the link with `os.replace`. | `build_bundle.main`, `duckdb_bundle_backup.restore_bundle` |
@@ -574,7 +574,7 @@ effective sample size, (Σw)² / Σw², over the row count.
 | `build_actor_sim_matrices` | Builds each engine once over the window; the two runner engines also score their thin profiles. Writes one `<name>.npz` per table, then `manifest.json`. Runs the concentration check and writes `concentration.json`. `limit` keeps the first N profiles of each table. `only` rebuilds the named tables, merges their sizes into the manifest and skips the check. | `build_bundle._build` |
 | `_matrix_from_queries` | Scores every profile against the others with the engine's own query. | `build_actor_sim_matrices` |
 | `_write_actor_sim` | Saves one table and its key index through `_savez_plain`. | `build_actor_sim_matrices` |
-| `concentration_report` | The check over the tables on disk: the catcher tables over the pitch pool, the fielder tables over the batted-ball pool. Per table: the median, p90 and largest own-staff ratio, and the median effective-sample share. | `build_actor_sim_matrices`, `scripts/probes/actor_concentration_check.py` |
+| `concentration_report` | The check over the tables on disk: the catcher tables over the pitch pool, the fielder tables over the batted-ball pool. Per table: the median, p90 and largest own-staff ratio, and the median effective-sample share. | `build_actor_sim_matrices` |
 | `concentration_share` | One live profile's three shares: weighted own-staff, unweighted own-staff and effective-sample. An unscored pair weighs 1.0. | `concentration_report` |
 | `CONCENTRATION_MAX_RATIO` | 3.0, the largest p90 own-staff ratio. Above it, a strict build raises `RuntimeError`; any other build logs a warning. | `build_actor_sim_matrices`; the help text of `--strict-concentration` |
 | `_ACTOR_SIM_ENGINES` / `_ACTOR_SIM_SPECS` / `_ENGINE_LOADER` | Role to engine class; table to engine, score and key columns; the importer a test swaps for a fake engine. | `build_actor_sim_matrices` |

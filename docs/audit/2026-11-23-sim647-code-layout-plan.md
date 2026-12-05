@@ -592,10 +592,11 @@ does the same arithmetic in another order; that factor is off in production.
     3,400 lines.
 11. **One thin-sample function for every profile type** (section 10.4).
 12. **The live service is a trigger only, and its twins merge** in part 6.
-13. **`scripts/probes/` is deleted.** Git history keeps each probe. Three probes that open
-    tickets name as tools wait for the owner's word: `manager_probe.py` and `fatigue_probe.py`
-    (the weight fit's 35-minute screen, SIM-548; the manager follow-ons, SIM-547) and
-    `steal_weight_volume_probe.py` (the reference fit of the steal balance weight, SIM-556).
+13. **`scripts/probes/` is deleted.** Git history keeps each probe. 23 of its 27 files are
+    gone. Four wait for the owner's word, because open tickets name three of them as tools:
+    `manager_probe.py` and `fatigue_probe.py` (the weight fit's 35-minute screen, SIM-548; the
+    manager follow-ons, SIM-547), `steal_weight_volume_probe.py` (the reference fit of the
+    steal balance weight, SIM-556), and `fatigue_kernel_scan.py`, which the first two load.
 14. **The findings of the 2 December mapping are filed.** Five new rows: the two fly-ball
     rules (SIM-660, P2), the pools' transaction (SIM-661), the broken backup set (SIM-662),
     the manifest path (SIM-663) and the copy routine (SIM-664). The sixth finding, two export

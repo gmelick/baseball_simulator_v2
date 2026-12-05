@@ -11,7 +11,7 @@ from pools.build_steal_pool import STEAL_POOL_0031_COLUMNS
 from .common import MIGRATION
 
 # ---------------------------------------------------------------------------
-# The migration (the same statement splitter as scripts/probes/fielder_profile_recompute.py)
+# The migration
 # ---------------------------------------------------------------------------
 
 

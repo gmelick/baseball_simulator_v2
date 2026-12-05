@@ -1836,8 +1836,8 @@ class TestMigration0031:
     """0029 gave the live odds tables ``last_seen_at``; 0031 gives it to their archives.
 
     The archive column accepts NULL and has no default. The rows archived before
-    0031 never had a last-seen time. The retirement script copies every live
-    column by name, so a newly archived row keeps its own value.
+    0031 never had a last-seen time. A copy of a live row carries the row's own
+    value, so the column needs no default.
     """
 
     def test_the_chain(self) -> None:

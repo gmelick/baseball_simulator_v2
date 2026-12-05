@@ -7,9 +7,9 @@ the arm angle (the release point measured from the shoulder). The second is
 the spin shape (active spin and the measured-minus-inferred spin-axis
 deviation). The arsenal already reads the release point as three of its eight
 dimensions, and the spin numbers are formulas on the other five. The record
-of the decision has three parts: a decision block beside
-``GMM_FEATURE_NAMES`` in the pitcher engine, a paragraph in each of the two
-technical documents, and a probe script that re-runs the numbers.
+of the decision has two parts: a decision block beside
+``GMM_FEATURE_NAMES`` in the pitcher engine, and a paragraph in each of the
+two technical documents.
 
 Plan: docs/audit/2026-09-18-sim533-pitcher-arm-angle-spin-shape-plan.md (§7).
 
@@ -27,12 +27,7 @@ What these tests hold:
   (canonical DDL and every Alembic migration), no Savant board is registered
   for them (the plan's decision 3), and the per-pitch ``arm_angle`` column
   that migration 0020 adds to ``raw.savant_pitch_tracking`` stays unread by
-  the profile computor, the engines and the artifact builder;
-* the probe's offline checks pass on the bundled fixture, in process and as
-  a subprocess, and the first check reads Savant's formula at r >= 0.999;
-* the probe's offline checks can fail: a corrupted spin-axis convention
-  trips the convention check, and a zero-angle arm formula trips the formula
-  check, so the checks are not vacuous.
+  the profile computor, the engines and the artifact builder.
 
 No live database, no network.
 """
@@ -41,15 +36,8 @@ from __future__ import annotations
 
 import io
 import re
-import subprocess
-import sys
 import tokenize
-import warnings
 from pathlib import Path
-from types import ModuleType
-
-import pytest
-from tests.script_loader import load_script
 
 import similarity.engines.pitcher_similarity as pitcher_similarity
 from ingest.savant.boards import BOARDS
@@ -60,7 +48,6 @@ SIMILARITY_MD = REPO / "docs" / "technical" / "similarity.md"
 CHEAT_SHEET_MD = REPO / "docs" / "technical" / "sim-loop-cheat-sheet.md"
 DUCKDB_SCHEMA = REPO / "db" / "schemas" / "02_duckdb_schema.sql"
 POSTGRES_SCHEMA = REPO / "db" / "schemas" / "01_postgres_schema.sql"
-PROBE = REPO / "scripts" / "probes" / "arm_angle_probe.py"
 PLAN_PATH = "docs/audit/2026-09-18-sim533-pitcher-arm-angle-spin-shape-plan.md"
 
 #: The eight arsenal dimensions. The release point is the last three.
@@ -103,16 +90,6 @@ UNREADING_MODULES = (
 )
 ALEMBIC_VERSIONS = REPO / "db" / "migrations" / "versions"
 PITCHER_HEADING = "### `similarity/engines/pitcher_similarity.py`"
-
-
-@pytest.fixture(scope="module")
-def probe() -> ModuleType:
-    """The probe script loaded as a module (``scripts/`` is not a package)."""
-    return load_script("arm_angle_probe")
-
-
-def _failed(checks: list[tuple[str, bool, str]]) -> list[str]:
-    return [name for name, ok, _ in checks if not ok]
 
 
 # ---------------------------------------------------------------------------
@@ -258,76 +235,3 @@ def test_no_profile_column_or_raw_table_for_the_two_numbers() -> None:
             f"BOARDS[{name!r}] registers {board.url}, which matches {hits}: SIM-533 records "
             "no load of the arm-angle, spin-direction or active-spin boards"
         )
-
-
-# ---------------------------------------------------------------------------
-# 5. The probe passes
-# ---------------------------------------------------------------------------
-
-
-def test_probe_offline_checks_pass(probe: ModuleType) -> None:
-    """Every offline check passes on the bundled fixture, in process and as a
-    subprocess; the first check reads Savant's formula at r >= 0.999."""
-    checks = probe.offline_checks(probe.ARM_FIXTURE, probe.SPIN_FIXTURE)
-    assert checks, "offline_checks returned no checks"
-    assert not _failed(checks), f"offline checks failed: {_failed(checks)}; all: {checks}"
-
-    first_name, first_ok, first_detail = checks[0]
-    assert first_name == "savant_angle_formula", (
-        f"the first check must be Savant's formula; got {first_name!r}"
-    )
-    match = re.search(r"\br (\d+\.\d+)", first_detail)
-    assert match is not None, f"no 'r <value>' in the first check's detail: {first_detail!r}"
-    assert float(match.group(1)) >= 0.999, (
-        f"Savant's formula reads r {match.group(1)} on the fixture; the plan says r 1.000"
-    )
-
-    result = subprocess.run(
-        [sys.executable, str(PROBE), "--offline"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert result.returncode == 0, (
-        f"`{PROBE.name} --offline` exited {result.returncode}\n"
-        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    )
-    assert "FAIL" not in result.stdout, f"`{PROBE.name} --offline` printed a FAIL:\n{result.stdout}"
-    assert "OK savant_angle_formula" in result.stdout, (
-        f"`{PROBE.name} --offline` did not print the formula check:\n{result.stdout}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# 6. The probe can fail
-# ---------------------------------------------------------------------------
-
-
-def test_probe_offline_checks_can_fail(probe: ModuleType) -> None:
-    """A corrupted fixture fails the check named for the corruption, so the
-    checks are not vacuous."""
-    # Rotate our spin axis by 90 degrees on every row: the mirrored
-    # convention (360 minus ours) then fails to match Savant's measured axis.
-    spin_rotated = [row[:14] + ((row[14] + 90.0) % 360.0,) for row in probe.SPIN_FIXTURE]
-    checks = probe.offline_checks(probe.ARM_FIXTURE, spin_rotated)
-    failed = _failed(checks)
-    assert failed, "a 90-degree axis rotation failed no check: the checks are vacuous"
-    assert "measured_axis_convention" in failed, (
-        f"a 90-degree axis rotation must trip 'measured_axis_convention'; it tripped {failed}"
-    )
-
-    # Set every shoulder z to the release z: the rebuilt angle is zero on
-    # every row (a constant column, so the correlation is undefined).
-    arm_flat = [row[:7] + (row[5],) for row in probe.ARM_FIXTURE]
-    with warnings.catch_warnings():
-        # numpy warns on the correlation of a constant column; that is the
-        # corruption's expected effect, not a defect under test.
-        warnings.simplefilter("ignore", RuntimeWarning)
-        checks = probe.offline_checks(arm_flat, probe.SPIN_FIXTURE)
-    failed = _failed(checks)
-    assert failed, "a zero-angle arm formula failed no check: the checks are vacuous"
-    assert "savant_angle_formula" in failed, (
-        f"a zero-angle arm formula must trip 'savant_angle_formula'; it tripped {failed}"
-    )
