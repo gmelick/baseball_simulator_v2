@@ -4,7 +4,7 @@
 layout, SIM-647, plan section 10.6). A probe is a script that ran to answer one question, or a
 one-time backfill, or one step of a closed ticket's run book. Git history keeps each one.
 
-**What stays, and why.** Four files wait for the owner's word. Open tickets name three as tools:
+**What stays, and why.** Four files stay (owner decision 2026-12-05). Open tickets name three as tools:
 
 - `manager_probe.py` and `fatigue_probe.py`: the 35-minute screen in the weight fit's method
   (SIM-548), and the measure of the manager follow-ons (SIM-547).
@@ -38,8 +38,15 @@ parts rewrites those comments. The migrations' docstrings are history and stay. 
 file-index guard passes. On the host, the 26 test files that load a script, the edited test
 files and the document guards read 988 passed, 1 skipped and 2 failed; both failures are the
 host's missing `sqlglot` package and fail the same way on master. The three lanes collect
-with 5 errors, all the same missing package. The container unit lane and the coverage gate
-did not run: the nightly rebuild was about to start. They run before the merge.
+with 5 errors, all the same missing package.
+
+**The container lane and the merge (QA / DevOps).** The unit lane ran in the app image on the
+branch before the merge, in four pieces plus the slow tests: 6,275 passed, 5 skipped and none
+failed. Coverage reads 92% against the gate of 80. One slow test, the 5,000-game exhaustive
+run, timed out at 120 s under coverage tracing. It passes in 64 s without tracing, which is
+how CI runs the slow tests. The branch merged into master as 1834b4b on 2026-12-05, and the
+branch and its worktree are deleted. No deploy follows: the merge changes no mounted folder,
+and each image keeps its old copy of `scripts/` until its next build.
 
 # DECISIONS — the code layout, version 2: 13 folders, plain functions, 34 working classes; five tickets filed (SIM-660 to SIM-664) — 2026-12-05
 
@@ -60,7 +67,7 @@ map: 226 rows that place all 255 tracked program files. Nothing is built yet.
   and `betting/` in part 6. The proof needs no live game: the league serves a finished game's
   feed as it stood at any moment (`feed/live?timecode=`, checked on game 823570).
 - **`scripts/probes/` is deleted.** The entry above records the deletion. Four files that open
-  tickets need wait for the owner's word.
+  tickets need stay (owner decision 2026-12-05).
 
 **What was filed (Product Manager).** The 2 December mapping of four folders found four
 defects and two questions. Five are new backlog rows, each at its rank:
