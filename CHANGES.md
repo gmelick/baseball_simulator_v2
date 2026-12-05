@@ -1,3 +1,40 @@
+# DECISIONS — the code layout, version 2: 13 folders, plain functions, 34 working classes; five tickets filed (SIM-660 to SIM-664) — 2026-12-05
+
+**What the owner decided (Product Manager).** The owner reviewed the proposed layout on
+2026-12-04 and 2026-12-05 and approved it with four changes. The plan's section 10 holds
+version 2, and `docs/audit/records/2026-12-05-sim647-layout-v2-file-map.md` holds the file
+map: 226 rows that place all 255 tracked program files. Nothing is built yet.
+
+- **One `simulation/` folder.** The set-up of a matchup, the games and the outputs are one
+  folder with three parts, not three top-level folders. The project has 13 top-level folders.
+- **Plain functions, called in order.** A class stays only where it holds something loaded or
+  alive between calls. The classes that do work go from 111 to 34.
+- **The simulator keeps two classes.** The game loop and the sampler stay classes. Each sits
+  whole in one file (about 2,400 and 3,400 lines), with no mixins.
+- **One thin-sample function** for every profile type, `profiles/shrink_to_league.py`. A check
+  on the live profiles found 319,992 shrunk values, and the one function changes none.
+- **The live service is a trigger only.** Its copies of the load steps merge into `ingest/`
+  and `betting/` in part 6. The proof needs no live game: the league serves a finished game's
+  feed as it stood at any moment (`feed/live?timecode=`, checked on game 823570).
+- **`scripts/probes/` is deleted.** The deletion is on its own branch. Three probes that open
+  tickets name as tools wait for the owner's word.
+
+**What was filed (Product Manager).** The 2 December mapping of four folders found four
+defects and two questions. Five are new backlog rows, each at its rank:
+
+- The two fly-ball rules (SIM-660, P2): a pop-up is a fly ball in the pitcher's profile and
+  not in the batter's. It ranks with the owner decisions on the model's inputs.
+- The pools' delete and insert in one transaction (SIM-661, P3), beside the other
+  nightly-build crash defect.
+- The Postgres backup that counts a broken set (SIM-662, P3), the manifest entry that points
+  outside its set (SIM-663, P3) and the one copy routine (SIM-664, P3), above the backup
+  path's name.
+
+The sixth finding is not a new row. Two export reads of one pool are paired by row number.
+That is the same code and the same fix as the two export-order tickets (SIM-635, SIM-636,
+both P2), so those rows now state the pairing risk and ask for a check of the two reads'
+pitch ids. The next free ticket ID is SIM-665.
+
 # INCIDENT — the bundle build of 2026-12-01 failed in the pitcher score step; a rerun of the same step passed — 2026-12-02
 
 **What happened.** The nightly rebuild of 2026-12-01 built the profiles and pools (step 1 of

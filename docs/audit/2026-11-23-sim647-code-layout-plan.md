@@ -4,7 +4,10 @@ Status: IN PROGRESS. Every owner decision of section 8 is taken. Part 1 is deplo
 to C (2026-11-24, master 0f0fd61). Part 2 is deployed, Steps A to C
 (2026-11-24, master 8775d1e). Part 3 is deployed, Steps A and C (2026-11-25, master
 80167d7); part 3 has no Step B. Part 2b, `ingest/` split by processing step, is approved
-(2026-11-30) and runs next, after the two year-turn fixes. Parts 4 to 7 have not started.
+(2026-11-30); the two year-turn fixes are deployed (2026-11-30). Parts 4 to 7 have not started.
+**Layout version 2 is approved (2026-12-05): section 10 replaces sections 2 to 9 where they
+differ.** It asks for plain functions, 13 folders, one thin-sample function, and it sets the
+order of the remaining work.
 
 ## 1. Why
 
@@ -81,6 +84,9 @@ In run order:
 | `operations/` | Keep the stack running: the nightly jobs, the backups, the secrets. |
 | `db/` | The schemas, the migrations, the roles and the database helpers (unchanged in shape). |
 | `scripts/` | Developer tools and one-off probes only. |
+
+Version 2 (section 10) folds `runs/` and `outputs/` into `simulation/`, shrinks `live/` to the
+watch loop, and deletes the probes.
 
 ## 4. The file map
 
@@ -276,6 +282,9 @@ compose mounts `ingest/` into all three. No image rebuild, and no scheduler chan
 
 ### Part 4 — `simulation/`, `runs/` and `outputs/`
 
+Version 2 changes this part's targets (section 10.5): one `simulation/` folder holds the three
+steps, and the game loop and the sampler each become one class in one file.
+
 | Today | Moves to |
 |---|---|
 | `simulation/game_state.py`, `flags.py` | `simulation/` (same names) |
@@ -337,6 +346,9 @@ regression lane, and the score tables built on a frozen DuckDB copy are byte-ide
 
 ### Part 6 — `live/` and `api/`
 
+Version 2 changes this part's targets (section 10.5): `live/` keeps the watch loop only, and
+its copies of the load steps merge into `ingest/` and `betting/` in this part's Step B.
+
 | Today | Moves to |
 |---|---|
 | `pipeline/live/run_live.py`, `broadcast.py` | `live/` (same names) |
@@ -377,7 +389,8 @@ Part 3's review left one twin here: the strikeout event set of `pools/check_pool
 | `simulation/validation/replay_chi_squared.py` | `validation/replay_chi_squared.py` |
 | `scripts/sim_stats.py`, `balanced_game_set.py` (+ `scripts/data/balanced_game_set.json`), `fence_check.py`, `pool_window_census.py`, `boxscore_audit.py`, `running_game_replay.py`, `measure_filter_cells.py` | `validation/` |
 | `similarity/backtesting/*` | `validation/backtesting/` |
-| `scripts/behaviour_fingerprint.py`, `check_file_integrity.py`, `docs_file_index.py`, `export_openapi.py`, `trace_game.py`, `genexpr_crash_probe.py`, `rebuild_pitch_pool.py` (+ package), `rebuild_steal_pool.py` (+ package), `probes/` | stay in `scripts/` |
+| `scripts/behaviour_fingerprint.py`, `check_file_integrity.py`, `docs_file_index.py`, `export_openapi.py`, `trace_game.py`, `genexpr_crash_probe.py`, `rebuild_pitch_pool.py` (+ package), `rebuild_steal_pool.py` (+ package) | stay in `scripts/` |
+| `scripts/probes/` | deleted (owner decision 2026-12-05, section 10.6) |
 | `tests/unit/*` not yet moved | `tests/unit/<folder>/` |
 
 ## 5. What every part touches
@@ -441,7 +454,151 @@ number, so the order does not touch the fit.
 
 ## 9. Out of scope
 
-- Turning the mixin splits into plain functions (rule 7).
+- ~~Turning the mixin splits into plain functions (rule 7).~~ In scope since version 2
+  (section 10.3).
 - The frontend.
 - Any change to a computed number. A defect found during a move is filed as its own ticket,
   unless it is a duplicate step that Step B of the part merges.
+
+## 10. Layout version 2 (approved 2026-12-05)
+
+The owner reviewed the layout on 2026-12-04 and 2026-12-05. The owner writes plain functions and
+calls them in order, and asked for that style, for fewer classes, and for one function for the
+thin-sample rule. This section replaces sections 2 to 9 where they differ. The file map of
+every target is the record `docs/audit/records/2026-12-05-sim647-layout-v2-file-map.md`: 226
+rows that place all 255 tracked program files of master 4464d9f.
+
+### 10.1 The rules, as amended
+
+- **Rule 1 holds, and a step can be a sub-folder.** `simulation/` holds three steps: set up
+  the matchup, play the games, summarize the runs. `ingest/` already works this way.
+- **Rule 7 is replaced: plain functions, called in order.** A class stays only where it holds
+  something loaded or alive between calls: loaded profiles, an open connection, running
+  workers. A mixin (a file of methods that Python joins into one class) goes. Its methods
+  become functions, and what they shared through `self` becomes an argument.
+- **The exception to rule 7: the simulator (owner decision 2026-12-05).** The game loop and
+  the sampler stay classes. Each class sits whole in one file, with no mixins.
+- **Rule 9, new: a trigger decides when, and a step does the work.** The four triggers are
+  the schedule, a game's status, a request from a screen, and a person at the keyboard. The
+  live service is a trigger. It keeps its watch loop and calls the steps in `ingest/` and
+  `betting/`.
+- **Rule 4 (one copy of each step) covers the thin-sample rule** (section 10.4).
+
+### 10.2 The folders
+
+Thirteen top-level folders, in run order:
+
+| Folder | Steps |
+|---|---|
+| `ingest/` | 1 Get the facts |
+| `betting/` | 2 Get the odds; 12 Price against the odds |
+| `profiles/` | 3 Build the profiles |
+| `pools/` | 4 Build the pools |
+| `similarity/` | 5 Score similarity (both score builds); 7 Fit the constants |
+| `bundle/` | 6 Package the bundle; 8 Load it in each worker |
+| `simulation/` | 9 Set up the matchup (`setup/`); 10 Play the games (`run_batch.py`, `game/`, `draws/`); 11 Summarize the runs (`outputs/`). `simulate_matchup.py` calls the three in order. |
+| `api/` | 13 Serve the screens |
+| `live/` | The game-status trigger: six files, the watch loop only |
+| `validation/` | 14 Measure the model |
+| `operations/` | 15 Keep the stack running |
+| `db/` | The stores |
+| `scripts/` | Developer tools |
+
+`pipeline/` goes. No new top-level folder is needed for the simulation, so that part adds no
+Docker mount.
+
+### 10.3 The class plan
+
+The program folders and `scripts/` hold 422 classes. 290 only describe data (163 records, 97
+API models, 23 errors, 5 enums, 2 protocols) and stay. 111 classes do work in the program
+folders. The plan cuts them to 34.
+
+| Group | Today | After | What replaces them | Part |
+|---|---|---|---|---|
+| The profile and pool build: one class of 15 mixins | 17 | 0 | Functions that take the DuckDB connection; `build_profiles.py` calls them in order | 3b |
+| Helpers copied inside the engines: the thin-sample rule (8), the kernel (3), the mixture distance (1) | 12 | 0 | `shrink_to_league`, kernel functions, distance functions | first, then 5 |
+| The engines' group tables | 8 | 0 | A record of arrays, and one scoring function in each engine's file | 5 |
+| The eleven engines and the mixture cache | 12 | 12 | They stay: each holds its loaded profiles | 5 |
+| The calibration fitter: one class of 9 mixins | 10 | 0 | One fit function per engine | 5 |
+| The loaders: games, sprint speed, venues, the league client | 7 | 1 | Functions; the league client stays | 2b |
+| The live service | 10 | 4 | The game follower, the league socket, the broadcaster and the bridge stay | 6 |
+| The odds provider and its three mixins; the refusal tally | 5 | 2 | One provider with no mixins | after 7 |
+| The simulator: the game loop (7), the draws (9), the recorder (2) | 18 | 4 | The game loop and the sampler, each one class in one file; the two recorder classes | 4 |
+| The batch runner, its caches, the loaded bundle | 7 | 6 | They stay; the loaded bundle becomes a record | 3b, 4 |
+| The API: middleware, the run jobs, a cache | 5 | 5 | They stay | 6 |
+| **Classes that do work** | **111** | **34** | | |
+
+The 21 working classes in `scripts/` are outside the count. 15 of them sit in
+`scripts/probes/` and go with that folder; the measuring tools that move to `validation/` are
+converted when they move.
+
+Each conversion has its proof. The build side: the old and the new code run on a frozen copy
+of the DuckDB file, and a script compares every table and every bundle file by content. The
+engines: the score matrices are equal. The simulator: each class keeps the same methods with
+the same bodies (the AST comparison), and the behaviour fingerprint reads the same.
+
+### 10.4 One function for the thin-sample rule
+
+A thin sample is a player-season with few plays. The rule pulls its numbers toward the league
+average: `share = n / (n + prior)`, `result = share * own + (1 - share) * league`. The rule is
+written in 11 places today: eight `EmpiricalBayesShrinkage` classes in `similarity/engines/`,
+two formulas in `bundle/catcher_receiving.py`, and two SQL statements (`profiles/park_factors.py`,
+`profiles/catcher.py`).
+
+`profiles/shrink_to_league.py` replaces them: `own_share(n, prior)`,
+`shrink_to_league(own, league, n, prior)`, and the same rule as a SQL expression for the two
+statements. A missing own value takes the league value. A missing league value leaves the own
+value alone. Each profile type passes its own prior, as today. Two blends stay outside,
+because they do not pull toward a league average: the fence line toward a park's published
+distance, and the win probability toward 0.5.
+
+The check ran on 2026-12-04 (`results/sim647_layout_v2/shrink_census.py`, read-only on the
+live profiles): the eight engines hold 319,992 shrunk values, and the one function changes
+none of them. The last digits of the catcher receiving file can move, because the function
+does the same arithmetic in another order; that factor is off in production.
+
+### 10.5 The parts and their order
+
+1. **The thin-sample function**, on its own ticket.
+2. **Part 2b, `ingest/` by step, as functions.** This amends the approved part: the game
+   loader and the bullpen loader become functions, not mixins.
+3. **The schedule for the hand-run Savant and bullpen loads**, in the new files.
+4. **Part 1b, `operations/` by step.** The backup's eight steps each get a file. The three
+   backup tickets fit here (SIM-662, SIM-663, SIM-664).
+5. **Part 3b, `profiles/`, `pools/` and `bundle/` by step, as functions.** The pitcher score
+   build moves to `similarity/build_pitcher_scores.py`. The pools' transaction ticket fits here
+   (SIM-661).
+6. **Part 4, `simulation/`.** Step A moves the files into `setup/`, `game/`, `draws/` and
+   `outputs/`. Then the class merge: `sim_loop.py` and its six mixin files become
+   `game/play_game.py` (about 2,400 lines), and `full_pool_sampler.py` and its eight mixin
+   files become `draws/sampler.py` (about 3,400 lines).
+7. **Part 5, `similarity/`.** The kernels, the group tables and the fitter.
+8. **Part 6, `live/` and `api/`.** Step A moves the live service's reading and writing files
+   to `ingest/` and `betting/`. Step B merges each pair of twins into one copy: the reader of
+   a game's feed, the table that turns the league's status into ours, the writer of the game
+   row and the writer of player rows. The proof needs no live game: the league serves a
+   finished game's feed as it stood at any moment (`feed/live?timecode=`, checked 2026-12-05 on
+   game 823570: 528 moments, status Live in the fifth inning). The old and the new code read
+   the same moments of hundreds of finished games, and a script compares the rows. A row
+   comparison on the first live game days follows as a check.
+9. **Part 7, `validation/`.** Then the odds provider's mixins.
+
+### 10.6 The owner's decisions of 2026-12-05
+
+8. **One `simulation/` folder.** `runs/` and `outputs/` fold into it (decision 1 keeps flat
+   folders for every other step).
+9. **Plain functions; fewer classes.** Rule 7 as amended; the class plan of section 10.3.
+10. **The simulator keeps two classes, each whole in one file.** The owner accepts a file of
+    3,400 lines.
+11. **One thin-sample function for every profile type** (section 10.4).
+12. **The live service is a trigger only, and its twins merge** in part 6.
+13. **`scripts/probes/` is deleted.** Git history keeps each probe. Three probes that open
+    tickets name as tools wait for the owner's word: `manager_probe.py` and `fatigue_probe.py`
+    (the weight fit's 35-minute screen, SIM-548; the manager follow-ons, SIM-547) and
+    `steal_weight_volume_probe.py` (the reference fit of the steal balance weight, SIM-556).
+14. **The findings of the 2 December mapping are filed.** Five new rows: the two fly-ball
+    rules (SIM-660, P2), the pools' transaction (SIM-661), the broken backup set (SIM-662),
+    the manifest path (SIM-663) and the copy routine (SIM-664). The sixth finding, two export
+    reads paired by row number, is the same code and the same fix as the export-order tickets
+    (SIM-635, SIM-636); those rows now state the pairing risk.
+15. **The order of section 10.5.**
