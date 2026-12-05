@@ -339,9 +339,8 @@ def print_next_steps() -> None:
         "calibration applied"
     )
     _log(
-        "  5. the running-game census, both arms on the balanced 45 games x 20 "
-        "(scripts/probes/running_game_census.py; its docstring has the recipe); a stop rule "
-        "it prints stops the run book for a diagnosis"
+        "  5. the running-game census of the design's run book (both arms on the balanced "
+        "45 games x 20): the census tool is no longer in the tree; git history holds it"
     )
     _log("  6. the ten-game smoke (scripts/sim_stats.py, 10 x 50): no collapse")
     _log(

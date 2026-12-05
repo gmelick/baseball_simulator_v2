@@ -14,7 +14,7 @@ keeps every sportsbook's closing row, and each record carries the best price a
 bettor could take at the graded line, with its book. The report carries a
 stamp (the odds-row version, the preference list, the benchmark book), and the
 skill table and the paired read refuse to merge or pair reports whose stamps
-differ. Three other scripts read the store with the same rule.
+differ. Two other scripts read the store with the same rule.
 
 No database. ``_StubPool`` stands in for Postgres: it applies what each SQL
 asks for (the label filter, the books to leave out, the preference order,
@@ -49,7 +49,6 @@ bt = load_script("accuracy_comparison")
 skill = load_script("market_skill")
 calib = load_script("calibrate_markets")
 pair = load_script("pair_accuracy")
-rescore = load_script("rescore_runlines")
 manager_probe = load_script("manager_probe")
 fatigue_probe = load_script("fatigue_probe")
 
@@ -645,54 +644,6 @@ def test_the_benchmark_books_margin_is_its_own_graded_row():
     )
 
 
-def test_the_run_line_rescore_prices_over_the_run_line_books_margin():
-    """The run-line re-score (``scripts/rescore_runlines.py``) reads the
-    margin as the backtest does. The
-    report's own first-five total record is FanDuel's graded row, another
-    book's, so it does not check the margin; with FanDuel's run line it does."""
-    odds = _two_bets_game()
-    report = {
-        "params": {"base_seed": 0, "bootstrap_samples": 20, "bootstrap_seed": 1},
-        "accuracy_records": [
-            {
-                "game_pk": 2,
-                "market": "f5_runline",
-                "market_type": "f5_runline",
-                "sim_prob": 0.2,
-                "market_prob": 0.3,
-                "outcome": 0,
-                "player_id": None,
-                "market_side_price": 250.0,
-                "market_other_price": 400.0,
-            },
-            {
-                "game_pk": 2,
-                "market": "f5_total",
-                "market_type": "f5_total",
-                "sim_prob": 0.5,
-                "market_prob": 0.5,
-                "outcome": 1,
-                "player_id": None,
-                "market_side_price": -125.0,
-                "market_other_price": -125.0,
-            },
-        ],
-    }
-    out, summary = rescore.rescore_report(report, {2: odds}, source="r.json", date="2026-09-28")
-    (rl,) = [r for r in out["accuracy_records"] if r["market"] == "f5_runline"]
-    assert rl["market_prob"] == pytest.approx(_implied(250) / (2 * _implied(-104)))
-    assert summary["reference_margin_sources"] == {"f5_total": 1}
-    assert "margin_checked_against_the_report" not in summary["tally"]
-    # FanDuel's own run line: its own total is the graded row the report priced
-    fd_rl = dict(odds["f5_runline"]["closing"], book=FANDUEL)
-    odds["f5_runline"] = {"closing": fd_rl, BETTABLE_CLOSING: [fd_rl]}
-    out, summary = rescore.rescore_report(report, {2: odds}, source="r.json", date="2026-09-28")
-    (rl,) = [r for r in out["accuracy_records"] if r["market"] == "f5_runline"]
-    assert rl["market_prob"] == pytest.approx(_implied(250) / (2 * _implied(-125)))
-    assert summary["tally"]["margin_checked_against_the_report"] == 1
-    assert "margin_differs_from_the_report" not in summary["tally"]
-
-
 def test_a_record_without_the_other_books_keeps_no_best_price_but_its_graded_one():
     """A hand-built odds dict with no bettable rows: the graded row itself is
     the one candidate when its book is a sportsbook; the blend is not."""
@@ -832,7 +783,6 @@ def test_every_reader_sql_filters_to_the_label():
     graded = [
         graded_game_odds_sql(),
         graded_prop_odds_sql(),
-        rescore.CLOSING_ROWS_SQL,
         manager_probe.K_LINES_SQL,
         fatigue_probe.K_LINES_SQL,
     ]
@@ -841,7 +791,6 @@ def test_every_reader_sql_filters_to_the_label():
         graded_prop_odds_sql(benchmark=True),
         BETTABLE_GAME_CLOSES_SQL,
         BETTABLE_PROP_CLOSES_SQL,
-        rescore.BOOK_CLOSES_SQL,
     ]
     for sql in graded + others:
         assert STORED_BOOK_FILTER_SQL in sql
@@ -851,8 +800,6 @@ def test_every_reader_sql_filters_to_the_label():
         assert "array_position($" in sql and "NULLS LAST, fetched_at DESC" in sql
     for sql in (BETTABLE_GAME_CLOSES_SQL, BETTABLE_PROP_CLOSES_SQL):
         assert "AND book = ANY($2::varchar[])" in sql and "line_type = 'closing'" in sql
-    assert "AND book = ANY($3::varchar[])" in rescore.BOOK_CLOSES_SQL
-    assert "line_type = 'closing'" in rescore.BOOK_CLOSES_SQL
 
 
 class _Conn:
@@ -890,72 +837,6 @@ async def test_the_probes_read_the_graded_strikeout_line(monkeypatch, probe):
     ((sql, args),) = conn.calls
     assert sql == probe.K_LINES_SQL
     assert args == ([1, 2], bettable_labels(), graded_book_labels())
-
-
-async def test_the_run_line_rescore_reads_the_graded_row(monkeypatch):
-    import asyncpg
-
-    def total(book: str, over: float) -> dict[str, Any]:
-        return {
-            "game_pk": 2,
-            "market_type": "f5_total",
-            "book": book,
-            "home_ml": None,
-            "away_ml": None,
-            "total_line": 4.5,
-            "over_ml": over,
-            "under_ml": over,
-        }
-
-    conn = _Conn(
-        rows_by_sql={
-            rescore.BOOK_CLOSES_SQL: [total(FANDUEL, -125), total(BETMGM, -104)],
-        },
-        rows=[
-            {
-                "game_pk": 2,
-                "market_type": "f5_runline",
-                "book": BETMGM,
-                "home_ml": None,
-                "away_ml": None,
-                "draw_ml": None,
-                "home_spread": -1.5,
-                "home_spread_ml": 350,
-                "away_spread": -1.5,
-                "away_spread_ml": 150,
-                "total_line": None,
-                "over_ml": None,
-                "under_ml": None,
-            }
-        ],
-    )
-
-    async def _connect(*_a, **_k):
-        return conn
-
-    monkeypatch.setattr(asyncpg, "connect", _connect)
-    out = await rescore.fetch_closing_rows("postgresql://x/y", {2})
-    row = out[2]["f5_runline"]["closing"]
-    assert row["book"] == BETMGM
-    assert row["home_spread_ml"] == 350.0 and row["away_spread"] == -1.5
-    # every sportsbook's first-five total rides beside, for the run-line
-    # book's own margin
-    books = out[2]["f5_total"][BETTABLE_CLOSING]
-    assert [(r["book"], r["over_ml"]) for r in books] == [(FANDUEL, -125.0), (BETMGM, -104.0)]
-    assert reference_margin(out[2], "f5", book=BETMGM) == (
-        pytest.approx(2 * _implied(-104)),
-        "f5_total",
-    )
-    (graded_sql, graded_args), (books_sql, books_args) = conn.calls
-    assert graded_sql == rescore.CLOSING_ROWS_SQL
-    assert graded_args[0] == [2]
-    assert graded_args[2:] == (bettable_labels(), graded_book_labels())
-    assert books_sql == rescore.BOOK_CLOSES_SQL
-    assert books_args == (
-        [2],
-        ["total", "f5_total", "f1_total", "moneyline"],
-        bettable_labels(),
-    )
 
 
 async def _run_empty_slate(monkeypatch, tmp_path, *extra: str) -> dict[str, Any]:

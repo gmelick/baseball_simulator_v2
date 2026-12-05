@@ -236,7 +236,7 @@ does not read. A weight per arsenal dimension is a candidate for the comprehensi
 (SIM-548), not a feature. The record is the decision block above `GMM_FEATURE_NAMES` and
 [the study plan](../audit/2026-09-18-sim533-pitcher-arm-angle-spin-shape-plan.md).
 `tests/unit/test_arm_angle_decision.py` holds that no computor, engine or artifact builder
-reads Savant's arm angle, and `scripts/probes/arm_angle_probe.py` re-runs the numbers.
+reads Savant's arm angle.
 
 ### `similarity/engines/arsenal_cache.py`
 

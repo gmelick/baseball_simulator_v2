@@ -20,9 +20,6 @@ pickoff rows, then exports the steal pool alone. These tests pin its own logic:
     builder: which outcomes fit a pair, which are tagged, which become rows,
     which are listed;
   * the band centres over pitch rows only, and the export's round-trip.
-
-``tests/unit/test_running_game_census.py`` tests the census of where the
-simulator's steals and pickoffs land.
 """
 
 from __future__ import annotations

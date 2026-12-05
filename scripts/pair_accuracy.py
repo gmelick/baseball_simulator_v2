@@ -105,10 +105,9 @@ def provenance_mismatches(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
             f"params.rescored: {bool(pa.get('rescored'))} vs {bool(pb.get('rescored'))} "
             "(a re-scored report has no run-line away bets)"
         )
-    # A report re-scored onto the graded book
-    # (scripts/probes/rescore_graded_book.py writes ``rescored_from``) keeps its
-    # totals, run lines and props at the consensus rows' prices; a fresh run
-    # prices them from the graded book.
+    # A report re-scored onto the graded book (it carries ``rescored_from``)
+    # keeps its totals, run lines and props at the consensus rows' prices; a
+    # fresh run prices them from the graded book.
     if bool(pa.get("rescored_from")) != bool(pb.get("rescored_from")):
         out.append(
             f"params.rescored_from: {pa.get('rescored_from')!r} vs {pb.get('rescored_from')!r} "

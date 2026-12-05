@@ -1,3 +1,46 @@
+# CLEAN-UP — 23 of the 27 one-off probes deleted from `scripts/probes/`; the odds-hash backfill probe is retired (SIM-615 closed) — 2026-12-05
+
+**Why (Product Manager).** The owner ruled on 2026-12-05 that `scripts/probes/` goes (the code
+layout, SIM-647, plan section 10.6). A probe is a script that ran to answer one question, or a
+one-time backfill, or one step of a closed ticket's run book. Git history keeps each one.
+
+**What stays, and why.** Four files wait for the owner's word. Open tickets name three as tools:
+
+- `manager_probe.py` and `fatigue_probe.py`: the 35-minute screen in the weight fit's method
+  (SIM-548), and the measure of the manager follow-ons (SIM-547).
+- `steal_weight_volume_probe.py`: the reference fit of the balance weight that restores the
+  steal attempts (SIM-556).
+- `fatigue_kernel_scan.py`: the first two load it by path at import, so it stays with them.
+
+**What changed (Backend Developer, QA / DevOps).**
+
+- **Scripts.** 23 probe files deleted (12,893 lines). Six other scripts cited
+  a deleted probe in a comment or a message; the text no longer names a deleted file. Step 5 of
+  the steal pool rebuild's printed next steps now says that the census tool is in git history.
+- **Tests.** Ten test files that tested only deleted probes are deleted (4,681 lines). Nine test files keep
+  their tests of the code that stays and lose their probe tests. `test_backfill_odds_hash.py`
+  is now `test_odds_hash.py`: it tests the odds hash and migration 0012, and no backfill.
+- **Documents.** Ten pages of `docs/technical/` no longer name a deleted probe; the scripts page
+  lists the four files that stay; the file index is regenerated (761 files). The image file's
+  comment on `scripts/` named two deleted tools and is corrected.
+- **The backlog.** The row for the odds-hash backfill probe (SIM-615) is deleted: the probe and
+  its test are gone, which is its definition of done. The small-fixes row of the documentation
+  rebuild (SIM-634) loses one item, a stale text inside a deleted probe.
+
+**Left for later parts, on purpose.** The branch touches no program folder, so its merge
+changes nothing that runs. Three comments there still cite a deleted probe:
+`similarity/engines/pitcher_similarity.py:139`, `simulation/loop/values.py:177` and
+`db/schemas/01_postgres_schema.sql:1004`. The clean-up step of the similarity and simulation
+parts rewrites those comments. The migrations' docstrings are history and stay. The loop's
+`RunningGameTally` has no reader outside the tests now.
+
+**Checks (QA / DevOps).** `ruff check` and `ruff format --check` pass on the whole tree. The
+file-index guard passes. On the host, the 26 test files that load a script, the edited test
+files and the document guards read 988 passed, 1 skipped and 2 failed; both failures are the
+host's missing `sqlglot` package and fail the same way on master. The three lanes collect
+with 5 errors, all the same missing package. The container unit lane and the coverage gate
+did not run: the nightly rebuild was about to start. They run before the merge.
+
 # DECISIONS — the code layout, version 2: 13 folders, plain functions, 34 working classes; five tickets filed (SIM-660 to SIM-664) — 2026-12-05
 
 **What the owner decided (Product Manager).** The owner reviewed the proposed layout on
@@ -16,8 +59,8 @@ map: 226 rows that place all 255 tracked program files. Nothing is built yet.
 - **The live service is a trigger only.** Its copies of the load steps merge into `ingest/`
   and `betting/` in part 6. The proof needs no live game: the league serves a finished game's
   feed as it stood at any moment (`feed/live?timecode=`, checked on game 823570).
-- **`scripts/probes/` is deleted.** The deletion is on its own branch. Three probes that open
-  tickets name as tools wait for the owner's word.
+- **`scripts/probes/` is deleted.** The entry above records the deletion. Four files that open
+  tickets need wait for the owner's word.
 
 **What was filed (Product Manager).** The 2 December mapping of four folders found four
 defects and two questions. Five are new backlog rows, each at its rank:

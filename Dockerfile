@@ -169,9 +169,8 @@ COPY README.md         /app/README.md
 # CI workflows — SIM-153 test asserts the secrets-check job lives here.
 COPY .github/  /app/.github/
 
-# Operator scripts (SIM-157 backfill, SIM-158 index acceptance, SIM-160
-# bat_side audit).  test_backfill_odds_hash.py + test_index_acceptance_harness.py
-# both `importlib`-load these by path and need them inside the image.
+# The scripts. The nightly jobs and make run some of them, and the script tests load
+# them by path, so the image needs the folder.
 COPY scripts/  /app/scripts/
 
 # Documentation tree — kept in the dev image so docs-existence tests

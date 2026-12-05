@@ -1,7 +1,7 @@
 # Code review path
 
 This page gives you an order to read the whole codebase in. The repository holds about
-790 source files. You do not need to open them at random. Read them in two passes:
+760 source files. You do not need to open them at random. Read them in two passes:
 
 1. **The tour** (about an hour). Follow one simulation request from the button on the
    game page to the numbers on the screen. You open one function in each layer and
@@ -52,7 +52,7 @@ independent of each other: read those in any order.
 - [ ] 15. Tests and CI
 
 The [file index](file-index.md) gives each stage's exact file count and line count. The
-heart of the system, stages 1 to 4, is about 15,000 lines. The tests are about 125,000.
+heart of the system, stages 1 to 4, is about 15,000 lines. The tests are about 120,000.
 
 ---
 

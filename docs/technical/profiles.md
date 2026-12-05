@@ -172,7 +172,6 @@ rebuilds the current season only, and it refuses a season stamped before its las
 | `make profile-computor` | The same entry point with no flags: the current season |
 | A full recompute, by hand | `--seasons 2017 … 2026 --full-rebuild`. Then check `sim.pool_build_metadata.builder_version`, rebuild the bundle and refit the calibration (CLAUDE.md §2b) |
 | `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py` | One pool builder, on an instance made with `__new__` over their own connection |
-| The probes in `scripts/probes/`: `runner_profile_recompute.py`, `manager_profile_recompute.py`, `fielder_profile_recompute.py`, `outfield_arm_recompute.py`, `arsenal_reproducibility_check.py` | One group of builders. The four recompute probes then run the league averages |
 | `ingest/load_bullpen_availability.py` (`_load_workload_records`) | `_connect` and `_close` only: it borrows the connection for `compute_bullpen_workload` |
 
 **Docker.** [docker-compose.yml](../../docker-compose.yml) mounts `./profiles` into the
@@ -196,16 +195,16 @@ after. Import every name from its own module.
 
 ### `profiles/build_profiles.py`
 
-[Source](../../profiles/build_profiles.py) · 458 lines · Tests: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py), [test_profile_index_recreate.py](../../tests/unit/profiles/test_profile_index_recreate.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_arsenal_fit_reproducible.py](../../tests/unit/profiles/test_arsenal_fit_reproducible.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_fielder_placeholder_schema.py](../../tests/unit/profiles/test_fielder_placeholder_schema.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py), [test_pool_pull_relative_spray.py](../../tests/unit/pools/test_pool_pull_relative_spray.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_manager_defensive_subs.py](../../tests/unit/test_manager_defensive_subs.py), [test_manager_usage_score.py](../../tests/unit/test_manager_usage_score.py), [test_outfield_arm_recompute.py](../../tests/unit/test_outfield_arm_recompute.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py), [test_steal_draw.py](../../tests/unit/test_steal_draw.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_transition_pool.py](../../tests/unit/test_transition_pool.py), [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py); by its source: [test_delete_seasons_coverage.py](../../tests/unit/profiles/test_delete_seasons_coverage.py)
+[Source](../../profiles/build_profiles.py) · 458 lines · Tests: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py), [test_profile_index_recreate.py](../../tests/unit/profiles/test_profile_index_recreate.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_arsenal_fit_reproducible.py](../../tests/unit/profiles/test_arsenal_fit_reproducible.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_fielder_placeholder_schema.py](../../tests/unit/profiles/test_fielder_placeholder_schema.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py), [test_pool_pull_relative_spray.py](../../tests/unit/pools/test_pool_pull_relative_spray.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_manager_defensive_subs.py](../../tests/unit/test_manager_defensive_subs.py), [test_manager_usage_score.py](../../tests/unit/test_manager_usage_score.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py), [test_steal_draw.py](../../tests/unit/test_steal_draw.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_transition_pool.py](../../tests/unit/test_transition_pool.py), [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py); by its source: [test_delete_seasons_coverage.py](../../tests/unit/profiles/test_delete_seasons_coverage.py)
 
 The class, its run order, the season delete and the command line. The class is the sum
 of fourteen mixins: eight profile builders in this folder and six pool builders in `pools/`.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `PlayerProfileComputor` | The build. `__init__` stores the Postgres address and the DuckDB path; `run` opens the connection. | the entry point; the rebuild scripts and the probes (the table above); `ingest/load_bullpen_availability.py` |
+| `PlayerProfileComputor` | The build. `__init__` stores the Postgres address and the DuckDB path; `run` opens the connection. | the entry point; the rebuild scripts (the table above); `ingest/load_bullpen_availability.py` |
 | `PlayerProfileComputor.run` | The run order (above). `seasons` defaults to the current year. | the entry point |
-| `_connect` / `_close` | Opens the DuckDB file, attaches Postgres read-only as `pg` (`db.dsn.attach_pg`) and applies the schema; closes the connection. | `run`; `_load_workload_records`; the recompute probes |
+| `_connect` / `_close` | Opens the DuckDB file, attaches Postgres read-only as `pg` (`db.dsn.attach_pg`) and applies the schema; closes the connection. | `run`; `_load_workload_records` |
 | `_run_schema_ddl` | Runs `db/schemas/02_duckdb_schema.sql` when `derived.pitcher_season_metrics` is not readable. Without the file, it creates the two schemas only. | `_connect` |
 | `_delete_seasons` | The full rebuild's delete: the run's seasons from fourteen named `derived.*` tables, children before parents. It drops the secondary indexes first. | `run` (`--full-rebuild`) |
 | `_recreate_indexes` / `_ensure_index_if_not_exists` | Recreates each dropped index in a `finally`, as `CREATE ... IF NOT EXISTS`. It checks each one in `duckdb_indexes()`, and a missing index logs an ERROR. | `_delete_seasons` |
@@ -293,7 +292,7 @@ decision, SIM-504).
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `PitcherProfilesMixin._compute_pitcher_profiles` | Pass 1 (SQL): the walk, strikeout, zone, chase, take, whiff and called-strike-plus-whiff rates. It also computes the batted-ball mix, ERA (earned runs per nine innings), FIP (fielding-independent pitching), xFIP (FIP with a league-average home-run rate on fly balls), home runs per nine and WHIP (walks and hits per inning). The innings count adds the pickoff outs. Pass 2: the arsenal fit of each pitcher-season with 200 or more pitches, in a process pool. Then the stamp and the leakage check. | `run`; `scripts/probes/arsenal_reproducibility_check.py` |
+| `PitcherProfilesMixin._compute_pitcher_profiles` | Pass 1 (SQL): the walk, strikeout, zone, chase, take, whiff and called-strike-plus-whiff rates. It also computes the batted-ball mix, ERA (earned runs per nine innings), FIP (fielding-independent pitching), xFIP (FIP with a league-average home-run rate on fly balls), home runs per nine and WHIP (walks and hits per inning). The innings count adds the pickoff outs. Pass 2: the arsenal fit of each pitcher-season with 200 or more pitches, in a process pool. Then the stamp and the leakage check. | `run` |
 | `_assert_pitcher_profiles_have_no_leakage` | The leakage check on `raw.pitches` and `raw.play_events`. | `_compute_pitcher_profiles` |
 
 **Watch out:** three pitch-code lists differ from the shared code sets (SIM-652); two are
@@ -364,7 +363,7 @@ tables of the steal engines.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `_compute_baserunner_profiles` | `derived.baserunner_season_metrics`: the attempt and success rates in four extra-base situations, the steal rates, sprint speed, and Savant's four extra-base columns. Two situations follow a single: first to third, and second to home. The others are first to home on a double, and third to home on a fly. | `run`; `scripts/probes/runner_profile_recompute.py` |
+| `_compute_baserunner_profiles` | `derived.baserunner_season_metrics`: the attempt and success rates in four extra-base situations, the steal rates, sprint speed, and Savant's four extra-base columns. Two situations follow a single: first to third, and second to home. The others are first to home on a double, and third to home on a fly. | `run` |
 | `_build_baserunner_steal_metrics` | `derived.baserunner_steal_metrics`, the steal-runner engine's table: the attempts and successes per runner, his chances on first and on second, and Savant's lead in feet. Every runner with a chance gets a row. | the same |
 | `_build_pitcher_steal_metrics` | `derived.pitcher_steal_metrics`, the pitcher-steal engine's table: the steal attempts and steals he allows, the caught-stealing rate, the pickoff and step-off rates, and the lead he allows. | the same |
 | `_play_events_disengagement_cte` | The SQL of the pickoff throws and step-offs per pitcher and season, from `raw.play_events`. | `_build_pitcher_steal_metrics` |
@@ -391,7 +390,7 @@ fielding manager owns the usage and the late defensive substitution.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `ManagerProfilesMixin._compute_manager_profiles` | Seven usage metrics, five aggression metrics and five platoon metrics. Six usage metrics come from the pitcher stints in `raw.pitches`. The seventh, `available_reliever_usage_rate`, divides the relievers used by those used plus the available arms held (`raw.game_bullpen_availability`). | `run`; `scripts/probes/manager_profile_recompute.py` |
+| `ManagerProfilesMixin._compute_manager_profiles` | Seven usage metrics, five aggression metrics and five platoon metrics. Six usage metrics come from the pitcher stints in `raw.pitches`. The seventh, `available_reliever_usage_rate`, divides the relievers used by those used plus the available arms held (`raw.game_bullpen_availability`). | `run` |
 | `_SQL_FIELDING_MANAGER`, `_SQL_LI_BUCKET`, `_SQL_LI_LEVEL` | The fielding team's manager; the leverage test. A game within one run in the seventh inning or later is high. Four or more runs apart, or the fifth inning or earlier, is low. | `_compute_manager_profiles` |
 | `_assert_manager_profiles_have_no_leakage` | The leakage check on `raw.pitches`. | `_compute_manager_profiles` |
 
@@ -412,7 +411,7 @@ The run-expectancy matrix, from the plate appearances of innings 1 to 8.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `build_run_expectancy_matrix` | Returns a dict of (outs, bases) to the average runs to the end of the half-inning. `bases` is a bitmask: bit 0 first, bit 1 second, bit 2 third. A live build replaces the rows of `derived.run_expectancy_matrix` under the key of the run's season range. A cutoff build writes nothing. | `run`; `scripts/probes/fielder_profile_recompute.py` |
+| `build_run_expectancy_matrix` | Returns a dict of (outs, bases) to the average runs to the end of the half-inning. `bases` is a bitmask: bit 0 first, bit 1 second, bit 2 third. A live build replaces the rows of `derived.run_expectancy_matrix` under the key of the run's season range. A cutoff build writes nothing. | `run` |
 | `RE24_APPROX` | Fixed run expectancies for ten states: the fallback when the built matrix lacks a state. | `_compute_dp_metrics` |
 
 **Watch out:** the nightly run builds the matrix from the current season alone, under the
@@ -455,7 +454,7 @@ small.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `_compute_outfield_catch_probability` | Statcast's method. The speed needed divides the distance from the fielder's average spot by the hang time plus 0.4 s. Going back adds 1 ft/s. A logistic curve gives the catch probability. A catch earns 1 − P; a miss costs P. Writes `_tmp_of_plays`. It skips below 500 plays. | `run`; `scripts/probes/fielder_profile_recompute.py` |
+| `_compute_outfield_catch_probability` | Statcast's method. The speed needed divides the distance from the fielder's average spot by the hang time plus 0.4 s. Going back adds 1 ft/s. A logistic curve gives the catch probability. A catch earns 1 − P; a miss costs P. Writes `_tmp_of_plays`. It skips below 500 plays. | `run` |
 | `_compute_infield_oaa` | The time-margin model: the batter-runner's time to first base minus the defense's time. The defense's time is the ball's travel, the exchange and the throw. Writes `_tmp_if_plays`. It reads `raw.sprint_speed` and does the season shift in Python. It skips below 500 plays. | the same |
 | `_compute_dp_metrics` | Tom Tango's published double-play model, on ground balls with a runner on first only and fewer than two outs. It credits the fielder who fields the ball and the pivot. `dp_run_value` is the drop in run expectancy, from `self._re_matrix`. Writes `_tmp_dp_plays`. It skips below 200 chances. | the same |
 | `_compute_bunt_defense` | The bunt fielding rates of the first and third basemen. Writes `_tmp_bunt_defense`. | the same |
@@ -473,15 +472,15 @@ left by a crashed run reaches the aggregate.
 
 ### `profiles/fielder.py`
 
-[Source](../../profiles/fielder.py) · 575 lines · Tests: through `PlayerProfileComputor`: [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_fielder_placeholder_schema.py](../../tests/unit/profiles/test_fielder_placeholder_schema.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py), [test_outfield_arm_recompute.py](../../tests/unit/test_outfield_arm_recompute.py)
+[Source](../../profiles/fielder.py) · 575 lines · Tests: through `PlayerProfileComputor`: [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_fielder_placeholder_schema.py](../../tests/unit/profiles/test_fielder_placeholder_schema.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
 
 `FielderProfilesMixin` writes `derived.fielder_season_metrics`: one row per player,
 position and season.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `_aggregate_fielder_season_metrics` | Joins the six work tables and four Savant boards (sprint speed, arm strength, outs above average, the outfield jump). The insert replaces nothing, so it deletes the run's seasons first. The arm columns go in NULL. It drops the work tables after. | `run`; `scripts/probes/fielder_profile_recompute.py` |
-| `_fill_outfield_arm_block` | Resets the seven arm columns of the run's seasons. Then it fills six from `sim.advancement_opportunity_pool`: the chances, holds and assists, the thrown-out rate, and the prevention. The prevention compares his attempts against with the pool's rate at the same season, decision, outs and position. | `run`; `fielder_profile_recompute.py`, `scripts/probes/outfield_arm_recompute.py` |
+| `_aggregate_fielder_season_metrics` | Joins the six work tables and four Savant boards (sprint speed, arm strength, outs above average, the outfield jump). The insert replaces nothing, so it deletes the run's seasons first. The arm columns go in NULL. It drops the work tables after. | `run` |
+| `_fill_outfield_arm_block` | Resets the seven arm columns of the run's seasons. Then it fills six from `sim.advancement_opportunity_pool`: the chances, holds and assists, the thrown-out rate, and the prevention. The prevention compares his attempts against with the pool's rate at the same season, decision, outs and position. | `run` |
 | `_ensure_fielder_temp_tables_exist` / `_FIELDER_PLACEHOLDER_DDL` | The six placeholder tables. | `_aggregate_fielder_season_metrics` |
 | `_assert_fielder_profiles_have_no_leakage` | The leakage check on `raw.pitches`. | `_aggregate_fielder_season_metrics` |
 
@@ -528,7 +527,7 @@ Positions are in Statcast's hit coordinates (`hc_x`, `hc_y`).
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `LeagueAverageProfiles` / `LEAGUE_AVG_DDL` | Holds the DuckDB path. `compute` creates the table when it is absent: the schema file does not declare it. | `build_profiles.__main__`; the four recompute probes |
+| `LeagueAverageProfiles` / `LEAGUE_AVG_DDL` | Holds the DuckDB path. `compute` creates the table when it is absent: the schema file does not declare it. | `build_profiles.__main__` |
 | `LeagueAverageProfiles.compute` | One JSON row per entity type and season: `pitcher`, `batter`, `fielder_<position>`, `baserunner`, `baserunner_steal`, `pitcher_steal`, `catcher` and `manager`. Each row averages the profiles at or above the sample floor. The manager row weights each manager by his games. A newer column joins its row only when the table carries it. | the same |
 
 The readers: every actor engine, and `simulation/sim_kwargs.py`, which reads the manager rows.
@@ -578,10 +577,10 @@ The sample floors, the shrinkage priors and the column orders of the two positio
 | `MIN_PITCHER_PITCHES` (200), `MIN_BATTER_PA` (100), `MIN_RUNNER_ADV_OPPS` (20), `MIN_RUNNER_SB_ATTEMPTS` (5), `MIN_FIELDER_PLAYS` (50), `MIN_CATCHER_SB_ATTEMPTS` (10), `MIN_MANAGER_GAMES` (50), `MIN_RUNNER_STEAL_ATTEMPTS` (10), `MIN_PITCHER_BASERUNNER_EVENTS` (30) | The sample floors behind each table's `below_minimum_sample`. | the builders |
 | `PARK_PRIOR_PA` (2,000), `FIP_CONSTANT` (3.17) | The park factor's prior; the FIP constant. | `park_factors.py`; `pitcher.py` |
 | `ARM_ALPHA_PRIOR_CHANCES` (50), `JUMP_ALPHA_PRIOR_PLAYS` (25) | The shrinkage priors of the outfield arm and the outfield jump. | the tests; no builder reads them |
-| `XB_COLUMN_ORDER` / `BASERUNNER_TAIL_COLUMNS`, `OAA_JUMP_COLUMN_ORDER` / `FIELDER_TAIL_COLUMNS` | The last columns of the runner and fielder tables, in order. | the tests; `scripts/probes/runner_profile_recompute.py`, `scripts/probes/fielder_profile_recompute.py` |
+| `XB_COLUMN_ORDER` / `BASERUNNER_TAIL_COLUMNS`, `OAA_JUMP_COLUMN_ORDER` / `FIELDER_TAIL_COLUMNS` | The last columns of the runner and fielder tables, in order. | the tests |
 
 **Watch out:** the builders write the two tails by hand in their `SELECT`. The tail
-constants only feed the tests and the probes, so change both together. The fielder engine
+constants only feed the tests, so change both together. The fielder engine
 keeps its own copies of the arm and jump priors (`similarity/engines/fielder_similarity.py`).
 [test_outfield_arm_model.py](../../tests/unit/test_outfield_arm_model.py) and
 [test_fielder_oaa_jump_model.py](../../tests/unit/test_fielder_oaa_jump_model.py) hold the

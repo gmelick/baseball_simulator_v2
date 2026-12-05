@@ -1,16 +1,12 @@
-"""The fence counters in the harness, the wall-play probe's arithmetic and the
-acceptance lane's JSON record.
+"""The fence counters in the harness and the acceptance lane's JSON record.
 
-Three pure functions, no live data:
+Pure functions, no live data:
 
 * ``scripts/sim_stats.py`` ``_fence_counter_summary`` (the one report line and
   the JSON record) on a six-entry and a five-entry counter array,
   ``_fence_d_read`` (the D thresholds of §7 of the fence certification plan,
   SIM-478), and ``_margin_counter_summary`` (the wall-margin band's line and
   record, the plan's §12.7).
-* ``scripts/probes/wall_zone_probe.py`` ``wall_zone_shares`` / ``verdict_lines``
-  (the shares, their standard errors and the PASS / FAIL rule) on hand-made
-  tallies.
 * ``tests/acceptance/conftest.py`` ``_lane_json`` on a hand-made
   ``AcceptanceRun`` (the keys the certification script reads).
 """
@@ -18,14 +14,12 @@ Three pure functions, no live data:
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 
 import pytest
 from tests.script_loader import load_script
 
 sim_stats = load_script("sim_stats")
-probe = load_script("wall_zone_probe")
 
 
 # ---------------------------------------------------------------------------
@@ -130,231 +124,6 @@ class TestFenceDRead:
         text, ok = sim_stats._fence_d_read(rec)
         assert not ok
         assert text.endswith("FAIL")
-
-
-# ---------------------------------------------------------------------------
-# the wall-play probe: shares, standard errors, verdicts
-# ---------------------------------------------------------------------------
-
-
-def _tally(n: int, born: dict[str, int], drawn: dict[str, int]) -> dict[str, int]:
-    t = {"n": n}
-    for oc, k in born.items():
-        t[f"born_{oc}"] = k
-    for oc, k in drawn.items():
-        t[f"drawn_{oc}"] = k
-    return t
-
-
-class TestWallZoneShares:
-    def test_classify_reads_the_pool_codes(self) -> None:
-        assert probe.classify(4, 0) == "home_run"
-        assert probe.classify(3, 0) == "triple"
-        assert probe.classify(2, 0) == "double"
-        assert probe.classify(1, 0) == "single"
-        assert probe.classify(0, 1) == "out"
-        assert probe.classify(0, 2) == "out"
-        assert probe.classify(0, 0) == "other"
-
-    def test_shares_se_and_pass_rule(self) -> None:
-        # The production shape: the stage draws 0 home runs on the short side
-        # and only home runs on the over side, while the born rows carry the
-        # pool's own reading (10% short, 90% over).
-        # short: 100 balls, born 10 HR / 20 2B / 2 3B / 60 out; drawn 0 HR /
-        # 25 2B / 2 3B / 65 out. Among the non-home-run plays: born n 90
-        # (2B 0.222, out 0.667), drawn n 100 (2B 0.25, out 0.65).
-        tallies = {
-            "short": _tally(
-                100,
-                {"home_run": 10, "double": 20, "triple": 2, "out": 60},
-                {"home_run": 0, "double": 25, "triple": 2, "out": 65},
-            ),
-            "over": _tally(
-                50,
-                {"home_run": 45, "double": 3, "triple": 0, "out": 2},
-                {"home_run": 50, "double": 0, "triple": 0, "out": 0},
-            ),
-        }
-        s = probe.wall_zone_shares(tallies)
-        short = s["short"]
-        assert short["n"] == 100
-        # The home-run share is graded against the stage's constant, no SE.
-        hr = short["shares"]["home_run"]
-        assert hr["target"] == 0.0 and hr["se"] == 0.0
-        assert hr["born"] == pytest.approx(0.10) and hr["drawn"] == 0.0
-        assert hr["tolerance"] == probe.SLACK and hr["pass"]
-        # The wall play: the shares among the non-home-run plays, the SE of
-        # the born denominator (90).
-        nh = short["not_home_run"]
-        assert nh["born_n"] == 90 and nh["drawn_n"] == 100
-        d = short["shares"]["double"]
-        assert d["born"] == pytest.approx(20 / 90)
-        assert d["drawn"] == pytest.approx(0.25)
-        assert d["se"] == pytest.approx(math.sqrt((20 / 90) * (70 / 90) / 90))
-        assert d["tolerance"] == pytest.approx(2 * d["se"] + 0.01)
-        assert d["graded"] and d["pass"]
-        assert short["shares"]["out"]["pass"]
-        assert short["pass"]
-        # over: drawn 1.0 against the stage's 1.0 PASSES although the born
-        # share is 0.90; the non-home-run shares are not graded (drawn n 0).
-        over = s["over"]
-        hr = over["shares"]["home_run"]
-        assert hr["target"] == 1.0 and hr["born"] == pytest.approx(0.90)
-        assert hr["drawn"] == 1.0 and hr["pass"]
-        assert over["not_home_run"] == {"born_n": 5, "drawn_n": 0}
-        assert over["shares"]["double"]["born"] == pytest.approx(0.6)
-        assert not over["shares"]["double"]["graded"]
-        assert not over["shares"]["double"]["pass"]
-        assert over["pass"]
-        assert s["all_pass"]
-        lines = probe.verdict_lines(s)
-        assert (
-            "PASS C over: home run share drawn 1.000 vs the stage's 1.0 (born 0.900, n 50)" in lines
-        )
-        assert any(line.startswith("INFO C over: double share") for line in lines)
-
-    def test_a_home_run_drawn_short_or_missed_over_fails(self) -> None:
-        # A drawn home run on the short side, or a non-home-run on the over
-        # side, beyond the slack: the stage did not do what it guarantees.
-        tallies = {
-            "short": _tally(
-                100,
-                {"home_run": 10, "double": 20, "triple": 2, "out": 60},
-                {"home_run": 5, "double": 25, "triple": 2, "out": 60},
-            ),
-            "over": _tally(
-                50,
-                {"home_run": 45, "double": 3, "triple": 0, "out": 2},
-                {"home_run": 45, "double": 3, "triple": 0, "out": 2},
-            ),
-        }
-        s = probe.wall_zone_shares(tallies)
-        assert not s["short"]["shares"]["home_run"]["pass"]
-        assert not s["over"]["shares"]["home_run"]["pass"]
-        assert not s["all_pass"]
-        # The over side's non-home-run shares are graded once a play exists.
-        assert s["over"]["shares"]["double"]["graded"]
-        assert s["over"]["shares"]["double"]["pass"]
-
-    def test_a_wall_play_share_off_by_more_than_the_tolerance_fails(self) -> None:
-        # short: born doubles 20 of 90 non-home-run plays (0.222, SE 0.044);
-        # drawn 45 of 100 (0.45) — 0.228 beyond 2 SE + 0.01 = 0.098.
-        tallies = {
-            "short": _tally(
-                100,
-                {"home_run": 10, "double": 20, "triple": 2, "out": 60},
-                {"home_run": 0, "double": 45, "triple": 2, "out": 45},
-            ),
-            "over": _tally(
-                50,
-                {"home_run": 45, "double": 3, "triple": 0, "out": 2},
-                {"home_run": 50, "double": 0, "triple": 0, "out": 0},
-            ),
-        }
-        s = probe.wall_zone_shares(tallies)
-        assert s["short"]["shares"]["home_run"]["pass"]
-        assert not s["short"]["shares"]["double"]["pass"]
-        assert not s["short"]["pass"] and not s["all_pass"]
-
-    def test_a_side_without_balls_fails(self) -> None:
-        tallies = {
-            "short": _tally(
-                20,
-                {"home_run": 0, "double": 5, "triple": 0, "out": 15},
-                {"home_run": 0, "double": 5, "triple": 0, "out": 15},
-            ),
-            "over": {},
-        }
-        s = probe.wall_zone_shares(tallies)
-        assert s["short"]["pass"]
-        assert s["over"]["n"] == 0
-        assert not s["over"]["pass"]
-        assert not s["all_pass"]
-        lines = probe.verdict_lines(s)
-        assert (
-            lines[0]
-            == "PASS C short: home run share drawn 0.000 vs the stage's 0.0 (born 0.000, n 20)"
-        )
-        assert lines[-1].startswith("FAIL C over: no born air balls within 30 ft")
-
-    def test_verdict_lines_name_every_side_and_outcome(self) -> None:
-        tallies = {
-            "short": _tally(
-                40,
-                {"home_run": 4, "double": 8, "triple": 1, "out": 27},
-                {"home_run": 0, "double": 9, "triple": 1, "out": 30},
-            ),
-            "over": _tally(
-                40,
-                {"home_run": 36, "double": 3, "triple": 0, "out": 1},
-                {"home_run": 40, "double": 0, "triple": 0, "out": 0},
-            ),
-        }
-        s = probe.wall_zone_shares(tallies)
-        assert s["all_pass"]
-        lines = probe.verdict_lines(s)
-        assert len(lines) == 8
-        assert all(line.startswith(("PASS C ", "INFO C over: ")) for line in lines)
-        assert sum(line.startswith("INFO C over: ") for line in lines) == 3
-        assert (
-            "PASS C over: home run share drawn 1.000 vs the stage's 1.0 (born 0.900, n 40)" in lines
-        )
-        assert json.dumps(s)  # the record serialises as the --json-out document
-
-
-class TestTheTapReadsTheStagesCarry:
-    """The probe's side is the fence stage's side: the tap reads the born
-    ball's carry in the LIVE park's air (the fence certification plan,
-    SIM-478, §11), the number the stage decides on, not the ball's own-park
-    distance."""
-
-    def _sampler(self, *, offsets: bool):
-        import numpy as np
-        from tests.unit.test_fence_carry_and_margin import (
-            _COORS,
-            _FLY,
-            _PNC,
-            _geometry,
-            _pool,
-            _sampler,
-        )
-
-        rows = [
-            {"event": "home_run", "dist": 410.0, "venue": 40},
-            {"event": "double", "dist": 385.0, "venue": 40},
-        ]
-        fp = _sampler(_pool(rows), _geometry(offsets=offsets))
-        fp.fence_stage = True
-        fp.bb_class_filter = True
-        fp.carry_offset = True
-        born = {"cls": _FLY, "spray_raw": 0.0, "spray": 0.0, "dist": 391.0, "venue": _PNC, "row": 1}
-        return fp, born, _COORS, np
-
-    def _run(self, fp, born, venue, np) -> tuple[str, int, str]:
-        tap = probe._Tap(fp)
-        tap.install()
-        try:
-            fp.battedball_new_pa(
-                "R", "200:2024", np.zeros(6, np.float32), born_bb=born, venue_id=venue
-            )
-            side = tap._kept[2]
-            drawn = fp.battedball_draw()[0]
-        finally:
-            tap.remove()
-        return side, int(fp._fence_last_dec), drawn
-
-    def test_a_sea_level_ball_born_at_coors_sits_on_the_stages_side(self) -> None:
-        # 391 ft by its own distance, 411 in Coors air (+20) against a 400
-        # fence: the stage calls it over and draws the home run. The probe
-        # files it on the over side too.
-        fp, born, coors, np = self._sampler(offsets=True)
-        assert self._run(fp, born, coors, np) == ("over", 0, "home_run")
-        assert probe._carry_of(fp, born, coors) == 411.0
-
-    def test_without_offsets_both_read_the_own_distance(self) -> None:
-        fp, born, coors, np = self._sampler(offsets=False)
-        assert self._run(fp, born, coors, np) == ("short", 1, "double")
-        assert probe._carry_of(fp, born, coors) == 391.0
 
 
 # ---------------------------------------------------------------------------
