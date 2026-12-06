@@ -66,6 +66,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.rbf_kernel import WeightedRBFSimilarity
 from similarity.similarity_diagnostics import run_fielder_diagnostics
 
@@ -193,7 +194,7 @@ JUMP_ALPHA_PRIOR_PLAYS = 25
 # never 0.0. Our five components are centred on 0 by construction, so 0.0 is
 # their mean, and their league rows carry no key. These four are real
 # measurements that an older league row lacks; the shrinkage then leaves the
-# raw value alone (see ``EmpiricalBayesShrinkage.shrink``).
+# raw value alone (see ``profiles.shrink_to_league``).
 _RANGE_KEYS_NAN_WHEN_ABSENT = frozenset(
     {"savant_oaa_per_100", "jump_reaction_ft", "jump_burst_ft", "jump_route_ft"}
 )
@@ -349,52 +350,6 @@ class SimilarityResult:
     tertiary_score: float  # Errors (IF) or Stars (OF)
     quaternary_score: float  # Specialty (IF) or Errors (OF)
     sample_batted_balls: int
-
-
-# ============================================================================
-# EB shrinkage
-# ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """EB shrinkage: pull a raw vector toward the position's league mean by sample size."""
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n_samples: int, n_prior: int | None = None) -> float:
-        """The share of his own reading: ``n_samples / (n_samples + prior)``.
-
-        ``n_prior`` overrides the instance's prior for one call.
-        """
-        prior = self.n_prior if n_prior is None else n_prior
-        return n_samples / (n_samples + prior)
-
-    def shrink(
-        self,
-        raw_vec: NDArray[np.float64],
-        avg_vec: NDArray[np.float64],
-        n_samples: int,
-        n_prior: int | None = None,
-    ) -> NDArray[np.float64]:
-        """Pull ``raw_vec`` toward ``avg_vec``; the raw value keeps the share ``alpha``.
-
-        ``n_prior`` overrides the instance's prior for one call: the outfield
-        arm rates and jump parts shrink on their own counts. ``None`` keeps the
-        instance's prior.
-
-        A NaN raw value becomes the league mean. A NaN league value (a key the
-        league row lacks) leaves the raw value alone: a feature can shrink only
-        toward a mean that exists. The steal engine uses the same rule
-        (SIM-531). When both are NaN, the result is NaN. The error, DP,
-        specialty and star league vectors never carry NaN: their loader maps an
-        absent key to 0.0. The arm vector and the range vector's Savant and
-        jump entries can, because an older league row lacks their keys.
-        """
-        a = self.alpha(n_samples, n_prior)
-        avg = np.where(np.isnan(avg_vec), raw_vec, avg_vec)
-        raw_clean = np.where(np.isnan(raw_vec), avg, raw_vec)
-        return a * raw_clean + (1.0 - a) * avg
 
 
 # ============================================================================
@@ -750,7 +705,6 @@ class FielderSimilarityEngine:
         }
 
         self._normalizer = FeatureNormalizer()
-        self._shrinkage = EmpiricalBayesShrinkage()
 
         # The cutoff (asof_date) every loaded profile declared. None when the
         # table has no asof_date column (a database before DuckDB migration
@@ -1213,7 +1167,7 @@ class FielderSimilarityEngine:
                 specialty_vec=specialty_vec,
                 arm_vec=arm_vec,
                 star_vec=star_vec,
-                eb_alpha=self._shrinkage.alpha(sample_bb or 0),
+                eb_alpha=own_share(sample_bb or 0, EB_N_PRIOR),
                 below_minimum=bool(below_min),
                 # The arm group's own sample (0 for an infielder).
                 sample_arm_chances=int(arm_opps or 0),
@@ -1242,6 +1196,14 @@ class FielderSimilarityEngine:
         parts of the range vector shrink on the jump's own plays at
         ``JUMP_ALPHA_PRIOR_PLAYS``. A profile whose season has no league row
         keeps its raw vectors.
+
+        A NaN raw value becomes the league mean. A NaN league value (a key the
+        league row lacks) leaves the raw value alone: a feature can shrink only
+        toward a mean that exists (SIM-531). When both are NaN, the result is
+        NaN. The error, DP, specialty and star league vectors never carry NaN:
+        their loader maps an absent key to 0.0. The arm vector and the range
+        vector's Savant and jump entries can, because an older league row lacks
+        their keys.
         """
         for _key, p in self._profiles.items():
             pos = p.position
@@ -1254,7 +1216,7 @@ class FielderSimilarityEngine:
                 if pos in INFIELD_POSITIONS:
                     # Our five components and Savant's OAA, all on the
                     # batted balls.
-                    p.range_vec = self._shrinkage.shrink(p.range_vec, avg, n)
+                    p.range_vec = shrink_to_league(p.range_vec, avg, n, EB_N_PRIOR)
                 else:
                     # The first six entries (our five and Savant's OAA)
                     # shrink on the batted balls. The three jump parts shrink
@@ -1262,34 +1224,37 @@ class FielderSimilarityEngine:
                     # reaction is noise, yet he may have 600 batted balls.
                     # Alpha is 0.29 at 10 plays, 0.55 at 31 and 0.72 at 64.
                     # A NaN raw jump (no jump row) becomes the league mean
-                    # inside ``shrink``. When the league mean is NaN too (an
+                    # inside ``shrink_to_league``. When the league mean is NaN too (an
                     # older league row), the NaN stays, and the normalizer
                     # reads it as the position mean (nan_to_num after the
                     # z-score).
-                    base = self._shrinkage.shrink(
-                        p.range_vec[:OF_RANGE_BASE_COUNT], avg[:OF_RANGE_BASE_COUNT], n
+                    base = shrink_to_league(
+                        p.range_vec[:OF_RANGE_BASE_COUNT],
+                        avg[:OF_RANGE_BASE_COUNT],
+                        n,
+                        EB_N_PRIOR,
                     )
-                    jump = self._shrinkage.shrink(
+                    jump = shrink_to_league(
                         p.range_vec[OF_RANGE_BASE_COUNT:],
                         avg[OF_RANGE_BASE_COUNT:],
                         p.sample_jump_plays,
-                        n_prior=JUMP_ALPHA_PRIOR_PLAYS,
+                        JUMP_ALPHA_PRIOR_PLAYS,
                     )
                     p.range_vec = np.concatenate([base, jump])
 
             # Errors
             avg = self._pos_avg["error"].get(pos, {}).get(s)
             if avg is not None:
-                p.error_vec = self._shrinkage.shrink(p.error_vec, avg, n)
+                p.error_vec = shrink_to_league(p.error_vec, avg, n, EB_N_PRIOR)
 
             if pos in INFIELD_POSITIONS:
                 avg = self._pos_avg["dp"].get(pos, {}).get(s)
                 if avg is not None and p.dp_vec is not None:
-                    p.dp_vec = self._shrinkage.shrink(p.dp_vec, avg, n)
+                    p.dp_vec = shrink_to_league(p.dp_vec, avg, n, EB_N_PRIOR)
 
                 avg = self._pos_avg["specialty"].get(pos, {}).get(s)
                 if avg is not None and p.specialty_vec is not None:
-                    p.specialty_vec = self._shrinkage.shrink(p.specialty_vec, avg, n)
+                    p.specialty_vec = shrink_to_league(p.specialty_vec, avg, n, EB_N_PRIOR)
             else:
                 avg = self._pos_avg["arm"].get(pos, {}).get(s)
                 if avg is not None and p.arm_vec is not None:
@@ -1298,12 +1263,13 @@ class FielderSimilarityEngine:
                     # balls but only 25 to 200 arm chances; shrunk on the
                     # batted balls, a 25-chance arm would read at face value.
                     # A NaN league value leaves the raw rate alone (see
-                    # ``shrink``). Alpha is 0.33 at 25 chances and 0.80 at 200.
-                    rates = self._shrinkage.shrink(
+                    # ``shrink_to_league``). Alpha is 0.33 at 25 chances and 0.80
+                    # at 200.
+                    rates = shrink_to_league(
                         p.arm_vec[1:],
                         avg[1:],
                         p.sample_arm_chances,
-                        n_prior=ARM_ALPHA_PRIOR_CHANCES,
+                        ARM_ALPHA_PRIOR_CHANCES,
                     )
                     # The velocity is Savant's, measured over 50 or more
                     # throws, so it stays as read. A missing one takes the
@@ -1313,7 +1279,7 @@ class FielderSimilarityEngine:
 
                 avg = self._pos_avg["star"].get(pos, {}).get(s)
                 if avg is not None and p.star_vec is not None:
-                    p.star_vec = self._shrinkage.shrink(p.star_vec, avg, n)
+                    p.star_vec = shrink_to_league(p.star_vec, avg, n, EB_N_PRIOR)
 
     # ------------------------------------------------------------------
     # Kernel selector

@@ -27,13 +27,13 @@ from pathlib import Path
 
 import numpy as np
 
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.arsenal_cache import ArsenalCache
 from similarity.engines.pitcher_similarity import (
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
     MIN_CLUSTER_SIZE,
     ArsenalSimilarity,
-    EmpiricalBayesShrinkage,
     FeatureNormalizer,
     GMMComponent,
     GMMModel,
@@ -278,22 +278,18 @@ class TestRBFSimilarity(unittest.TestCase):
 
 class TestEmpiricalBayes(unittest.TestCase):
     def test_large_sample_minimal_shrinkage(self):
-        eb = EmpiricalBayesShrinkage(n_prior=50)
-        self.assertGreater(eb.alpha(5000), 0.98)
+        self.assertGreater(own_share(5000, 50), 0.98)
 
     def test_small_sample_heavy_shrinkage(self):
-        eb = EmpiricalBayesShrinkage(n_prior=50)
-        self.assertLess(eb.alpha(10), 0.2)
+        self.assertLess(own_share(10, 50), 0.2)
 
     def test_at_prior_fifty_fifty(self):
-        eb = EmpiricalBayesShrinkage(n_prior=50)
-        self.assertAlmostEqual(eb.alpha(50), 0.5)
+        self.assertAlmostEqual(own_share(50, 50), 0.5)
 
     def test_shrink_with_nan(self):
-        eb = EmpiricalBayesShrinkage(n_prior=50)
         raw = np.array([0.10, np.nan, 0.30])
         avg = np.array([0.08, 0.22, 0.28])
-        result = eb.shrink(raw, avg, 200)
+        result = shrink_to_league(raw, avg, 200, 50)
         self.assertFalse(np.isnan(result[1]))
 
 
@@ -493,7 +489,6 @@ def _build_synthetic_engine():
     engine._league_avg_result = {}
     engine._league_avg_release = {}
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._command_rbf = RBFSimilarity(sigma=0.8)
     engine._result_rbf = RBFSimilarity(sigma=1.2)
     engine._release_rbf = RBFSimilarity(sigma=0.6)

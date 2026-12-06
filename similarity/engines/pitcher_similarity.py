@@ -76,6 +76,7 @@ from numpy.typing import NDArray
 from scipy.linalg import sqrtm
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.arsenal_cache import ArsenalCache
 
 if TYPE_CHECKING:
@@ -558,44 +559,6 @@ class RBFSimilarity:
 
 
 # ============================================================================
-# EB shrinkage
-# ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """EB (empirical-Bayes) shrinkage: pull a vector toward the league average
-    by its sample size.
-
-    The shrinkage weight is α = N / (N + n_prior) for N pitches. A large N
-    gives α near 1 (the pitcher's own rates); a small N gives α near 0 (the
-    league average). With EB_N_PRIOR = 5, a pitcher at the 200-pitch minimum
-    keeps about 98% of his own rates.
-
-    The engine shrinks the command vector only. A GMM has no partial blend
-    with another GMM, because their components differ, so it stays as fitted.
-    """
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n_samples: int) -> float:
-        """The shrinkage weight α: the share of the pitcher's own data."""
-        return n_samples / (n_samples + self.n_prior)
-
-    def shrink(
-        self,
-        raw_vec: NDArray[np.float64],
-        league_avg_vec: NDArray[np.float64],
-        n_samples: int,
-    ) -> NDArray[np.float64]:
-        """Return α · raw_vec + (1 - α) · league_avg_vec. A NaN in raw_vec
-        takes the league value."""
-        a = self.alpha(n_samples)
-        raw_clean = np.where(np.isnan(raw_vec), league_avg_vec, raw_vec)
-        return a * raw_clean + (1.0 - a) * league_avg_vec
-
-
-# ============================================================================
 # GMM post-processing: the standardization and the minimum cluster size
 # ============================================================================
 
@@ -965,7 +928,6 @@ class PitcherSimilarityEngine:
         self._league_avg_command: dict[int, NDArray] = {}
 
         self._normalizer = FeatureNormalizer()
-        self._shrinkage = EmpiricalBayesShrinkage()
         self._command_rbf = RBFSimilarity(sigma=RBF_SIGMA_COMMAND)
 
         # One partition per throwing hand.
@@ -1298,7 +1260,7 @@ class PitcherSimilarityEngine:
                 sample_pitches=sample_pitches,
                 gmm=gmm,
                 command_vec=command_vec,
-                eb_alpha=self._shrinkage.alpha(sample_pitches),
+                eb_alpha=own_share(sample_pitches, EB_N_PRIOR),
                 below_minimum=bool(below_min),
             )
 
@@ -1316,16 +1278,21 @@ class PitcherSimilarityEngine:
 
     def _apply_shrinkage(self) -> None:
         """Shrink each profile's command vector toward its season's league
-        average. A season with no league average leaves its vectors as they are."""
+        average. A season with no league average leaves its vectors as they are.
+
+        The engine shrinks the command vector only. A GMM has no partial blend
+        with another GMM, because their components differ, so it stays as fitted.
+        """
         for _key, profile in self._profiles.items():
             season = profile.season
             la_cmd = self._league_avg_command.get(season)
 
             if la_cmd is not None:
-                profile.command_vec = self._shrinkage.shrink(
+                profile.command_vec = shrink_to_league(
                     profile.command_vec,
                     la_cmd,
                     profile.sample_pitches,
+                    EB_N_PRIOR,
                 )
 
     def _standardize_arsenals(self) -> None:

@@ -15,7 +15,6 @@ class TestPitcherStealEngine(unittest.TestCase):
         from similarity.engines.pitcher_steal_similarity import (
             OUTCOME_FEATURES,
             RBF_SIGMA_OUTCOME,
-            EmpiricalBayesShrinkage,
             FeatureNormalizer,
             PitcherStealPartition,
             PitcherStealProfile,
@@ -52,7 +51,6 @@ class TestPitcherStealEngine(unittest.TestCase):
         engine._profiles = {(p.pitcher_id, p.season): p for p in profiles}
         engine._league_avg = {"outcome": {}}
         engine._normalizer = FeatureNormalizer()
-        engine._shrinkage = EmpiricalBayesShrinkage()
         engine._partition = PitcherStealPartition()
         engine._out_rbf = WeightedRBFSimilarity(
             RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES])

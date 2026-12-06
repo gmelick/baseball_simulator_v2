@@ -57,6 +57,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.similarity_diagnostics import run_baserunner_diagnostics
 
 if TYPE_CHECKING:
@@ -244,40 +245,6 @@ class WeightedRBFSimilarity:
 
 
 # ============================================================================
-# Empirical-Bayes shrinkage
-# ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """EB shrinkage toward the league mean: the runner keeps the share
-    α = n / (n + n_prior) of his own value."""
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n_samples: int) -> float:
-        return n_samples / (n_samples + self.n_prior)
-
-    def shrink(
-        self,
-        raw_vec: NDArray[np.float64],
-        league_avg_vec: NDArray[np.float64],
-        n_samples: int,
-    ) -> NDArray[np.float64]:
-        """Pull ``raw_vec`` toward the league mean by ``alpha(n_samples)``.
-
-        A NaN raw value becomes the league mean. A NaN league value leaves the
-        raw value alone. ``_apply_shrinkage`` then puts back the NaN of an
-        unmeasured Savant feature, so the masked kernel drops it. A runner is
-        never scored as exactly average on a feature nobody measured.
-        """
-        a = self.alpha(n_samples)
-        avg = np.where(np.isnan(league_avg_vec), raw_vec, league_avg_vec)
-        raw_clean = np.where(np.isnan(raw_vec), avg, raw_vec)
-        return a * raw_clean + (1.0 - a) * avg
-
-
-# ============================================================================
 # Feature Normalization
 # ============================================================================
 
@@ -454,7 +421,6 @@ class BaserunnerSimilarityEngine:
             "success": {},
         }
         self._normalizer = FeatureNormalizer()
-        self._shrinkage = EmpiricalBayesShrinkage()
         self._partition = BaserunnerPartition()
 
         # The cutoff (asof_date) every loaded profile declared. None when the
@@ -735,7 +701,7 @@ class BaserunnerSimilarityEngine:
                 sample_second_to_home_opps=sth_opps or 0,
                 sample_first_to_home_opps=fth_opps or 0,
                 sample_tag_up_opps=tu_opps or 0,
-                eb_alpha=self._shrinkage.alpha(sample_adv or 0),
+                eb_alpha=own_share(sample_adv or 0, EB_N_PRIOR),
                 below_minimum=bool(below_min),
             )
 
@@ -772,7 +738,7 @@ class BaserunnerSimilarityEngine:
                 if avg is None:
                     continue
                 raw = getattr(p, vec_attr)
-                shrunk = self._shrinkage.shrink(raw, avg, p.sample_advancement_opps)
+                shrunk = shrink_to_league(raw, avg, p.sample_advancement_opps, EB_N_PRIOR)
                 if group == "aggression":
                     unmeasured = _NAN_WHEN_MISSING_MASK & np.isnan(raw)
                     if unmeasured.any():

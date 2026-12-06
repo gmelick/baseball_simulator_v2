@@ -705,7 +705,6 @@ def _steal_engine(profiles):
         SUCCESS_FEATURES,
         TENDENCY_FEATURES,
         BaserunnerStealSimilarityEngine,
-        EmpiricalBayesShrinkage,
         FeatureNormalizer,
         StealPartition,
         WeightedRBFSimilarity,
@@ -716,7 +715,6 @@ def _steal_engine(profiles):
     engine._profiles = {(p.player_id, p.season): p for p in profiles}
     engine._league_avg = {"tendency": {}, "success": {}, "lead": {}}
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._partition = StealPartition()
     engine._tend_rbf = WeightedRBFSimilarity(
         RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
@@ -830,16 +828,16 @@ class TestStealRunnerModel:
                 assert back.score == pytest.approx(pair.score, abs=1e-12)
 
     def test_the_confidence_basis_is_the_runners_chances(self) -> None:
+        from profiles.shrink_to_league import own_share
         from similarity.engines.baserunner_steal_similarity import (
             EB_N_PRIOR_OPPS,
             BaserunnerStealSimilarityEngine,
-            EmpiricalBayesShrinkage,
         )
 
         assert EB_N_PRIOR_OPPS == 50
-        assert EmpiricalBayesShrinkage(EB_N_PRIOR_OPPS).alpha(300) == pytest.approx(300 / 350)
+        assert own_share(300, EB_N_PRIOR_OPPS) == pytest.approx(300 / 350)
         # 0 attempts over 300 opportunities: a confidence of 0.857, not 0.0.
-        assert EmpiricalBayesShrinkage(EB_N_PRIOR_OPPS).alpha(300) == pytest.approx(0.857, abs=1e-3)
+        assert own_share(300, EB_N_PRIOR_OPPS) == pytest.approx(0.857, abs=1e-3)
         chances = BaserunnerStealSimilarityEngine.chances
         assert chances(300) == 300
         assert chances(0, 6, 0) == 6, "chances on second alone count"
@@ -1047,7 +1045,6 @@ def _hold_engine(profiles):
     from similarity.engines.pitcher_steal_similarity import (
         OUTCOME_FEATURES,
         RBF_SIGMA_OUTCOME,
-        EmpiricalBayesShrinkage,
         FeatureNormalizer,
         PitcherStealPartition,
         PitcherStealSimilarityEngine,
@@ -1059,7 +1056,6 @@ def _hold_engine(profiles):
     engine._profiles = {(p.pitcher_id, p.season): p for p in profiles}
     engine._league_avg = {"outcome": {}, "hold": {}}
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._partition = PitcherStealPartition()
     engine._out_rbf = WeightedRBFSimilarity(
         RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES])

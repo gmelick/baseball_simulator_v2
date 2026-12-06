@@ -39,7 +39,6 @@ def _make_engine_with_profiles(profiles):
         THROWING_FEATURES,
         CatcherPartition,
         CatcherSimilarityEngine,
-        EmpiricalBayesShrinkage,
         FeatureNormalizer,
         WeightedRBFSimilarity,
     )
@@ -54,7 +53,6 @@ def _make_engine_with_profiles(profiles):
         "deterrence": {},
     }
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._partition = CatcherPartition()
     engine._framing_rbf = WeightedRBFSimilarity(
         RBF_SIGMA_FRAMING, np.array([w for _, w in FRAMING_FEATURES])

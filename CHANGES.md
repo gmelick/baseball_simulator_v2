@@ -1,3 +1,62 @@
+# REFACTOR — one function for the thin-sample rule, `profiles/shrink_to_league.py`; twelve copies gone, no value changed (SIM-665) — 2026-12-06
+
+**Why (Product Manager).** A thin sample is a player-season with few plays. The rule pulls
+its numbers toward the league average: the player's own value keeps the share
+`n / (n + prior)`, and the league average takes the rest. The code wrote the rule in twelve
+places. The owner asked for one function on 2026-12-04 and ordered the build on 2026-12-06.
+It is step 1 of layout version 2 of the code layout (SIM-647, plan section 10.4).
+
+**What changed (ML / Modeling Engineer, Backend Developer).**
+
+- **The one copy.** `profiles/shrink_to_league.py` holds the rule in two forms that give the
+  same number. The rate form is `shrink_to_league(own, league, n, prior)`, with
+  `own_share(n, prior)`. The count form is `shrink_counts_to_league(own_total, n, league,
+  prior)`, and `shrink_counts_to_league_sql` is the count form as SQL text.
+- **The eight engines.** The eight `EmpiricalBayesShrinkage` classes of `similarity/engines/`
+  are deleted. Each engine calls the rate form with its own prior. No engine holds a shrink
+  object any more.
+- **The other four sites.** The two formulas of `bundle/catcher_receiving.py` and the two SQL
+  statements (`profiles/park_factors.py`, `profiles/catcher.py`) call the count form.
+- **Why two forms.** The last digit of a float depends on the order of the arithmetic. The
+  receiving file and the two statements held counts. They keep the count form, so no stored
+  value moves. The first design had one form and let the receiving file's last digits move.
+- **One rule changed.** Four engines (the pitcher, the batter, the catcher, the manager)
+  returned a missing value when the league value was missing and the own value was present.
+  The other four kept the own value. The one function keeps the own value. The profiles hold
+  no such cell, so no value changes today.
+- **A count corrected.** The plan and the layout page said 11 places. The count is 12: eight
+  classes, two formulas and two statements.
+
+**The proof (QA / DevOps).** `docs/audit/records/2026-12-06-sim665-thin-sample-proof.md`. One
+frozen copy of the profile database (2026-11-24) served two builds of the eight engines in
+the app image: master's code, then the branch's code. The two builds agree on every
+thin-sample call (68,854 calls, 319,708 shrunk values), every share (24,776), every profile
+(24,776), and each engine's normalizer, league rows and partition. The receiving file
+(1,105 catcher-seasons) has the same hash in both. The park factors' new SQL text gives the
+old value in all 2,970 stored rows. The third-strike statement's text did not change.
+
+**Tests (QA / DevOps).** `tests/unit/profiles/test_shrink_to_league.py` (35 tests) holds the
+rule, keeps each old formula as a reference and compares it with the one function bit for
+bit, and fails if an engine file defines its own copy again. Fourteen older test files built
+the deleted class; each now calls the function and keeps its assertions.
+
+**Checks (QA / DevOps).** `ruff check` and `ruff format --check` pass. `mypy` passes on the
+219 files of the eleven program folders. In the app image, with the branch mounted: the unit
+lane reads 6,310 passed (6,287 and the 23 slow tests), 5 skipped and none failed; the
+regression lane reads 33 passed; coverage reads 92% against the gate of 80, and the new
+module reads 100%. The random crash of this image (the SIM-445 crash class) hit the test
+runner four times while it collected files: once in a unit piece, which passed on its
+retry, and three times in the slow lane (two segmentation faults and one `TypeError` inside
+pytest on a file this change does not touch). The slow tests then passed on their ten files.
+
+**Documents.** The profiles page has a section for the new module; the similarity, bundle
+and tests pages and `CLAUDE.md` section 5 name it; the file index is regenerated (763
+files); the plan's section 10.4 describes what was built.
+
+**Not done.** The branch `sim665-shrink-to-league` is not merged, not deployed and not
+pushed. A deploy needs no recompute, because no value changes: merge, then restart the app
+in the deploy window. The nightly build runs the new code from its next start.
+
 # CLEAN-UP — 23 of the 27 one-off probes deleted from `scripts/probes/`; the odds-hash backfill probe is retired (SIM-615 closed) — 2026-12-05
 
 **Why (Product Manager).** The owner ruled on 2026-12-05 that `scripts/probes/` goes (the code

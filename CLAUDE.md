@@ -333,7 +333,9 @@ and the three paths (a simulation request, game day, the nightly builds).
   scores and the bullpens.
 - `profiles/` — the nightly profile build (`build_profiles.py`, `python -m
   profiles.build_profiles`): one mixin per player profile on `base.py`'s `ComputorBase`,
-  writing DuckDB `derived.*`.
+  writing DuckDB `derived.*`. `shrink_to_league.py` holds the one copy of the thin-sample
+  rule (the pull of a player-season with few plays toward the league average); the
+  engines and the bundle import it.
 - `pools/` — the play pools in DuckDB `sim.*`, one mixin per pool, mixed into the profile
   build; `pool_metadata.py` (the recency weights, the incremental gate) and
   `check_pool_labels.py` (the pool's label check).

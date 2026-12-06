@@ -68,6 +68,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.rbf_kernel import WeightedRBFSimilarity
 from similarity.similarity_diagnostics import run_batter_diagnostics
 
@@ -375,35 +376,6 @@ class SimilarityResult:
     power_score: float
     physical_score: float
     sample_pa: int
-
-
-# ============================================================================
-# Empirical Bayes Shrinkage
-# ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """Empirical-Bayes shrinkage: pull a rate vector toward the league mean.
-
-    The batter's own values keep the weight α = n / (n + n_prior); the league
-    mean takes the rest. A NaN value takes the league mean.
-    """
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n_samples: int) -> float:
-        return n_samples / (n_samples + self.n_prior)
-
-    def shrink(
-        self,
-        raw_vec: NDArray[np.float64],
-        league_avg_vec: NDArray[np.float64],
-        n_samples: int,
-    ) -> NDArray[np.float64]:
-        a = self.alpha(n_samples)
-        raw_clean = np.where(np.isnan(raw_vec), league_avg_vec, raw_vec)
-        return a * raw_clean + (1.0 - a) * league_avg_vec
 
 
 # ============================================================================
@@ -775,7 +747,6 @@ class BatterSimilarityEngine:
             "platoon_r": {},
         }
         self._normalizer = FeatureNormalizer()
-        self._shrinkage = EmpiricalBayesShrinkage()
         self._partition = BatterPartition()
         #: The date every loaded profile's data runs through. None when the
         #: table has no asof_date column or every row's stamp is NULL.
@@ -1097,7 +1068,7 @@ class BatterSimilarityEngine:
                 physical_vs_r_vec=_phys_v(phys[2 * n_phys :]),
                 sample_pa_vs_l=pa_l or 0,
                 sample_pa_vs_r=pa_r or 0,
-                eb_alpha=self._shrinkage.alpha(sample_pa),
+                eb_alpha=own_share(sample_pa, EB_N_PRIOR),
                 below_minimum=bool(below_min),
             )
 
@@ -1133,10 +1104,11 @@ class BatterSimilarityEngine:
                     setattr(
                         p,
                         vec_attr,
-                        self._shrinkage.shrink(
+                        shrink_to_league(
                             getattr(p, vec_attr),
                             avg,
                             p.sample_pa,
+                            EB_N_PRIOR,
                         ),
                     )
 
@@ -1144,16 +1116,18 @@ class BatterSimilarityEngine:
             avg_l = self._league_avg["platoon_l"].get(s)
             avg_r = self._league_avg["platoon_r"].get(s)
             if avg_l is not None:
-                p.platoon_vs_l_vec = self._shrinkage.shrink(
+                p.platoon_vs_l_vec = shrink_to_league(
                     p.platoon_vs_l_vec,
                     avg_l,
                     p.sample_pa_vs_l,
+                    EB_N_PRIOR,
                 )
             if avg_r is not None:
-                p.platoon_vs_r_vec = self._shrinkage.shrink(
+                p.platoon_vs_r_vec = shrink_to_league(
                     p.platoon_vs_r_vec,
                     avg_r,
                     p.sample_pa_vs_r,
+                    EB_N_PRIOR,
                 )
 
     # ------------------------------------------------------------------

@@ -27,7 +27,6 @@ class TestCatcherEngine(unittest.TestCase):
             CatcherPartition,
             CatcherProfile,
             CatcherSimilarityEngine,
-            EmpiricalBayesShrinkage,
             FeatureNormalizer,
             WeightedRBFSimilarity,
         )
@@ -79,7 +78,6 @@ class TestCatcherEngine(unittest.TestCase):
             "deterrence": {},
         }
         engine._normalizer = FeatureNormalizer()
-        engine._shrinkage = EmpiricalBayesShrinkage()
         engine._partition = CatcherPartition()
         engine._framing_rbf = WeightedRBFSimilarity(
             RBF_SIGMA_FRAMING, np.array([w for _, w in FRAMING_FEATURES])
@@ -137,9 +135,9 @@ class TestCatcherEngine(unittest.TestCase):
 
     def test_high_volume_catcher_has_higher_eb_alpha(self):
         """Catchers with more pitches should have higher confidence (eb_alpha closer to 1.0)."""
-        from similarity.engines.catcher_similarity import EmpiricalBayesShrinkage
+        from profiles.shrink_to_league import own_share
+        from similarity.engines.catcher_similarity import EB_N_PRIOR
 
-        shrink = EmpiricalBayesShrinkage()
-        low_vol = shrink.alpha(300)
-        high_vol = shrink.alpha(5000)
+        low_vol = own_share(300, EB_N_PRIOR)
+        high_vol = own_share(5000, EB_N_PRIOR)
         self.assertGreater(high_vol, low_vol)

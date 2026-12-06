@@ -23,7 +23,6 @@ class TestBaserunnerExtraBaseEngine(unittest.TestCase):
             BaserunnerPartition,
             BaserunnerProfile,
             BaserunnerSimilarityEngine,
-            EmpiricalBayesShrinkage,
             FeatureNormalizer,
             WeightedRBFSimilarity,
         )
@@ -69,7 +68,6 @@ class TestBaserunnerExtraBaseEngine(unittest.TestCase):
         engine._profiles = {(p.player_id, p.season): p for p in profiles}
         engine._league_avg = {"speed": {}, "aggression": {}, "success": {}}
         engine._normalizer = FeatureNormalizer()
-        engine._shrinkage = EmpiricalBayesShrinkage()
         engine._partition = BaserunnerPartition()
         engine._speed_rbf = WeightedRBFSimilarity(
             RBF_SIGMA_SPEED, np.array([w for _, w in SPEED_FEATURES])

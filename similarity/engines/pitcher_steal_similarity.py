@@ -60,6 +60,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.rbf_kernel import WeightedRBFSimilarity
 from similarity.similarity_diagnostics import run_generic_diagnostics
 
@@ -174,27 +175,8 @@ class SimilarityResult:
 
 
 # ============================================================================
-# Empirical-Bayes shrinkage and feature normalization
+# Feature normalization
 # ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """EB shrinkage toward the league mean: the pitcher keeps the share
-    α = n / (n + n_prior) of his own value."""
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n: int) -> float:
-        return n / (n + self.n_prior)
-
-    def shrink(self, raw: NDArray, avg: NDArray, n: int) -> NDArray:
-        """Pull ``raw`` toward the league mean by ``alpha(n)``. A NaN raw value
-        becomes the league mean. A NaN league value (a key the league row
-        lacks) leaves the raw value alone."""
-        a = self.alpha(n)
-        avg_eff = np.where(np.isnan(avg), raw, avg)
-        return a * np.where(np.isnan(raw), avg_eff, raw) + (1.0 - a) * avg_eff
 
 
 @dataclass(slots=True)
@@ -350,7 +332,6 @@ class PitcherStealSimilarityEngine:
             "hold": {},
         }
         self._normalizer = FeatureNormalizer()
-        self._shrinkage = EmpiricalBayesShrinkage()
         self._partition = PitcherStealPartition()
 
         # The cutoff (asof_date) every loaded profile declared. None when the
@@ -497,7 +478,7 @@ class PitcherStealSimilarityEngine:
                 outcome_vec=_v(sb_per_9, cs_rate, steal_rate),
                 hold_vec=hold_vec,
                 has_hold=bool(np.isfinite(hold_vec).all()),
-                eb_alpha=self._shrinkage.alpha(n_br_events or 0),
+                eb_alpha=own_share(n_br_events or 0, EB_N_PRIOR),
                 below_minimum=bool(below_min),
             )
 
@@ -529,7 +510,9 @@ class PitcherStealSimilarityEngine:
                     setattr(
                         p,
                         attr,
-                        self._shrinkage.shrink(getattr(p, attr), avg, p.sample_baserunner_events),
+                        shrink_to_league(
+                            getattr(p, attr), avg, p.sample_baserunner_events, EB_N_PRIOR
+                        ),
                     )
 
     def query(

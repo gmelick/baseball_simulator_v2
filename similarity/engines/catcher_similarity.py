@@ -67,6 +67,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.rbf_kernel import WeightedRBFSimilarity
 from similarity.similarity_diagnostics import run_generic_diagnostics
 
@@ -198,25 +199,8 @@ CatcherSimilarityResult = SimilarityResult
 
 
 # ============================================================================
-# Empirical-Bayes shrinkage and feature normalization
+# Feature normalization
 # ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """EB shrinkage toward the league mean: the catcher keeps the share
-    α = n / (n + n_prior) of his own value."""
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n_samples: int) -> float:
-        return n_samples / (n_samples + self.n_prior)
-
-    def shrink(self, raw: NDArray, avg: NDArray, n: int) -> NDArray:
-        """Pull ``raw`` toward ``avg`` by ``alpha(n)``. A NaN raw value
-        becomes the league mean."""
-        a = self.alpha(n)
-        return a * np.where(np.isnan(raw), avg, raw) + (1.0 - a) * avg
 
 
 @dataclass(slots=True)
@@ -400,7 +384,6 @@ class CatcherSimilarityEngine:
             "deterrence": {},
         }
         self._normalizer = FeatureNormalizer()
-        self._shrinkage = EmpiricalBayesShrinkage()
         self._partition = CatcherPartition()
 
         # The cutoff (asof_date) every loaded profile declared. None when the
@@ -594,7 +577,7 @@ class CatcherSimilarityEngine:
                 blocking_vec=_v(block_sr, pb_rate, wp_prev),
                 throwing_vec=_v(pop_time, cs_rate, arm_mph),
                 deterrence_vec=deterrence_vec,
-                eb_alpha=self._shrinkage.alpha(n_pitches or 0),
+                eb_alpha=own_share(n_pitches or 0, EB_N_PRIOR),
                 below_minimum=bool(below_min),
             )
 
@@ -631,10 +614,11 @@ class CatcherSimilarityEngine:
                 setattr(
                     p,
                     attr,
-                    self._shrinkage.shrink(
+                    shrink_to_league(
                         current,
                         avg,
                         p.sample_pitches_received,
+                        EB_N_PRIOR,
                     ),
                 )
 

@@ -64,6 +64,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.rbf_kernel import WeightedRBFSimilarity
 from similarity.similarity_diagnostics import run_generic_diagnostics
 
@@ -201,27 +202,8 @@ class SimilarityResult:
 
 
 # ============================================================================
-# EmpiricalBayesShrinkage, FeatureNormalizer
+# FeatureNormalizer
 # ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """Empirical-Bayes shrinkage: pull a rate vector toward the league mean.
-
-    The manager's own values keep the weight α = n / (n + n_prior), with n in
-    games managed; the league mean takes the rest. A NaN value takes the
-    league mean.
-    """
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n: int) -> float:
-        return n / (n + self.n_prior)
-
-    def shrink(self, raw: NDArray, avg: NDArray, n: int) -> NDArray:
-        a = self.alpha(n)
-        return a * np.where(np.isnan(raw), avg, raw) + (1.0 - a) * avg
 
 
 @dataclass(slots=True)
@@ -370,7 +352,6 @@ class ManagerSimilarityEngine:
             "platoon": {},
         }
         self._normalizer = FeatureNormalizer()
-        self._shrinkage = EmpiricalBayesShrinkage()
         self._partition = ManagerPartition()
 
         self._usage_rbf = WeightedRBFSimilarity(
@@ -556,7 +537,7 @@ class ManagerSimilarityEngine:
                 ),
                 aggression_vec=_v(steal_rate, hnr_rate, bunt_hl, bunt_ll, squeeze_rate),
                 platoon_vec=_v(ph_sh, ph_hl, def_sub, dbl_sw, plat_exploit),
-                eb_alpha=self._shrinkage.alpha(n_games or 0),
+                eb_alpha=own_share(n_games or 0, EB_N_PRIOR),
                 below_minimum=bool(below_min),
             )
 
@@ -590,10 +571,11 @@ class ManagerSimilarityEngine:
                     setattr(
                         p,
                         attr,
-                        self._shrinkage.shrink(
+                        shrink_to_league(
                             getattr(p, attr),
                             avg,
                             p.sample_games,
+                            EB_N_PRIOR,
                         ),
                     )
 

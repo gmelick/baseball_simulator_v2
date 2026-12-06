@@ -473,7 +473,7 @@ pitches keep their total weight. Blocking works the same way on the got-away row
 | `build_receiving_profiles` | Over the window's taken pitches, writes `receiving.json`. It holds the league called-strike rate per zone group and the got-away rate per blocking cell, per season and pooled. It also holds each catcher-season's framing multipliers and blocking ratio, shrunk toward the league. | `build_bundle._build` |
 | `recv_zone_group` | The zone group of every pitch: 1 the heart (zone 5), 2 the in-zone edge, 3 outside (zones 11–14), 0 unknown. | `simulation/sampler/pitch_result.py` |
 | `recv_block_cell` | The blocking cell of every pitch, 0 to 7: four pitch-height buckets times in the zone or not. −1 when the geometry or zone is unknown. | `simulation/sampler/pitch_result.py` |
-| `RECV_FRAME_PRIOR` / `RECV_BLOCK_PRIOR` | The shrinkage: 200 league-average taken pitches per zone group; 5 expected got-aways per catcher. | `build_receiving_profiles` |
+| `RECV_FRAME_PRIOR` / `RECV_BLOCK_PRIOR` | The shrinkage: 200 league-average taken pitches per zone group; 5 expected got-aways per catcher. Both go through the count form of the thin-sample rule (`profiles/shrink_to_league.py`). | `build_receiving_profiles` |
 
 **Watch out:** the pitch-result draw reads this document only with `SIM_CATCHER_RECEIVING`
 on. Production runs it off. The league rates are per season, because the called-strike rate

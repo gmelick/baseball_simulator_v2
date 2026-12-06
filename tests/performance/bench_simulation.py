@@ -50,7 +50,6 @@ from similarity.engines.pitcher_similarity import (
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
     ArsenalCache,
-    EmpiricalBayesShrinkage,
     FeatureNormalizer,
     GMMComponent,
     GMMModel,
@@ -276,7 +275,6 @@ def _build_synthetic_engine(
     engine._profiles = {}
     engine._league_avg_command = {}
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._command_rbf = RBFSimilarity(sigma=0.8)
     engine._partition_l = HandednessPartition("L")
     engine._partition_r = HandednessPartition("R")

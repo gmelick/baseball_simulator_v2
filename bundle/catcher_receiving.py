@@ -25,6 +25,7 @@ import duckdb
 import numpy as np
 
 from bundle.common import write_json
+from profiles.shrink_to_league import shrink_counts_to_league
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("engine_artifacts")
@@ -138,7 +139,7 @@ def build_receiving_profiles(
         e = catchers.setdefault(f"{int(cid)}:{int(season)}", {"frame": {}, "taken": 0})
         name = RECV_FRAME_GROUPS[int(g) - 1]
         L = league_frame.get(str(int(season)), league_frame_all).get(name, 0.0)
-        rate = (float(cs) + L * RECV_FRAME_PRIOR) / (float(n) + RECV_FRAME_PRIOR)
+        rate = shrink_counts_to_league(float(cs), float(n), L, RECV_FRAME_PRIOR)
         m = rate / L if L > 0.0 else 1.0
         hi = (1.0 / L) if L > 0.0 else 1.0  # keeps the ball rows' mirror >= 0
         e["frame"][name] = round(float(min(max(m, 0.0), hi)), 5)
@@ -155,7 +156,8 @@ def build_receiving_profiles(
             e["frame"].setdefault(name, 1.0)
         actual = float(e.get("got_away", 0))
         expected = float(e.get("expected", 0.0))
-        b = (actual + RECV_BLOCK_PRIOR) / (expected + RECV_BLOCK_PRIOR)
+        # The league's ratio of got-aways to expected got-aways is 1.0.
+        b = shrink_counts_to_league(actual, expected, 1.0, RECV_BLOCK_PRIOR)
         e["block"] = round(float(min(max(b, 0.0), b_hi)), 5)
         e["expected"] = round(expected, 3)
     doc = {

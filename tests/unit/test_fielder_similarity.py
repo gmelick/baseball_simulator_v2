@@ -10,7 +10,8 @@ The test groups:
   1. Configuration and constants — weight sums, feature lists, position groups
   2. WeightedRBFSimilarity — the kernel the engine imports from
      similarity/engines/rbf_kernel.py: its math, NaN handling, batch against scalar
-  3. EmpiricalBayesShrinkage — the alpha formula, the blend, the NaN fill
+  3. The thin-sample rule (profiles/shrink_to_league.py) at the fielder's prior —
+     the share, the blend, the NaN fill
   4. FeatureNormalizer — the z-score, each position on its own, an unknown position
   5. FielderProfile — the infield and outfield vector slots
   6. PositionPartition — build, an empty partition, self-exclusion
@@ -41,6 +42,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.fielder_similarity import (
     ALL_POSITIONS,
     EB_N_PRIOR,
@@ -73,7 +75,6 @@ from similarity.engines.fielder_similarity import (
     WEIGHT_OF_ERRORS,
     WEIGHT_OF_RANGE,
     WEIGHT_OF_STARS,
-    EmpiricalBayesShrinkage,
     FeatureNormalizer,
     # Classes
     FielderProfile,
@@ -167,7 +168,6 @@ def _build_test_engine(
     engine._profiles = {}
     engine._pos_avg = {g: {} for g in ["range", "error", "dp", "specialty", "arm", "star"]}
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._partitions = {pos: PositionPartition(pos) for pos in ALL_POSITIONS}
 
     # RBF scorers
@@ -455,60 +455,52 @@ class TestWeightedRBFSimilarity:
 
 
 # ============================================================================
-# 3. EmpiricalBayesShrinkage
+# 3. The thin-sample rule at the fielder's prior
 # ============================================================================
 
 
-class TestEmpiricalBayesShrinkage:
+class TestThinSampleRule:
     def test_alpha_zero_samples(self):
-        eb = EmpiricalBayesShrinkage(n_prior=15)
-        assert eb.alpha(0) == pytest.approx(0.0)
+        assert own_share(0, 15) == pytest.approx(0.0)
 
     def test_alpha_equal_prior(self):
-        eb = EmpiricalBayesShrinkage(n_prior=15)
-        assert eb.alpha(15) == pytest.approx(0.5)
+        assert own_share(15, 15) == pytest.approx(0.5)
 
     def test_alpha_large_sample(self):
-        eb = EmpiricalBayesShrinkage(n_prior=15)
-        a = eb.alpha(10000)
+        a = own_share(10000, 15)
         assert a > 0.99
 
     def test_alpha_at_min_sample(self):
-        eb = EmpiricalBayesShrinkage(n_prior=EB_N_PRIOR)
-        a = eb.alpha(MIN_FIELDER_BATTED_BALLS)
+        a = own_share(MIN_FIELDER_BATTED_BALLS, EB_N_PRIOR)
         # At 50 batted balls, alpha = 50/(50+15) ≈ 0.77.
         expected = MIN_FIELDER_BATTED_BALLS / (MIN_FIELDER_BATTED_BALLS + EB_N_PRIOR)
         assert a == pytest.approx(expected)
 
     def test_shrink_zero_samples_returns_avg(self):
-        eb = EmpiricalBayesShrinkage(n_prior=15)
         raw = np.array([10.0, 20.0])
         avg = np.array([5.0, 5.0])
-        result = eb.shrink(raw, avg, n_samples=0)
+        result = shrink_to_league(raw, avg, 0, 15)
         np.testing.assert_array_almost_equal(result, avg)
 
     def test_shrink_large_sample_returns_raw(self):
-        eb = EmpiricalBayesShrinkage(n_prior=15)
         raw = np.array([10.0, 20.0])
         avg = np.array([5.0, 5.0])
-        result = eb.shrink(raw, avg, n_samples=100000)
+        result = shrink_to_league(raw, avg, 100000, 15)
         np.testing.assert_array_almost_equal(result, raw, decimal=2)
 
     def test_shrink_nan_replaced_by_avg(self):
-        eb = EmpiricalBayesShrinkage(n_prior=15)
         raw = np.array([np.nan, 20.0])
         avg = np.array([5.0, 5.0])
-        result = eb.shrink(raw, avg, n_samples=15)
+        result = shrink_to_league(raw, avg, 15, 15)
         # alpha = 0.5; the NaN takes the average before the blend.
         assert result[0] == pytest.approx(5.0)
         assert result[1] == pytest.approx(0.5 * 20.0 + 0.5 * 5.0)
 
     def test_shrink_interpolation(self):
-        eb = EmpiricalBayesShrinkage(n_prior=15)
         raw = np.array([10.0])
         avg = np.array([0.0])
         # alpha = 15/(15+15) = 0.5
-        result = eb.shrink(raw, avg, n_samples=15)
+        result = shrink_to_league(raw, avg, 15, 15)
         assert result[0] == pytest.approx(5.0)
 
 

@@ -20,7 +20,6 @@ class TestManagerEngine(unittest.TestCase):
             RBF_SIGMA_PLATOON,
             RBF_SIGMA_USAGE,
             USAGE_FEATURES,
-            EmpiricalBayesShrinkage,
             FeatureNormalizer,
             ManagerPartition,
             ManagerProfile,
@@ -63,7 +62,6 @@ class TestManagerEngine(unittest.TestCase):
         engine._profiles = {(p.manager_id, p.season): p for p in profiles}
         engine._league_avg = {"usage": {}, "aggression": {}, "platoon": {}}
         engine._normalizer = FeatureNormalizer()
-        engine._shrinkage = EmpiricalBayesShrinkage()
         engine._partition = ManagerPartition()
         engine._usage_rbf = WeightedRBFSimilarity(
             RBF_SIGMA_USAGE, np.array([w for _, w in USAGE_FEATURES])

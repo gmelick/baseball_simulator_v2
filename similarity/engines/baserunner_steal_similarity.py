@@ -80,6 +80,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
+from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.rbf_kernel import WeightedRBFSimilarity
 from similarity.similarity_diagnostics import run_generic_diagnostics
 
@@ -210,39 +211,6 @@ class SimilarityResult:
     # The lead kernel between the pair; None when either side has no measured
     # lead (the pair scored over tendency and success alone).
     lead_score: float | None = None
-
-
-# ============================================================================
-# Empirical-Bayes shrinkage
-# ============================================================================
-
-
-class EmpiricalBayesShrinkage:
-    """EB shrinkage toward the league mean: the runner keeps the share
-    α = n / (n + n_prior) of his own value."""
-
-    def __init__(self, n_prior: int = EB_N_PRIOR) -> None:
-        self.n_prior = n_prior
-
-    def alpha(self, n_samples: int) -> float:
-        return n_samples / (n_samples + self.n_prior)
-
-    def shrink(
-        self,
-        raw_vec: NDArray[np.float64],
-        league_avg_vec: NDArray[np.float64],
-        n_samples: int,
-    ) -> NDArray[np.float64]:
-        """Pull ``raw_vec`` toward the league mean by ``alpha(n_samples)``.
-
-        A NaN raw value becomes the league mean. A NaN league value (a key the
-        league row lacks) leaves the raw value alone: a feature shrinks only
-        toward a mean that exists.
-        """
-        a = self.alpha(n_samples)
-        avg = np.where(np.isnan(league_avg_vec), raw_vec, league_avg_vec)
-        raw_clean = np.where(np.isnan(raw_vec), avg, raw_vec)
-        return a * raw_clean + (1.0 - a) * avg
 
 
 # ============================================================================
@@ -430,11 +398,6 @@ class BaserunnerStealSimilarityEngine:
             "lead": {},
         }
         self._normalizer = FeatureNormalizer()
-        # The success group's shrinkage: over attempts, prior 20.
-        self._shrinkage = EmpiricalBayesShrinkage()
-        # The confidence and the tendency and lead groups' shrinkage: over
-        # the runner's chances (``chances``), prior 50.
-        self._opps_shrinkage = EmpiricalBayesShrinkage(EB_N_PRIOR_OPPS)
         self._partition = StealPartition()
 
         # The cutoff (asof_date) every loaded profile declared. None when the
@@ -659,8 +622,9 @@ class BaserunnerStealSimilarityEngine:
                 has_lead=bool(np.isfinite(lead_vec).all()),
                 sample_second_base_opps=n_opps_2b or 0,
                 # The confidence basis is the runner's chances.
-                eb_alpha=self._opps_shrinkage.alpha(
-                    self.chances(n_opps or 0, n_opps_2b or 0, n_attempts or 0)
+                eb_alpha=own_share(
+                    self.chances(n_opps or 0, n_opps_2b or 0, n_attempts or 0),
+                    EB_N_PRIOR_OPPS,
                 ),
                 below_minimum=bool(below_min),
             )
@@ -698,16 +662,16 @@ class BaserunnerStealSimilarityEngine:
                 getattr(p, "sample_second_base_opps", 0),
                 p.sample_steal_attempts,
             )
-            for group, attr, shrinkage, n in (
-                ("tendency", "tendency_vec", self._opps_shrinkage, n_chances),
-                ("lead", "lead_vec", self._opps_shrinkage, n_chances),
-                ("success", "success_vec", self._shrinkage, p.sample_steal_attempts),
+            for group, attr, prior, n in (
+                ("tendency", "tendency_vec", EB_N_PRIOR_OPPS, n_chances),
+                ("lead", "lead_vec", EB_N_PRIOR_OPPS, n_chances),
+                ("success", "success_vec", EB_N_PRIOR, p.sample_steal_attempts),
             ):
                 if group == "lead" and not getattr(p, "has_lead", False):
                     continue
                 avg = self._league_avg.get(group, {}).get(s)
                 if avg is not None:
-                    setattr(p, attr, shrinkage.shrink(getattr(p, attr), avg, n))
+                    setattr(p, attr, shrink_to_league(getattr(p, attr), avg, n, prior))
 
     # ------------------------------------------------------------------
     # Query

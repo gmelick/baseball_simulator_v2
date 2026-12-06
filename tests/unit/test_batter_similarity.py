@@ -15,6 +15,7 @@ import unittest
 
 import numpy as np
 
+from profiles.shrink_to_league import own_share
 from similarity.engines.batter_similarity import (
     BATS_PENALTY_OPPOSITE,
     BATS_PENALTY_SAME,
@@ -27,7 +28,6 @@ from similarity.engines.batter_similarity import (
     BatterPartition,
     BatterProfile,
     BatterSimilarityEngine,
-    EmpiricalBayesShrinkage,
     FeatureNormalizer,
     WeightedRBFSimilarity,
     bats_penalty,
@@ -90,7 +90,6 @@ def _build_synthetic_engine():
         "platoon_r": {},
     }
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._partition = BatterPartition()
 
     engine._disc_rbf = WeightedRBFSimilarity(
@@ -268,16 +267,13 @@ class TestBatsPenalty(unittest.TestCase):
 
 class TestEmpiricalBayes(unittest.TestCase):
     def test_large_sample_minimal_shrinkage(self):
-        eb = EmpiricalBayesShrinkage(n_prior=30)
-        self.assertGreater(eb.alpha(500), 0.94)
+        self.assertGreater(own_share(500, 30), 0.94)
 
     def test_small_sample_heavy_shrinkage(self):
-        eb = EmpiricalBayesShrinkage(n_prior=30)
-        self.assertLess(eb.alpha(10), 0.3)
+        self.assertLess(own_share(10, 30), 0.3)
 
     def test_at_prior_fifty_fifty(self):
-        eb = EmpiricalBayesShrinkage(n_prior=30)
-        self.assertAlmostEqual(eb.alpha(30), 0.5)
+        self.assertAlmostEqual(own_share(30, 30), 0.5)
 
 
 # ============================================================================

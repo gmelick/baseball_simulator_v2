@@ -30,6 +30,7 @@ from profiles.defense import (
     _fit_logistic_model,
     _predict_proba,
 )
+from profiles.shrink_to_league import shrink_counts_to_league_sql
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
@@ -749,14 +750,19 @@ class CatcherProfilesMixin(ComputorBase):
               {date_cutoff}
             GROUP BY 1, 2
         """)
-        prior_n = float(self._UNCAUGHT_K3_EB_PRIOR_N)
+        # The thin-sample rule in its count form: the catcher's uncaught third
+        # strikes, plus the prior's third strikes at the season's league rate.
+        shrunk_rate = shrink_counts_to_league_sql(
+            own_total="k.uncaught_k3",
+            n="k.k3_received",
+            league="lg.league_rate",
+            prior=float(self._UNCAUGHT_K3_EB_PRIOR_N),
+        )
         self._conn.execute(f"""
             UPDATE derived.catcher_season_metrics m SET
                 sample_k3_received = k.k3_received,
                 sample_uncaught_k3 = k.uncaught_k3,
-                uncaught_k3_rate_eb =
-                    (k.uncaught_k3 + {prior_n} * lg.league_rate)
-                    / (k.k3_received + {prior_n})
+                uncaught_k3_rate_eb = {shrunk_rate}
             FROM _tmp_uncaught_k3 k
             JOIN (
                 SELECT season,
