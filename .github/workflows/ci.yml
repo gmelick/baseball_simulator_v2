@@ -163,6 +163,7 @@ jobs:
             --cov=bundle \
             --cov=operations \
             --cov=db \
+            --cov=validation \
             --cov-report=xml:coverage.xml \
             --junit-xml=test-results-unit.xml
 

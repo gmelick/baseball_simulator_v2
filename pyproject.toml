@@ -82,7 +82,7 @@ exclude                = ["tests/", "db/migrations/"]
 # covered exceptions.
 # ---------------------------------------------------------------------------
 [tool.coverage.run]
-source = ["similarity", "live", "simulation", "betting", "api", "ingest", "profiles", "pools", "bundle", "operations", "db"]
+source = ["similarity", "live", "simulation", "betting", "api", "ingest", "profiles", "pools", "bundle", "operations", "db", "validation"]
 omit = [
     "similarity/fit_constants/*",
     "similarity/check_scores.py",
@@ -111,6 +111,12 @@ omit = [
     "api/routes/data_lab/sql_runner.py",
     "api/routes/data_lab/ai_assistant.py",
     "api/routes/similarity/similarity_explorer.py",
+    # The three measuring commands with no unit test: each one only reads the
+    # live databases (the certifying game set, the pool-window census, the offline
+    # draw fit). The rest of validation/ is measured.
+    "validation/balanced_game_set.py",
+    "validation/pool_window_census.py",
+    "validation/weight_fit/offline_draw_fit.py",
 ]
 
 [tool.coverage.report]

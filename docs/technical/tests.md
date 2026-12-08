@@ -61,7 +61,7 @@ The Makefile wraps each Python lane in `docker compose run --rm -v "$(CURDIR):/a
 
 | Target | Command inside the app container |
 |---|---|
-| `make test` | `pytest tests/ -v --tb=short --timeout=60` with coverage of the eleven program folders |
+| `make test` | `pytest tests/ -v --tb=short --timeout=60` with coverage of the twelve program folders |
 | `make test-unit` | `pytest $(TESTS) -v --tb=short --timeout=30` with coverage; `TESTS` defaults to `tests/unit/` |
 | `make test-regression` | `pytest tests/regression/ -v --tb=short --timeout=60 -m regression` |
 | `make test-integration` | `pytest tests/integration/ -v --tb=short --timeout=120 -m integration` |
@@ -106,10 +106,12 @@ A test's own `@pytest.mark.timeout(N)` beats the command-line timeout:
 
 ### Coverage
 
-`[tool.coverage.run]` in `pyproject.toml` measures `similarity`, `pipeline`,
-`simulation`, `betting` and `api`, and omits the command-line, diagnostic and
-live-database modules that the unit lane only touches through mocks. The CI
-`unit-tests` job reads the line rate from `coverage.xml` and fails below 80%.
+`[tool.coverage.run]` in `pyproject.toml` measures the twelve program folders,
+`validation` included. It omits the command-line, diagnostic and live-database
+modules that the unit lane only touches through mocks, and the three measuring
+commands that have no unit test. The CI `unit-tests` job reads the line rate from
+`coverage.xml` and fails below 80%. On the host on 2026-12-08 the unit lane measured
+86.6% with `validation` in this scope, and 89.9% without it.
 
 ## Shared configuration and helpers
 
@@ -623,7 +625,7 @@ Node 20 and `npm ci`. A newer run on the same ref cancels an older one.
 | Job | What it runs | Needs |
 |---|---|---|
 | `lint` | `ruff check .` and `ruff format --check .` with ruff 0.16.7 | — |
-| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/` | — |
+| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ validation/` | — |
 | `unit-tests` | the fast unit lane at `--timeout=30` with `--tb=native`, then the 80% coverage gate | — |
 | `slow-tests` | `tests/unit/ -m slow` at `--timeout=120` | — |
 | `regression` | `tests/regression/` at `--timeout=60` | `unit-tests` |
