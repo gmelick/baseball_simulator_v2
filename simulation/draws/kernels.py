@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 #: The pitch-to-pitch engine's feature weights, in the pitch pool's column order
-#: (``bundle.select_columns._GEOM_COLS``: velo, ivb, hb, spin_rate, spin_axis,
+#: (``bundle.select_columns.GEOM_COLS``: velo, ivb, hb, spin_rate, spin_axis,
 #: release_x, release_z, release_ext, plate_x, plate_z). A copy, so the sampler
 #: never imports FAISS; ``tests/unit/test_pitch_result_split.py`` pins it to the
 #: engine's ``FEATURE_WEIGHTS``.

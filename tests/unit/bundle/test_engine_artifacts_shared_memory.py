@@ -36,12 +36,12 @@ import pytest
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import (
-    _ACTOR_EMB_SHAREABLE_ATTRS,
-    _ADV_POOL_SHAREABLE_ATTRS,
-    _BB_POOL_SHAREABLE_ATTRS,
-    _CHANGE_POOL_SHAREABLE_ATTRS,
-    _HAND_POOL_SHAREABLE_ATTRS,
-    _STEAL_POOL_SHAREABLE_ATTRS,
+    ACTOR_EMB_SHAREABLE_ATTRS,
+    ADV_POOL_SHAREABLE_ATTRS,
+    BB_POOL_SHAREABLE_ATTRS,
+    CHANGE_POOL_SHAREABLE_ATTRS,
+    HAND_POOL_SHAREABLE_ATTRS,
+    STEAL_POOL_SHAREABLE_ATTRS,
     BattedBallPool,
     HandPool,
 )
@@ -242,14 +242,12 @@ def _write_bundle(root: Path) -> str:
 
 def _expected_keys() -> set[str]:
     """Every flat name the disk bundle publishes: each shareable column of each pool."""
-    keys = {f"pool.{h}.{a}" for h in ("L", "R") for a in _HAND_POOL_SHAREABLE_ATTRS}
-    keys |= {f"bb_pool.{h}.{a}" for h in ("L", "R") for a in _BB_POOL_SHAREABLE_ATTRS}
-    keys |= {
-        f"actor_emb.{x}.{a}" for x in ("batter", "catcher") for a in _ACTOR_EMB_SHAREABLE_ATTRS
-    }
-    keys |= {f"steal_pool.{t}.{a}" for t in ("2", "3") for a in _STEAL_POOL_SHAREABLE_ATTRS}
-    keys |= {f"adv_pool.1_1_3.{a}" for a in _ADV_POOL_SHAREABLE_ATTRS}
-    keys |= {f"change_pool.{a}" for a in _CHANGE_POOL_SHAREABLE_ATTRS}
+    keys = {f"pool.{h}.{a}" for h in ("L", "R") for a in HAND_POOL_SHAREABLE_ATTRS}
+    keys |= {f"bb_pool.{h}.{a}" for h in ("L", "R") for a in BB_POOL_SHAREABLE_ATTRS}
+    keys |= {f"actor_emb.{x}.{a}" for x in ("batter", "catcher") for a in ACTOR_EMB_SHAREABLE_ATTRS}
+    keys |= {f"steal_pool.{t}.{a}" for t in ("2", "3") for a in STEAL_POOL_SHAREABLE_ATTRS}
+    keys |= {f"adv_pool.1_1_3.{a}" for a in ADV_POOL_SHAREABLE_ATTRS}
+    keys |= {f"change_pool.{a}" for a in CHANGE_POOL_SHAREABLE_ATTRS}
     return keys | {"pitcher_sim.matrix", "actor_sim.batter.matrix"}
 
 

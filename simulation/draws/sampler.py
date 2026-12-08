@@ -2142,7 +2142,7 @@ class FullPoolSampler:
 
     def last_pitch_geom(self) -> np.ndarray | None:
         """The LAST drawn pitch row's raw geometry (the ten
-        pitch-pool columns, ``_GEOM_COLS`` order), so the batted-ball draw can
+        pitch-pool columns, ``GEOM_COLS`` order), so the batted-ball draw can
         condition on the pitch that produced it. None before any draw, after
         an empty-bucket fallback, or when the row's velocity is missing (the
         export writes a NULL as 0.0, and no real pitch reads 0 mph). It is the
