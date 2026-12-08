@@ -289,7 +289,7 @@ def classify_diagnostic(
       - NO_SPREAD  if population std < 0.05
       - HEALTHY    otherwise
 
-    Thresholds mirror similarity_diagnostics.py conceptually and are
+    Thresholds mirror similarity/check_scores.py conceptually and are
     pinned in this module's constants for the Backend / ML Engineer
     contract.
     """

@@ -1,4 +1,4 @@
-<!-- file-index-key: 7854162abaebe4cb -->
+<!-- file-index-key: c7ee4aefd15e82bd -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -15,7 +15,7 @@ Every source and config file in the repository, in the order of the [code review
 | [2. One pitch: the loop](#stage-2) | 5 | 3,419 |
 | [3. The draws: the sampler](#stage-3) | 5 | 4,330 |
 | [4. The sampler's data: the bundle](#stage-4) | 27 | 4,659 |
-| [5. The similarity scores](#stage-5) | 30 | 14,247 |
+| [5. The similarity scores](#stage-5) | 30 | 14,246 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 78 | 15,338 |
 | [8. Running many games and reading the results](#stage-8) | 22 | 10,175 |
@@ -26,7 +26,7 @@ Every source and config file in the repository, in the order of the [code review
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,877 |
 | [14. Measurement and maintenance tools](#stage-14) | 51 | 24,203 |
 | [15. Tests and CI](#stage-15) | 319 | 123,299 |
-| **All** | **806** | **268,679** |
+| **All** | **806** | **268,678** |
 
 <a id="stage-1"></a>
 
@@ -115,7 +115,7 @@ The eleven engines that score how alike two players or two situations are, and t
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`similarity/engines/kernel.py`](../../similarity/engines/kernel.py) | 203 | The weighted kernel every profile engine scores a sub-score with, and the z-score it reads. | 17: `test_similarity_kernel.py`, `test_weighted_rbf_kernel.py`, `bench_simulation.py` +14 |
-| [`similarity/engines/pitcher.py`](../../similarity/engines/pitcher.py) | 1,318 | The pitcher similarity engine: how alike two pitcher-seasons are. | 10: `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py`, `test_pitcher_similarity_contract.py` +7 |
+| [`similarity/engines/pitcher.py`](../../similarity/engines/pitcher.py) | 1,317 | The pitcher similarity engine: how alike two pitcher-seasons are. | 10: `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py`, `test_pitcher_similarity_contract.py` +7 |
 | [`similarity/engines/arsenal_cache.py`](../../similarity/engines/arsenal_cache.py) | 432 | The cache of pairwise arsenal distances for the pitcher engine. | 3: `test_arsenal_cache_vectorized.py`, `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py` |
 | [`similarity/engines/batter.py`](../../similarity/engines/batter.py) | 1,306 | Batter-to-batter similarity: one score in [0, 1] between two batter-seasons. | 4: `test_batter_similarity.py`, `test_batter_physical_features.py`, `test_engine_build_smoke.py` +1 |
 | [`similarity/engines/fielder.py`](../../similarity/engines/fielder.py) | 1,532 | The fielder engine: how alike two fielders are at one position. | 5: `test_fielder_similarity.py`, `test_fielder_oaa_jump_model.py`, `test_engine_build_smoke.py` +2 |
@@ -764,7 +764,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_baseball_sniff.py`](../../tests/unit/test_baseball_sniff.py) | 484 | The **baseball sniff-test suite**: does the loop produce sane baseball? | — |
 | [`tests/unit/test_baserunner_extra_base_similarity.py`](../../tests/unit/test_baserunner_extra_base_similarity.py) | 118 | The baserunner extra-base similarity engine's core scores: range, self-exclusion, order, symmetry, the three sub-scores and their weights. | — |
 | [`tests/unit/test_baserunner_steal_engine.py`](../../tests/unit/test_baserunner_steal_engine.py) | 404 | The scoring contract of the steal-runner similarity engine. | — |
-| [`tests/unit/test_baserunner_steal_scores.py`](../../tests/unit/test_baserunner_steal_scores.py) | 251 | The baserunner steal engine's scores, and the generic similarity diagnostics (`similarity_diagnostics.run_generic_diagnostics`) run over that engine. | — |
+| [`tests/unit/test_baserunner_steal_scores.py`](../../tests/unit/test_baserunner_steal_scores.py) | 251 | The baserunner steal engine's scores, and the generic similarity diagnostics (`similarity.check_scores.run_generic_diagnostics`) run over that engine. | — |
 | [`tests/unit/test_batch_runner.py`](../../tests/unit/test_batch_runner.py) | 284 | Tests of the parallel batch runner, :mod:`simulation.run_batch`. | — |
 | [`tests/unit/test_batch_runner_concurrency.py`](../../tests/unit/test_batch_runner_concurrency.py) | 320 | The **concurrency STRESS test** for the parallel batch runner (:mod:`simulation.run_batch`). | — |
 | [`tests/unit/test_batch_runner_hit_rate.py`](../../tests/unit/test_batch_runner_hit_rate.py) | 149 | The batch runner's underscore-prefix convention for `sim_kwargs`. | — |

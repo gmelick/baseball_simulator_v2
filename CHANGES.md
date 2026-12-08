@@ -1,3 +1,44 @@
+# REFACTOR — `similarity/` laid out by step, as functions (SIM-647 part 5) — 2026-12-08
+
+**Why (Product Manager).** The similarity code mixed its steps: each engine file carried its own
+check-by-hand block, the score-matrix build and the own-staff check shared one file, and the
+fit of the constants was a class of eight mixins spread over a package, a module and a script.
+The owner asked for plain functions in one file per step (layout version 2). This is part 5 of
+the code layout. The work is on the branch `sim647-part5-similarity-by-step`, stacked on part 4.
+It is not merged and not deployed.
+
+**What changed (ML / Modeling Engineer).**
+
+- **The engines** (`similarity/engines/`) drop the `_similarity` suffix. `kernel.py` holds the
+  one weighted kernel and the one z-score; `arsenal_distance.py` holds the W₂ distance (the
+  Wasserstein-2 distance between two pitchers' pitch-mix models). Each engine's group table is
+  a record with two functions, `build_partition` and `score_partition`.
+- **The score matrices:** `build_actor_scores.py` writes the eight actor matrices;
+  `check_concentration.py` runs the own-staff check.
+- **The fit** (`similarity/fit_constants/`): `run_fit.py` is the command
+  (`make calibrate` runs `python -m similarity.fit_constants.run_fit`), one file per engine,
+  and `write_report.py` holds `CalibrationReport`. The calibrator class and its eight mixins
+  are the functions `fit_<engine>_constants` and `fit_all_engines`.
+- **The check by hand:** `python -m similarity.check_scores <engine>` replaces nine engine
+  `__main__` blocks.
+
+**The proof (QA / DevOps).** `docs/audit/records/2026-12-08-sim647-part5-similarity-by-step-proof.md`.
+1,061 of 1,065 old pieces are identical in their new file (the 4 others explained); 326 of 335
+methods are identical as functions. Old and new code score synthetic profiles the same: 0
+differences in 9.9 million values over four seeds; a changed weight gives 395,546. The fit
+writes the same 60 report fields. **The real-data checks did not run** (Docker down); their
+command is in the record.
+
+**Checks.** ruff, the format check and mypy pass on the stack. Host lanes: the same failures in
+the old tree and the branch, plus 26 new tests.
+
+**Before the deploy.** Rebuild the three images (the baked `scripts/` import the moved modules).
+`make calibrate` runs the new command.
+
+**Tickets filed (Product Manager).** SIM-687: score a pair through the table path, so the two
+paths agree to the last digit (an owner decision: it changes scores). SIM-688: configure the
+logging once in the commands, not on import in eleven engine modules.
+
 # REFACTOR — `simulation/` laid out by step; the game loop and the sampler each one class in one file (SIM-647 part 4) — 2026-12-08
 
 **Why (Product Manager).** The simulator was 43 files with the game loop spread over seven

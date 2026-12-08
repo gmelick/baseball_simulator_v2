@@ -12,7 +12,7 @@ the matrices travel to the workers in the bundle ([Bundle](bundle.md)).
 | Step | What it does | Files |
 |---|---|---|
 | The engines | Load one engine's profiles, shrink them, z-score them and score any two | [`engines/<actor>.py`](#the-player-engines), one per engine; the shared pieces [`engines/kernel.py`](#similarityengineskernelpy), [`engines/arsenal_distance.py`](#similarityenginesarsenal_distancepy), [`engines/arsenal_cache.py`](#similarityenginesarsenal_cachepy) |
-| 5. Build the score matrices (nightly, in the bundle build) | Query each engine for every profile and write one matrix per role | [`build_actor_scores.py`](#similaritybuild_actor_scorespy) (the eight actor matrices); `build_pitcher_sim_matrix` in [`bundle/export_pitcher_scores.py`](../../bundle/export_pitcher_scores.py) (the pitcher matrix) |
+| 5. Build the score matrices (nightly, in the bundle build) | Query each engine for every profile and write one matrix per role | [`build_actor_scores.py`](#similaritybuild_actor_scorespy) (the eight actor matrices); `build_pitcher_sim_matrix` in [`similarity/build_pitcher_scores.py`](../../similarity/build_pitcher_scores.py) (the pitcher matrix) |
 | 5. Check the matrices | No matrix leans on the live player's own team | [`check_concentration.py`](#similaritycheck_concentrationpy) |
 | 7. Fit the constants (by hand: `make calibrate`) | Fit every engine's bandwidths, priors and weights; write `/data/calibration.json` | [`fit_constants/run_fit.py`](#similarityfit_constantsrun_fitpy) (the run), [`fit_constants/fit_shared.py`](#similarityfit_constantsfit_sharedpy) (the shared fits), [`fit_constants/<engine>.py`](#similarityfit_constants-one-file-per-engine) (one fit per engine), [`fit_constants/write_report.py`](#similarityfit_constantswrite_reportpy) (the file) |
 | Check an engine (by hand) | The spread, balance and symmetry of one engine's scores | [`check_scores.py`](#similaritycheck_scorespy): `python -m similarity.check_scores <engine>` |
@@ -46,7 +46,7 @@ disk:
    ([build_bundle.py](../../bundle/build_bundle.py); `make engine-artifacts`). It builds
    each engine fresh from DuckDB over the bundle's seasons: the four newest seasons of
    `sim.pitch_pool` (`RECENCY_FLOOR_SEASONS`).
-2. `build_pitcher_sim_matrix` ([export_pitcher_scores.py](../../bundle/export_pitcher_scores.py))
+2. `build_pitcher_sim_matrix` ([build_pitcher_scores.py](../../similarity/build_pitcher_scores.py))
    queries the pitcher engine once per profile. It writes the dense float32
    `pitcher_sim_matrix` into `pitcher_sim.npz`; a pair the engine did not score holds 0.0.
 3. `build_actor_sim_matrices` ([build_actor_scores.py](../../similarity/build_actor_scores.py))
@@ -558,7 +558,7 @@ reliability curve, which the prop validation writes.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.win_probability`, `simulation.prop_validation` |
+| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.outputs.win_probability`, `simulation.prop_validation` |
 | `summary()` | The report as text, with the reliability blocks of `_RELIABILITY_BLOCKS`. | `run_fit.main` |
 | `to_json` / `from_json` / `equals` | A lossless JSON form; numpy arrays are tagged. An unknown key is ignored and a missing key takes its default. | `run_fit.main`, `api.state.load_calibration_report` |
 

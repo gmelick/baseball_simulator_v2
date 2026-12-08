@@ -270,7 +270,7 @@ booted with and restarts itself when the link moves.
 3. [bundle/](../../bundle/): one module per artifact. Start with `common.py` and
    `worker_pools.py`, then the export you care about (`export_pitch_pool.py`,
    `export_batted_ball_pool.py`, `export_steal_pool.py`, ...).
-4. [similarity/build_score_tables.py](../../similarity/build_score_tables.py): the
+4. [similarity/build_actor_scores.py](../../similarity/build_actor_scores.py): the
    actor score tables the bundle carries, and the concentration check.
 5. [bundle/find_version.py](../../bundle/find_version.py),
    [bundle/publish_version.py](../../bundle/publish_version.py) and
@@ -303,16 +303,16 @@ a weight.
 
 **Read in this order.**
 
-1. [similarity/engines/rbf_kernel.py](../../similarity/engines/rbf_kernel.py): the
+1. [similarity/engines/kernel.py](../../similarity/engines/kernel.py): the
    weighted bell-curve similarity that six engines share.
-2. [similarity/engines/pitcher_similarity.py](../../similarity/engines/pitcher_similarity.py)
+2. [similarity/engines/pitcher.py](../../similarity/engines/pitcher.py)
    and [arsenal_cache.py](../../similarity/engines/arsenal_cache.py): the pitcher
    engine, which compares two pitchers' whole arsenals.
 3. The other engines, in the order the draws use them: batter, fielder, catcher, steal
    runner, pitcher against the run, advancement runner, manager, pitch-to-pitch. The
    situation and batted-ball engines feed no draw today.
-4. [similarity/similarity_calibration.py](../../similarity/similarity_calibration.py)
-   and [similarity/calibration/](../../similarity/calibration/): the fit behind
+4. [similarity/fit_constants/run_fit.py](../../similarity/fit_constants/run_fit.py)
+   and [similarity/fit_constants/](../../similarity/fit_constants/): the fit behind
    `make calibrate`.
 5. [similarity/backtesting/](../../similarity/backtesting/): the backtester.
 

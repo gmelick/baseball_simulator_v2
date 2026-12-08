@@ -1,5 +1,5 @@
 """The baserunner steal engine's scores, and the generic similarity diagnostics
-(``similarity_diagnostics.run_generic_diagnostics``) run over that engine.
+(``similarity.check_scores.run_generic_diagnostics``) run over that engine.
 
 The engine is an RBF kernel (radial basis function: a similarity that falls off with the weighted distance between two profiles). The tests build it in memory through ``__new__``,
 so no DuckDB file is needed. ``test_baserunner_steal_engine.py`` holds the

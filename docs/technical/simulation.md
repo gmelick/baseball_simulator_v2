@@ -234,7 +234,7 @@ from the base-out states (`game/run_value.py`).
 | Function / class | What it does | Called by |
 |---|---|---|
 | `resolve_event_to_canonical` | A Statcast event or a canonical key to its canonical key; None for an unknown token. | `run_value.resolve_runs`, `StateMachine._accumulate_pa` |
-| `FIELD_POSITION_NAMES` | Scorebook number (1-9) to position name. | the game loop, the sampler, `similarity/build_score_tables.py` |
+| `FIELD_POSITION_NAMES` | Scorebook number (1-9) to position name. | the game loop, the sampler, `similarity/build_actor_scores.py` |
 | `DEFENSIVE_RUN_VALUES` | Runs saved per out above average (0.75 infield, 0.90 outfield), per block (0.25) and per framing strike (0.125). | `profiles/field_geometry.py` |
 
 ### `simulation/what_if.py`

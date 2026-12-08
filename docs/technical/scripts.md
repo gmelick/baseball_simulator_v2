@@ -199,15 +199,9 @@ Run: `python scripts/trace_game.py 744980 --seed 42 > trace.csv` in the app cont
 
 ## Calibration and prop validation
 
-### `scripts/fit_calibration.py`
-
-[Source](../../scripts/fit_calibration.py) · 296 lines · Tests: none
-
-Fits the `CalibrationReport` over the DuckDB profiles and writes it to `/data/calibration.json` (`CALIBRATION_REPORT_PATH`). The app loads that file at boot. It applies the per-engine bandwidths to every similarity engine that exposes `apply_calibration`, and derives the win-probability map from any reliability curve the file holds. `SimilarityCalibrator.calibrate_from_population` fits the batter, pitcher, fielder and baserunner engines and the bandwidths of the catcher, steal-runner, pitcher-steal and manager engines. The pitcher arsenal anchor samples same-hand W₂ distances (the Wasserstein-2 distance between two pitchers' pitch-mix models) from the built pitcher engine; `--no-arsenal` keeps the 4.10 default. `--validate` checks each engine's median similarity near 0.50.
-
-Run: `make calibrate`, after the profile computor.
-
-**Watch out:** the script writes the whole file, so it drops the win-probability reliability curve. Write the curve back with `validate_props.py --write-calibration`, or with `write_reliability_curve_to_calibration_report` from `/data/prop_validation.json`, or the app boots uncalibrated.
+The fit of the similarity constants (`make calibrate`) moved to
+`similarity/fit_constants/run_fit.py`; the [similarity page](similarity.md#step-7-fit-the-constants)
+describes it.
 
 ### `scripts/validate_props.py`
 
