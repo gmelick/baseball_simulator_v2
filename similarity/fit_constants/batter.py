@@ -122,8 +122,8 @@ def fit_batter_constants(
     bb_z = zscore_matrix(bb_raw)
     pow_z = zscore_matrix(pow_raw)
 
-    # _fit_sigma returns 0.0 (keep the engine default) for a block with no
-    # spread; see CalibratorBase._fit_sigma.
+    # fit_sigma returns 0.0 (keep the engine default) for a block with no
+    # spread.
     report.sigma_discipline = fit_sigma(disc_z, target)
     report.sigma_batted_ball = fit_sigma(bb_z, target)
     report.sigma_power = fit_sigma(pow_z, target)

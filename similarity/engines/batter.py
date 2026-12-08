@@ -525,6 +525,7 @@ def build_partition(
     profiles: list[BatterProfile],
     normalizer: FeatureNormalizer,
 ) -> None:
+    """Fill the record: the z-scored rows of every profile's five groups, each α, and the 30-PA flags."""
     partition.profiles = profiles
     partition.keys = [(p.batter_id, p.season) for p in profiles]
     partition.bats_list = [p.bats for p in profiles]
@@ -1144,7 +1145,7 @@ class BatterSimilarityEngine:
         n : int or None
             Top-N results (sorted by score desc). None = return all.
         vs_hand : "L", "R", or None
-            The pitcher hand (see ``BatterPartition.score_all``). The nightly
+            The pitcher hand (see ``score_partition``). The nightly
             actor matrix passes None; the Similarity Explorer passes a hand.
 
         Returns
@@ -1211,8 +1212,8 @@ class BatterSimilarityEngine:
     ) -> tuple[float, float, float, float, float, float]:
         """The composite and the five sub-scores between two profiles.
 
-        ⚠ This must agree with ``BatterPartition.score_all`` on every pair.
-        ``score_all`` is the vectorized path the nightly actor matrix uses;
+        ⚠ This must agree with ``score_partition`` on every pair.
+        ``score_partition`` is the vectorized path the nightly actor matrix uses;
         this one serves ``query_pair``. ``test_batter_physical_features.py``
         compares them, because the two drifting apart is silent. The test's
         batters all have 30 or more PA against each hand. Below that the two

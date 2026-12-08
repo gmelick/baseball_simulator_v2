@@ -15,8 +15,8 @@ kinds of fault:
 - **Symmetry.** score(A, B) must equal score(B, A) within 1e-6 on random
   pairs.
 
-Each engine's ``__main__`` block runs its check and prints the report:
-``run_batter_diagnostics``, ``run_fielder_diagnostics``,
+``python -m similarity.check_scores <engine>`` builds one engine and prints its
+check: ``run_batter_diagnostics``, ``run_fielder_diagnostics``,
 ``run_baserunner_diagnostics``, or ``run_generic_diagnostics`` for an engine
 keyed by ``(player_id, season)`` with named sub-scores (the catcher, the
 manager and the two steal engines).

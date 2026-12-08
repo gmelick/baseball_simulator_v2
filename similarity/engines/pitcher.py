@@ -50,9 +50,9 @@ command rates and the GMM JSON) and ``derived.league_averages`` (the
 shrinkage targets).
 
 ``ARSENAL_SCALE`` is a module global on purpose. ``apply_calibration``
-rewrites it, and ``ArsenalSimilarity.score``, ``HandednessPartition.score_all``
-and ``PitcherSimilarityEngine._score_pair`` read it at call time, so the four
-stay in this file.
+rewrites it, and ``arsenal_score``, ``score_partition`` and
+``PitcherSimilarityEngine._score_pair`` read it at call time, so the four
+stay in this file. The distance itself is in ``arsenal_distance.py``.
 
 Usage::
 
@@ -176,13 +176,12 @@ RBF_SIGMA_COMMAND = 1.0453
 # arsenal_scale_from_gamma converts that gamma into this scale, and
 # PitcherSimilarityEngine.apply_calibration rewrites this global with it.
 #
-# To refit from real data (the calibrator fits the arsenal only when it gets
-# the distances):
-#   from similarity.fit_constants.run_fit import SimilarityCalibrator
+# To refit from real data (the fit reads the arsenal only when it gets the
+# distances):
+#   from similarity.fit_constants.run_fit import fit_all_engines
 #   engine.precompute_arsenal_cache()
 #   dists = engine._arsenal_cache.finite_distances()
-#   report = SimilarityCalibrator(duckdb_path).calibrate_from_population(
-#       seasons, arsenal_w2_distances=dists)
+#   report = fit_all_engines(duckdb_path, seasons, arsenal_w2_distances=dists)
 #   engine.apply_calibration(report)
 ARSENAL_SCALE = 4.10
 
@@ -360,7 +359,7 @@ class SimilarityResult:
 
 
 # ============================================================================
-# The arsenal sub-score: the W₂ distance by optimal transport
+# The arsenal score: the W₂ distance as a score
 # ============================================================================
 
 
@@ -772,12 +771,12 @@ class PitcherSimilarityEngine:
     ) -> float:
         """Apply a ``CalibrationReport`` to the arsenal score.
 
-        The ``SimilarityCalibrator`` fits ``report.arsenal_gamma`` (the
-        coefficient of the squared form exp(-gamma · W₂²)) and records the
-        median W₂ of its anchor. This method converts the two into the linear
-        ``ARSENAL_SCALE`` (``arsenal_scale_from_gamma``) and rewrites the
-        module global, so ``ArsenalSimilarity.score``,
-        ``HandednessPartition.score_all`` and ``_score_pair`` read the new
+        The calibration fit (``fit_arsenal_constants``) fits
+        ``report.arsenal_gamma`` (the coefficient of the squared form
+        exp(-gamma · W₂²)) and records the median W₂ of its anchor. This method
+        converts the two into the linear ``ARSENAL_SCALE``
+        (``arsenal_scale_from_gamma``) and rewrites the module global, so
+        ``arsenal_score``, ``score_partition`` and ``_score_pair`` read the new
         scale. The global is shared: the scale reaches every engine in the
         process. A report with no usable gamma sets ``DEFAULT_ARSENAL_SCALE``.
 
@@ -1249,7 +1248,7 @@ class PitcherSimilarityEngine:
         """The two sub-scores and the composite of one pair, for ``query_pair``.
 
         For two different pitcher-seasons, the arithmetic matches
-        ``HandednessPartition.score_all``.
+        ``score_partition``.
 
         Returns
         -------

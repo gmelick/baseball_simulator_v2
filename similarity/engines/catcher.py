@@ -265,12 +265,14 @@ class CatcherPartition:
 
 
 def _zero_vec(dim: int) -> NDArray[np.float64]:
+    """A vector of zeros: a missing deterrence group at the population mean."""
     return np.zeros(dim, dtype=np.float64)
 
 
 def build_partition(
     partition: CatcherPartition, profiles: list[CatcherProfile], norm: FeatureNormalizer
 ) -> None:
+    """Fill the record: the z-scored rows of every profile's four groups, and each α."""
     partition.profiles = profiles
     partition.keys = [(p.catcher_id, p.season) for p in profiles]
     if not profiles:
@@ -301,6 +303,7 @@ def score_partition(
     throwing_rbf: Kernel,
     deterrence_rbf: Kernel,
 ) -> list[SimilarityResult]:
+    """Score ``query`` against every profile but its own."""
     if not partition.profiles:
         return []
 

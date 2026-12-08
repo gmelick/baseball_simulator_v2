@@ -697,6 +697,7 @@ class SituationSimilarityEngine:
 
 
 def sorted_dict(d: dict) -> dict:
+    """The dict with its keys in sorted order."""
     return {k: d[k] for k in sorted(d)}
 
 

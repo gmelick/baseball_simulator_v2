@@ -131,7 +131,7 @@ _TOTAL = WEIGHT_SPEED + WEIGHT_AGGRESSION + WEIGHT_SUCCESS
 assert abs(_TOTAL - 1.0) < 1e-9, "Sub-score weights must sum to 1.0"
 
 # The kernel bandwidths σ (gamma = 1 / (2σ²)). ``make calibrate`` fits them for
-# the app's engine (similarity/calibration/). The actor matrix builder does not
+# the app's engine (similarity/fit_constants/). The actor matrix builder does not
 # read the calibration report, so the matrices use these values.
 RBF_SIGMA_SPEED = 0.8171
 RBF_SIGMA_AGGRESSION = 1.0478
@@ -251,6 +251,7 @@ def build_partition(
     profiles: list[BaserunnerProfile],
     normalizer: FeatureNormalizer,
 ) -> None:
+    """Fill the record: the z-scored speed, aggression and success rows of every profile, and each α."""
     partition.profiles = profiles
     partition.keys = [(p.player_id, p.season) for p in profiles]
 
@@ -280,6 +281,7 @@ def score_partition(
     agg_rbf: Kernel,
     success_rbf: Kernel,
 ) -> list[SimilarityResult]:
+    """Score ``query`` against every profile but its own, with the masked kernel."""
     n = len(partition.profiles)
     if n == 0:
         return []

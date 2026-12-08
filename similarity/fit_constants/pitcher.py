@@ -29,7 +29,7 @@ def fit_pitcher_constants(
     """Fit the command sigma and the prior over the pitcher profiles.
 
     The engine has two sub-scores: the arsenal (the W₂ distance, fitted by
-    ``_calibrate_arsenal_params``) and the command (a kernel over
+    ``fit_arsenal_constants``) and the command (a kernel over
     ``COMMAND_FEATURES``). ``sigma_results`` stays 0.0: the engine has no
     results sub-score.
     """

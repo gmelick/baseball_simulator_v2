@@ -1,7 +1,8 @@
 """The fits every engine's calibration shares.
 
-The column probe, the z-scoring and the sigma fit (``CalibratorBase``), and the
-population fits behind every calibrated engine constant:
+The column probe (``has_columns``), the z-scoring (``zscore_matrix``), the sigma
+fit (``fit_sigma``), and the population fits behind every calibrated engine
+constant:
 
 - ``calibrate_sigma``: the bandwidth of a Gaussian kernel (RBF, a score of
   ``exp(-distance² / (2·sigma²))``) that puts the median random pair at the
@@ -70,7 +71,7 @@ def calibrate_sigma(
         The value returned when the matrix cannot give a real sigma: no spread
         between pairs (``median_dist_sq <= 0``) or a target outside (0, 1).
         A caller that treats sigma as an override passes ``0.0``, the engines'
-        keep-the-default sentinel (see ``CalibratorBase._fit_sigma``).
+        keep-the-default sentinel (see ``fit_sigma``).
 
     Returns
     -------

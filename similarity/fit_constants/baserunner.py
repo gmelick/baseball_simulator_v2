@@ -110,7 +110,7 @@ def fit_baserunner_constants(
     else:
         agg_fit, agg_fit_ids = agg_raw[:, [i for i in range(n_agg) if i not in nan_cols]], ids
 
-    # _fit_sigma returns 0.0 (keep the engine default) for a block with no
+    # fit_sigma returns 0.0 (keep the engine default) for a block with no
     # spread, e.g. an unpopulated sprint_speed column.
     report.sigma_baserunner_speed = fit_sigma(zscore_matrix(speed_raw), target_median_score)
     report.sigma_baserunner_aggression = fit_sigma(zscore_matrix(agg_fit), target_median_score)

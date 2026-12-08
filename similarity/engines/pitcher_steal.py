@@ -3,7 +3,7 @@
 The engine scores a pair of pitcher-seasons from 0 (unlike) to 1 (identical).
 The steal draw weights its rows by this score (the actor matrix
 ``pitcher_steal``). The engine is apart from the main pitcher engine
-(``pitcher_similarity.py``), which scores the arsenal and command. Holding
+(``pitcher.py``), which scores the arsenal and command. Holding
 runners is a skill of its own: some pitchers let a fast runner steal at will,
 while a quick one stops the running game whoever catches.
 
@@ -230,6 +230,7 @@ class PitcherStealPartition:
 def build_partition(
     partition: PitcherStealPartition, profiles: list[PitcherStealProfile], norm: FeatureNormalizer
 ) -> None:
+    """Fill the record: the z-scored outcome and hold rows of every profile, and each α."""
     partition.profiles = profiles
     partition.keys = [(p.pitcher_id, p.season) for p in profiles]
     if not profiles:
@@ -548,7 +549,7 @@ class PitcherStealSimilarityEngine:
             norm.normalize_outcome(pb.outcome_vec),
         )
 
-        # The same arithmetic as ``PitcherStealPartition.score_all``.
+        # The same arithmetic as ``score_partition``.
         hold_s: float | None = None
         if getattr(pa, "has_hold", False) and getattr(pb, "has_hold", False):
             hold_rbf = getattr(self, "_hold_rbf", None) or _default_hold_rbf()

@@ -7,9 +7,9 @@ need it, or all at once through ``precompute``, serially or on a process pool.
 It stores the raw distance, not the score, so a new ``ARSENAL_SCALE`` needs no
 recompute.
 
-The arsenal model (``ArsenalSimilarity``, ``GMMModel``) lives in
-``pitcher_similarity``, which imports this module, so the functions here
-import it at call time.
+The distance comes from ``arsenal_distance.py``. The mixture record
+(``GMMModel``) lives in ``pitcher.py``, which imports this module, so
+``_deserialize_gmm`` imports it at call time.
 """
 
 from __future__ import annotations

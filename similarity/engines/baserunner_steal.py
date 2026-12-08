@@ -3,7 +3,7 @@
 The engine scores a pair of runner-seasons from 0 (unlike) to 1 (identical).
 The steal draw weights its rows by this score (the actor matrix
 ``runner_steal``). The engine is apart from the extra-base engine
-(``baserunner_similarity.py``) because the skills differ:
+(``baserunner.py``) because the skills differ:
 
   * An extra base is a read made during the play: a fly ball or a line
     drive, then a go or a stop.
@@ -278,6 +278,7 @@ class StealPartition:
 def build_partition(
     partition: StealPartition, profiles: list[BaserunnerStealProfile], norm: FeatureNormalizer
 ) -> None:
+    """Fill the record: the z-scored tendency, success and lead rows of every profile, and each α."""
     partition.profiles = profiles
     partition.keys = [(p.player_id, p.season) for p in profiles]
     if not profiles:
@@ -725,7 +726,7 @@ class BaserunnerStealSimilarityEngine:
             norm.normalize_success(pa.success_vec),
             norm.normalize_success(pb.success_vec),
         )
-        # The same arithmetic as ``StealPartition.score_all``: the three-group
+        # The same arithmetic as ``score_partition``: the three-group
         # blend when both sides carry a lead, else the two-group blend
         # renormalized. A test holds the two paths equal.
         lead_s: float | None = None

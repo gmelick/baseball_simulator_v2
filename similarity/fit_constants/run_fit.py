@@ -1,53 +1,22 @@
-#!/usr/bin/env python
-"""
-similarity/fit_constants/run_fit.py
-==========================
-Fit + persist a ``CalibrationReport`` over the real DuckDB profiles and
-(optionally) check that it lands every engine's median similarity near the
-0.50 target.
+"""Step 7, run by hand: fit every similarity engine's constants and write the calibration file.
 
-WHAT THIS PRODUCES
-------------------
-A single JSON file (``CalibrationReport.to_json``) at ``--output`` (default
-``CALIBRATION_REPORT_PATH`` env, else ``/data/calibration.json``).  The serving
-API loads it at boot (``api.main`` lifespan) and:
+``make calibrate`` runs ``python -m similarity.fit_constants.run_fit``. The run:
 
-  * applies the per-engine RBF (a similarity that falls off with distance) /
-    arsenal sigmas to EVERY similarity engine that exposes ``apply_calibration``
-    (the 8 similarity-score engines), so each engine scores similarity on the
-    population-fit 0.50-median curve, not on hardcoded literals; and
-  * derives the win-probability ``CalibrationMap`` from any fitted reliability
-    curve. This script leaves the curve empty; ``scripts/validate_props.py``
-    fits the sim-vs-actual reliability curve.
+1. reads the seasons the DuckDB file holds (``--seasons`` names others);
+2. builds the pitcher engine and samples same-hand W₂ distances (the Wasserstein-2
+   distance between two pitch mixtures), the anchor of the arsenal score
+   (``--no-arsenal`` skips the sample and keeps the 4.10 default);
+3. fits each engine (``fit_all_engines``) and writes the ``CalibrationReport`` as JSON to
+   ``--output`` (default ``CALIBRATION_REPORT_PATH``, else ``/data/calibration.json``);
+4. with ``--validate``, builds the batter engine with the report and logs its median score.
 
-The script writes the whole file, so a run DROPS any reliability curve the
-file held. Write the curve back (``validate_props.py --write-calibration``, or
-``write_reliability_curve_to_calibration_report`` from
-``/data/prop_validation.json``), or the app boots uncalibrated.
+The app applies the file to its own engines at boot. The nightly score matrices do not
+read it.
 
-WHAT IS FIT
------------
-``SimilarityCalibrator.calibrate_from_population`` does the population fit
-for batter / pitcher / fielder / baserunner (sigmas + reliability weights + EB
-(empirical-Bayes shrinkage) priors) and the sigmas of four more engines
-(catcher / baserunner-steal / pitcher-steal / manager).  The pitcher *arsenal*
-W₂→score anchor needs the distribution of the W₂ (Wasserstein-2) distance
-between two pitchers' GMMs (Gaussian mixture models of their pitch mix). That
-distribution lives on the built pitcher engine (not in DuckDB), so the script
-builds the pitcher engine and SAMPLES a representative set of same-hand
-pairwise W₂ distances to anchor ``arsenal_gamma`` (skip with ``--no-arsenal``
-to keep the locked 4.10 default).
-
-USAGE
------
-    # In the app container (DuckDB at /data/baseball_sim.duckdb):
-    python similarity/fit_constants/run_fit.py                       # all seasons, with arsenal
-    python similarity/fit_constants/run_fit.py --seasons 2023 2024   # subset
-    python similarity/fit_constants/run_fit.py --no-arsenal          # skip the slow W2 sample
-    python similarity/fit_constants/run_fit.py --validate            # + per-engine median check
-
-    # Via the Makefile wrapper:
-    make calibrate
+The run writes the whole file, so it DROPS the win-probability reliability curve the file
+held. Write the curve back (``scripts/validate_props.py --write-calibration``, or
+``write_reliability_curve_to_calibration_report`` from ``/data/prop_validation.json``), or
+the app boots with uncalibrated win probabilities.
 """
 
 from __future__ import annotations
@@ -72,14 +41,9 @@ from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("fit_calibration")
 
-
 DEFAULT_DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")
-
-
 DEFAULT_OUTPUT = os.environ.get("CALIBRATION_REPORT_PATH", "/data/calibration.json")
-
-
-#: All Statcast seasons the platform ingests (matches the engine __main__ blocks).
+#: The seasons to fit when the DuckDB file cannot say which it holds.
 DEFAULT_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017]
 
 
@@ -92,9 +56,10 @@ def fit_all_engines(
     """Fit every engine's constants from the profiles of ``seasons``.
 
     The fit needs no outcome data: each value comes from the spread of the
-    profiles. A calibrator whose metrics table is absent (an older DuckDB
-    file) leaves its fields at 0.0, so its engine keeps its module
-    defaults, and the other engines still fit.
+    profiles. The catcher, steal-runner, pitcher-against-the-run and manager
+    fits skip an absent table: their fields stay 0.0, so their engines keep
+    their module defaults. The batter, pitcher, fielder and
+    advancement-runner fits raise on an absent table.
 
     Parameters
     ----------
@@ -253,6 +218,7 @@ def validate_engine_medians(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """The command's arguments."""
     p = argparse.ArgumentParser(description="Fit + persist a CalibrationReport (SIM-406).")
     p.add_argument(
         "--duckdb-path",
@@ -297,6 +263,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Fit every engine's constants and write the calibration file."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s  %(levelname)-8s  %(message)s",

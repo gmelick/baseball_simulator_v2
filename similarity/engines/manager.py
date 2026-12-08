@@ -264,6 +264,7 @@ class ManagerPartition:
 def build_partition(
     partition: ManagerPartition, profiles: list[ManagerProfile], norm: FeatureNormalizer
 ) -> None:
+    """Fill the record: the z-scored usage, aggression and platoon rows of every profile, and each α."""
     partition.profiles = profiles
     partition.keys = [(p.manager_id, p.season) for p in profiles]
     if not profiles:
