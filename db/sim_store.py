@@ -349,7 +349,7 @@ async def load_live_game_state(conn: Any, game_pk: int) -> dict | None:
 
     Returns ``{session_id, game_pk, game_state (parsed dict), updated_at (ISO str)}``.
     The ``game_state`` dict is decoded from the JSONB blob written by
-    :class:`~pipeline.live.ingestion.game_state_builder.GameStateBuilder`; its keys
+    :class:`~ingest.games.parse_live_state.GameStateBuilder`; its keys
     mirror the required fields documented in that class's docstring (inning, half,
     outs, balls, strikes, home_score, away_score, home_lineup, away_lineup, etc.).
     """

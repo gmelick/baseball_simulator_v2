@@ -46,7 +46,7 @@ if str(_ROOT) not in sys.path:
 from tests.bp_recorded import Recorded92857
 
 import betting.validate_odds as odds_row_guard
-import pipeline.live.ingestion.constants as live_constants
+import live.settings as live_constants
 from betting.load_odds_to_db import (
     _odds_hash,
     _prop_odds_hash,
@@ -56,7 +56,7 @@ from betting.load_odds_to_db import (
     promote_closing_prop_rows,
 )
 from betting.markets import GAME_MARKET_KIND, GAME_MARKET_TYPES, PROP_STATS  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline, pregame_odds_cadence_s
+from live.follow_games import LiveIngestionPipeline, pregame_odds_cadence_s
 
 GAME_PK = 776465
 SCHEDULED_START = datetime(2026, 10, 9, 23, 5, tzinfo=UTC)
@@ -723,7 +723,7 @@ class TestScheduleTrigger:
     async def test_mark_closing_rows_logs_the_counts_and_never_raises(self, caplog) -> None:
         import logging
 
-        caplog.set_level(logging.INFO, logger="live_ingestion")
+        caplog.set_level(logging.INFO, logger="live.follow_games")
         p = _bare_pipeline()
         p.mark_closing_lines = AsyncMock(side_effect=RuntimeError("db down"))
         p.mark_closing_prop_lines = AsyncMock(return_value=12)

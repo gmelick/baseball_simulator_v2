@@ -14,12 +14,7 @@ from typing import Any
 
 import asyncpg
 
-log = logging.getLogger("live_ingestion")
-
-
-# ---------------------------------------------------------------------------
-# Game State Builder
-# ---------------------------------------------------------------------------
+log = logging.getLogger(__name__)
 
 
 class GameStateBuilder:
@@ -82,7 +77,6 @@ class GameStateBuilder:
         except ValueError:
             _game_date = None
 
-        # ---- Inning state --------------------------------------------------
         inning = linescore.get("currentInning", 1)
         half = linescore.get("inningHalf", "Top")  # "Top" | "Bottom"
         outs = linescore.get("outs", 0)
@@ -94,14 +88,12 @@ class GameStateBuilder:
         batting_team_id = away_team_id if half == "Top" else home_team_id
         fielding_team_id = home_team_id if half == "Top" else away_team_id
 
-        # ---- Baserunners ---------------------------------------------------
         offense = current_play.get("matchup", {})
         runners = linescore.get("offense", {})
         on_1b = runners.get("first", {}).get("id")
         on_2b = runners.get("second", {}).get("id")
         on_3b = runners.get("third", {}).get("id")
 
-        # ---- Current participants ------------------------------------------
         current_batter_id = offense.get("batter", {}).get("id")
 
         # Removed dead first assignment from offense dict (matchup is
@@ -129,7 +121,6 @@ class GameStateBuilder:
                 game_pk,
             )
 
-        # ---- Lineups -------------------------------------------------------
         # Pass game_date so days_rest is anchored to the game date,
         # not date.today() — required for correct historical replay behaviour.
         home_lineup, home_bullpen, home_bench = await self._parse_roster(
@@ -139,7 +130,6 @@ class GameStateBuilder:
             boxscore, game_pk, side="away", team_id=away_team_id, game_date=_game_date
         )
 
-        # ---- Play history (at-bat level summary) ---------------------------
         # Cache game_date on first refresh.
         if self._game_date is None:
             self._game_date = _game_date
@@ -147,7 +137,6 @@ class GameStateBuilder:
         # already processed.  Returns the cached running history.
         play_history = self._parse_play_history(live_data["plays"].get("allPlays", []))
 
-        # ---- Linescore snapshot (stored for frontend convenience) ----------
         inning_scores = self._parse_linescore(linescore)
 
         return {

@@ -219,7 +219,7 @@ async def start_live_feed(app: FastAPI, *, dsn: str, redis_url: str) -> None:
     )
 
     if pipeline_enabled:
-        from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+        from live.follow_games import LiveIngestionPipeline
 
         async def _resim_signal(game_pk: int, game_state: dict) -> None:
             # The re-sim hook records the signal; no simulation runs from it.
@@ -252,8 +252,7 @@ async def start_live_feed(app: FastAPI, *, dsn: str, redis_url: str) -> None:
         # this bridge forwards a game's messages to the browsers watching it.
         # Never set LIVE_PIPELINE_ENABLED on the compose stack: the `live`
         # service is the one publisher.
-        from pipeline.live.broadcast import RedisBridge
-        from pipeline.live.live_ingestion_pipeline import connection_manager
+        from live.broadcast import RedisBridge, connection_manager
 
         app.state.live_bridge = RedisBridge(app.state.redis_client, connection_manager.broadcast)
 

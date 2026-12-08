@@ -432,6 +432,7 @@ services:
       # Comment out for a production-like build test
       - ./api:/app/api
       - ./pipeline:/app/pipeline
+      - ./live:/app/live
       - ./betting:/app/betting
       - ./ingest:/app/ingest
       - ./profiles:/app/profiles
@@ -511,7 +512,7 @@ services:
       GRAFANA_ADMIN_PASSWORD: ""
       LIVE_PROJECTED_LINEUPS: "0"   # decision D3: built, OFF until the owner rules
       LIVE_PIPELINE_ENABLED: "false"
-    command: python -m pipeline.live.run_live
+    command: python -m live.run_live
     depends_on:
       db:
         condition: service_healthy
@@ -525,6 +526,7 @@ services:
       start_period: 90s
     volumes:
       - ./pipeline:/app/pipeline
+      - ./live:/app/live
       - ./betting:/app/betting
       - ./ingest:/app/ingest
       - ./profiles:/app/profiles
@@ -579,6 +581,7 @@ services:
       - duckdb_data:/data
       - ./api:/app/api
       - ./pipeline:/app/pipeline
+      - ./live:/app/live
       - ./betting:/app/betting
       - ./ingest:/app/ingest
       - ./profiles:/app/profiles

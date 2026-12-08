@@ -59,7 +59,7 @@ from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
 from betting.load_odds_to_db import _prop_odds_hash, game_offers, prop_offers  # noqa: E402
 from betting.markets import BATTER_PROP_STATS, PITCHER_PROP_STATS  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline  # noqa: E402
+from live.follow_games import LiveIngestionPipeline  # noqa: E402
 
 # ===========================================================================
 # Helpers

@@ -254,7 +254,7 @@ async def _refresh_live_heartbeat(app_state: Any) -> None:
     if redis is None:
         return
     try:
-        from pipeline.live.broadcast import HEARTBEAT_KEY
+        from live.broadcast import HEARTBEAT_KEY
 
         raw = await redis.get(HEARTBEAT_KEY)
         app_state.live_heartbeat_ts = float(raw) if raw is not None else None

@@ -79,10 +79,8 @@ from fastapi.testclient import TestClient
 import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
 from api.routes.games import router as games_router
-from pipeline.live.live_ingestion_pipeline import (
-    connection_manager,
-    ws_router,
-)
+from live.app import ws_router
+from live.broadcast import connection_manager
 from simulation.game_state import GameState
 from simulation.run_batch import InMemoryCache
 

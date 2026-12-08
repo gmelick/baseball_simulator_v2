@@ -1,43 +1,7 @@
-"""The live ingestion pipeline: the day's games, their live state and their odds.
+"""The game follower: every 30 seconds, act on each game's status.
 
 ``LiveIngestionPipeline`` polls the MLB schedule, watches each live game's
-socket, rebuilds the game state on every change, writes the game rows and the
-lineups, stores the odds and signals a re-simulation at the end of every plate
-appearance. ``create_app`` serves it on its own (the ``live`` service, which
-publishes to Redis); the API mounts ``ws_router``. The parts live in
-``pipeline/live/ingestion/``: the settings, the odds cycle's timing, the
-game-state builder, the WebSocket parts and the game-odds and prop-odds mixins.
-The odds load itself is in :mod:`betting.load_odds_to_db` (``game_offers``, ``prop_offers``
-and ``write_offers``).
-
-The flow
---------
-  MLB Schedule API (30s poll)
-       │
-       ▼  new game_pk discovered
-  MLBGameWebSocket ──────────────────────────────────────────────────┐
-       │  any WS message = "something changed"                        │
-       ▼                                                               │
-  _refresh_game_state()                                               │
-       │                                                               │
-       ├── aiohttp → feed/live REST API                               │
-       ├── GameStateBuilder.build()  → game_state JSONB               │
-       ├── _upsert_lineup_state()   → sim.lineup_state                │
-       ├── _upsert_game_record()    → raw.games                       │
-       ├── _cache_to_redis()        → 60s TTL (rate-limit fallback)   │
-       │                                                               │
-       └── _should_resimulate()?                                       │
-               │ fires at end of every plate appearance (PA complete)  │
-               ▼                                                        │
-       simulation_requested signal  ─────────────────────────────────┘
-       (the simulation callback, when one is set)
-
-       └── _broadcast_message()  → ws://host/ws/games/{game_pk}
-               (the browsers watching this game)
-
-Usage
------
-  python -m pipeline.live.run_live      # the live service (create_app)
+socket and calls the steps of ``ingest/`` and ``betting/`` for each game's status.
 """
 
 from __future__ import annotations
@@ -47,53 +11,43 @@ import json
 import logging
 import os
 from collections.abc import Callable, Coroutine, Mapping
-from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import aiohttp
 import asyncpg
 import redis.asyncio as aioredis
-from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
-from fastapi.routing import APIRouter
 
-# The odds routes and the live WebSocket require a login. api.auth
-# imports only FastAPI and Starlette, so this import makes no cycle.
-from api.auth import authenticate_websocket
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.load_odds_to_db import odds_source
-
-# The load guard. Every writer shows it each non-empty row before the
-# row is persisted; a refused row is logged, counted and never written.
-from betting.validate_odds import RefusalTally
-from db.introspect import pg_column_exists_async
-from ingest.mlb import client as mlb_client
-from ingest.mlb.client import LeagueFeed
-from ingest.mlb.schedule import schedule_params, was_moved
-from pipeline.live.ingestion.base import PipelineBase
-from pipeline.live.ingestion.constants import (
-    _EASTERN,
-    HTTP_TIMEOUT_S,
-    REDIS_TTL_DONE_S,
-    REDIS_TTL_LIVE_S,
-    RESIM_COOLDOWN_S,
-    SCHEDULE_HYDRATE,
-    SCHEDULE_POLL_S,
-)
-from pipeline.live.ingestion.game_odds import GameOddsMixin
-from pipeline.live.ingestion.game_state_builder import GameStateBuilder
-from pipeline.live.ingestion.mlb_websocket import (
-    ConnectionManager,
-    MLBGameWebSocket,
-)
-from pipeline.live.ingestion.odds_cycle import (
-    _json_default,
+from betting.load_current_odds import (
+    GameOddsMixin,
+    PipelineBase,
+    PropOddsMixin,
     _jsonable_odds,
     _odds_facts_may_be_stale,
     _scheduled_start,
-    pregame_odds_cadence_s,
 )
-from pipeline.live.ingestion.prop_odds import PropOddsMixin
+from betting.load_odds_to_db import odds_source
+from betting.validate_odds import RefusalTally
+from ingest.games.parse_live_state import GameStateBuilder
+from ingest.games.write_live_state import LiveStateRowMixin
+from ingest.games.write_parent_rows import LiveGameRowMixin
+from ingest.mlb import client as mlb_client
+from ingest.mlb.client import LeagueFeed
+from ingest.mlb.schedule import schedule_params, was_moved
+from live.broadcast import connection_manager
+from live.mlb_socket import MLBGameWebSocket
+from live.settings import (
+    _EASTERN,
+    HTTP_TIMEOUT_S,
+    PREGAME_NEAR_START_CADENCE_S,
+    PREGAME_NEAR_START_WINDOW_S,
+    PREGAME_ODDS_CADENCE_S,
+    REDIS_TTL_DONE_S,
+    REDIS_TTL_LIVE_S,
+    SCHEDULE_HYDRATE,
+    SCHEDULE_POLL_S,
+)
 
 # The type of the simulation callback. It MUST be an async function: a sync
 # function would raise TypeError when the pipeline awaits it, or never run if
@@ -101,40 +55,36 @@ from pipeline.live.ingestion.prop_odds import PropOddsMixin
 # misuse fails at construction, not at the first re-simulation signal.
 SimulationCallback = Callable[[int, dict], Coroutine[Any, Any, None]]
 
-# ---------------------------------------------------------------------------
-# Logging
-# ---------------------------------------------------------------------------
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-log = logging.getLogger("live_ingestion")
 
 
-# Re-simulation is triggered automatically at the end of every plate appearance.
-# A manual endpoint also allows the frontend to request a re-sim mid at-bat.
+log = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# The odds source
-# ---------------------------------------------------------------------------
-# The odds come from BettingPros, one row per book (``'bp:<id>'``). Each cycle
-# loads every book's row through betting.load_odds_to_db and stores each row the load
-# guard keeps.
+def pregame_odds_cadence_s(game: Mapping[str, Any], now: datetime) -> int:
+    """PURE: the pre-game cycle's cadence in seconds for one schedule entry.
+
+    Inside PREGAME_NEAR_START_WINDOW_S of the scheduled start, or past the
+    start while the game still waits in ``Preview`` (a delay), the cadence is
+    PREGAME_NEAR_START_CADENCE_S (60 s). Further out, or with no readable
+    start, it is PREGAME_ODDS_CADENCE_S (600 s). ``now`` is an aware datetime.
+    """
+    start = _scheduled_start(game)
+    if start is None:
+        return PREGAME_ODDS_CADENCE_S
+    if (start - now).total_seconds() <= PREGAME_NEAR_START_WINDOW_S:
+        return PREGAME_NEAR_START_CADENCE_S
+    return PREGAME_ODDS_CADENCE_S
 
 
-# Singleton shared across the FastAPI app
-connection_manager = ConnectionManager()
-
-
-# ---------------------------------------------------------------------------
-# Live Ingestion Pipeline
-# ---------------------------------------------------------------------------
-
-
-class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
+class LiveIngestionPipeline(
+    GameOddsMixin, PropOddsMixin, LiveStateRowMixin, LiveGameRowMixin, PipelineBase
+):
     """
     Orchestrates the full live data ingestion loop.
 
@@ -240,10 +190,6 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
         self._schedule_task: asyncio.Task | None = None
         self._running = False
 
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
-
     async def start(self) -> None:
         log.info("Starting live ingestion pipeline …")
         self._db = await asyncpg.create_pool(self._dsn, min_size=2, max_size=10)
@@ -303,10 +249,6 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
         if executor is not None:
             executor.shutdown(wait=False, cancel_futures=True)
         log.info("Pipeline stopped.")
-
-    # ------------------------------------------------------------------
-    # Schedule poller — discovers newly-live games
-    # ------------------------------------------------------------------
 
     async def _schedule_poller(self) -> None:
         """
@@ -419,29 +361,11 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
 
         In the app's process (``LIVE_PIPELINE_ENABLED``) the publisher is the
         in-process ``connection_manager``; in the ``live`` container it is a
-        :class:`pipeline.live.broadcast.RedisBroadcaster`, and the app's bridge
+        :class:`live.broadcast.RedisBroadcaster`, and the app's bridge
         forwards the message to the browsers.
         """
         publisher = getattr(self, "_broadcaster", None) or connection_manager
         await publisher.broadcast(game_pk, payload)
-
-    async def on_game_live(self, game_pk: int, first_pitch_at: datetime) -> None:
-        """The Preview-to-Live hook, once per game.
-
-        Records ``raw.games.first_pitch_at`` (Alembic 0029; the first write
-        wins, so a restart mid-game keeps the true instant). The closing-row
-        promotion runs just before it in the poll.
-        """
-        if getattr(self, "_db", None) is None:
-            return
-        try:
-            await self._db.execute(
-                "UPDATE raw.games SET first_pitch_at = COALESCE(first_pitch_at, $2) WHERE game_pk = $1",
-                int(game_pk),
-                first_pitch_at,
-            )
-        except Exception as exc:  # noqa: BLE001 -- before 0029 the column is absent
-            log.debug("first_pitch_at not recorded for game %s: %s", game_pk, exc)
 
     async def _write_heartbeat(self, live_game_pks: list[int]) -> None:
         """Write ``live:heartbeat`` and ``live:watching`` for /ready and the gauge."""
@@ -449,7 +373,7 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
         if redis is None:
             return
         try:
-            from pipeline.live.broadcast import write_heartbeat
+            from live.broadcast import write_heartbeat
 
             await write_heartbeat(redis, live_game_pks)
         except Exception as exc:  # noqa: BLE001
@@ -514,10 +438,6 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
             builder = GameStateBuilder(self._db)
             self._builders[game_pk] = builder
         return builder
-
-    # ------------------------------------------------------------------
-    # State refresh — called on every WS signal
-    # ------------------------------------------------------------------
 
     async def _refresh_game_state(self, game_pk: int) -> None:
         """
@@ -740,142 +660,12 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
                 game_state.get("away_score"),
             )
 
-    # ------------------------------------------------------------------
-    # Database writes
-    # ------------------------------------------------------------------
-
-    async def _upsert_lineup_state(self, game_pk: int, game_state: dict) -> None:
-        """
-        Upserts sim.lineup_state for this game.  Creates a new live session
-        if one doesn't exist; updates the existing one otherwise.
-        """
-        game_state_json = json.dumps(game_state)
-        await self._db.execute(
-            """
-            INSERT INTO sim.lineup_state
-                (game_pk, is_live_game, game_state, expires_at)
-            VALUES
-                ($1, TRUE, $2::jsonb, NOW() + INTERVAL '24 hours')
-            ON CONFLICT (game_pk) WHERE is_live_game = TRUE
-            DO UPDATE SET
-                game_state = EXCLUDED.game_state,
-                updated_at = NOW(),
-                expires_at = NOW() + INTERVAL '24 hours'
-            """,
-            game_pk,
-            game_state_json,
-        )
-
-    async def _upsert_game_record(self, game: dict) -> None:
-        """
-        Upserts a row in raw.games for the given game dict from the schedule API.
-        Handles Preview → Live → Final transitions.
-        """
-        gd = game
-        status_map = {
-            "Preview": "Preview",
-            "Live": "Live",
-            "Final": "Final",
-            "Postponed": "Postponed",
-            "Cancelled": "Cancelled",
-            "Suspended": "Suspended",
-        }
-        status = status_map.get(gd.get("status", {}).get("abstractGameState", "Preview"), "Preview")
-
-        # The slate keys games on the league's official date (the local
-        # calendar day). gameDate is the UTC start: a West Coast night game's
-        # gameDate falls on the next UTC day.
-        game_date = date.fromisoformat((gd.get("officialDate") or gd["gameDate"])[:10])
-
-        # Supply season.  raw.games.season is INTEGER NOT NULL and is
-        # half of all three composite FKs — (venue_id, season) -> raw.venues and
-        # (home/away_team_id, season) -> raw.teams — but it was never included in
-        # the INSERT, so EVERY game this pipeline had not seen before failed with
-        # NotNullViolationError.  The failure was silent because the call site is
-        # fire-and-forget (asyncio.create_task), and the ON CONFLICT DO UPDATE
-        # path kept working for games the ETL had already loaded — so status
-        # transitions looked healthy while no new game was ever created.
-        #
-        # The schedule API returns season as a STRING ("2024"), hence the int().
-        # Fall back to the game-date year when the key is absent/unparseable so a
-        # thin payload can never re-break the insert on a NOT NULL column.
-        try:
-            season = int(gd["season"])
-        except (KeyError, TypeError, ValueError):
-            season = game_date.year
-
-        await self._db.execute(
-            """
-            INSERT INTO raw.games (
-                game_pk, season, game_date, game_type, status,
-                venue_id, home_team_id, away_team_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            ON CONFLICT (game_pk) DO UPDATE SET
-                status     = EXCLUDED.status,
-                updated_at = NOW()
-            """,
-            gd["gamePk"],
-            season,
-            game_date,
-            gd.get("gameType", "R"),
-            status,
-            # Fall back to None (not 0) when the schedule API omits the
-            # venue.  raw.games.venue_id is now nullable; ingest/parks/fill_missing_venues.py
-            # fills these once the MLB API publishes the venue assignment.
-            gd.get("venue", {}).get("id") or None,
-            gd.get("teams", {}).get("home", {}).get("team", {}).get("id", 0),
-            gd.get("teams", {}).get("away", {}).get("team", {}).get("id", 0),
-        )
-        await self._upsert_schedule_fields(gd)
-
-    async def _upsert_schedule_fields(self, entry: dict) -> None:
-        """The schedule's fields on the game row (Alembic 0029).
-
-        Start time, doubleheader code and number, the detailed state and both
-        probable pitchers. Best effort and separate from the INSERT, so a
-        database without the 0029 columns keeps every game row it gets today.
-        """
-        exists = getattr(self, "_schedule_columns_exist", None)
-        try:
-            if exists is None:
-                exists = await pg_column_exists_async(self._db, "raw", "games", "schedule_seen_at")
-                self._schedule_columns_exist = exists
-            if not exists:
-                return
-            from ingest.mlb.schedule import parse_game
-
-            g = parse_game(entry)
-            await self._db.execute(
-                """
-                UPDATE raw.games SET
-                    start_utc                = $2,
-                    start_time_tbd           = $3,
-                    double_header            = $4,
-                    game_number              = $5,
-                    detailed_state           = $6,
-                    home_probable_pitcher_id = $7,
-                    away_probable_pitcher_id = $8,
-                    schedule_seen_at         = NOW()
-                 WHERE game_pk = $1
-                """,
-                g.game_pk,
-                g.start_utc,
-                g.start_time_tbd,
-                g.double_header[:1] or None,
-                g.game_number,
-                (g.detailed_state or None) and g.detailed_state[:40],
-                g.home.probable_pitcher.player_id if g.home.probable_pitcher else None,
-                g.away.probable_pitcher.player_id if g.away.probable_pitcher else None,
-            )
-        except Exception as exc:  # noqa: BLE001 -- never cost the game row its upsert
-            log.debug("schedule fields not written for game %s: %s", entry.get("gamePk"), exc)
-
     async def _write_preview_lineup(self, game: dict) -> None:
         """Make a Preview game simulable.
 
         The game row first and awaited (``raw.game_lineups.game_pk`` is a
         foreign key), then the published-lineup writer
-        (:class:`pipeline.live.lineup_writer.PublishedLineupWriter`), which reads
+        (:class:`ingest.lineups.load_posted_lineups.PublishedLineupWriter`), which reads
         the game's feed only when the schedule's lineups or probables changed.
         """
         try:
@@ -897,7 +687,7 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
         """The one published-lineup writer of this pipeline (built on first use)."""
         writer = getattr(self, "_lineup_writer", None)
         if writer is None:
-            from pipeline.live.lineup_writer import PublishedLineupWriter
+            from ingest.lineups.load_posted_lineups import PublishedLineupWriter
 
             async def get_json(url: str) -> Any:
                 return await self._http.get_json(url)
@@ -917,10 +707,6 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
             )
         except Exception as exc:  # noqa: BLE001
             log.debug("lineup_published not broadcast for %s: %s", game_pk, exc)
-
-    # ------------------------------------------------------------------
-    # Redis cache
-    # ------------------------------------------------------------------
 
     async def _cache_to_redis(
         self, game_pk: int, feed: dict, game_state: dict, status: str
@@ -956,161 +742,3 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
 
     def is_watching(self, game_pk: int) -> bool:
         return game_pk in self._ws_clients
-
-
-ws_router = APIRouter(prefix="/ws", tags=["live"])
-
-
-@ws_router.websocket("/games/{game_pk}")
-async def game_state_ws(websocket: WebSocket, game_pk: int) -> None:
-    # require_auth takes a Request, and FastAPI does not supply one
-    # in a WebSocket scope, so on ws_router it would fail every handshake with
-    # a TypeError. ws_router therefore carries no router dependency, and the
-    # handler checks the handshake's cookie or key first. A refused handshake
-    # is closed with code 1008 before it is accepted.
-    if await authenticate_websocket(websocket) is None:
-        return
-    await connection_manager.connect(game_pk, websocket)
-    # In the app, the live service's messages arrive on Redis;
-    # the bridge subscribes to this game's channel while anyone watches it.
-    bridge = getattr(websocket.app.state, "live_bridge", None)
-    if bridge is not None:
-        await bridge.retain(game_pk)
-    try:
-        while True:
-            try:
-                data = await asyncio.wait_for(websocket.receive_text(), timeout=30.0)
-                if data.strip().lower() == "ping":
-                    await websocket.send_text(json.dumps({"type": "pong"}))
-            except TimeoutError:
-                await websocket.send_text(json.dumps({"type": "ping"}))
-    except WebSocketDisconnect:
-        pass
-    finally:
-        connection_manager.disconnect(game_pk, websocket)
-        if bridge is not None:
-            await bridge.release(game_pk)
-
-
-def create_app(
-    dsn=None, redis_url=None, simulation_callback=None, *, publish_to_redis: bool = False
-) -> FastAPI:
-    """The live service's app: the pipeline, the WebSocket and odds routes, a
-    rate-limited resimulate endpoint and ``/health``.
-
-    The ``live`` container runs this app (``python -m
-    pipeline.live.run_live``) with ``publish_to_redis=True``: every
-    browser-bound message goes to the game's Redis channel, which the main
-    app's bridge forwards to the browsers. ``/health`` answers with the age of
-    the last schedule poll.
-    """
-    pipeline = LiveIngestionPipeline(
-        dsn=dsn,
-        redis_url=redis_url,
-        simulation_callback=simulation_callback,
-    )
-
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        await pipeline.start()
-        if publish_to_redis and pipeline._redis is not None:
-            from pipeline.live.broadcast import RedisBroadcaster
-
-            pipeline._broadcaster = RedisBroadcaster(pipeline._redis, default=_json_default)
-        yield
-        await pipeline.stop()
-
-    app = FastAPI(title="MLB Live Ingestion", lifespan=lifespan)
-    app.include_router(ws_router)
-
-    @app.get("/health")
-    async def live_health(response: Response):
-        from pipeline.live.broadcast import HEARTBEAT_STALE_S, heartbeat_age_s
-
-        age = None
-        if pipeline._redis is not None:
-            try:
-                age = await heartbeat_age_s(pipeline._redis)
-            except Exception:  # noqa: BLE001
-                age = None
-        # Before the first poll completes the service is starting, not failing.
-        ok = age is not None and age <= HEARTBEAT_STALE_S
-        if not ok:
-            response.status_code = 503
-        return {"status": "ok" if ok else "stale", "heartbeat_age_s": age}
-
-    @app.get("/api/pipeline/status")
-    async def pipeline_status():
-        return {
-            "live_games": pipeline.live_game_pks,
-            "live_game_count": len(pipeline.live_game_pks),
-        }
-
-    @app.post("/api/games/{game_pk}/resimulate")
-    async def manual_resimulate(game_pk: int, response: Response):
-        # Per-game Redis cooldown (resim_cooldown:<game_pk>).
-        if pipeline._redis:
-            cooldown_key = "resim_cooldown:" + str(game_pk)
-            ttl = await pipeline._redis.ttl(cooldown_key)
-            if ttl is not None and ttl > 0:
-                response.status_code = 429
-                return {
-                    "status": "rate_limited",
-                    "retry_after_seconds": int(ttl),
-                    "detail": (
-                        "Manual re-simulation for game "
-                        + str(game_pk)
-                        + " is on cooldown. Try again in "
-                        + str(int(ttl))
-                        + "s."
-                    ),
-                }
-            await pipeline._redis.setex(cooldown_key, RESIM_COOLDOWN_S, "1")
-
-        if not pipeline.is_watching(game_pk):
-            cached = (
-                await pipeline._redis.get("game_state:" + str(game_pk)) if pipeline._redis else None
-            )
-            if not cached:
-                return {
-                    "status": "error",
-                    "detail": "game " + str(game_pk) + " is not live and has no cached state",
-                }
-            game_state = json.loads(cached)
-            await pipeline._signal_resimulation(game_pk, game_state)
-            return {"status": "triggered", "source": "cache"}
-
-        feed = await pipeline._fetch_feed(game_pk)
-        if feed is None:
-            return {"status": "error", "detail": "could not fetch game state"}
-
-        builder = pipeline._get_or_create_builder(game_pk)
-        game_state = await builder.build(feed)
-        await pipeline._signal_resimulation(game_pk, game_state)
-        await pipeline._broadcast_message(
-            game_pk,
-            {
-                "type": "resim_pending",
-                "game_pk": game_pk,
-                "trigger": "manual",
-                "inning": game_state.get("inning"),
-                "half": game_state.get("half"),
-                "balls": game_state.get("balls"),
-                "strikes": game_state.get("strikes"),
-                "outs": game_state.get("outs"),
-            },
-        )
-        return {"status": "triggered", "source": "live"}
-
-    return app
-
-
-def run(dsn=None, redis_url=None, simulation_callback=None, host="0.0.0.0", port=8001) -> None:
-    import uvicorn
-
-    app = create_app(dsn=dsn, redis_url=redis_url, simulation_callback=simulation_callback)
-    uvicorn.run(app, host=host, port=port)
-
-
-if __name__ == "__main__":
-    run()

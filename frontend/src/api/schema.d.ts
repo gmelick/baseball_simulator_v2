@@ -2039,7 +2039,7 @@ export interface components {
          * @description SIM-386 response: live in-progress game state from ``sim.lineup_state``.
          *
          *     Fields are extracted from the ``game_state`` JSONB blob written by the live
-         *     ingestion pipeline (:class:`~pipeline.live.live_ingestion_pipeline.GameStateBuilder`).
+         *     ingestion pipeline (:class:`~ingest.games.parse_live_state.GameStateBuilder`).
          *     All fields default to neutral / empty values so a partially-built game_state
          *     (e.g. a game that just went Live with no pitches yet) never breaks
          *     deserialization -- the frontend handles sparse state gracefully.

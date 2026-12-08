@@ -3147,7 +3147,7 @@
       },
       "LiveGameStateResponse": {
         "additionalProperties": false,
-        "description": "SIM-386 response: live in-progress game state from ``sim.lineup_state``.\n\nFields are extracted from the ``game_state`` JSONB blob written by the live\ningestion pipeline (:class:`~pipeline.live.live_ingestion_pipeline.GameStateBuilder`).\nAll fields default to neutral / empty values so a partially-built game_state\n(e.g. a game that just went Live with no pitches yet) never breaks\ndeserialization -- the frontend handles sparse state gracefully.\n\n``updated_at`` (ISO-8601 string) is the pipeline's last-write timestamp; the\nfrontend can use it to detect staleness (> ~30s without an update may mean\nthe pipeline lost the WS signal and is polling-fallback).",
+        "description": "SIM-386 response: live in-progress game state from ``sim.lineup_state``.\n\nFields are extracted from the ``game_state`` JSONB blob written by the live\ningestion pipeline (:class:`~ingest.games.parse_live_state.GameStateBuilder`).\nAll fields default to neutral / empty values so a partially-built game_state\n(e.g. a game that just went Live with no pitches yet) never breaks\ndeserialization -- the frontend handles sparse state gracefully.\n\n``updated_at`` (ISO-8601 string) is the pipeline's last-write timestamp; the\nfrontend can use it to detect staleness (> ~30s without an update may mean\nthe pipeline lost the WS signal and is polling-fallback).",
         "properties": {
           "away_bench": {
             "items": {

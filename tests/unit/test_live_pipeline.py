@@ -65,13 +65,11 @@ from betting.load_odds_to_db import (  # noqa: E402
 )
 from betting.markets import PROP_ROLE_BATTER, PROP_ROLE_PITCHER  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
-from pipeline.live.ingestion.constants import RESIM_COOLDOWN_S  # noqa: E402
-from pipeline.live.ingestion.game_state_builder import GameStateBuilder  # noqa: E402
-from pipeline.live.ingestion.mlb_websocket import ConnectionManager  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import (  # noqa: E402
-    LiveIngestionPipeline,
-    create_app,
-)
+from ingest.games.parse_live_state import GameStateBuilder  # noqa: E402
+from live.app import create_app
+from live.broadcast import ConnectionManager  # noqa: E402
+from live.follow_games import LiveIngestionPipeline
+from live.settings import RESIM_COOLDOWN_S  # noqa: E402
 
 # ===========================================================================
 # Helpers
@@ -446,7 +444,7 @@ class TestRefreshGameState:
     async def test_refresh_orchestrates_full_cycle(
         self, mock_db_pool, mock_redis, sample_feed, monkeypatch
     ) -> None:
-        import pipeline.live.live_ingestion_pipeline as mod
+        import live.follow_games as mod
 
         # Mock the shared connection_manager broadcast so we don't need real WS.
         broadcast_calls: list = []
@@ -861,7 +859,7 @@ class TestResimulateEndpoint:
     def test_resimulate_rate_limited_returns_429(self, monkeypatch) -> None:
         from fastapi.testclient import TestClient
 
-        import pipeline.live.live_ingestion_pipeline as mod
+        import live.follow_games as mod
 
         app = create_app(dsn="postgresql://x", redis_url="redis://x")
 
@@ -902,7 +900,7 @@ class TestResimulateEndpoint:
     def test_resimulate_sets_cooldown_and_uses_cache(self, monkeypatch) -> None:
         from fastapi.testclient import TestClient
 
-        import pipeline.live.live_ingestion_pipeline as mod
+        import live.follow_games as mod
 
         cached_state = {"inning": 4, "half": "Top"}
         redis = AsyncMock()

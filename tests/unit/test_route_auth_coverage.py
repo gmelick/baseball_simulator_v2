@@ -139,7 +139,7 @@ def test_each_data_router_carries_the_gate_and_the_open_ones_do_not():
         sql_runner,
     )
     from api.routes.auth import router as auth_router
-    from pipeline.live.live_ingestion_pipeline import ws_router
+    from live.app import ws_router
 
     def gated(router) -> bool:
         return any(d.dependency is require_auth for d in router.dependencies)

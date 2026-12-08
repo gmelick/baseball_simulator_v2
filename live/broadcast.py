@@ -25,15 +25,30 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import (
+    Awaitable,
+    Callable,
+)
+from datetime import date
 from typing import Any
+
+from fastapi import WebSocket
 
 log = logging.getLogger(__name__)
 
+
 CHANNEL = "live:game:{game_pk}"
+
+
 HEARTBEAT_KEY = "live:heartbeat"
+
+
 WATCHING_KEY = "live:watching"
+
+
 HEARTBEAT_TTL_S = 90
+
+
 #: A heartbeat older than this reads "stale" (three missed 30-second polls).
 HEARTBEAT_STALE_S = 90
 
@@ -158,3 +173,89 @@ class RedisBridge:
                 await pubsub.aclose()
             except Exception:  # noqa: BLE001
                 pass
+
+
+def _json_default(value: Any) -> str:
+    """The ``json.dumps`` fallback: a date or a datetime as ISO-8601 text.
+
+    The BettingPros rows carry ``book_line_at`` as a datetime; a bare
+    ``json.dumps`` raises ``TypeError`` on it. Any other unknown type still
+    raises, so a real bug stays loud.
+    """
+    if isinstance(value, date):  # a datetime is a date too
+        return value.isoformat()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
+class ConnectionManager:
+    """
+    Manages frontend WebSocket clients subscribed to individual game channels.
+    Extends the existing dashboard's WS infrastructure.
+
+    Clients connect to:  ws://host/ws/games/{game_pk}
+    """
+
+    def __init__(self) -> None:
+        # game_pk → set of connected WebSocket objects
+        self._subscriptions: dict[int, set[WebSocket]] = {}
+
+    async def connect(self, game_pk: int, ws: WebSocket) -> None:
+        await ws.accept()
+        self._subscriptions.setdefault(game_pk, set()).add(ws)
+        log.info(
+            "Frontend WS connected: game %s (%d subscribers)",
+            game_pk,
+            len(self._subscriptions[game_pk]),
+        )
+
+    def disconnect(self, game_pk: int, ws: WebSocket) -> None:
+        subs = self._subscriptions.get(game_pk, set())
+        subs.discard(ws)
+        log.info("Frontend WS disconnected: game %s (%d remaining)", game_pk, len(subs))
+
+    async def broadcast(self, game_pk: int, payload: dict) -> None:
+        """Send a JSON payload to all clients watching this game.
+
+        Iterate over a SHALLOW COPY of the subscription set.
+        ``await ws.send_text()`` yields control, so a concurrent connect()
+        or disconnect() on the same game_pk would mutate the original set
+        mid-loop and raise ``RuntimeError: Set changed size during iteration``.
+        Copy is O(N); the receive set rarely exceeds a few dozen connections.
+        Dead-connection cleanup still applies to the live underlying set.
+
+        A date or a datetime in the payload goes out as ISO-8601 text
+        (the by-book odds rows carry ``book_line_at`` as a datetime); the
+        refresh loop also strips the odds row before it gets here.
+        """
+        live_subs = self._subscriptions.get(game_pk, set())
+        if not live_subs:
+            return
+        subs_snapshot = set(live_subs)  # Iteration-safe snapshot
+        dead: set[WebSocket] = set()
+        message = json.dumps(payload, default=_json_default)
+        for ws in subs_snapshot:
+            try:
+                await ws.send_text(message)
+            except Exception:
+                dead.add(ws)
+        # Apply cleanup to the live set (which may have changed during the
+        # broadcast).  discard() is idempotent and safe even if a disconnect
+        # already removed the ws.
+        for ws in dead:
+            live_subs.discard(ws)
+
+    def subscriber_count(self, game_pk: int) -> int:
+        return len(self._subscriptions.get(game_pk, set()))
+
+
+# Re-simulation is triggered automatically at the end of every plate appearance.
+# A manual endpoint also allows the frontend to request a re-sim mid at-bat.
+
+
+# The odds come from BettingPros, one row per book (``'bp:<id>'``). Each cycle
+# loads every book's row through betting.load_odds_to_db and stores each row the load
+# guard keeps.
+
+
+# Singleton shared across the FastAPI app
+connection_manager = ConnectionManager()

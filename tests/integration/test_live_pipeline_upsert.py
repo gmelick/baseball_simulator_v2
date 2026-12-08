@@ -42,7 +42,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+from live.follow_games import LiveIngestionPipeline
 
 pytestmark = pytest.mark.integration
 

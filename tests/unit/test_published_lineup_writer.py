@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from pipeline.live.lineup_writer import (
+from ingest.lineups.load_posted_lineups import (
     PublishedLineupWriter,
     lineup_signature,
     with_probable_pitchers,
@@ -272,7 +272,7 @@ def test_with_probable_pitchers(two_way: bool) -> None:
 def _pipeline_with_db(columns_exist: bool):
     from unittest.mock import AsyncMock, MagicMock
 
-    from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+    from live.follow_games import LiveIngestionPipeline
 
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = MagicMock()
@@ -379,7 +379,7 @@ def test_a_preview_entry_is_not_the_live_writers() -> None:
 def test_the_live_poll_schedules_the_live_writer() -> None:
     from unittest.mock import AsyncMock, MagicMock
 
-    from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+    from live.follow_games import LiveIngestionPipeline
 
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._upsert_game_record = AsyncMock()

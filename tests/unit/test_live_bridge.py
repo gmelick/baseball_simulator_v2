@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from pipeline.live import broadcast as bc
+from live import broadcast as bc
 
 
 class _PubSub:
@@ -108,9 +108,9 @@ def test_heartbeat_keys_and_status() -> None:
     assert redis.kv[bc.HEARTBEAT_KEY] == ("1000.0", 90)
     assert redis.kv[bc.WATCHING_KEY] == ("[1, 3]", 90)
     assert asyncio.run(bc.heartbeat_age_s(redis, now=1030.0)) == pytest.approx(30.0)
-    with patch("pipeline.live.broadcast.time.time", return_value=1030.0):
+    with patch("live.broadcast.time.time", return_value=1030.0):
         assert asyncio.run(bc.heartbeat_status(redis)) == "ok"
-    with patch("pipeline.live.broadcast.time.time", return_value=1200.0):
+    with patch("live.broadcast.time.time", return_value=1200.0):
         assert asyncio.run(bc.heartbeat_status(redis)) == "stale"
     assert asyncio.run(bc.heartbeat_status(_Redis())) == "absent"
 
@@ -121,7 +121,7 @@ def test_heartbeat_keys_and_status() -> None:
 
 
 def _pipeline() -> Any:
-    from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+    from live.follow_games import LiveIngestionPipeline
 
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = MagicMock()
@@ -156,7 +156,7 @@ class _Http:
 
 
 def test_the_poll_reads_yesterday_to_tomorrow_in_eastern_time() -> None:
-    from pipeline.live import live_ingestion_pipeline as live
+    from live import follow_games as live
 
     p = _pipeline()
     p._http = _Http({"dates": []})
@@ -243,7 +243,7 @@ def test_the_websocket_retains_and_releases_the_bridge() -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from pipeline.live.live_ingestion_pipeline import ws_router
+    from live.app import ws_router
 
     app = FastAPI()
     app.include_router(ws_router)

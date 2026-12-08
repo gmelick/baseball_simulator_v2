@@ -32,7 +32,7 @@ class TestOpenerRole:
     """The opener slot sits between SP and MRP."""
 
     def _infer(self, ip: str | float, bf: int) -> str:
-        from pipeline.live.live_ingestion_pipeline import GameStateBuilder
+        from ingest.games.parse_live_state import GameStateBuilder
 
         return GameStateBuilder._infer_role(
             {"inningsPitched": str(ip), "battersFaced": bf},
@@ -58,7 +58,7 @@ class TestOpenerRole:
         assert self._infer("0.2", 3) == "RP"
 
     def test_missing_battersfaced_falls_back_safely(self) -> None:
-        from pipeline.live.live_ingestion_pipeline import GameStateBuilder
+        from ingest.games.parse_live_state import GameStateBuilder
 
         # No battersFaced key: no crash, the innings-only rule decides.
         role = GameStateBuilder._infer_role({"inningsPitched": "2.0"}, {})
@@ -69,7 +69,7 @@ class TestPlayHistoryCache:
     """The builder caches its play history across refreshes."""
 
     def test_builder_holds_history_state(self) -> None:
-        from pipeline.live.live_ingestion_pipeline import GameStateBuilder
+        from ingest.games.parse_live_state import GameStateBuilder
 
         b = GameStateBuilder.__new__(GameStateBuilder)
         b._history = []
@@ -97,7 +97,7 @@ class TestPlayHistoryCache:
     def test_builder_replaces_in_flight_at_bat(self) -> None:
         """Mid-PA refresh: same atBatIndex with updated event must overwrite
         the last cached entry, not append a duplicate."""
-        from pipeline.live.live_ingestion_pipeline import GameStateBuilder
+        from ingest.games.parse_live_state import GameStateBuilder
 
         b = GameStateBuilder.__new__(GameStateBuilder)
         b._history = []
@@ -117,10 +117,8 @@ class TestPlayHistoryCache:
 
     def test_pipeline_caches_builders_per_game(self) -> None:
         """Two refreshes for the same game_pk return the SAME builder."""
-        from pipeline.live.live_ingestion_pipeline import (
-            GameStateBuilder,
-            LiveIngestionPipeline,
-        )
+        from ingest.games.parse_live_state import GameStateBuilder
+        from live.follow_games import LiveIngestionPipeline
 
         pipeline = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
         pipeline._db = None

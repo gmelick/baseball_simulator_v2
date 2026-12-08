@@ -60,10 +60,7 @@ def test_exact_exported_names_importable():
     """Pin the exact symbols that create_app() mounts.
 
     So this test, not the app boot, catches a rename in the pipeline module."""
-    from pipeline.live.live_ingestion_pipeline import (  # noqa: F401
-        LiveIngestionPipeline,
-        ws_router,
-    )
+    from live.app import ws_router
 
     # ws_router carries the websocket route.
     ws_paths = {getattr(r, "path", None) for r in ws_router.routes}
@@ -89,7 +86,7 @@ def test_simulation_callback_seam_exists():
     _signal_resimulation method."""
     import inspect
 
-    from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+    from live.follow_games import LiveIngestionPipeline
 
     sig = inspect.signature(LiveIngestionPipeline.__init__)
     assert "simulation_callback" in sig.parameters

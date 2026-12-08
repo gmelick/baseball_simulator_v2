@@ -49,7 +49,7 @@ from typing import Any
 
 import pytest
 
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+from live.follow_games import LiveIngestionPipeline
 
 pytestmark = pytest.mark.integration
 

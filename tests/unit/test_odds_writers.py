@@ -46,6 +46,7 @@ from tests.bp_recorded import (
 
 import betting.historical_loader as loader
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
+from betting.load_current_odds import _jsonable_odds, _odds_facts_may_be_stale
 from betting.load_odds_to_db import (
     _GAME_ODDS_INSERT_SQL,
     _PROP_ODDS_INSERT_SQL,
@@ -62,19 +63,10 @@ from betting.markets import (
     PROP_ROLE_PITCHER,
 )
 from betting.validate_odds import RefusalTally
-from pipeline.live import live_ingestion_pipeline as live
-from pipeline.live.ingestion.constants import (
-    PREGAME_ODDS_CADENCE_S,
-    PROP_FETCH_CADENCE_S,
-    SCHEDULE_HYDRATE,
-)
-from pipeline.live.ingestion.mlb_websocket import ConnectionManager
-from pipeline.live.ingestion.odds_cycle import (
-    _json_default,
-    _jsonable_odds,
-    _odds_facts_may_be_stale,
-)
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+from live import follow_games as live
+from live.broadcast import ConnectionManager, _json_default
+from live.follow_games import LiveIngestionPipeline
+from live.settings import PREGAME_ODDS_CADENCE_S, PROP_FETCH_CADENCE_S, SCHEDULE_HYDRATE
 
 #: A vendor stamp, for the stamp parser.
 _T_AT = datetime(2025, 9, 3, 20, 11, 43, tzinfo=UTC)
@@ -721,7 +713,7 @@ class TestPregameCycle:
     async def test_a_failure_is_logged_not_raised(self, caplog) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
         p._persist_game_odds_cycle = AsyncMock(side_effect=RuntimeError("vendor down"))
-        caplog.set_level(logging.WARNING, logger="live_ingestion")
+        caplog.set_level(logging.WARNING, logger="live.follow_games")
         game = {"teams": {"home": {"probablePitcher": {"id": BRYCE_MILLER}}}}
         assert await p._persist_pregame_odds(1, game) == 0
         assert "pre-game odds cycle failed for game 1: vendor down" in caplog.text
@@ -762,7 +754,7 @@ class TestPregameCycle:
     async def test_a_failed_game_row_upsert_does_not_stop_the_odds(self, caplog) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
         p._upsert_game_record = AsyncMock(side_effect=RuntimeError("db hiccup"))
-        caplog.set_level(logging.WARNING, logger="live_ingestion")
+        caplog.set_level(logging.WARNING, logger="live.follow_games")
         game = {"gamePk": GAME_92857, "gameDate": _GAME_DATE}
         assert await p._persist_pregame_odds(GAME_92857, game) == _GAME_ROWS
         assert f"pre-game game-row upsert failed for game {GAME_92857}: db hiccup" in caplog.text

@@ -73,8 +73,8 @@ from betting.markets import (  # noqa: E402
     PROP_STATS,
     prop_markets_for,
 )
-from pipeline.live.ingestion.constants import PROP_FETCH_CADENCE_S  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline  # noqa: E402
+from live.follow_games import LiveIngestionPipeline  # noqa: E402
+from live.settings import PROP_FETCH_CADENCE_S  # noqa: E402
 
 _FIX = Path(__file__).resolve().parent.parent / "fixtures" / "bettingpros"
 _MIG = _ROOT / "db" / "migrations" / "versions" / "0022_sim421_prop_odds_market_vocabulary.py"

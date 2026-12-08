@@ -330,7 +330,7 @@ def create_app() -> FastAPI:
     # bridge, or from an in-process pipeline when LIVE_PIPELINE_ENABLED is on.
     # The handler checks the handshake's cookie or key itself and closes with
     # 1008 on a failure.
-    from pipeline.live.live_ingestion_pipeline import ws_router
+    from live.app import ws_router
 
     app.include_router(ws_router)
 
@@ -424,7 +424,7 @@ def create_app() -> FastAPI:
 
         # The live service's heartbeat (informational only).
         if redis_client is not None:
-            from pipeline.live.broadcast import heartbeat_status
+            from live.broadcast import heartbeat_status
 
             checks["live_service"] = await heartbeat_status(redis_client)
 

@@ -34,8 +34,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from pipeline.live.ingestion.game_state_builder import GameStateBuilder  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline  # noqa: E402
+from ingest.games.parse_live_state import GameStateBuilder  # noqa: E402
+from live.follow_games import LiveIngestionPipeline  # noqa: E402
 
 # ===========================================================================
 # Helpers

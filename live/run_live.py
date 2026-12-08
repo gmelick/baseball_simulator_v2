@@ -1,6 +1,6 @@
 """The live service's entry point (the live slate, SIM-519; decision D2).
 
-``python -m pipeline.live.run_live`` runs the live ingestion pipeline in its own
+``python -m live.run_live`` runs the live ingestion pipeline in its own
 container (the compose ``live`` service): the schedule poll, the per-game push
 subscriptions, the published-lineup writer and the pre-game odds cycles. It
 publishes every browser-bound message on Redis; the app's bridge forwards it.
@@ -21,7 +21,7 @@ import logging
 import os
 import time
 
-log = logging.getLogger("pipeline.live.run_live")
+log = logging.getLogger("live.run_live")
 
 DB_WAIT_S = 600
 
@@ -52,7 +52,7 @@ async def wait_for_postgres(
 def main() -> None:
     import uvicorn
 
-    from pipeline.live.live_ingestion_pipeline import create_app
+    from live.app import create_app
 
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"),
