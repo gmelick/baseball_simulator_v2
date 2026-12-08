@@ -24,9 +24,9 @@ Every source and config file in the repository, in the order of the [code review
 | [11. Game day: the live service](#stage-11) | 6 | 1,548 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,877 |
-| [14. Measurement and maintenance tools](#stage-14) | 51 | 24,204 |
-| [15. Tests and CI](#stage-15) | 319 | 123,294 |
-| **All** | **809** | **268,649** |
+| [14. Measurement and maintenance tools](#stage-14) | 51 | 24,203 |
+| [15. Tests and CI](#stage-15) | 319 | 123,293 |
+| **All** | **809** | **268,647** |
 
 <a id="stage-1"></a>
 
@@ -400,14 +400,14 @@ The FastAPI app: its boot, the login, the routes the frontend calls and the run 
 | [`api/routes/metrics.py`](../../api/routes/metrics.py) | 633 | The Prometheus metrics endpoint. | 3: `test_metrics_endpoint.py`, `test_backup_age_gauge.py`, `test_route_auth_coverage.py` |
 | [`api/schemas/__init__.py`](../../api/schemas/__init__.py) | 87 | The API's response models: the wire contract of the simulation and betting outputs. | 5: `test_sim_jobs.py`, `test_api_schemas.py`, `test_inning_grid.py` +2 |
 | [`api/schemas/_base.py`](../../api/schemas/_base.py) | 20 | The base of every response model. | — |
-| [`api/schemas/game_card.py`](../../api/schemas/game_card.py) | 181 | The game card of a stored game: the linescore (`simulation.outputs.linescore`) and the pitcher decisions (`simulation.outputs.pitcher_decisions`). | — |
+| [`api/schemas/game_card.py`](../../api/schemas/game_card.py) | 181 | The game card of a stored game: the linescore (`simulation.linescore`) and the pitcher decisions (`simulation.pitcher_decisions`). | — |
 | [`api/schemas/live.py`](../../api/schemas/live.py) | 57 | The live service's stored game state (`GET /api/games/{game_pk}/live`). | — |
 | [`api/schemas/markets.py`](../../api/schemas/markets.py) | 133 | The models of `betting`: the edge report and the bet signal. | — |
 | [`api/schemas/props.py`](../../api/schemas/props.py) | 180 | The per-player prop models: the boxscore card (each player's prop means over a run) and the prop-edge response (one player's prop distribution and edge). | — |
-| [`api/schemas/snapshots.py`](../../api/schemas/snapshots.py) | 267 | The models of `simulation.outputs.field_snapshots`: a player reference, the field at a pitch, the play-by-play and the baseline-versus-override delta. | — |
-| [`api/schemas/summary.py`](../../api/schemas/summary.py) | 171 | The models of `simulation.outputs.summarize_runs`: the confidence interval and the game summary. | — |
+| [`api/schemas/snapshots.py`](../../api/schemas/snapshots.py) | 267 | The models of `simulation.snapshots`: a player reference, the field at a pitch, the play-by-play and the baseline-versus-override delta. | — |
+| [`api/schemas/summary.py`](../../api/schemas/summary.py) | 171 | The models of `simulation.results`: the confidence interval and the game summary. | — |
 | [`api/routes/similarity/similarity.py`](../../api/routes/similarity/similarity.py) | 482 | The pitcher similarity explorer. | 2: `test_similarity_endpoint.py`, `test_route_auth_coverage.py` |
-| [`api/routes/similarity/similarity_explorer.py`](../../api/routes/similarity/similarity_explorer.py) | 726 | The similarity explorer across all eleven engines. | 1: `test_similarity_explorer_adapters.py` |
+| [`api/routes/similarity/similarity_explorer.py`](../../api/routes/similarity/similarity_explorer.py) | 726 | The similarity explorer across all eleven engines. | 2: `test_similarity_explorer_adapters.py`, `test_route_auth_coverage.py` |
 | [`api/routes/data_lab/__init__.py`](../../api/routes/data_lab/__init__.py) | 1 | The Data Lab routes: the statistics, the SQL console and its one read-only path, and the assistant. | 4: `test_game_type_filter.py`, `test_read_only_routes.py`, `test_route_auth_coverage.py` +1 |
 | [`api/routes/data_lab/ai_assistant.py`](../../api/routes/data_lab/ai_assistant.py) | 367 | The Data Lab's AI assistant (optional; on only with ANTHROPIC_API_KEY). | 3: `test_sql_console_pool.py`, `test_route_auth_coverage.py`, `test_pitch_result_vocabulary.py` |
 | [`api/routes/data_lab/analytics.py`](../../api/routes/data_lab/analytics.py) | 463 | The Data Lab's summary analytics over raw.pitches. | 4: `test_game_type_filter.py`, `test_read_only_routes.py`, `test_route_auth_coverage.py` +1 |
@@ -416,7 +416,7 @@ The FastAPI app: its boot, the login, the routes the frontend calls and the run 
 | [`api/routes/data_lab/schema_introspect.py`](../../api/routes/data_lab/schema_introspect.py) | 95 | The read-only schema tree for the Data Lab's schema browser and the AI assistant. | 2: `test_read_only_routes.py`, `test_route_auth_coverage.py` |
 | [`api/routes/data_lab/sql_runner.py`](../../api/routes/data_lab/sql_runner.py) | 104 | The Data Lab's SQL console: read-only ad-hoc SQL. | 3: `test_read_only_routes.py`, `test_sql_console_pool.py`, `test_route_auth_coverage.py` |
 | [`api/routes/data_lab/sql_safety.py`](../../api/routes/data_lab/sql_safety.py) | 700 | The one read-only SQL path of the Data Lab. | 4: `test_sql_safety.py`, `test_api_main_wiring.py`, `test_read_only_routes.py` +1 |
-| [`api/routes/similarity/__init__.py`](../../api/routes/similarity/__init__.py) | 1 | The Similarity Explorer routes: the engine query and the explorer panels. | — |
+| [`api/routes/similarity/__init__.py`](../../api/routes/similarity/__init__.py) | 1 | The Similarity Explorer routes: the engine query and the explorer panels. | 1: `test_route_auth_coverage.py` |
 | [`api/__init__.py`](../../api/__init__.py) | 0 | Package marker. | — |
 | [`api/app/__init__.py`](../../api/app/__init__.py) | 1 | The app: its boot, its state, the login, the middleware, the error answers and the run jobs. | 3: `test_trusted_proxy.py`, `test_bundle_versions.py`, `test_bundle_worker_and_boot.py` |
 
@@ -633,7 +633,7 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/accuracy_split_arm.sh`](../../scripts/accuracy_split_arm.sh) | 24 | The pitch / pitch-result split as one paired accuracy arm (the accuracy fit, SIM-548). | — |
 | [`scripts/boxscore_audit.py`](../../scripts/boxscore_audit.py) | 475 | The validation study for the official box-score ground truth: how far each per-player total the platform derives from `raw.pitches` sits from the official box score. | 1: `test_boxscore_reader.py` |
 | [`scripts/check_file_integrity.py`](../../scripts/check_file_integrity.py) | 176 | The file-integrity guard: it catches a `.py` file that a file bridge truncated or filled with NUL bytes. | 1: `test_check_file_integrity.py` |
-| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 859 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
+| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 858 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
 | [`scripts/export_openapi.py`](../../scripts/export_openapi.py) | 45 | Export the FastAPI OpenAPI schema to `frontend/openapi.json`. | — |
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
 | [`scripts/measure_filter_cells.py`](../../scripts/measure_filter_cells.py) | 1,363 | Measure how full the 2,880 hard-filter cells are (the filter-cell occupancy measurement, SIM-451). | 2: `test_filter_cells.py`, `test_pitch_cell_index.py` |
@@ -915,7 +915,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_segment_markets.py`](../../tests/unit/test_segment_markets.py) | 606 | The simulator prices every game market the book posts. | — |
 | [`tests/unit/test_shared_memory_attach.py`](../../tests/unit/test_shared_memory_attach.py) | 285 | The **shared-memory zero-copy ATTACH** of the read-only payload (the engine-artifact arrays) into worker processes: :func:`simulation.run_batch.publish_shared_arrays` (parent) + :func:`~simulation.run_batch._worker_in... | — |
 | [`tests/unit/test_sim_jobs.py`](../../tests/unit/test_sim_jobs.py) | 420 | The simulation run jobs: the runner's chunked job, the registry and the routes. | 1: `test_game_page_whatif.py` |
-| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,506 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
+| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,505 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
 | [`tests/unit/test_sim_store.py`](../../tests/unit/test_sim_store.py) | 467 | SIM-356 -- unit tests for db/sim_store.py (durable sim-result + pitch-snapshot persistence) and its two migrations (Alembic 0014 / DuckDB 0008). | — |
 | [`tests/unit/test_similarity_endpoint.py`](../../tests/unit/test_similarity_endpoint.py) | 561 | The pitcher similarity explorer endpoint (api/routes/similarity/similarity.py). | — |
 | [`tests/unit/test_similarity_explorer_adapters.py`](../../tests/unit/test_similarity_explorer_adapters.py) | 81 | The Similarity Explorer's engine adapters (`api/routes/similarity/similarity_explorer.py`). | — |

@@ -1,3 +1,43 @@
+# REFACTOR — `live/` keeps the watch loop only; `api/` laid out by screen; `pipeline/` gone (SIM-647 part 6) — 2026-12-08
+
+**Why (Product Manager).** The live service held its own copies of the load steps: its own
+feed reader, status table, game-row writer and player writer, beside the game loader's. The
+app's boot files and its 23 route files sat side by side in two flat folders. The owner asked
+that the live service only decide when, and that the steps it triggers live with their step
+(layout version 2). This is part 6 of the code layout. The work is on the branch
+`sim647-part6-live-and-api`, stacked on part 5. It is not merged and not deployed.
+
+**What changed (Data Engineer, Backend Developer).**
+
+- **`live/`** holds six files: `run_live.py` (`python -m live.run_live`), `follow_games.py`,
+  `app.py`, `settings.py`, `mlb_socket.py` and `broadcast.py`. The live game state and the
+  live game row moved to `ingest/games/`, the posted lineups to `ingest/lineups/`, the current
+  odds to `betting/load_current_odds.py`. The follower's helper classes are functions or
+  records.
+- **`api/`:** the boot is in `api/app/` (uvicorn serves `api.app.main:app`); the game routes
+  are `game.py`, `slate.py`, `game_feed.py`, `game_runs.py` and `game_models.py`; the Data Lab
+  routes are in `api/routes/data_lab/` and the Similarity Explorer's in
+  `api/routes/similarity/`. No route, response or logger name changed.
+- **`pipeline/` is gone.** The Dockerfile, compose, the Makefile, CI and `pyproject.toml` drop
+  it.
+
+**The proof (QA / DevOps).** `docs/audit/records/2026-12-08-sim647-part6-live-and-api-proof.md`.
+The live service replayed 32 finished games at 775 moments: 145,174 events, 672 messages and
+9,293 database rows identical, old code against new. The app serves the same 59 routes, row by
+row, and the same OpenAPI schema.
+
+**The twins (an owner decision).** Merging the live service's four twins into the game
+loader's copies changes what the service stores: it fixes a defect that kept every live lineup
+with an unknown player from being written. That commit is on its own branch,
+`sim647-part6-twins` (SIM-692).
+
+**Before the deploy.** Rebuild the three images; recreate `app` and `live` (their commands
+changed).
+
+**Tickets filed (Product Manager).** SIM-689: the live service ignores `LOG_LEVEL`. SIM-690:
+three small live-service defects. SIM-691: stale text in two API route descriptions, fixed
+with the next snapshot. SIM-692: decide on the twin merge.
+
 # REFACTOR — `similarity/` laid out by step, as functions (SIM-647 part 5) — 2026-12-08
 
 **Why (Product Manager).** The similarity code mixed its steps: each engine file carried its own

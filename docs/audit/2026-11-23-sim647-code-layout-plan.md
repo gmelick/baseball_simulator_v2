@@ -645,6 +645,9 @@ present; the one function keeps the own value. The profiles hold no such cell.
    game 823570: 528 moments, status Live in the fifth inning). The old and the new code read
    the same moments of hundreds of finished games, and a script compares the rows. A row
    comparison on the first live game days follows as a check.
+   Built 2026-12-08 on the branch `sim647-part6-live-and-api`, stacked on part 5; not merged.
+   The twin merge is on its own branch, `sim647-part6-twins`, for the owner (SIM-692)
+   (`docs/audit/records/2026-12-08-sim647-part6-live-and-api-proof.md`).
 9. **Part 7, `validation/`.** Then the odds provider's mixins.
 
 ### 10.6 The owner's decisions of 2026-12-05
