@@ -605,12 +605,12 @@ def score_segment_market_accuracy(
     FIXED reference side against the CLOSING line and the official per-inning grid.
 
     The simulator's probability comes from
-    :func:`simulation.game_market_distributions.market_probability` (the
+    :func:`simulation.outputs.game_market_prices.market_probability` (the
     per-iteration linescore); the market's from the de-vigged closing prices:
     two-way for a moneyline, total, run-line pair or yes / no market, and
     THREE-way for the first-inning and first-five moneylines, whose tie is a priced
     outcome. The outcome comes from
-    :func:`simulation.game_market_distributions.market_outcome` on the official
+    :func:`simulation.outputs.game_market_prices.market_outcome` on the official
     grid. A push (``None`` outcome) is skipped, as on the full-game markets. A
     three-way record carries no "other" price: its fade side (away OR draw) has no
     single price, so the hypothetical return leaves it out rather than price it

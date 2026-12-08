@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 RESTART_ENV = "SIM_RESTART_ON_NEW_BUNDLE"
 
 #: The variable the workers read the pinned version from
-#: (``simulation.production_factory.PINNED_ARTIFACT_DIR_ENV``).
+#: (``simulation.make_workers.PINNED_ARTIFACT_DIR_ENV``).
 PINNED_ENV = "BASEBALL_ENGINE_ARTIFACT_DIR"
 
 #: Seconds between two looks at the link.

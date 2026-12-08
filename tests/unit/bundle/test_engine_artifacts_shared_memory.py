@@ -18,7 +18,7 @@ spawning a real fork (``test_persistent_process_pool.py`` and
   * the flat-name -> ndarray map :meth:`extract_shared_arrays` returns
     (keys + dtypes + buffer identity), on a tiny in-memory bundle;
   * the worker path on a small bundle on disk: the parent loads it and
-    extracts the arrays, :func:`simulation.batch_runner._worker_init`
+    extracts the arrays, :func:`simulation.run_batch._worker_init`
     attaches the published segments, and ``EngineArtifacts.load(dir,
     shared_views=...)`` takes EVERY extracted array as the shared view;
   * defensive contract: a load ignores unknown keys; an empty views map

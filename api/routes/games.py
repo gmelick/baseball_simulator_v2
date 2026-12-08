@@ -308,7 +308,7 @@ def _state_at_pitch_model_from_snapshot(snapshot: Mapping[str, Any]) -> StateAtP
 
     The stored ``snapshot`` is ``to_jsonable(StateAtPitch)``: a dict
     ``{at_bat, pitch, sequence, field}`` whose ``field`` holds the
-    :class:`~simulation.snapshots.FieldSnapshot` dataclass fields only;
+    :class:`~simulation.outputs.field_snapshots.FieldSnapshot` dataclass fields only;
     ``to_jsonable`` does not write the derived ``occupied_bases`` and
     ``runners_on`` properties. So the function rebuilds the dataclasses, which
     recompute them, and converts through ``StateAtPitchModel.from_dataclass``,
@@ -362,22 +362,22 @@ class ReplayArtifacts(NamedTuple):
 def _build_replay_artifacts(recorded: RecordedGame, *, resolved: Any = None) -> ReplayArtifacts:
     """Build the replay artifacts of one recorded game (pure and sync).
 
-    From a :class:`~simulation.play_recorder.RecordedGame` (the game, its plays
+    From a :class:`~simulation.outputs.record_plays.RecordedGame` (the game, its plays
     and the state before each), the function derives:
 
-      * a :class:`~simulation.snapshots.PlayByPlay` (the /plays scroll); each
+      * a :class:`~simulation.outputs.field_snapshots.PlayByPlay` (the /plays scroll); each
         entry carries its inning, half, outs, batter, pitcher and the score
         after it;
-      * one stored :class:`~simulation.snapshots.StateAtPitch` per pitch (the
+      * one stored :class:`~simulation.outputs.field_snapshots.StateAtPitch` per pitch (the
         /state rows), tagged with the pitch's at_bat, pitch and sequence from
         its play-by-play entry and built from the result's ``next_state`` (the
         GameState after the pitch);
-      * the :class:`~simulation.linescore.Linescore` and the
-        :class:`~simulation.pitcher_decisions.PitcherDecisions`. Both read
+      * the :class:`~simulation.outputs.linescore.Linescore` and the
+        :class:`~simulation.outputs.pitcher_decisions.PitcherDecisions`. Both read
         ``PlayResult.next_state``, which the stored entries drop, so they are
         built here, at record time.
 
-    With a ``resolved`` :class:`~simulation.lineup_resolver.ResolvedLineup`,
+    With a ``resolved`` :class:`~simulation.setup.resolve_lineup.ResolvedLineup`,
     each pitch's state carries the fielding side's nine fielders
     (``build_defense_map_for_state``); without one the nine slots are empty.
 

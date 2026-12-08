@@ -88,7 +88,7 @@ def _pool_mp_context() -> Any:
 
     ``forkserver`` by default; the platform default when the requested method is
     unavailable (a host without forkserver). The same rule as
-    :func:`simulation.batch_runner._pool_mp_context`.
+    :func:`simulation.run_batch._pool_mp_context`.
     """
     import multiprocessing
 
@@ -403,7 +403,7 @@ def _worker_lazy_init(
     It builds what every game of the worker shares:
 
       * ``(a)`` the worker's full-pool sampler cache, warmed once through
-        :func:`simulation.production_factory.warm_worker_cache`, so the first game
+        :func:`simulation.make_workers.warm_worker_cache`, so the first game
         is a warm-cache hit (best-effort: after a failed warm the first game
         builds the cache, and a missing bundle fails that game loudly);
       * ``(b)`` one asyncio loop and one asyncpg pool (each worker reads odds and

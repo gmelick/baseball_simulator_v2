@@ -1,7 +1,7 @@
 """The in-memory engine-artifact bundle that every no-database path draws from.
 
 The tests and the batch runner's no-database factory draw through the production sampler
-(:class:`simulation.full_pool_sampler.FullPoolSampler`) and the production loop, so the suite
+(:class:`simulation.draws.sampler.FullPoolSampler`) and the production loop, so the suite
 certifies the code production runs. Do not add a test-only draw path: it hides production
 defects.
 

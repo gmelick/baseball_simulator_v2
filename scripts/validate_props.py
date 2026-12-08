@@ -68,7 +68,7 @@ USAGE
 PARK FACTORS
 ------------
 Each replay resolves the game's venue run park factor from the sim DuckDB before it
-simulates, through ``simulation.sim_kwargs.build_sim_kwargs``. A park-blind replay
+simulates, through ``simulation.setup.build_game_inputs.build_sim_kwargs``. A park-blind replay
 fits the win-probability reliability curve on a simulator production does not
 serve. The job therefore REFUSES to start when the sim DuckDB will not open (exit
 code 2), because a neutral 1.0 is indistinguishable from a real neutral park. Pass
