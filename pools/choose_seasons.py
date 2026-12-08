@@ -11,8 +11,8 @@ import logging
 
 import duckdb
 
-from pools.record_builds import POOL_BUILDER_VERSION, _source_state
-from pools.weight_by_recency import _reweight_to_reference
+from pools.record_builds import POOL_BUILDER_VERSION, source_state
+from pools.weight_by_recency import reweight_to_reference
 
 log = logging.getLogger("player_profile_computor")
 
@@ -36,7 +36,7 @@ def last_n_seasons(con: duckdb.DuckDBPyConnection, n: int = RECENCY_FLOOR_SEASON
     return sorted(seasons[:n])
 
 
-def _canonical_ref_season(conn, seasons: list[int]) -> int:
+def canonical_ref_season(conn, seasons: list[int]) -> int:
     """The recency reference season of a pool build.
 
     It is the newest of the seasons this run asks for and of every
@@ -58,7 +58,7 @@ def _canonical_ref_season(conn, seasons: list[int]) -> int:
     return ref
 
 
-def _seasons_to_build(
+def seasons_to_build(
     conn, pool_name: str, seasons: list[int], incremental: bool, season_expr: str = "season"
 ) -> tuple[list[int], int] | None:
     """Return ``(seasons, ref_season)`` for a build of ``sim.<pool_name>``, or None.
@@ -70,10 +70,10 @@ def _seasons_to_build(
     build's recency weight reads.
     """
     # The reference reads the FULL season list, before the incremental gate narrows it.
-    ref_season = _canonical_ref_season(conn, seasons)
+    ref_season = canonical_ref_season(conn, seasons)
     if incremental:
-        seasons = _seasons_needing_rebuild(conn, pool_name, seasons)
-    _reweight_to_reference(conn, pool_name, ref_season, seasons, season_expr)
+        seasons = seasons_needing_rebuild(conn, pool_name, seasons)
+    reweight_to_reference(conn, pool_name, ref_season, seasons, season_expr)
     if incremental and not seasons:
         log.info("Building sim.%s … all seasons fresh; skipped.", pool_name)
         return None
@@ -81,7 +81,7 @@ def _seasons_to_build(
     return seasons, ref_season
 
 
-def _seasons_needing_rebuild(conn, pool_name: str, seasons: list[int]) -> list[int]:
+def seasons_needing_rebuild(conn, pool_name: str, seasons: list[int]) -> list[int]:
     """The seasons whose source or builder changed since their last build.
 
     A season is fresh (skipped) only when all three hold:
@@ -109,7 +109,7 @@ def _seasons_needing_rebuild(conn, pool_name: str, seasons: list[int]) -> list[i
         return list(seasons)
     stale: list[int] = []
     for s in seasons:
-        src_max, src_cnt = _source_state(conn, s)
+        src_max, src_cnt = source_state(conn, s)
         prev = meta.get(s)
         if prev is None:
             stale.append(s)

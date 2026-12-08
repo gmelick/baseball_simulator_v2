@@ -14,7 +14,7 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.read_pools import _ADV_KEYS
+from bundle.read_pools import ADV_KEYS
 from bundle.select_columns import float_columns, ymd_select
 from bundle.write_files import write_json
 from db.introspect import duck_table_exists
@@ -48,7 +48,7 @@ def build_advancement_pool_artifact(
     os.makedirs(pool_dir, exist_ok=True)
     season_list = sql_seasons(seasons)
     counts: dict[str, int] = {}
-    for key in _ADV_KEYS:
+    for key in ADV_KEYS:
         scen, frm, tgt = (int(x) for x in key.split("_"))
         w = (
             f"scenario = {scen} AND from_base = {frm} AND target_base = {tgt} "

@@ -6,11 +6,11 @@ import logging
 
 import duckdb
 
-from pools.choose_seasons import _seasons_to_build
+from pools.choose_seasons import seasons_to_build
 from pools.label_game_state import sql_runners_state, sql_score_diff
-from pools.record_builds import _record_pool_build
+from pools.record_builds import record_pool_build
 from pools.replace_pool_rows import replace_pool_rows
-from pools.weight_by_recency import _recency_weight_sql
+from pools.weight_by_recency import recency_weight_sql
 from profiles.sql import (
     SQL_OUTCOME_TYPE,
     SQL_PITCHER_PITCH_COUNT,
@@ -57,12 +57,12 @@ def build_pitch_pool(
     ⚠ The INSERT is positional (no column list): the SELECT order MUST match
     the DDL column order in db/schemas/02_duckdb_schema.sql.
     """
-    plan = _seasons_to_build(conn, "pitch_pool", seasons, incremental, season_expr=SEASON_OF_ROW)
+    plan = seasons_to_build(conn, "pitch_pool", seasons, incremental, season_expr=SEASON_OF_ROW)
     if plan is None:
         return
     seasons, ref_season = plan
     season_list = sql_seasons(seasons)
-    recency_expr = _recency_weight_sql(SEASON_OF_ROW, ref_season)
+    recency_expr = recency_weight_sql(SEASON_OF_ROW, ref_season)
 
     replace_pool_rows(
         conn,
@@ -179,4 +179,4 @@ def build_pitch_pool(
         own_transaction=own_transaction,
     )
     log.info("  sim.pitch_pool done.")
-    _record_pool_build(conn, "pitch_pool", seasons, ref_season)
+    record_pool_build(conn, "pitch_pool", seasons, ref_season)

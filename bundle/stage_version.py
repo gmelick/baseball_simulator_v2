@@ -12,12 +12,12 @@ from bundle.find_version import IN_USE_PREFIX, PUBLISHED_MARKER, resolve_bundle_
 log = logging.getLogger("bundle_versions")
 
 
-def _build_id(now: datetime | None = None) -> str:
+def build_id(now: datetime | None = None) -> str:
     """The build id: the UTC time as ``YYYYMMDDTHHMMSSZ``."""
     return (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
 
 
-def _unique_dir(root: str, name: str) -> str:
+def unique_dir(root: str, name: str) -> str:
     """``root/name``, or ``root/name-N`` with the first free N from 2."""
     path = os.path.join(root, name)
     n = 1
@@ -47,7 +47,7 @@ def stage_bundle_version(link: str, *, now: datetime | None = None) -> str:
     """
     root = versions_root(link)
     os.makedirs(root, exist_ok=True)
-    dest = _unique_dir(root, _build_id(now))
+    dest = unique_dir(root, build_id(now))
     if os.path.isdir(link):
         shutil.copytree(resolve_bundle_dir(link), dest, ignore=_ignore_markers)
     else:

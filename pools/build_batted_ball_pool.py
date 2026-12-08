@@ -10,13 +10,13 @@ import logging
 import duckdb
 
 from db.statcast_codes import sql_batter_dest, sql_play_outs, sql_runner_dest
-from pools.choose_seasons import _seasons_to_build
-from pools.record_builds import _record_pool_build
+from pools.choose_seasons import seasons_to_build
+from pools.record_builds import record_pool_build
 from pools.replace_pool_rows import replace_pool_rows
-from pools.weight_by_recency import _recency_weight_sql
+from pools.weight_by_recency import recency_weight_sql
 from profiles.sql import (
-    _ASSIST_SLOTS,
-    _PUTOUT_SLOTS,
+    ASSIST_SLOTS,
+    PUTOUT_SLOTS,
     sql_credit_mask,
     sql_seasons,
 )
@@ -45,12 +45,12 @@ def build_outcome_pool(
     ⚠ The INSERT is positional (no column list): the SELECT order MUST match
     the DDL column order in db/schemas/02_duckdb_schema.sql.
     """
-    plan = _seasons_to_build(conn, "outcome_pool", seasons, incremental)
+    plan = seasons_to_build(conn, "outcome_pool", seasons, incremental)
     if plan is None:
         return
     seasons, ref_season = plan
     season_list = sql_seasons(seasons)
-    recency_expr = _recency_weight_sql("pp.season", ref_season)
+    recency_expr = recency_weight_sql("pp.season", ref_season)
 
     replace_pool_rows(
         conn,
@@ -204,9 +204,9 @@ def build_outcome_pool(
                     rp.fielder_7::INTEGER          AS fielder_7,
                     rp.fielder_8::INTEGER          AS fielder_8,
                     rp.fielder_9::INTEGER          AS fielder_9,
-                    ({sql_credit_mask("rp.", _PUTOUT_SLOTS, "pp.pitcher_id")})::SMALLINT
+                    ({sql_credit_mask("rp.", PUTOUT_SLOTS, "pp.pitcher_id")})::SMALLINT
                                                     AS putout_pos_mask,
-                    ({sql_credit_mask("rp.", _ASSIST_SLOTS, "pp.pitcher_id")})::SMALLINT
+                    ({sql_credit_mask("rp.", ASSIST_SLOTS, "pp.pitcher_id")})::SMALLINT
                                                     AS assist_pos_mask
                 FROM sim.pitch_pool pp
                 JOIN pg.raw.pitches rp
@@ -248,4 +248,4 @@ def build_outcome_pool(
         own_transaction=own_transaction,
     )
     log.info("  sim.outcome_pool done.")
-    _record_pool_build(conn, "outcome_pool", seasons, ref_season)
+    record_pool_build(conn, "outcome_pool", seasons, ref_season)

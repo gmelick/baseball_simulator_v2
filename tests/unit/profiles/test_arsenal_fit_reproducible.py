@@ -192,7 +192,7 @@ def test_the_fit_receives_each_pitchers_rows_in_key_order(monkeypatch):
             recorded[pitcher_id] = arr
         return []
 
-    monkeypatch.setattr(pitcher_module, "_fit_gmm_batch", recorder)
+    monkeypatch.setattr(pitcher_module, "fit_gmm_batch", recorder)
     rows = _pitch_rows()
     _build(_shuffled(rows))
 

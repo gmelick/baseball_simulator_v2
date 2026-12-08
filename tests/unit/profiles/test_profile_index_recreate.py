@@ -11,27 +11,27 @@ from __future__ import annotations
 
 import duckdb
 
-from profiles.clear_seasons import _ensure_index_if_not_exists, _recreate_indexes
+from profiles.clear_seasons import _recreate_indexes, ensure_index_if_not_exists
 
 
 # --------------------------------------------------------------------------- helper
 def test_inject_if_not_exists_plain():
-    out = _ensure_index_if_not_exists("CREATE INDEX idx_foo ON s.t(a, b)")
+    out = ensure_index_if_not_exists("CREATE INDEX idx_foo ON s.t(a, b)")
     assert out == "CREATE INDEX IF NOT EXISTS idx_foo ON s.t(a, b)"
 
 
 def test_inject_if_not_exists_unique():
-    out = _ensure_index_if_not_exists("CREATE UNIQUE INDEX idx_u ON s.t(a)")
+    out = ensure_index_if_not_exists("CREATE UNIQUE INDEX idx_u ON s.t(a)")
     assert out == "CREATE UNIQUE INDEX IF NOT EXISTS idx_u ON s.t(a)"
 
 
 def test_inject_if_not_exists_idempotent_when_present():
     sql = "CREATE INDEX IF NOT EXISTS idx_foo ON s.t(a)"
-    assert _ensure_index_if_not_exists(sql) == sql
+    assert ensure_index_if_not_exists(sql) == sql
 
 
 def test_inject_if_not_exists_passthrough_unknown():
-    assert _ensure_index_if_not_exists("SELECT 1") == "SELECT 1"
+    assert ensure_index_if_not_exists("SELECT 1") == "SELECT 1"
 
 
 # --------------------------------------------------------------------------- recreate

@@ -114,9 +114,9 @@ def test_the_stance_side_crosses_over_to_the_pitcher_hand() -> None:
     """Facing a LEFT-handed pitcher a switch hitter bats RIGHT, so the ``_vs_l``
     column must read Savant's ``R`` stance row. Getting this backwards is
     invisible in the data — every column is populated, just mirrored."""
-    from profiles.sql import _sql_stance_select
+    from profiles.sql import sql_stance_select
 
-    sql = _sql_stance_select()
+    sql = sql_stance_select()
     checked = 0
     for line in sql.splitlines():
         stripped = line.strip()
@@ -133,10 +133,10 @@ def test_the_swing_split_does_not_cross_over() -> None:
     """The swing sources are already filtered by the PITCHER's hand, so ``vs_l``
     maps straight to ``vs_l``. Only the stance board needs the crossover, and a
     crossover here would be invisible: every column populated, just mirrored."""
-    from profiles.sql import _sql_swing_select
+    from profiles.sql import sql_swing_select
 
     checked = 0
-    for line in _sql_swing_select().splitlines():
+    for line in sql_swing_select().splitlines():
         target = line.strip().rsplit(" AS ", 1)[-1].rstrip(",")
         if not target.endswith(("_vs_l", "_vs_r")):
             continue

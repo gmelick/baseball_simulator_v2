@@ -17,10 +17,10 @@ from profiles.constants import (
 )
 from profiles.fit_arsenals import (
     GMM_FEATURE_NAMES,
-    _chunk_tasks,
-    _fit_gmm_batch,
-    _flush_gmm_results,
-    _resolve_gmm_workers,
+    chunk_tasks,
+    fit_gmm_batch,
+    flush_gmm_results,
+    resolve_gmm_workers,
 )
 from profiles.keep_one_cutoff import refuse_a_mixed_cutoff, stamp_one_cutoff
 from profiles.read_sources import play_events_outs_cte
@@ -287,8 +287,8 @@ def compute_pitcher_profiles(
     array_tasks = [
         (df[GMM_FEATURE_NAMES].to_numpy(dtype=np.float32), pid, ssn) for pid, ssn, df in fit_tasks
     ]
-    n_workers = _resolve_gmm_workers(len(array_tasks))
-    chunks = _chunk_tasks(array_tasks, n_workers)
+    n_workers = resolve_gmm_workers(len(array_tasks))
+    chunks = chunk_tasks(array_tasks, n_workers)
     log.info(
         "  Fitting GMMs: %d pitchers across %d workers (%d chunks) …",
         len(array_tasks),
@@ -301,7 +301,7 @@ def compute_pitcher_profiles(
 
     # _fit_gmm_batch is a module-level function so it pickles cleanly.
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
-        future_to_chunk = {pool.submit(_fit_gmm_batch, chunk): chunk for chunk in chunks}
+        future_to_chunk = {pool.submit(fit_gmm_batch, chunk): chunk for chunk in chunks}
         for future in as_completed(future_to_chunk):
             try:
                 chunk_results = future.result()
@@ -317,7 +317,7 @@ def compute_pitcher_profiles(
                 else:
                     fitted.append((pitcher_id, season, model_json, component_rows))
 
-    _flush_gmm_results(conn, fitted, fallbacks)
+    flush_gmm_results(conn, fitted, fallbacks)
 
     gmm_success = len(fitted)
     gmm_fallback = len(fallbacks)

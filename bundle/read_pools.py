@@ -316,7 +316,7 @@ def load_steal_pools(
 
 #: The eight advancement decisions, keyed "{scenario}_{from_base}_{target_base}".
 #: The header of DuckDB migration 0018 names the scenarios.
-_ADV_KEYS = ("1_1_3", "2_2_4", "3_1_4", "4_1_2", "4_2_3", "4_3_4", "5_0_2", "5_0_3")
+ADV_KEYS = ("1_1_3", "2_2_4", "3_1_4", "4_1_2", "4_2_3", "4_3_4", "5_0_2", "5_0_3")
 
 
 def load_advancement_pools(
@@ -329,7 +329,7 @@ def load_advancement_pools(
     adv_pools: dict[str, AdvancementPool] = {}
     ap_dir = os.path.join(art_dir, "advancement_pool")
     if os.path.exists(os.path.join(ap_dir, "manifest.json")):
-        for key in _ADV_KEYS:
+        for key in ADV_KEYS:
             meta_path = os.path.join(ap_dir, f"{key}.meta.parquet")
             if not os.path.exists(meta_path):
                 continue

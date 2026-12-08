@@ -92,7 +92,7 @@ SQL_OUTCOME_TYPE = f"""CASE
 # ``contact_depth`` measures contact relative to the BATTER, not to the plate:
 # the per-pitch export publishes only that figure, and it describes the
 # batter's own swing. Where he stands in the box is ``stance_depth``.
-_SWING_FEATURES: tuple[tuple[str, str, str], ...] = (
+SWING_FEATURES: tuple[tuple[str, str, str], ...] = (
     ("bat_speed", "avg_bat_speed", "bat_speed"),
     ("swing_length", "swing_length", "swing_length"),
     ("swing_tilt", "swing_tilt", "swing_path_tilt"),
@@ -102,7 +102,7 @@ _SWING_FEATURES: tuple[tuple[str, str, str], ...] = (
 )
 # The stance features come from the stance board, which Savant publishes with
 # one row per BATTING side.
-_STANCE_FEATURES: tuple[tuple[str, str], ...] = (
+STANCE_FEATURES: tuple[tuple[str, str], ...] = (
     ("stance_foot_sep", "foot_sep"),
     ("stance_angle", "stance_angle"),
     ("stance_depth", "batter_y_position"),
@@ -121,7 +121,7 @@ _STANCE_FEATURES: tuple[tuple[str, str], ...] = (
 #: that the live table's trailing columns match it. Do not hand-edit one side.
 PHYSICAL_COLUMN_ORDER: tuple[str, ...] = tuple(
     f"{stem}{suffix}"
-    for stem in (*(f[0] for f in _SWING_FEATURES), *(f[0] for f in _STANCE_FEATURES))
+    for stem in (*(f[0] for f in SWING_FEATURES), *(f[0] for f in STANCE_FEATURES))
     for suffix in ("", "_vs_l", "_vs_r")
 ) + ("physical_swings", "physical_swings_vs_l", "physical_swings_vs_r")
 
@@ -139,10 +139,10 @@ PHYSICAL_COLUMN_ORDER: tuple[str, ...] = tuple(
 COMPETITIVE_BAT_SPEED_MIN = 62.0
 
 
-def _sql_swing_pivot() -> str:
+def sql_swing_pivot() -> str:
     """Return the SQL that turns the three split ROWS per batter-season into one row of columns."""
     lines = []
-    for _, src, _pitch_src in _SWING_FEATURES:
+    for _, src, _pitch_src in SWING_FEATURES:
         for split in ("all", "vs_l", "vs_r"):
             lines.append(
                 f"                    MAX(CASE WHEN split = '{split}' THEN {src} END)"
@@ -157,14 +157,14 @@ def _sql_swing_pivot() -> str:
     return "\n".join(lines)
 
 
-def _sql_stance_pivot() -> str:
+def sql_stance_pivot() -> str:
     """Return the SQL that turns the per-batting-side stance ROWS into one row of columns.
 
     A switch hitter has two rows here and keeps both.
     """
     lines = []
-    for i, (_, src) in enumerate(_STANCE_FEATURES):
-        trail = "," if i < len(_STANCE_FEATURES) - 1 else ""
+    for i, (_, src) in enumerate(STANCE_FEATURES):
+        trail = "," if i < len(STANCE_FEATURES) - 1 else ""
         lines.append(
             f"                    MAX(CASE WHEN bat_side = 'L' THEN {src} END) AS {src}_l,\n"
             f"                    MAX(CASE WHEN bat_side = 'R' THEN {src} END) AS {src}_r{trail}"
@@ -172,7 +172,7 @@ def _sql_stance_pivot() -> str:
     return "\n".join(lines)
 
 
-def _sql_swing_select() -> str:
+def sql_swing_select() -> str:
     """Return the SQL of the swing columns, one line per (feature, split).
 
     Two sources: the per-pitch aggregate wins when it saw at least 80% of the
@@ -199,7 +199,7 @@ def _sql_swing_select() -> str:
     better = (
         "COALESCE(swp.competitive_swings_all, 0) >= 0.8 * COALESCE(sw.competitive_swings_all, 0)"
     )
-    for stem, src, _pitch_src in _SWING_FEATURES:
+    for stem, src, _pitch_src in SWING_FEATURES:
         for suffix, split in (("", "all"), ("_vs_l", "vs_l"), ("_vs_r", "vs_r")):
             lines.append(
                 f"                COALESCE("
@@ -209,7 +209,7 @@ def _sql_swing_select() -> str:
     return "\n".join(lines)
 
 
-def _sql_pitch_swing_agg() -> str:
+def sql_pitch_swing_agg() -> str:
     """Return the SQL of the per-pitch swing aggregate, one line per (feature, split).
 
     Each column averages the tracked swings of that split. The split is the
@@ -218,7 +218,7 @@ def _sql_pitch_swing_agg() -> str:
     """
     splits = (("all", "TRUE"), ("vs_l", "p.p_throws = 'L'"), ("vs_r", "p.p_throws = 'R'"))
     lines = []
-    for _stem, _src, pitch_src in _SWING_FEATURES:
+    for _stem, _src, pitch_src in SWING_FEATURES:
         stem = _stem
         for split, cond in splits:
             lines.append(
@@ -234,7 +234,7 @@ def _sql_pitch_swing_agg() -> str:
     return "\n".join(lines)
 
 
-def _sql_stance_select() -> str:
+def sql_stance_select() -> str:
     """Return the SQL of the stance columns, one line per (feature, split).
 
     Savant keys this board by the BATTING side, and the pitcher's hand decides
@@ -247,7 +247,7 @@ def _sql_stance_select() -> str:
     right-handed pitchers, so it carries the vs-right plate appearances.
     """
     lines = []
-    for stem, src in _STANCE_FEATURES:
+    for stem, src in STANCE_FEATURES:
         left, right = f"st.{src}_l", f"st.{src}_r"
         lines.append(
             f"                CASE WHEN {left} IS NOT NULL AND {right} IS NOT NULL\n"
@@ -305,7 +305,7 @@ BARREL_LA_CEILING = 50.0  # degrees, the highest upper bound
 HARD_HIT_MIN_VELO = 95.0
 
 
-def _barrel_case_sql(prefix: str = "") -> str:
+def barrel_case_sql(prefix: str = "") -> str:
     """Return a DuckDB boolean expression, TRUE when the row is a Statcast barrel.
 
     A NULL launch_speed or launch_angle yields NULL, which the enclosing
@@ -322,8 +322,8 @@ def _barrel_case_sql(prefix: str = "") -> str:
 
 
 #: The loader's fielding-credit slot columns on raw.pitches.
-_PUTOUT_SLOTS: tuple[str, ...] = ("field_putout_1", "field_putout_2", "field_putout_3")
-_ASSIST_SLOTS: tuple[str, ...] = (
+PUTOUT_SLOTS: tuple[str, ...] = ("field_putout_1", "field_putout_2", "field_putout_3")
+ASSIST_SLOTS: tuple[str, ...] = (
     "field_assist_1",
     "field_assist_2",
     "field_assist_3",

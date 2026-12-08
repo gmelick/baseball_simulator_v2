@@ -7,7 +7,7 @@ import os
 from datetime import UTC, datetime
 
 from bundle.find_version import LEGACY_PREFIX, PUBLISHED_MARKER, versions_root
-from bundle.stage_version import _build_id, _unique_dir
+from bundle.stage_version import build_id, unique_dir
 
 log = logging.getLogger("bundle_versions")
 
@@ -22,7 +22,7 @@ def convert_legacy_bundle(link: str, *, now: datetime | None = None) -> None:
         return
     root = versions_root(link)
     os.makedirs(root, exist_ok=True)
-    dest = _unique_dir(root, LEGACY_PREFIX + _build_id(now))
+    dest = unique_dir(root, LEGACY_PREFIX + build_id(now))
     os.rename(link, dest)
     os.symlink(os.path.relpath(dest, os.path.dirname(os.path.abspath(link))), link)
     log.info("SIM-563: converted the legacy bundle folder to version %s", dest)

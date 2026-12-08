@@ -39,7 +39,7 @@ def load_pitcher_sim(
     return ps_index, ps_matrix
 
 
-def _load_actor_sim(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict]:
+def load_actor_sim(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict]:
     """Load the actor score matrices, each from its shared view when one exists.
 
     Returns {role: {"index": {key: row}, "matrix": array}}, or {} when the bundle has none.
@@ -62,7 +62,7 @@ def _load_actor_sim(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dic
 
 #: The actor engines whose (id, season) metrics vector the export writes as an
 #: embedding. The worker standardizes it (a z-score) for the actor factors.
-_ACTOR_TABLES = {
+ACTOR_TABLES = {
     "batter": "batter_season_metrics",
     "catcher": "catcher_season_metrics",
     "fielder": "fielder_season_metrics",
@@ -78,7 +78,7 @@ _ACTOR_TABLES = {
 def load_actor_embeddings(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict]:
     """Load each actor's embedding; an actor without a file is absent."""
     actor_emb: dict[str, dict] = {}
-    for actor in _ACTOR_TABLES:
+    for actor in ACTOR_TABLES:
         p = os.path.join(art_dir, f"{actor}_emb.npz")
         if os.path.exists(p):
             # With all three arrays in views, the loader reads only the small JSON

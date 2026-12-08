@@ -23,13 +23,13 @@ from profiles.field_geometry import (
     FIRST_BASE,
     INFIELD_EXCHANGE_TIME,
     SECOND_BASE,
-    _estimate_gb_travel_time,
-    _euclidean_hc,
-    _fit_logistic_model,
-    _hc_to_feet,
-    _predict_proba,
-    _sprint_speed_map,
-    _throw_time,
+    estimate_gb_travel_time,
+    euclidean_hc,
+    fit_logistic_model,
+    hc_to_feet,
+    predict_proba,
+    sprint_speed_map,
+    throw_seconds,
 )
 from profiles.read_sources import savant_season_sql
 from profiles.sql import (
@@ -130,7 +130,7 @@ def compute_dp_metrics(
                 AND ss.season = {sprint_speed_season}
             WHERE bsm.season IN ({season_list})
         """).fetchdf()
-    speed_map = _sprint_speed_map(batter_speeds)
+    speed_map = sprint_speed_map(batter_speeds)
 
     rows = []
     for _, r in df.iterrows():
@@ -156,17 +156,17 @@ def compute_dp_metrics(
             continue
 
         fx, fy = AVG_FIELDER_POS.get(initiator_pos, {}).get(stand, (125, 155))
-        fielder_dist_ft = _hc_to_feet(_euclidean_hc(r["hc_x"], r["hc_y"], fx, fy))
+        fielder_dist_ft = hc_to_feet(euclidean_hc(r["hc_x"], r["hc_y"], fx, fy))
 
-        dist_to_2b_ft = _hc_to_feet(
-            _euclidean_hc(r["hc_x"], r["hc_y"], SECOND_BASE[0], SECOND_BASE[1])
+        dist_to_2b_ft = hc_to_feet(
+            euclidean_hc(r["hc_x"], r["hc_y"], SECOND_BASE[0], SECOND_BASE[1])
         )
 
-        dist_2b_to_1b_ft = _hc_to_feet(
-            _euclidean_hc(SECOND_BASE[0], SECOND_BASE[1], FIRST_BASE[0], FIRST_BASE[1])
+        dist_2b_to_1b_ft = hc_to_feet(
+            euclidean_hc(SECOND_BASE[0], SECOND_BASE[1], FIRST_BASE[0], FIRST_BASE[1])
         )
 
-        ball_time = _estimate_gb_travel_time(r["launch_speed"], r["launch_angle"], fielder_dist_ft)
+        ball_time = estimate_gb_travel_time(r["launch_speed"], r["launch_angle"], fielder_dist_ft)
         if ball_time is None:
             continue
 
@@ -174,11 +174,11 @@ def compute_dp_metrics(
         # exchange and the throw to first.
         throw_velo_to_2b = AVG_THROW_VELO.get(initiator_pos, 80.0)
         time_to_2b = (
-            ball_time + INFIELD_EXCHANGE_TIME + _throw_time(dist_to_2b_ft, throw_velo_to_2b)
+            ball_time + INFIELD_EXCHANGE_TIME + throw_seconds(dist_to_2b_ft, throw_velo_to_2b)
         )
 
         pivot_exchange = 0.60  # seconds: the pivot's exchange is quicker than the initiator's
-        throw_to_1b_time = _throw_time(dist_2b_to_1b_ft, 78.0)  # the pivot's throw, ~78 mph
+        throw_to_1b_time = throw_seconds(dist_2b_to_1b_ft, 78.0)  # the pivot's throw, ~78 mph
         total_defense_time = time_to_2b + pivot_exchange + throw_to_1b_time
 
         runner_1b_id = int(r["on_1b"]) if pd.notna(r["on_1b"]) else 0
@@ -286,9 +286,9 @@ def compute_dp_metrics(
     X = dp_plays[["time_margin"]].values
     y = dp_plays["dp_turned"].astype(int).values
 
-    model = _fit_logistic_model(X, y)
+    model = fit_logistic_model(X, y)
     if model is not None:
-        dp_plays["dp_probability"] = _predict_proba(model, X)
+        dp_plays["dp_probability"] = predict_proba(model, X)
         dp_plays["dp_probability"] = dp_plays["dp_probability"].clip(0.01, 0.99)
     else:
         # With no fit, every chance reads the sample's double-play rate.

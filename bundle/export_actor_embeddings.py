@@ -13,7 +13,7 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.read_scores import _ACTOR_TABLES
+from bundle.read_scores import ACTOR_TABLES
 from bundle.write_files import _savez_plain
 
 log = logging.getLogger("engine_artifacts")
@@ -53,7 +53,7 @@ def build_actor_embeddings(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict
     """
     os.makedirs(out_dir, exist_ok=True)
     counts: dict[str, int] = {}
-    for actor, table in _ACTOR_TABLES.items():
+    for actor, table in ACTOR_TABLES.items():
         schema = con.execute(
             "SELECT column_name, data_type FROM information_schema.columns "
             f"WHERE table_schema='derived' AND table_name='{table}' ORDER BY ordinal_position"

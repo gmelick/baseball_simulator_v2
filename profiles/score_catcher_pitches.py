@@ -18,8 +18,8 @@ from profiles.field_geometry import (
     RUNS_PER_BLOCK_SAVED,
     RUNS_PER_STRIKE_ABOVE_AVG,
     ZONE_HALF_WIDTH,
-    _fit_logistic_model,
-    _predict_proba,
+    fit_logistic_model,
+    predict_proba,
 )
 from profiles.sql import sql_date_cutoff, sql_seasons
 from profiles.write_temp_tables import write_temp_table
@@ -125,12 +125,12 @@ def compute_catcher_framing(
     X = df[feature_cols].values
     y = df["is_strike"].values
 
-    model = _fit_logistic_model(X, y)
+    model = fit_logistic_model(X, y)
     if model is None:
         log.error("  Framing model fit failed — skipping")
         return
 
-    df["expected_strike"] = _predict_proba(model, X)
+    df["expected_strike"] = predict_proba(model, X)
 
     framing_agg = (
         df.groupby(["catcher_id", "season"])
@@ -293,12 +293,12 @@ def compute_catcher_blocking(
     X = df_model[feature_cols].fillna(0).values
     y = df_model["pbwp"].values
 
-    model = _fit_logistic_model(X, y)
+    model = fit_logistic_model(X, y)
     if model is None:
         log.error("  Blocking model fit failed — skipping")
         return
 
-    df_model["expected_pbwp"] = _predict_proba(model, X)
+    df_model["expected_pbwp"] = predict_proba(model, X)
 
     blocking_agg = (
         df_model.groupby(["catcher_id", "season"])

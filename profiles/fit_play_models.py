@@ -23,17 +23,17 @@ from profiles.field_geometry import (
     IF_AWAY_FROM_BAG_PENALTY_S,
     INFIELD_EXCHANGE_TIME,
     OF_GOING_BACK_PENALTY_FPS,
-    _classify_direction_of,
-    _estimate_gb_travel_time,
-    _estimate_hang_time,
-    _euclidean_hc,
-    _fit_logistic_model,
-    _hc_to_feet,
-    _nearest_position,
-    _predict_proba,
-    _quick_auc,
-    _sprint_speed_map,
-    _throw_time,
+    classify_direction_of,
+    estimate_gb_travel_time,
+    estimate_hang_time,
+    euclidean_hc,
+    fit_logistic_model,
+    hc_to_feet,
+    nearest_position,
+    predict_proba,
+    quick_auc,
+    sprint_speed_map,
+    throw_seconds,
 )
 from profiles.sql import (
     SQL_IN_PLAY,
@@ -119,7 +119,7 @@ def compute_outfield_catch_probability(
     for _, r in df.iterrows():
         # The play belongs to the outfielder whose average start is nearest the ball.
         stand = r["stand"] if r["stand"] in ("L", "R") else "R"
-        best_pos, distance_hc = _nearest_position(r["hc_x"], r["hc_y"], stand, ("LF", "CF", "RF"))
+        best_pos, distance_hc = nearest_position(r["hc_x"], r["hc_y"], stand, ("LF", "CF", "RF"))
 
         pos_to_col = {"LF": "fielder_7", "CF": "fielder_8", "RF": "fielder_9"}
         fielder_id = r[pos_to_col[best_pos]]
@@ -127,9 +127,9 @@ def compute_outfield_catch_probability(
             continue
 
         fx, fy = AVG_FIELDER_POS[best_pos].get(stand, AVG_FIELDER_POS[best_pos]["R"])
-        distance_ft = _hc_to_feet(distance_hc)
+        distance_ft = hc_to_feet(distance_hc)
 
-        hang_time = _estimate_hang_time(r["launch_speed"], r["launch_angle"])
+        hang_time = estimate_hang_time(r["launch_speed"], r["launch_angle"])
         if hang_time is None or hang_time < 1.0:
             continue
 
@@ -140,7 +140,7 @@ def compute_outfield_catch_probability(
             continue
         speed_needed = distance_ft / opportunity_time
 
-        direction_cat, going_back = _classify_direction_of(fx, fy, r["hc_x"], r["hc_y"], best_pos)
+        direction_cat, going_back = classify_direction_of(fx, fy, r["hc_x"], r["hc_y"], best_pos)
         if going_back:
             speed_needed += OF_GOING_BACK_PENALTY_FPS
 
@@ -173,12 +173,12 @@ def compute_outfield_catch_probability(
     X = plays[["speed_needed"]].values
     y = plays["caught"].astype(int).values
 
-    model = _fit_logistic_model(X, y)
+    model = fit_logistic_model(X, y)
     if model is None:
         log.error("  OF catch probability model fit failed")
         return
 
-    plays["catch_probability"] = _predict_proba(model, X)
+    plays["catch_probability"] = predict_proba(model, X)
 
     # The clip keeps one play from carrying an extreme credit.
     plays["catch_probability"] = plays["catch_probability"].clip(0.01, 0.99)
@@ -201,7 +201,7 @@ def compute_outfield_catch_probability(
     log.info(
         "  OF catch probability computed: %d plays, model AUC ~%.3f",
         len(plays),
-        _quick_auc(y, plays["catch_probability"].values),
+        quick_auc(y, plays["catch_probability"].values),
     )
 
 
@@ -274,7 +274,7 @@ def compute_infield_oaa(
             FROM pg.raw.sprint_speed
             WHERE season IN ({sql_seasons(sorted(lookup_seasons))})
         """).fetchdf()
-    speed_map = _sprint_speed_map(batter_speeds)
+    speed_map = sprint_speed_map(batter_speeds)
 
     def _speed_lookup_season(row_season: int) -> int:
         """The season whose sprint speed a row reads: the prior season for
@@ -288,7 +288,7 @@ def compute_infield_oaa(
         stand = r["stand"] if r["stand"] in ("L", "R") else "R"
 
         # The play belongs to the infielder whose average start is nearest the ball.
-        best_pos, fielder_dist_hc = _nearest_position(
+        best_pos, fielder_dist_hc = nearest_position(
             r["hc_x"], r["hc_y"], stand, ("1B", "2B", "3B", "SS")
         )
 
@@ -303,19 +303,19 @@ def compute_infield_oaa(
             continue
 
         fx, fy = AVG_FIELDER_POS[best_pos].get(stand, AVG_FIELDER_POS[best_pos]["R"])
-        fielder_dist_ft = _hc_to_feet(fielder_dist_hc)
+        fielder_dist_ft = hc_to_feet(fielder_dist_hc)
 
-        throw_dist_hc = _euclidean_hc(r["hc_x"], r["hc_y"], FIRST_BASE[0], FIRST_BASE[1])
-        throw_dist_ft = _hc_to_feet(throw_dist_hc)
+        throw_dist_hc = euclidean_hc(r["hc_x"], r["hc_y"], FIRST_BASE[0], FIRST_BASE[1])
+        throw_dist_ft = hc_to_feet(throw_dist_hc)
 
-        ball_travel_time = _estimate_gb_travel_time(
+        ball_travel_time = estimate_gb_travel_time(
             r["launch_speed"], r["launch_angle"], fielder_dist_ft
         )
         if ball_travel_time is None:
             continue
 
         throw_velo = AVG_THROW_VELO.get(best_pos, 80.0)
-        throw_time = _throw_time(throw_dist_ft, throw_velo)
+        throw_time = throw_seconds(throw_dist_ft, throw_velo)
         defense_time = ball_travel_time + INFIELD_EXCHANGE_TIME + throw_time
 
         batter_speed = speed_map.get(
@@ -327,7 +327,7 @@ def compute_infield_oaa(
         # A positive margin means the defense has time to spare.
         time_margin = runner_time - defense_time
 
-        direction_cat, going_back = _classify_direction_of(fx, fy, r["hc_x"], r["hc_y"], best_pos)
+        direction_cat, going_back = classify_direction_of(fx, fy, r["hc_x"], r["hc_y"], best_pos)
         if going_back:
             time_margin -= IF_AWAY_FROM_BAG_PENALTY_S
 
@@ -373,12 +373,12 @@ def compute_infield_oaa(
     X = plays[["time_margin"]].values
     y = plays["out_recorded"].astype(int).values
 
-    model = _fit_logistic_model(X, y)
+    model = fit_logistic_model(X, y)
     if model is None:
         log.error("  Infield OAA model fit failed")
         return
 
-    plays["out_probability"] = _predict_proba(model, X)
+    plays["out_probability"] = predict_proba(model, X)
     plays["out_probability"] = plays["out_probability"].clip(0.01, 0.99)
 
     plays["oaa_credit"] = np.where(
@@ -392,5 +392,5 @@ def compute_infield_oaa(
     log.info(
         "  Infield OAA computed: %d plays, model AUC ~%.3f",
         len(plays),
-        _quick_auc(y, plays["out_probability"].values),
+        quick_auc(y, plays["out_probability"].values),
     )

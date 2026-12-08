@@ -93,17 +93,17 @@ DEFAULT_SPRINT_SPEED_FPS = 27.0
 # ---------------------------------------------------------------------------
 
 
-def _hc_to_feet(hc_dist: float) -> float:
+def hc_to_feet(hc_dist: float) -> float:
     """Convert a distance in hit-coordinate units to feet."""
     return hc_dist / HC_SCALE
 
 
-def _euclidean_hc(x1: float, y1: float, x2: float, y2: float) -> float:
+def euclidean_hc(x1: float, y1: float, x2: float, y2: float) -> float:
     """Return the straight-line distance between two points, in hit-coordinate units."""
     return math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2)
 
 
-def _throw_time(distance_ft: float, velo_mph: float) -> float:
+def throw_seconds(distance_ft: float, velo_mph: float) -> float:
     """Return the seconds a throw takes over ``distance_ft``; 999.0 for a speed of 0 or less."""
     if velo_mph <= 0:
         return 999.0
@@ -111,7 +111,7 @@ def _throw_time(distance_ft: float, velo_mph: float) -> float:
     return distance_ft / velo_fps
 
 
-def _estimate_hang_time(launch_speed: float, launch_angle: float) -> float | None:
+def estimate_hang_time(launch_speed: float, launch_angle: float) -> float | None:
     """Estimate a batted ball's hang time in seconds, at least 0.5; None for an invalid input.
 
     ``launch_speed`` is in mph, ``launch_angle`` in degrees. The model is
@@ -151,7 +151,7 @@ def _estimate_hang_time(launch_speed: float, launch_angle: float) -> float | Non
     return max(0.5, t_vacuum * drag_factor)
 
 
-def _estimate_gb_travel_time(
+def estimate_gb_travel_time(
     launch_speed: float, launch_angle: float, distance_ft: float
 ) -> float | None:
     """Estimate the seconds a ground ball takes to travel ``distance_ft``, at least 0.1.
@@ -178,7 +178,7 @@ def _estimate_gb_travel_time(
     return max(0.1, t)
 
 
-def _classify_direction_of(
+def classify_direction_of(
     fielder_x: float,
     fielder_y: float,
     ball_x: float,
@@ -222,12 +222,12 @@ def _classify_direction_of(
     return category, going_back
 
 
-def _fit_logistic_model(X: np.ndarray, y: np.ndarray) -> LogisticRegression | None:
+def fit_logistic_model(X: np.ndarray, y: np.ndarray) -> LogisticRegression | None:
     """Fit a logistic regression on standardized features; return the model, or None.
 
     None means the fit failed or the sample is too small: under 100 rows, or
     under 5 rows of either class. The fitted scaler rides on the model as
-    ``_scaler``, for ``_predict_proba``.
+    ``_scaler``, for ``predict_proba``.
     """
     if len(X) < 100 or y.sum() < 5 or (1 - y).sum() < 5:
         log.warning("  Insufficient data for logistic fit: n=%d, pos=%d", len(X), int(y.sum()))
@@ -245,13 +245,13 @@ def _fit_logistic_model(X: np.ndarray, y: np.ndarray) -> LogisticRegression | No
         return None
 
 
-def _predict_proba(model: LogisticRegression, X: np.ndarray) -> np.ndarray:
-    """Return the positive-class probabilities of a model from ``_fit_logistic_model``."""
+def predict_proba(model: LogisticRegression, X: np.ndarray) -> np.ndarray:
+    """Return the positive-class probabilities of a model from ``fit_logistic_model``."""
     X_scaled = model._scaler.transform(X)
     return model.predict_proba(X_scaled)[:, 1]
 
 
-def _quick_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
+def quick_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
     """Return the AUC (area under the ROC curve) of ``y_score``, or 0.0 when it fails.
 
     The AUC fails, for example, when ``y_true`` holds one class only.
@@ -264,7 +264,7 @@ def _quick_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
         return 0.0
 
 
-def _nearest_position(
+def nearest_position(
     hc_x: float, hc_y: float, stand: str, positions: tuple[str, ...]
 ) -> tuple[str | None, float]:
     """The position whose average start is nearest the ball, and that distance in hc units."""
@@ -272,14 +272,14 @@ def _nearest_position(
     best_dist = float("inf")
     for pos in positions:
         fx, fy = AVG_FIELDER_POS[pos].get(stand, AVG_FIELDER_POS[pos]["R"])
-        d = _euclidean_hc(hc_x, hc_y, fx, fy)
+        d = euclidean_hc(hc_x, hc_y, fx, fy)
         if d < best_dist:
             best_dist = d
             best_pos = pos
     return best_pos, best_dist
 
 
-def _sprint_speed_map(speeds: pd.DataFrame) -> dict[tuple[int, int], float]:
+def sprint_speed_map(speeds: pd.DataFrame) -> dict[tuple[int, int], float]:
     """Each (player, season)'s sprint speed; a NULL speed reads the default."""
     speed_map = {}
     for _, r in speeds.iterrows():

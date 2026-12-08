@@ -29,8 +29,8 @@ from ingest.savant.board_registry import BOARDS
 from profiles.build_batter_profiles import compute_batter_profiles
 from profiles.check_leakage import assert_batter_profiles_have_no_leakage
 from profiles.sql import (
-    _sql_pitch_swing_agg,
-    _sql_swing_select,
+    sql_pitch_swing_agg,
+    sql_swing_select,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -131,14 +131,14 @@ def test_the_per_pitch_source_wins_once_it_is_substantially_complete() -> None:
     replace a 600-swing average with a 50-swing one. An exact count comparison
     over-corrected — it split the population between two sources — so the
     point-in-time source wins at 80% of the board's swings."""
-    sql = _sql_swing_select()
+    sql = sql_swing_select()
     assert "0.8 * COALESCE(sw.competitive_swings_all, 0)" in sql
     for line in sql.splitlines():
         assert line.strip().startswith("COALESCE(CASE WHEN"), line
 
 
 def test_the_per_pitch_aggregate_splits_on_the_pitcher_hand() -> None:
-    sql = _sql_pitch_swing_agg()
+    sql = sql_pitch_swing_agg()
     assert "p.p_throws = 'L'" in sql
     assert "p.p_throws = 'R'" in sql
     # one average per (feature, split) plus one count per split

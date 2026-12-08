@@ -22,7 +22,7 @@ from profiles.sql import sql_seasons
 POOL_BUILDER_VERSION = "sim554.1"
 
 
-def _source_state(conn, season: int):
+def source_state(conn, season: int):
     """``(MAX(game_date), COUNT(*))`` of usable source rows for ``season``.
 
     One scan over ``pg.raw.pitches`` (the quality rows only). The count
@@ -40,7 +40,7 @@ def _source_state(conn, season: int):
     return row[0], row[1]
 
 
-def _record_pool_build(conn, pool_name: str, seasons: list[int], ref_season: int) -> None:
+def record_pool_build(conn, pool_name: str, seasons: list[int], ref_season: int) -> None:
     """Insert or replace the build record of each (pool, season) in ``sim.pool_build_metadata``.
 
     The record holds the source watermark (``source_max_game_date``), the source
@@ -50,7 +50,7 @@ def _record_pool_build(conn, pool_name: str, seasons: list[int], ref_season: int
     row count, for the logs.
     """
     for s in seasons:
-        src_max, src_cnt = _source_state(conn, s)
+        src_max, src_cnt = source_state(conn, s)
         cnt = conn.execute(
             f"SELECT COUNT(*) FROM sim.{pool_name} WHERE season = ?", [s]
         ).fetchone()[0]

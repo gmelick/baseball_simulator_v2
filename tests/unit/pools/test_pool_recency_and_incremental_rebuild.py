@@ -25,13 +25,13 @@ import unittest
 
 import duckdb
 
-from pools.choose_seasons import _seasons_needing_rebuild, _seasons_to_build
-from pools.record_builds import POOL_BUILDER_VERSION, _record_pool_build
+from pools.choose_seasons import seasons_needing_rebuild, seasons_to_build
+from pools.record_builds import POOL_BUILDER_VERSION, record_pool_build
 from pools.weight_by_recency import (
     RECENCY_FLOOR,
-    _recency_weight_sql,
-    _reweight_to_reference,
     recency_weight,
+    recency_weight_sql,
+    reweight_to_reference,
 )
 
 MIGRATION_0004 = os.path.join(
@@ -93,7 +93,7 @@ class TestRecencySqlParity(unittest.TestCase):
         seasons = list(range(2010, 2026))
         c.executemany("INSERT INTO t VALUES (?)", [[s] for s in seasons])
         ref = 2025
-        expr = _recency_weight_sql("season", ref)
+        expr = recency_weight_sql("season", ref)
         rows = c.execute(f"SELECT season, {expr} AS w FROM t ORDER BY season").fetchall()
         for season, w in rows:
             self.assertAlmostEqual(w, recency_weight(season, ref), places=5)
@@ -118,7 +118,7 @@ class TestSeasonsNeedingRebuild(unittest.TestCase):
             f"VALUES ('pitch_pool', 2023, 10, DATE '2023-09-01', 1, 2024, '{POOL_BUILDER_VERSION}'), "
             f"('pitch_pool', 2024, 10, DATE '2024-08-01', 1, 2024, '{POOL_BUILDER_VERSION}')"
         )
-        stale = _seasons_needing_rebuild(c, "pitch_pool", [2023, 2024, 2025])
+        stale = seasons_needing_rebuild(c, "pitch_pool", [2023, 2024, 2025])
         self.assertNotIn(2023, stale)  # fresh
         self.assertIn(2024, stale)  # source advanced
         self.assertIn(2025, stale)  # never built
@@ -138,12 +138,12 @@ class TestSeasonsNeedingRebuild(unittest.TestCase):
             "(pool_name, season, row_count, source_max_game_date, source_row_count, recency_ref_season, builder_version) "
             "VALUES ('pitch_pool', 2023, 10, DATE '2023-09-01', 1, 2024, 'sim076.1')"
         )
-        stale = _seasons_needing_rebuild(c, "pitch_pool", [2023])
+        stale = seasons_needing_rebuild(c, "pitch_pool", [2023])
         self.assertIn(2023, stale)  # built by an older builder → rebuild
 
     def test_missing_metadata_table_rebuilds_all(self):
         c = duckdb.connect(":memory:")  # no sim.pool_build_metadata
-        self.assertEqual(_seasons_needing_rebuild(c, "pitch_pool", [2024, 2025]), [2024, 2025])
+        self.assertEqual(seasons_needing_rebuild(c, "pitch_pool", [2024, 2025]), [2024, 2025])
 
 
 class TestRecordPoolBuild(unittest.TestCase):
@@ -154,7 +154,7 @@ class TestRecordPoolBuild(unittest.TestCase):
             [[2024, dt.date(2024, 9, 1)], [2024, dt.date(2024, 9, 30)]],
         )
         c.executemany("INSERT INTO sim.pitch_pool VALUES (?, 2024, 2.0)", [[1], [2], [3]])
-        _record_pool_build(c, "pitch_pool", [2024], ref_season=2024)
+        record_pool_build(c, "pitch_pool", [2024], ref_season=2024)
         row = c.execute(
             "SELECT row_count, source_max_game_date, recency_ref_season, builder_version "
             "FROM sim.pool_build_metadata WHERE pool_name='pitch_pool' AND season=2024"
@@ -168,8 +168,8 @@ class TestRecordPoolBuild(unittest.TestCase):
         c = _conn_with_pg()
         c.execute("INSERT INTO pg.raw.pitches VALUES (2024, DATE '2024-09-01', FALSE)")
         c.execute("INSERT INTO sim.pitch_pool VALUES (1, 2024, 2.0)")
-        _record_pool_build(c, "pitch_pool", [2024], 2024)
-        _record_pool_build(c, "pitch_pool", [2024], 2024)
+        record_pool_build(c, "pitch_pool", [2024], 2024)
+        record_pool_build(c, "pitch_pool", [2024], 2024)
         n = c.execute(
             "SELECT COUNT(*) FROM sim.pool_build_metadata WHERE pool_name='pitch_pool'"
         ).fetchone()[0]
@@ -184,7 +184,7 @@ def _built_under(c, ref: int, seasons=(2023, 2024, 2025, 2026)) -> None:
             "INSERT INTO sim.pitch_pool (pitch_id, season, recency_weight) VALUES (?, ?, ?)",
             [[10 * i + k, s, recency_weight(s, ref)] for k in range(3)],
         )
-        _record_pool_build(c, "pitch_pool", [s], ref)
+        record_pool_build(c, "pitch_pool", [s], ref)
 
 
 def _weights(c) -> dict[int, set[float]]:
@@ -208,7 +208,7 @@ class TestYearTurnReweight(unittest.TestCase):
     def test_the_first_nightly_of_2027_reweights_every_older_season(self):
         c = _conn_with_pg()
         _built_under(c, 2026)
-        plan = _seasons_to_build(c, "pitch_pool", [2027], incremental=True)
+        plan = seasons_to_build(c, "pitch_pool", [2027], incremental=True)
         self.assertEqual(plan, ([2027], 2027))
         self.assertEqual(
             _weights(c),
@@ -228,7 +228,7 @@ class TestYearTurnReweight(unittest.TestCase):
             " source_row_count, recency_ref_season, builder_version) "
             "VALUES ('outcome_pool', 2027, 0, NULL, 0, 2027, 'x')"
         )
-        self.assertIsNone(_seasons_to_build(c, "pitch_pool", [2026], incremental=True))
+        self.assertIsNone(seasons_to_build(c, "pitch_pool", [2026], incremental=True))
         self.assertEqual(_weights(c)[2024], {recency_weight(2024, 2027)})
         self.assertEqual(_recorded_refs(c)[2024], 2027)
 
@@ -237,7 +237,7 @@ class TestYearTurnReweight(unittest.TestCase):
         _built_under(c, 2026)
         c.execute("UPDATE sim.pitch_pool SET recency_weight = 9.0 WHERE season = 2026")
         c.execute("INSERT INTO pg.raw.pitches VALUES (2026, DATE '2026-09-30', FALSE)")  # stale
-        plan = _seasons_to_build(c, "pitch_pool", [2026, 2027], incremental=True)
+        plan = seasons_to_build(c, "pitch_pool", [2026, 2027], incremental=True)
         self.assertEqual(plan, ([2026, 2027], 2027))
         self.assertEqual(_weights(c)[2026], {9.0})  # the build deletes and rewrites it
         self.assertEqual(_weights(c)[2025], {1.5})
@@ -247,8 +247,8 @@ class TestYearTurnReweight(unittest.TestCase):
         c = _conn_with_pg()
         _built_under(c, 2026)
         before = _weights(c)
-        self.assertEqual(_reweight_to_reference(c, "pitch_pool", 2026, []), 0)  # no row written
-        self.assertIsNone(_seasons_to_build(c, "pitch_pool", [2026], incremental=True))
+        self.assertEqual(reweight_to_reference(c, "pitch_pool", 2026, []), 0)  # no row written
+        self.assertIsNone(seasons_to_build(c, "pitch_pool", [2026], incremental=True))
         self.assertEqual(_weights(c), before)
         self.assertEqual(_recorded_refs(c), dict.fromkeys((2023, 2024, 2025, 2026), 2026))
 
@@ -258,7 +258,7 @@ class TestYearTurnReweight(unittest.TestCase):
         c.execute("ALTER TABLE sim.pitch_pool ADD COLUMN game_date DATE")
         _built_under(c, 2026, seasons=(2025,))
         c.execute("UPDATE sim.pitch_pool SET game_date = DATE '2024-10-01'")
-        _seasons_to_build(
+        seasons_to_build(
             c,
             "pitch_pool",
             [2027],
@@ -271,7 +271,7 @@ class TestYearTurnReweight(unittest.TestCase):
         c = _conn_with_pg()
         _built_under(c, 2026)
         c.execute("UPDATE sim.pitch_pool SET recency_weight = 9.0")
-        plan = _seasons_to_build(c, "pitch_pool", [2023, 2024, 2025, 2026], incremental=False)
+        plan = seasons_to_build(c, "pitch_pool", [2023, 2024, 2025, 2026], incremental=False)
         self.assertEqual(plan, ([2023, 2024, 2025, 2026], 2026))
         self.assertEqual(_weights(c), {s: {9.0} for s in (2023, 2024, 2025, 2026)})
 
@@ -306,7 +306,7 @@ class TestTheRealPoolTables(unittest.TestCase):
         for pool in self.POOLS:
             c.execute(self._real_ddl(f"sim.{pool}"))
             expr = SEASON_OF_ROW if pool == "pitch_pool" else "season"
-            self.assertEqual(_reweight_to_reference(c, pool, 2027, [2027], expr), 0, pool)
+            self.assertEqual(reweight_to_reference(c, pool, 2027, [2027], expr), 0, pool)
 
 
 class TestThePitchPoolSeasonExpression(unittest.TestCase):
@@ -316,7 +316,7 @@ class TestThePitchPoolSeasonExpression(unittest.TestCase):
         import pools.build_pitch_pool as bpp
 
         conn = object()
-        with mock.patch.object(bpp, "_seasons_to_build", return_value=None) as gate:
+        with mock.patch.object(bpp, "seasons_to_build", return_value=None) as gate:
             bpp.build_pitch_pool(conn, [2027], incremental=True)
         gate.assert_called_once_with(
             conn, "pitch_pool", [2027], True, season_expr=bpp.SEASON_OF_ROW

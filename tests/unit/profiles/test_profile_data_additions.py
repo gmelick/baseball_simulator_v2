@@ -22,9 +22,9 @@ from bundle.export_actor_embeddings import _EMBEDDING_EXCLUDE, build_actor_embed
 from bundle.export_batted_ball_pool import build_battedball_pool_artifact
 from bundle.export_pitch_pool import build_pitch_pool_artifact
 from bundle.load_bundle import EngineArtifacts
-from bundle.worker_pools import _BB_POOL_SHAREABLE_ATTRS
+from bundle.worker_pools import BB_POOL_SHAREABLE_ATTRS
 from pools.record_builds import POOL_BUILDER_VERSION
-from profiles.sql import _ASSIST_SLOTS, _PUTOUT_SLOTS, sql_credit_mask
+from profiles.sql import ASSIST_SLOTS, PUTOUT_SLOTS, sql_credit_mask
 
 _SEASON = 2024
 
@@ -36,7 +36,7 @@ class TestCreditMask:
             "CREATE TABLE rp (pitcher_id INTEGER, "
             + ", ".join(f"fielder_{k} INTEGER" for k in range(2, 10))
             + ", "
-            + ", ".join(f"{c} INTEGER" for c in _PUTOUT_SLOTS + _ASSIST_SLOTS)
+            + ", ".join(f"{c} INTEGER" for c in PUTOUT_SLOTS + ASSIST_SLOTS)
             + ")"
         )
         # the alignment: catcher 20, 1B 30, 2B 40, 3B 50, SS 60, LF 70, CF 80, RF 90
@@ -59,8 +59,8 @@ class TestCreditMask:
     def test_the_masks_follow_the_alignment(self):
         con = self._con()
         try:
-            po = sql_credit_mask("", _PUTOUT_SLOTS, "pitcher_id")
-            asst = sql_credit_mask("", _ASSIST_SLOTS, "pitcher_id")
+            po = sql_credit_mask("", PUTOUT_SLOTS, "pitcher_id")
+            asst = sql_credit_mask("", ASSIST_SLOTS, "pitcher_id")
             got = con.execute(f"SELECT ({po}) AS po, ({asst}) AS a FROM rp").fetchall()
         finally:
             con.close()
@@ -184,7 +184,7 @@ class TestTheChainOnTheArtifact:
 
     def test_the_chain_rides_the_shared_seam(self):
         for name in ("fielders", "putout_mask", "assist_mask"):
-            assert name in _BB_POOL_SHAREABLE_ATTRS
+            assert name in BB_POOL_SHAREABLE_ATTRS
 
 
 class TestGotAwayOutOfTheCatcherEmbedding:

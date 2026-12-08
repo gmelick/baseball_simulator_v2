@@ -12,11 +12,11 @@ import duckdb
 
 from db.introspect import duck_columns, duck_relation_readable
 from db.statcast_codes import sql_steal_attempt, sql_steal_success
-from pools.choose_seasons import _seasons_to_build
+from pools.choose_seasons import seasons_to_build
 from pools.label_game_state import sql_score_diff
-from pools.record_builds import _record_pool_build
+from pools.record_builds import record_pool_build
 from pools.replace_pool_rows import replace_pool_rows
-from pools.weight_by_recency import _recency_weight_sql
+from pools.weight_by_recency import recency_weight_sql
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
@@ -94,13 +94,13 @@ def build_steal_opportunity_pool(
     refuses a table without the migration-0031 columns BEFORE it deletes
     anything.
     """
-    plan = _seasons_to_build(conn, "steal_opportunity_pool", seasons, incremental)
+    plan = seasons_to_build(conn, "steal_opportunity_pool", seasons, incremental)
     if plan is None:
         return
     seasons, ref_season = plan
     season_list = sql_seasons(seasons)
-    recency_expr = _recency_weight_sql("f.season", ref_season)
-    pickoff_recency_expr = _recency_weight_sql("e.season", ref_season)
+    recency_expr = recency_weight_sql("f.season", ref_season)
+    pickoff_recency_expr = recency_weight_sql("e.season", ref_season)
     pickoff_cte = _pickoff_outcomes_cte(conn, season_list)
 
     # Probe before the DELETE: a positional INSERT that fails after it
@@ -316,7 +316,7 @@ def build_steal_opportunity_pool(
         own_transaction=own_transaction,
     )
     log.info("  sim.steal_opportunity_pool done.")
-    _record_pool_build(conn, "steal_opportunity_pool", seasons, ref_season)
+    record_pool_build(conn, "steal_opportunity_pool", seasons, ref_season)
 
 
 def _pickoff_outcomes_cte(conn: duckdb.DuckDBPyConnection, season_list: str) -> str:

@@ -8,9 +8,9 @@ import numpy as np
 from bundle.read_documents import (
     IBB_RATES_FILE,
     VENUE_RUN_FACTORS_FILE,
-    _read_reference_rows,
     ibb_rates_from_rows,
     read_json,
+    read_reference_rows,
     venue_run_factors_from_rows,
 )
 from bundle.read_pools import (
@@ -20,14 +20,14 @@ from bundle.read_pools import (
     load_pitch_pools,
     load_steal_pools,
 )
-from bundle.read_scores import _load_actor_sim, load_actor_embeddings, load_pitcher_sim
+from bundle.read_scores import load_actor_embeddings, load_actor_sim, load_pitcher_sim
 from bundle.worker_pools import (
-    _ACTOR_EMB_SHAREABLE_ATTRS,
-    _ADV_POOL_SHAREABLE_ATTRS,
-    _BB_POOL_SHAREABLE_ATTRS,
-    _CHANGE_POOL_SHAREABLE_ATTRS,
-    _HAND_POOL_SHAREABLE_ATTRS,
-    _STEAL_POOL_SHAREABLE_ATTRS,
+    ACTOR_EMB_SHAREABLE_ATTRS,
+    ADV_POOL_SHAREABLE_ATTRS,
+    BB_POOL_SHAREABLE_ATTRS,
+    CHANGE_POOL_SHAREABLE_ATTRS,
+    HAND_POOL_SHAREABLE_ATTRS,
+    STEAL_POOL_SHAREABLE_ATTRS,
     AdvancementPool,
     BattedBallPool,
     ChangePool,
@@ -127,15 +127,15 @@ class EngineArtifacts:
         """
         # (key prefix, {sub-key: object}, attributes); an empty sub-key adds no part.
         groups: tuple[tuple[str, dict, tuple[str, ...]], ...] = (
-            ("pool", self.pools, _HAND_POOL_SHAREABLE_ATTRS),
-            ("bb_pool", self.bb_pools, _BB_POOL_SHAREABLE_ATTRS),
-            ("actor_emb", self.actor_emb, _ACTOR_EMB_SHAREABLE_ATTRS),
-            ("steal_pool", self.steal_pools, _STEAL_POOL_SHAREABLE_ATTRS),
-            ("adv_pool", self.adv_pools, _ADV_POOL_SHAREABLE_ATTRS),
+            ("pool", self.pools, HAND_POOL_SHAREABLE_ATTRS),
+            ("bb_pool", self.bb_pools, BB_POOL_SHAREABLE_ATTRS),
+            ("actor_emb", self.actor_emb, ACTOR_EMB_SHAREABLE_ATTRS),
+            ("steal_pool", self.steal_pools, STEAL_POOL_SHAREABLE_ATTRS),
+            ("adv_pool", self.adv_pools, ADV_POOL_SHAREABLE_ATTRS),
             (
                 "change_pool",
                 {"": self.change_pool} if self.change_pool is not None else {},
-                _CHANGE_POOL_SHAREABLE_ATTRS,
+                CHANGE_POOL_SHAREABLE_ATTRS,
             ),
             ("pitcher_sim", {"": {"matrix": self.pitcher_sim_matrix}}, ("matrix",)),
             ("actor_sim", self.actor_sim, ("matrix",)),
@@ -178,11 +178,11 @@ class EngineArtifacts:
         finally:
             con.close()
         ps_index, ps_matrix = load_pitcher_sim(art_dir, views)
-        actor_sim = _load_actor_sim(art_dir, views)
+        actor_sim = load_actor_sim(art_dir, views)
         actor_emb = load_actor_embeddings(art_dir, views)
         # A bundle may lack the reference tables; the worker then reads DuckDB.
-        ibb_rows = _read_reference_rows(art_dir, IBB_RATES_FILE)
-        venue_rows = _read_reference_rows(art_dir, VENUE_RUN_FACTORS_FILE)
+        ibb_rows = read_reference_rows(art_dir, IBB_RATES_FILE)
+        venue_rows = read_reference_rows(art_dir, VENUE_RUN_FACTORS_FILE)
         return cls(
             pools,
             pitcher_sim_index=ps_index,

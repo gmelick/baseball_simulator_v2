@@ -9,10 +9,10 @@ import logging
 
 import duckdb
 
-from pools.choose_seasons import _seasons_to_build
-from pools.record_builds import _record_pool_build
+from pools.choose_seasons import seasons_to_build
+from pools.record_builds import record_pool_build
 from pools.replace_pool_rows import replace_pool_rows
-from pools.weight_by_recency import _recency_weight_sql
+from pools.weight_by_recency import recency_weight_sql
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
@@ -45,12 +45,12 @@ def build_advancement_opportunity_pool(
     ⚠ The INSERT is positional (no column list): the SELECT order MUST
     match the DDL column order in db/schemas/02_duckdb_schema.sql.
     """
-    plan = _seasons_to_build(conn, "advancement_opportunity_pool", seasons, incremental)
+    plan = seasons_to_build(conn, "advancement_opportunity_pool", seasons, incremental)
     if plan is None:
         return
     seasons, ref_season = plan
     season_list = sql_seasons(seasons)
-    recency_expr = _recency_weight_sql("op.season", ref_season)
+    recency_expr = recency_weight_sql("op.season", ref_season)
 
     # A tag-up decision exists in exactly one shape: a caught ball, the
     # batter out, and the catch not the inning's third out.
@@ -187,4 +187,4 @@ def build_advancement_opportunity_pool(
         own_transaction=own_transaction,
     )
     log.info("  sim.advancement_opportunity_pool done.")
-    _record_pool_build(conn, "advancement_opportunity_pool", seasons, ref_season)
+    record_pool_build(conn, "advancement_opportunity_pool", seasons, ref_season)

@@ -1,4 +1,4 @@
-<!-- file-index-key: 510947c9a6717c06 -->
+<!-- file-index-key: 82fb17a0b54e226f -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -25,8 +25,8 @@ Every source and config file in the repository, in the order of the [code review
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,878 |
 | [14. Measurement and maintenance tools](#stage-14) | 52 | 24,506 |
-| [15. Tests and CI](#stage-15) | 314 | 122,641 |
-| **All** | **812** | **268,485** |
+| [15. Tests and CI](#stage-15) | 314 | 122,639 |
+| **All** | **812** | **268,483** |
 
 <a id="stage-1"></a>
 
@@ -677,7 +677,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/bundle/test_bundle_versions.py`](../../tests/unit/bundle/test_bundle_versions.py) | 201 | SIM-563 — the engine-artifact bundle is published as a version behind a link. | — |
 | [`tests/unit/bundle/test_bundle_worker_and_boot.py`](../../tests/unit/bundle/test_bundle_worker_and_boot.py) | 310 | The workers read only the bundle, and the app restarts on a new bundle version. | — |
 | [`tests/unit/bundle/test_engine_artifacts_realism.py`](../../tests/unit/bundle/test_engine_artifacts_realism.py) | 341 | SIM-411 / SIM-413 / SIM-425b — the batted-ball-artifact realism-column plumbing. | — |
-| [`tests/unit/bundle/test_engine_artifacts_shared_memory.py`](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py) | 385 | The EngineArtifacts shared-memory publish/attach contract. | — |
+| [`tests/unit/bundle/test_engine_artifacts_shared_memory.py`](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py) | 383 | The EngineArtifacts shared-memory publish/attach contract. | — |
 | [`tests/unit/bundle/test_park_geometry_builder.py`](../../tests/unit/bundle/test_park_geometry_builder.py) | 873 | The fence certification (SIM-478/479/480; the plan at docs/audit/2026-09-20-sim478-480-fence-certification-plan.md, §4 and §5.1): the version-2 park-geometry builder's pure pieces on toy numpy balls (no DuckDB), and t... | — |
 | [`tests/unit/bundle/test_pitcher_sim_matrix.py`](../../tests/unit/bundle/test_pitcher_sim_matrix.py) | 259 | tests/unit/bundle/test_pitcher_sim_matrix.py — the dense pitcher similarity matrix. | — |
 | [`tests/unit/bundle/test_synthetic_bundle.py`](../../tests/unit/bundle/test_synthetic_bundle.py) | 229 | The in-memory bundle every no-DB path draws from (`bundle/synthetic_bundle.py`). | — |
@@ -728,7 +728,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/pools/test_recency_walk_forward.py`](../../tests/unit/pools/test_recency_walk_forward.py) | 208 | The recency walk-forward validation harness. | — |
 | [`tests/unit/pools/test_replace_pool_rows.py`](../../tests/unit/pools/test_replace_pool_rows.py) | 158 | SIM-661: each pool's season delete and insert run in one transaction. | — |
 | [`tests/unit/profiles/test_arsenal_fit_reproducible.py`](../../tests/unit/profiles/test_arsenal_fit_reproducible.py) | 204 | The pitcher arsenal fit gives the same arsenal whatever order the pitch rows arrive in. | — |
-| [`tests/unit/profiles/test_barrel_definition.py`](../../tests/unit/profiles/test_barrel_definition.py) | 203 | Validates :func:`profiles.sql._barrel_case_sql`, the DuckDB boolean expression that classifies a batted ball as a *barrel*. | — |
+| [`tests/unit/profiles/test_barrel_definition.py`](../../tests/unit/profiles/test_barrel_definition.py) | 203 | Validates :func:`profiles.sql.barrel_case_sql`, the DuckDB boolean expression that classifies a batted ball as a *barrel*. | — |
 | [`tests/unit/profiles/test_batter_physical_features.py`](../../tests/unit/profiles/test_batter_physical_features.py) | 447 | The batter model's physical group (the swing and stance features), and the fielder and catcher arm measurements that the same profile build fills. | — |
 | [`tests/unit/profiles/test_delete_seasons_coverage.py`](../../tests/unit/profiles/test_delete_seasons_coverage.py) | 95 | `delete_seasons` (`profiles/clear_seasons.py`) lists every season-keyed `derived.*` table, so a full rebuild leaves no stale rows behind. | — |
 | [`tests/unit/profiles/test_fielder_oaa_jump_profile.py`](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py) | 551 | SIM-532 — Savant's outs above average and the outfield jump on the fielder profile: the DuckDB migration, the canonical schema, the aggregator and the league rows. | — |

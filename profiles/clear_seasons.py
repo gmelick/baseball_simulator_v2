@@ -12,7 +12,7 @@ from profiles.sql import sql_seasons
 log = logging.getLogger("player_profile_computor")
 
 
-def _ensure_index_if_not_exists(create_index_sql: str) -> str:
+def ensure_index_if_not_exists(create_index_sql: str) -> str:
     """Return a ``CREATE [UNIQUE] INDEX`` statement with ``IF NOT EXISTS`` added.
 
     The clause lets a rerun, or a half-applied earlier run, recreate an index
@@ -141,7 +141,7 @@ def _recreate_indexes(
     failed: list[str] = []
     for idx_qualified_name, idx_sql in saved_indexes:
         schema_name, _, idx_name = idx_qualified_name.partition(".")
-        stmt = _ensure_index_if_not_exists(idx_sql)
+        stmt = ensure_index_if_not_exists(idx_sql)
         try:
             conn.execute(f"DROP INDEX IF EXISTS {idx_qualified_name}")
             conn.execute(stmt)

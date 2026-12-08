@@ -45,15 +45,15 @@ from profiles.field_geometry import (
     AVG_FIELDER_POS,
     AVG_THROW_VELO,
     HC_SCALE,
-    _classify_direction_of,
-    _estimate_gb_travel_time,
-    _estimate_hang_time,
-    _euclidean_hc,
-    _fit_logistic_model,
-    _hc_to_feet,
-    _predict_proba,
-    _quick_auc,
-    _throw_time,
+    classify_direction_of,
+    estimate_gb_travel_time,
+    estimate_hang_time,
+    euclidean_hc,
+    fit_logistic_model,
+    hc_to_feet,
+    predict_proba,
+    quick_auc,
+    throw_seconds,
 )
 from profiles.fit_arsenals import (
     GMM_FEATURE_NAMES,
@@ -124,78 +124,78 @@ class TestModuleConstants:
 
 class TestGeometricHelpers:
     def test_hc_to_feet(self):
-        assert _hc_to_feet(HC_SCALE) == pytest.approx(1.0)
-        assert _hc_to_feet(0) == 0.0
+        assert hc_to_feet(HC_SCALE) == pytest.approx(1.0)
+        assert hc_to_feet(0) == 0.0
 
     def test_euclidean_hc(self):
-        assert _euclidean_hc(0, 0, 3, 4) == pytest.approx(5.0)
-        assert _euclidean_hc(1, 1, 1, 1) == 0.0
+        assert euclidean_hc(0, 0, 3, 4) == pytest.approx(5.0)
+        assert euclidean_hc(1, 1, 1, 1) == 0.0
 
     def test_throw_time_positive_velo(self):
-        t = _throw_time(distance_ft=100.0, velo_mph=85.0)
+        t = throw_seconds(distance_ft=100.0, velo_mph=85.0)
         # 85 mph = 124.69 ft/s; 100 / 124.69 ≈ 0.802
         assert t == pytest.approx(100.0 / (85.0 * 1.467), rel=0.01)
 
     def test_throw_time_zero_velo_returns_sentinel(self):
-        assert _throw_time(distance_ft=50.0, velo_mph=0) == 999.0
+        assert throw_seconds(distance_ft=50.0, velo_mph=0) == 999.0
 
     def test_throw_time_negative_velo_returns_sentinel(self):
-        assert _throw_time(distance_ft=50.0, velo_mph=-5) == 999.0
+        assert throw_seconds(distance_ft=50.0, velo_mph=-5) == 999.0
 
 
 class TestEstimateHangTime:
     def test_returns_none_for_none_inputs(self):
-        assert _estimate_hang_time(None, 30.0) is None
-        assert _estimate_hang_time(95.0, None) is None
+        assert estimate_hang_time(None, 30.0) is None
+        assert estimate_hang_time(95.0, None) is None
 
     def test_returns_none_for_zero_speed(self):
-        assert _estimate_hang_time(0, 30.0) is None
+        assert estimate_hang_time(0, 30.0) is None
 
     def test_returns_none_for_out_of_range_angle(self):
-        assert _estimate_hang_time(95.0, -45) is None
-        assert _estimate_hang_time(95.0, 100) is None
+        assert estimate_hang_time(95.0, -45) is None
+        assert estimate_hang_time(95.0, 100) is None
 
     def test_high_angle_pops_up_long_hang(self):
         # A weak popup (high angle, low speed) hangs longer than a line drive
-        popup = _estimate_hang_time(80.0, 70.0)
-        line_drive = _estimate_hang_time(95.0, 12.0)
+        popup = estimate_hang_time(80.0, 70.0)
+        line_drive = estimate_hang_time(95.0, 12.0)
         assert popup is not None and line_drive is not None
         assert popup > line_drive
 
     def test_drag_factor_branches(self):
         """Exercise each drag-factor branch (angle bands)."""
         for la in (5, 15, 30, 55):
-            out = _estimate_hang_time(95.0, la)
+            out = estimate_hang_time(95.0, la)
             assert out is not None
             assert out >= 0.5  # the min-clamp in the function
 
     def test_hang_time_minimum_clamp(self):
         # Any reasonable input should return at least 0.5 seconds
-        out = _estimate_hang_time(95.0, 25.0)
+        out = estimate_hang_time(95.0, 25.0)
         assert out >= 0.5
 
 
 class TestEstimateGbTravelTime:
     def test_returns_none_for_none_or_zero_speed(self):
-        assert _estimate_gb_travel_time(None, 10, 60) is None
-        assert _estimate_gb_travel_time(0, 10, 60) is None
+        assert estimate_gb_travel_time(None, 10, 60) is None
+        assert estimate_gb_travel_time(0, 10, 60) is None
 
     def test_returns_none_for_zero_distance(self):
-        assert _estimate_gb_travel_time(85.0, 10, 0) is None
+        assert estimate_gb_travel_time(85.0, 10, 0) is None
 
     def test_realistic_ground_ball_returns_finite(self):
         # A 95-mph ground ball travelling 80 ft to shortstop
-        t = _estimate_gb_travel_time(95.0, -5, 80)
+        t = estimate_gb_travel_time(95.0, -5, 80)
         assert t is not None
         assert t > 0
 
     def test_ball_stops_before_reaching_distance(self):
         # Soft ground ball over a long distance — discriminant could go negative
-        out = _estimate_gb_travel_time(20.0, -5, 500.0)
+        out = estimate_gb_travel_time(20.0, -5, 500.0)
         assert out is None or out > 0  # either stop or valid time
 
     def test_min_time_clamp(self):
-        t = _estimate_gb_travel_time(120.0, -5, 20)
+        t = estimate_gb_travel_time(120.0, -5, 20)
         assert t >= 0.1
 
 
@@ -207,40 +207,40 @@ class TestEstimateGbTravelTime:
 class TestClassifyDirection:
     def test_outfielder_going_back(self):
         # Ball deeper (smaller y) than fielder
-        cat, going_back = _classify_direction_of(125, 80, 125, 50, "CF")
+        cat, going_back = classify_direction_of(125, 80, 125, 50, "CF")
         assert going_back is True
         assert cat == "deep"
 
     def test_outfielder_charging(self):
         # Ball in front of fielder (larger y)
-        cat, going_back = _classify_direction_of(125, 80, 125, 100, "CF")
+        cat, going_back = classify_direction_of(125, 80, 125, 100, "CF")
         assert going_back is False
         assert cat == "charging"
 
     def test_outfielder_glove_side_lf(self):
-        cat, _ = _classify_direction_of(80, 115, 90, 116, "LF")
+        cat, _ = classify_direction_of(80, 115, 90, 116, "LF")
         assert cat in ("glove_side", "arm_side")
 
     def test_outfielder_glove_side_rf(self):
-        cat, _ = _classify_direction_of(170, 115, 160, 116, "RF")
+        cat, _ = classify_direction_of(170, 115, 160, 116, "RF")
         assert cat in ("glove_side", "arm_side")
 
     def test_infielder_charging(self):
-        cat, going_back = _classify_direction_of(112, 152, 112, 170, "SS")
+        cat, going_back = classify_direction_of(112, 152, 112, 170, "SS")
         assert cat == "charging"
         assert going_back is False
 
     def test_infielder_going_back(self):
-        cat, going_back = _classify_direction_of(112, 152, 112, 130, "SS")
+        cat, going_back = classify_direction_of(112, 152, 112, 130, "SS")
         assert cat == "deep"
         assert going_back is True
 
     def test_infielder_lateral_ss(self):
-        cat, _ = _classify_direction_of(112, 152, 130, 152, "SS")
+        cat, _ = classify_direction_of(112, 152, 130, 152, "SS")
         assert cat in ("glove_side", "arm_side")
 
     def test_infielder_lateral_2b(self):
-        cat, _ = _classify_direction_of(141, 152, 120, 152, "2B")
+        cat, _ = classify_direction_of(141, 152, 120, 152, "2B")
         assert cat in ("glove_side", "arm_side")
 
 
@@ -254,19 +254,19 @@ class TestFitLogisticModel:
         rng = np.random.default_rng(0)
         X = rng.normal(size=(50, 2))
         y = np.zeros(50)
-        assert _fit_logistic_model(X, y) is None
+        assert fit_logistic_model(X, y) is None
 
     def test_all_one_class_returns_none(self):
         # 200 samples but all positive — y.sum() == 200, (1-y).sum() == 0
         X = np.random.default_rng(1).normal(size=(200, 2))
         y = np.ones(200)
-        assert _fit_logistic_model(X, y) is None
+        assert fit_logistic_model(X, y) is None
 
     def test_fits_balanced_data(self):
         rng = np.random.default_rng(42)
         X = rng.normal(size=(500, 2))
         y = (X[:, 0] + X[:, 1] > 0).astype(int)
-        model = _fit_logistic_model(X, y)
+        model = fit_logistic_model(X, y)
         assert model is not None
         # Has the attached scaler attribute
         assert hasattr(model, "_scaler")
@@ -275,9 +275,9 @@ class TestFitLogisticModel:
         rng = np.random.default_rng(42)
         X = rng.normal(size=(500, 2))
         y = (X[:, 0] + X[:, 1] > 0).astype(int)
-        model = _fit_logistic_model(X, y)
+        model = fit_logistic_model(X, y)
         assert model is not None
-        probs = _predict_proba(model, X)
+        probs = predict_proba(model, X)
         assert probs.shape == (500,)
         # Probabilities are in (0, 1)
         assert np.all((probs >= 0) & (probs <= 1))
@@ -287,14 +287,14 @@ class TestQuickAuc:
     def test_perfect_separation(self):
         y_true = np.array([0, 0, 1, 1])
         y_score = np.array([0.1, 0.2, 0.8, 0.9])
-        auc = _quick_auc(y_true, y_score)
+        auc = quick_auc(y_true, y_score)
         assert auc == pytest.approx(1.0)
 
     def test_random_around_half(self):
         rng = np.random.default_rng(0)
         y_true = rng.integers(0, 2, size=100)
         y_score = rng.uniform(size=100)
-        auc = _quick_auc(y_true, y_score)
+        auc = quick_auc(y_true, y_score)
         # AUC for random scores should be near 0.5
         assert 0.3 < auc < 0.7
 

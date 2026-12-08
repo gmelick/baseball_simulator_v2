@@ -15,7 +15,7 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.select_columns import _GEOM_COLS, _SIT_COLS, float_columns, ymd_select
+from bundle.select_columns import GEOM_COLS, SIT_COLS, float_columns, ymd_select
 from bundle.write_files import write_json
 from db.introspect import duck_columns
 from profiles.sql import sql_seasons
@@ -35,7 +35,7 @@ def build_pitch_pool_artifact(
     season_list = sql_seasons(seasons)
     counts: dict[str, int] = {}
     for hand in ("L", "R"):
-        cols = ", ".join(_GEOM_COLS + _SIT_COLS)
+        cols = ", ".join(GEOM_COLS + SIT_COLS)
         d = con.execute(
             f"SELECT {cols}, pitch_id "
             f"FROM sim.pitch_pool WHERE stand='{hand}' AND season IN ({season_list})"
@@ -48,8 +48,8 @@ def build_pitch_pool_artifact(
         # The zone, for the receiving ratio's zone groups.
         zone_select = ", COALESCE(zone, 0) AS zone" if "zone" in pp_cols else ""
         n = len(d["pitch_id"])
-        geom = float_columns(d, _GEOM_COLS)
-        sit = float_columns(d, _SIT_COLS)
+        geom = float_columns(d, GEOM_COLS)
+        sit = float_columns(d, SIT_COLS)
         np.save(os.path.join(pool_dir, f"{hand}.geom.npy"), geom)
         np.save(os.path.join(pool_dir, f"{hand}.sit.npy"), sit)
         # DuckDB's COPY writes the metadata parquet, so the export needs no pandas.
@@ -83,8 +83,8 @@ def build_pitch_pool_artifact(
         {
             "seasons": seasons,
             "counts": counts,
-            "geom_cols": _GEOM_COLS,
-            "sit_cols": _SIT_COLS,
+            "geom_cols": GEOM_COLS,
+            "sit_cols": SIT_COLS,
             "conditioning": has_conditioning,
         },
     )

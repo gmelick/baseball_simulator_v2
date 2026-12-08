@@ -210,7 +210,7 @@ def _fit_gmm_for_pitcher(
 # ---------------------------------------------------------------------------
 
 
-def _resolve_gmm_workers(n_tasks: int) -> int:
+def resolve_gmm_workers(n_tasks: int) -> int:
     """Size the mixture-fit pool to the host: one worker per CPU core less one
     for the parent, never more than the number of tasks, and at least 1.
     """
@@ -218,7 +218,7 @@ def _resolve_gmm_workers(n_tasks: int) -> int:
     return max(1, min(cpu - 1, n_tasks or 1))
 
 
-def _chunk_tasks(tasks: list, n_chunks: int) -> list[list]:
+def chunk_tasks(tasks: list, n_chunks: int) -> list[list]:
     """Deal ``tasks`` in turn into at most ``n_chunks`` non-empty lists.
 
     Dealing in turn keeps the chunks' run times balanced when the fit's cost
@@ -232,7 +232,7 @@ def _chunk_tasks(tasks: list, n_chunks: int) -> list[list]:
     return [b for b in buckets if b]
 
 
-def _fit_gmm_batch(
+def fit_gmm_batch(
     task_chunk: list[tuple[np.ndarray, int, int]],
 ) -> list[tuple[int, int, dict | None, list[dict]]]:
     """Fit the mixtures of a *chunk* of pitchers in one worker process.
@@ -249,7 +249,7 @@ def _fit_gmm_batch(
     return results
 
 
-def _flush_gmm_results(
+def flush_gmm_results(
     conn,
     fitted: list[tuple[int, int, dict, list[dict]]],
     fallbacks: list[tuple[int, int]],

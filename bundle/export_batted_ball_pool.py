@@ -15,7 +15,7 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.select_columns import _GEOM_COLS, _SIT_COLS, float_columns, join_rows, ymd_select
+from bundle.select_columns import GEOM_COLS, SIT_COLS, float_columns, join_rows, ymd_select
 from bundle.write_files import write_json
 from profiles.sql import sql_seasons
 
@@ -92,7 +92,7 @@ def build_battedball_pool_artifact(
     # The geometry of the pitch that produced each batted ball, and its pitcher. A
     # production pool always has them; a reduced test pool may not, hence the probe.
     # Without them the loader returns None, and the pitch-similarity kernel stays neutral.
-    has_pgeom = set(_GEOM_COLS) <= op_cols
+    has_pgeom = set(GEOM_COLS) <= op_cols
     pitcher_select = ", pitcher_id" if "pitcher_id" in op_cols else ""
     # The batted-ball class, the fielding draw's third hard filter, read from bb_type.
     class_select = _BB_CLASS_SELECT if "bb_type" in op_cols else ""
@@ -110,14 +110,14 @@ def build_battedball_pool_artifact(
         # One query reads geom, sit and pgeom, so the three arrays share one row order.
         # The meta COPY below is a second read with no ORDER BY, so its rows line up
         # with them only through DuckDB's stored order.
-        pgeom_cols = _GEOM_COLS if has_pgeom else []
+        pgeom_cols = GEOM_COLS if has_pgeom else []
         d = con.execute(
-            f"SELECT {', '.join(_BB_GEOM_COLS + _SIT_COLS + pgeom_cols)}, pitch_id "
+            f"SELECT {', '.join(_BB_GEOM_COLS + SIT_COLS + pgeom_cols)}, pitch_id "
             f"FROM sim.outcome_pool WHERE {w}"
         ).fetchnumpy()
         n = len(d[_BB_GEOM_COLS[0]])
         geom = float_columns(d, _BB_GEOM_COLS)
-        sit = float_columns(d, _SIT_COLS)
+        sit = float_columns(d, SIT_COLS)
         np.save(os.path.join(pool_dir, f"{hand}.geom.npy"), geom)
         np.save(os.path.join(pool_dir, f"{hand}.sit.npy"), sit)
         # The pitch-id join: for every row of the pitch pool's meta parquet, the row of
@@ -140,7 +140,7 @@ def build_battedball_pool_artifact(
             # Keep NaN here, unlike geom and sit. The kernel treats a missing value as
             # neutral; a 0.0 stand-in would be a wild outlier.
             pgeom = np.stack(
-                [np.ma.filled(d[c], np.nan).astype(np.float32) for c in _GEOM_COLS], axis=1
+                [np.ma.filled(d[c], np.nan).astype(np.float32) for c in GEOM_COLS], axis=1
             ).astype(np.float32)
             np.save(os.path.join(pool_dir, f"{hand}.pgeom.npy"), pgeom)
         con.execute(
@@ -163,10 +163,10 @@ def build_battedball_pool_artifact(
             "seasons": seasons,
             "counts": counts,
             "geom_cols": _BB_GEOM_COLS,
-            "sit_cols": _SIT_COLS,
+            "sit_cols": SIT_COLS,
             "transition": has_transition,
             # The pitch-geometry columns of {hand}.pgeom.npy.
-            "pgeom_cols": _GEOM_COLS if has_pgeom else [],
+            "pgeom_cols": GEOM_COLS if has_pgeom else [],
             # The pitch rows joined to a batted ball, per hand (the join file is
             # pitch_pool/{hand}.bb_row.npy).
             "pitch_join": pitch_join,

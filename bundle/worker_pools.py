@@ -205,7 +205,7 @@ class AdvancementPool:
     """The opportunity pool of one advancement decision.
 
     The key is ``"{scenario}_{from_base}_{target_base}"`` (see
-    ``bundle.read_pools._ADV_KEYS``). The pool holds one row per opportunity,
+    ``bundle.read_pools.ADV_KEYS``). The pool holds one row per opportunity,
     attempted or not, like the steal pool. The advancement draw picks one row and reads
     ``attempted``, ``safe`` and ``error_extra`` together.
     """
@@ -267,7 +267,7 @@ class ChangePool:
 #: ``HandPool.outcome_type``, ``BattedBallPool.event`` or ``p_throws``) cannot go through
 #: shared memory, so each worker loads it from disk. ``extract_shared_arrays`` skips a column
 #: that is None.
-_HAND_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
+HAND_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "geom",
     "sit",
     "pitcher_id",
@@ -282,7 +282,7 @@ _HAND_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "bb_row",
     "zone",
 )
-_BB_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
+BB_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "bb_class",
     "fielders",
     "putout_mask",
@@ -312,9 +312,9 @@ _BB_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "pgeom",
     "pitcher_id",
 )
-_ACTOR_EMB_SHAREABLE_ATTRS: tuple[str, ...] = ("vecs", "mean", "std")
+ACTOR_EMB_SHAREABLE_ATTRS: tuple[str, ...] = ("vecs", "mean", "std")
 #: Every StealPool column is numeric, so the whole pool is shareable.
-_STEAL_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
+STEAL_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "sit",
     "runner_id",
     "pitcher_id",
@@ -330,7 +330,7 @@ _STEAL_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "is_pickoff_row",
 )
 #: Every ChangePool column is numeric, so the whole pool is shareable.
-_CHANGE_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
+CHANGE_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "sit",
     "pitcher_id",
     "incoming_id",
@@ -347,7 +347,7 @@ _CHANGE_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "game_ymd",
 )
 #: Every AdvancementPool column is numeric, so the whole pool is shareable.
-_ADV_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
+ADV_POOL_SHAREABLE_ATTRS: tuple[str, ...] = (
     "feat",
     "runner_id",
     "fielder_id",

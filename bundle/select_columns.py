@@ -13,7 +13,7 @@ import numpy as np
 from db.introspect import duck_columns
 
 #: The ten pitch geometry columns: the pitch pool's ``geom`` array.
-_GEOM_COLS = [
+GEOM_COLS = [
     "velo",
     "ivb",
     "hb",
@@ -28,7 +28,7 @@ _GEOM_COLS = [
 
 
 #: The game-situation columns: the ``sit`` array of each hand's pool.
-_SIT_COLS = ["count_balls", "count_strikes", "outs", "runners_state", "inning", "score_diff"]
+SIT_COLS = ["count_balls", "count_strikes", "outs", "runners_state", "inning", "score_diff"]
 
 
 DEFAULT_DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")

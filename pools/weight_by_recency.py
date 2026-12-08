@@ -36,7 +36,7 @@ def recency_weight(season: int, ref_season: int) -> float:
     )
 
 
-def _recency_weight_sql(season_expr: str, ref_season: int) -> str:
+def recency_weight_sql(season_expr: str, ref_season: int) -> str:
     """The SQL ``CASE`` form of :func:`recency_weight` for the season column ``season_expr``."""
     age = f"({ref_season} - {season_expr})"
     return (
@@ -46,7 +46,7 @@ def _recency_weight_sql(season_expr: str, ref_season: int) -> str:
     )
 
 
-def _reweight_to_reference(
+def reweight_to_reference(
     conn, pool_name: str, ref_season: int, rebuilt: list[int], season_expr: str = "season"
 ) -> int:
     """Give every row of ``sim.<pool_name>`` outside ``rebuilt`` the weight of ``ref_season``.
@@ -59,7 +59,7 @@ def _reweight_to_reference(
     build deletes and rewrites the ``rebuilt`` seasons itself. Returns the
     number of rows rewritten.
     """
-    expr = _recency_weight_sql(season_expr, ref_season)
+    expr = recency_weight_sql(season_expr, ref_season)
     others = f" AND season NOT IN ({sql_seasons(rebuilt)})" if rebuilt else ""
     row = conn.execute(
         f"UPDATE sim.{pool_name} SET recency_weight = {expr} "

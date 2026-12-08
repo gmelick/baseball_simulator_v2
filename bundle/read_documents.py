@@ -157,7 +157,7 @@ def venue_run_factors_from_rows(rows) -> dict[tuple[int, int], float] | None:
     return out or None
 
 
-def _read_reference_rows(art_dir: str, name: str) -> list | None:
+def read_reference_rows(art_dir: str, name: str) -> list | None:
     """The ``rows`` list of the bundle file ``name``, or None when the file is absent."""
     doc = read_json(art_dir, name)
     return None if doc is None else list(doc.get("rows", []))

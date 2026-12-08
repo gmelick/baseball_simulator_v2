@@ -18,13 +18,13 @@ from profiles.sql import (
     SQL_PULL_SPRAY,
     SQL_SWING,
     SQL_WHIFF,
-    _barrel_case_sql,
-    _sql_pitch_swing_agg,
-    _sql_stance_pivot,
-    _sql_stance_select,
-    _sql_swing_pivot,
-    _sql_swing_select,
+    barrel_case_sql,
+    sql_pitch_swing_agg,
     sql_seasons,
+    sql_stance_pivot,
+    sql_stance_select,
+    sql_swing_pivot,
+    sql_swing_select,
 )
 
 log = logging.getLogger("player_profile_computor")
@@ -153,7 +153,7 @@ def compute_batter_profiles(
                         NULLIF(SUM(CASE WHEN {SQL_IN_PLAY} THEN 1 ELSE 0 END), 0) AS hard_hit_rate,
 
                     -- Barrel rate (Statcast sliding-scale: EV>=98 & LA band widening with EV)
-                    SUM(CASE WHEN {_barrel_case_sql()} THEN 1.0 ELSE 0 END) /
+                    SUM(CASE WHEN {barrel_case_sql()} THEN 1.0 ELSE 0 END) /
                         NULLIF(SUM(CASE WHEN {SQL_IN_PLAY} THEN 1 ELSE 0 END), 0) AS barrel_rate,
 
                     -- HR rate per PA
@@ -206,7 +206,7 @@ def compute_batter_profiles(
                         NULLIF(SUM(CASE WHEN p_throws='L' AND {SQL_IN_PLAY} AND spray_angle IS NOT NULL
                         THEN 1 ELSE 0 END), 0) AS oppo_rate_vs_l,
                     AVG(CASE WHEN p_throws='L' AND launch_speed IS NOT NULL THEN launch_speed END) AS avg_exit_velo_vs_l,
-                    SUM(CASE WHEN {_barrel_case_sql("p_throws='L' AND ")} THEN 1.0 ELSE 0 END) /
+                    SUM(CASE WHEN {barrel_case_sql("p_throws='L' AND ")} THEN 1.0 ELSE 0 END) /
                         NULLIF(SUM(CASE WHEN p_throws='L' AND {SQL_IN_PLAY} THEN 1 ELSE 0 END), 0) AS barrel_rate_vs_l,
 
                     -- Platoon splits — vs RHP
@@ -242,7 +242,7 @@ def compute_batter_profiles(
                         NULLIF(SUM(CASE WHEN p_throws='R' AND {SQL_IN_PLAY} AND spray_angle IS NOT NULL
                         THEN 1 ELSE 0 END), 0) AS oppo_rate_vs_r,
                     AVG(CASE WHEN p_throws='R' AND launch_speed IS NOT NULL THEN launch_speed END) AS avg_exit_velo_vs_r,
-                    SUM(CASE WHEN {_barrel_case_sql("p_throws='R' AND ")} THEN 1.0 ELSE 0 END) /
+                    SUM(CASE WHEN {barrel_case_sql("p_throws='R' AND ")} THEN 1.0 ELSE 0 END) /
                         NULLIF(SUM(CASE WHEN p_throws='R' AND {SQL_IN_PLAY} THEN 1 ELSE 0 END), 0) AS barrel_rate_vs_r
 
                 FROM pg.raw.pitches
@@ -264,7 +264,7 @@ def compute_batter_profiles(
                 SELECT
                     p.batter AS swp_batter_id,
                     p.season AS swp_season,
-{_sql_pitch_swing_agg()}
+{sql_pitch_swing_agg()}
                 FROM pg.raw.savant_pitch_tracking t
                 JOIN pg.raw.pitches p
                     ON  p.game_pk       = t.game_pk
@@ -330,7 +330,7 @@ def compute_batter_profiles(
                 SELECT
                     player_id AS sw_batter_id,
                     season    AS sw_season,
-{_sql_swing_pivot()}
+{sql_swing_pivot()}
                 FROM savant_swing_raw
                 GROUP BY 1, 2
             ),
@@ -338,7 +338,7 @@ def compute_batter_profiles(
                 SELECT
                     player_id AS st_batter_id,
                     season    AS st_season,
-{_sql_stance_pivot()}
+{sql_stance_pivot()}
                 FROM (
                     SELECT * FROM (
                         SELECT *, ROW_NUMBER() OVER (
@@ -410,8 +410,8 @@ def compute_batter_profiles(
                 -- this INSERT carries no column list and DuckDB matches by
                 -- position. The generators below and migration 0025 both read
                 -- that tuple; a unit test asserts the live table agrees.
-{_sql_swing_select()}
-{_sql_stance_select()}
+{sql_swing_select()}
+{sql_stance_select()}
                 GREATEST(
                     COALESCE(swp.competitive_swings_all, 0),
                     COALESCE(sw.competitive_swings_all, 0)

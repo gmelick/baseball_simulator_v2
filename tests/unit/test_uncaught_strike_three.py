@@ -193,10 +193,10 @@ class TestPitchPoolReceivingColumns:
         assert p.catcher_id is None and p.got_away is None
 
     def test_receiving_attrs_are_shareable(self):
-        from bundle.worker_pools import _HAND_POOL_SHAREABLE_ATTRS
+        from bundle.worker_pools import HAND_POOL_SHAREABLE_ATTRS
 
-        assert "catcher_id" in _HAND_POOL_SHAREABLE_ATTRS
-        assert "got_away" in _HAND_POOL_SHAREABLE_ATTRS
+        assert "catcher_id" in HAND_POOL_SHAREABLE_ATTRS
+        assert "got_away" in HAND_POOL_SHAREABLE_ATTRS
 
 
 class TestEmbeddingExclusion:

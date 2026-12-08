@@ -75,7 +75,7 @@ def watermark_problems(con: Any, seasons: list[int]) -> list[str]:
     )
     problems: list[str] = []
     for s in seasons:
-        src_max, src_n = pool_meta._source_state(con, s)
+        src_max, src_n = pool_meta.source_state(con, s)
         prev = meta.get(s)
         good = prev is not None and prev[0] == src_max and prev[1] == src_n
         _log(
