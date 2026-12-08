@@ -166,7 +166,7 @@ class SegmentRuns:
     def team_runs(self, segment: str, side: str) -> NDArray[np.int64]:
         """The per-iteration runs of ``side`` (``home`` / ``away``) over
         ``segment`` (``game`` / ``f1`` / ``f5``)."""
-        key = f"{side}_{'game' if segment == 'game' else segment}"
+        key = f"{side}_{segment}"
         return getattr(self, key)  # type: ignore[no-any-return]
 
     def segment_total(self, segment: str) -> NDArray[np.int64]:
@@ -194,7 +194,7 @@ class SegmentRuns:
 # ===========================================================================
 
 
-def _validate_market(market_type: str) -> str:
+def _market_kind(market_type: str) -> str:
     if market_type not in GAME_MARKET_KIND:
         raise ValueError(f"unknown game market_type {market_type!r}")
     return GAME_MARKET_KIND[market_type]
@@ -210,7 +210,7 @@ def total_probabilities(
     same question at line 0.5 whatever line is passed (a yes / no market has
     no other line).
     """
-    kind = _validate_market(market_type)
+    kind = _market_kind(market_type)
     if kind == "yes_no":
         line = 0.5
     samples = runs.market_samples(market_type)
@@ -229,7 +229,7 @@ def side_probabilities(runs: SegmentRuns, market_type: str) -> tuple[float, floa
     loop's max-innings guard; for the first team to score, ``p_draw`` is the
     share of games with no run.  The three always sum to one.
     """
-    kind = _validate_market(market_type)
+    kind = _market_kind(market_type)
     if kind not in ("moneyline", "three_way"):
         raise ValueError(f"{market_type!r} is not a side market")
     if market_type == "first_to_score":
@@ -257,7 +257,7 @@ def cover_probabilities(
     (possible on a whole-number spread such as the first-inning pick'em at 0)
     is a push. Mirrors :func:`betting.pricing.spread_cover_prob`.
     """
-    kind = _validate_market(market_type)
+    kind = _market_kind(market_type)
     if kind != "runline":
         raise ValueError(f"{market_type!r} is not a run-line market")
     margin = runs.segment_margin(GAME_MARKET_SEGMENT[market_type]).astype(np.float64)
@@ -302,7 +302,7 @@ def market_probability(
     of :func:`cover_probabilities` at the mirrored home spread ``−A``. Every
     other market kind ignores ``side``.
     """
-    kind = _validate_market(market_type)
+    kind = _market_kind(market_type)
     if kind in ("total", "yes_no"):
         if line is None and kind == "total":
             raise ValueError(f"{market_type!r} needs a line")
@@ -333,7 +333,7 @@ def market_outcome(
     the away team's own spread, and the away bet covers when
     ``away − home + line > 0``. Every other market kind ignores ``side``.
     """
-    kind = _validate_market(market_type)
+    kind = _market_kind(market_type)
     if actual.n != 1:
         raise ValueError("market_outcome grades ONE real result")
     if kind in ("total", "yes_no"):

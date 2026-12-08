@@ -11,14 +11,14 @@ Every source and config file in the repository, in the order of the [code review
 
 | Stage | Files | Lines |
 |---|--:|--:|
-| [1. The game's vocabulary](#stage-1) | 5 | 1,789 |
-| [2. One pitch: the loop](#stage-2) | 5 | 3,468 |
-| [3. The draws: the sampler](#stage-3) | 5 | 4,344 |
+| [1. The game's vocabulary](#stage-1) | 5 | 1,786 |
+| [2. One pitch: the loop](#stage-2) | 5 | 3,463 |
+| [3. The draws: the sampler](#stage-3) | 5 | 4,326 |
 | [4. The sampler's data: the bundle](#stage-4) | 26 | 4,643 |
 | [5. The similarity scores](#stage-5) | 30 | 14,161 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 78 | 15,338 |
-| [8. Running many games and reading the results](#stage-8) | 22 | 10,273 |
+| [8. Running many games and reading the results](#stage-8) | 22 | 10,266 |
 | [9. Odds and betting](#stage-9) | 8 | 4,858 |
 | [10. The API](#stage-10) | 41 | 13,634 |
 | [11. Game day: the live service](#stage-11) | 11 | 2,942 |
@@ -26,7 +26,7 @@ Every source and config file in the repository, in the order of the [code review
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,878 |
 | [14. Measurement and maintenance tools](#stage-14) | 52 | 24,500 |
 | [15. Tests and CI](#stage-15) | 316 | 122,976 |
-| **All** | **803** | **268,720** |
+| **All** | **803** | **268,687** |
 
 <a id="stage-1"></a>
 
@@ -36,7 +36,7 @@ The state of a game, the count machine, the constants and the flags every other 
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/game_state.py`](../../simulation/game_state.py) | 779 | The game state and the play result: the data the simulation loop reads and writes. | 72: `test_game_state_contract.py`, `test_sim_jobs.py`, `test_api_games.py` +69 |
+| [`simulation/game_state.py`](../../simulation/game_state.py) | 776 | The game state and the play result: the data the simulation loop reads and writes. | 72: `test_game_state_contract.py`, `test_sim_jobs.py`, `test_api_games.py` +69 |
 | [`simulation/game/values.py`](../../simulation/game/values.py) | 290 | The loop's constants, value objects and count machine. | 21: `test_pool_chain.py`, `test_run_ledger.py`, `test_fence_stage.py` +18 |
 | [`simulation/vocabulary.py`](../../simulation/vocabulary.py) | 159 | The simulator's shared vocabularies and defensive run values. | 3: `test_run_resolution.py`, `test_validate_props.py`, `test_simulation_constants.py` |
 | [`simulation/flags.py`](../../simulation/flags.py) | 544 | The registry of the `SIM_*` environment flags. | 2: `test_flag_registry.py`, `test_script_flag_names.py` |
@@ -50,9 +50,9 @@ The state machine that plays one pitch, one plate appearance and one game. The [
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/game/play_game.py`](../../simulation/game/play_game.py) | 2,900 | The pitch-by-pitch game loop: the state machine and the full-game driver. | 41: `test_run_ledger.py`, `test_steal_draw.py`, `bench_simulation.py` +38 |
+| [`simulation/game/play_game.py`](../../simulation/game/play_game.py) | 2,898 | The pitch-by-pitch game loop: the state machine and the full-game driver. | 41: `test_run_ledger.py`, `test_steal_draw.py`, `bench_simulation.py` +38 |
 | [`simulation/game/box_score.py`](../../simulation/game/box_score.py) | 174 | The per-game box score and the result of one simulated game. | 20: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +17 |
-| [`simulation/game/run_value.py`](../../simulation/game/run_value.py) | 254 | simulation.game.run_value — the run value of one play from its two base-out states. | 4: `test_run_ledger.py`, `test_baseball_sniff.py`, `test_run_resolution.py` +1 |
+| [`simulation/game/run_value.py`](../../simulation/game/run_value.py) | 251 | simulation.game.run_value — the run value of one play from its two base-out states. | 4: `test_run_ledger.py`, `test_baseball_sniff.py`, `test_run_resolution.py` +1 |
 | [`simulation/game/__init__.py`](../../simulation/game/__init__.py) | 9 | Step 10, play the games: one game, pitch by pitch. | 1: `test_pitcher_outs_credit.py` |
 | [`simulation/setup/start_from_play.py`](../../simulation/setup/start_from_play.py) | 131 | Start a simulated game at a plate appearance of the real game (the "what if"). | — |
 
@@ -64,7 +64,7 @@ Every decision is a similarity-weighted draw from a filtered pool of real plays.
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) | 3,425 | The full-pool similarity sampler: every draw of the simulator. | 28: `test_sampler_hot_path_cache.py`, `test_steal_draw.py`, `test_fence_stage.py` +25 |
+| [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) | 3,407 | The full-pool similarity sampler: every draw of the simulator. | 28: `test_sampler_hot_path_cache.py`, `test_steal_draw.py`, `test_fence_stage.py` +25 |
 | [`simulation/draws/kernels.py`](../../simulation/draws/kernels.py) | 72 | The sampler's module-level helpers. | 1: `test_pitch_result_split.py` |
 | [`simulation/draws/filter_cells.py`](../../simulation/draws/filter_cells.py) | 193 | simulation/draws/filter_cells.py — the hard-filter cell algebra of the pitch draw. | 3: `test_flag_registry.py`, `test_pitch_cell_index.py`, `test_fatigue_kernel_scan.py` |
 | [`simulation/draws/__init__.py`](../../simulation/draws/__init__.py) | 9 | Step 10, play the games: every draw of the game loop. | 1: `test_pitch_cell_index.py` |
@@ -188,7 +188,7 @@ The nightly computor that turns raw pitches into player profiles and pools of re
 | [`pools/build_advancement_pool.py`](../../pools/build_advancement_pool.py) | 196 | Build the advancement pool, the rows the runner-advancement draws sample. | 1: `test_transition_pool.py` |
 | [`pools/build_ibb_rates.py`](../../pools/build_ibb_rates.py) | 113 | Build the intentional-walk rates, `sim.ibb_rates`, over the pool window. | 2: `test_ibb_rates.py`, `test_replace_pool_rows.py` |
 | [`pools/replace_pool_rows.py`](../../pools/replace_pool_rows.py) | 51 | Replace a pool's rows: delete its seasons and insert them again, in one transaction. | 1: `test_replace_pool_rows.py` |
-| [`pools/record_builds.py`](../../pools/record_builds.py) | 80 | Record each pool build in `sim.pool_build_metadata`, and read the records back. | 5: `test_park_factors.py`, `test_steal_pool_rebuild.py`, `test_foul_tip_strike_three.py` +2 |
+| [`pools/record_builds.py`](../../pools/record_builds.py) | 80 | Record each pool build in `sim.pool_build_metadata`, and read the records back. | 7: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_draw_conditioning.py` +4 |
 | [`profiles/__init__.py`](../../profiles/__init__.py) | 38 | Build each player's season profile in DuckDB `derived.*`: the second step of the program. | 5: `test_hit_by_pitch.py`, `test_draw_conditioning.py`, `test_player_profile_computor.py` +2 |
 | [`pools/__init__.py`](../../pools/__init__.py) | 28 | Build the play pools in DuckDB `sim.*`, the real plays the draws sample. | 2: `test_pool_chain.py`, `test_pool_label_check.py` |
 | [`db/schemas/02_duckdb_schema.sql`](../../db/schemas/02_duckdb_schema.sql) | 1,482 | BASEBALL SIMULATION SYSTEM — DuckDB Schema | — |
@@ -327,8 +327,8 @@ The worker pool and the code that turns 100 games into win odds, prop distributi
 | [`simulation/setup/build_game_inputs.py`](../../simulation/setup/build_game_inputs.py) | 1,183 | The ONE builder that turns a resolved GameState into `simulate_game` kwargs, plus the venue park-factor resolver it depends on. | 16: `test_sim_jobs.py`, `test_sim_kwargs.py`, `test_pool_cutoff.py` +13 |
 | [`simulation/setup/__init__.py`](../../simulation/setup/__init__.py) | 10 | Step 9, set up the matchup: everything a game needs before its first pitch. | 2: `test_bullpen_usage.py`, `test_bundle_worker_and_boot.py` |
 | [`simulation/make_workers.py`](../../simulation/make_workers.py) | 633 | The production machine factory for the batch runner. | 18: `test_ibb_rates.py`, `test_pool_cutoff.py`, `test_fence_stage.py` +15 |
-| [`simulation/run_batch.py`](../../simulation/run_batch.py) | 1,262 | The parallel Monte-Carlo batch runner. | 32: `test_sim_jobs.py`, `test_game_feed.py`, `test_api_games.py` +29 |
-| [`simulation/outputs/summarize_runs.py`](../../simulation/outputs/summarize_runs.py) | 374 | The aggregate of N simulated games of one matchup. | 15: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +12 |
+| [`simulation/run_batch.py`](../../simulation/run_batch.py) | 1,258 | The parallel Monte-Carlo batch runner. | 32: `test_sim_jobs.py`, `test_game_feed.py`, `test_api_games.py` +29 |
+| [`simulation/outputs/summarize_runs.py`](../../simulation/outputs/summarize_runs.py) | 371 | The aggregate of N simulated games of one matchup. | 15: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +12 |
 | [`simulation/outputs/linescore.py`](../../simulation/outputs/linescore.py) | 258 | The per-inning linescore and each team's runs / hits / errors (R/H/E). | 5: `test_linescore.py`, `test_inning_grid.py`, `test_api_game_card.py` +2 |
 | [`simulation/outputs/pitcher_decisions.py`](../../simulation/outputs/pitcher_decisions.py) | 333 | simulation.outputs.pitcher_decisions — the winning, losing and save pitchers of one game. | 4: `test_pitcher_decisions.py`, `test_play_pitcher_decisions.py`, `test_api_game_card.py` +1 |
 | [`simulation/outputs/prop_distributions.py`](../../simulation/outputs/prop_distributions.py) | 526 | The **prop-distribution aggregator**: one probability distribution per player and prop over the N games of a Monte-Carlo run. | 19: `test_prop_distributions.py`, `test_sim_jobs.py`, `test_api_games.py` +16 |

@@ -76,7 +76,7 @@ class ArmUsage:
         return (int(self.days_rest), 1 if self.pitched_2d else 0, int(self.pitches_3d))
 
 
-def _ph(driver: str, n: int) -> str:
+def _placeholder(driver: str, n: int) -> str:
     return f"${n}" if driver == "asyncpg" else "%s"
 
 
@@ -84,7 +84,7 @@ def usage_for_appearances_sql(driver: str = "asyncpg") -> str:
     """Bulk: every appearance in the given seasons with the arm's rest AS OF
     that game (strictly earlier appearances). One parameter: the seasons array.
     Columns: game_pk, player_id, days_rest, pitched_2d, pitches_3d."""
-    p1 = _ph(driver, 1)
+    p1 = _placeholder(driver, 1)
     cast = "::int[]" if driver == "asyncpg" else ""
     return f"""
         WITH app AS (
@@ -113,7 +113,7 @@ def usage_for_candidates_sql(driver: str = "asyncpg") -> str:
     pitcher-id array, the game date. Columns: player_id, days_rest,
     pitched_2d, pitches_3d — every requested id appears (no appearance in the
     window = fully rested, no recent pitches)."""
-    p1, p2 = _ph(driver, 1), _ph(driver, 2)
+    p1, p2 = _placeholder(driver, 1), _placeholder(driver, 2)
     cast = "::int[]" if driver == "asyncpg" else ""
     return f"""
         SELECT p.player_id,
@@ -137,7 +137,7 @@ def rotation_starters_sql(driver: str = "asyncpg") -> str:
     ROTATION_GAMES games before the date whose start ran at least
     ROTATION_START_MIN_PITCHES pitches (an opener's start does not make him a
     rotation starter). Parameters: team_id, game date."""
-    p1, p2 = _ph(driver, 1), _ph(driver, 2)
+    p1, p2 = _placeholder(driver, 1), _placeholder(driver, 2)
     return f"""
         SELECT DISTINCT player_id
         FROM (
@@ -152,7 +152,7 @@ def rotation_starters_sql(driver: str = "asyncpg") -> str:
 
 def game_listing_sql(driver: str = "asyncpg") -> str:
     """The arms the box lists for one game and team. Parameters: game_pk, team_id."""
-    p1, p2 = _ph(driver, 1), _ph(driver, 2)
+    p1, p2 = _placeholder(driver, 1), _placeholder(driver, 2)
     return f"""
         SELECT pitcher_id, listed
         FROM raw.game_bullpen
@@ -162,7 +162,7 @@ def game_listing_sql(driver: str = "asyncpg") -> str:
 
 def game_managers_sql(driver: str = "asyncpg") -> str:
     """The two managers of every game in the given seasons. Parameter: the seasons array."""
-    p1 = _ph(driver, 1)
+    p1 = _placeholder(driver, 1)
     cast = "::int[]" if driver == "asyncpg" else ""
     return f"""
         SELECT game_pk, home_manager_id, away_manager_id

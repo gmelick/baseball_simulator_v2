@@ -54,8 +54,6 @@ STRIKES_FOR_STRIKEOUT = 3
 #: of 0.397 a team-game, about 82% of the measured walk surplus (the
 #: hit-by-pitch class, SIM-509).
 PITCH_OUTCOMES = ("ball", "called_strike", "swinging_strike", "foul", "in_play", "hit_by_pitch")
-#: The one pitch outcome that means the ball was put in play.
-CONTACT_PITCH_OUTCOME = "in_play"
 #: The ``pitch_outcome`` of a result on which no pitch was thrown: a pickoff
 #: before the pitch made the third out and ended the half-inning. It is NOT one
 #: of :data:`PITCH_OUTCOMES`: every reader that counts pitches, plate
@@ -774,6 +772,5 @@ __all__ = [
     "BALLS_FOR_WALK",
     "STRIKES_FOR_STRIKEOUT",
     "PITCH_OUTCOMES",
-    "CONTACT_PITCH_OUTCOME",
     "NO_PITCH",
 ]

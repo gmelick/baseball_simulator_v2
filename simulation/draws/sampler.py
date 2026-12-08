@@ -107,8 +107,6 @@ class FullPoolSampler:
         #: the mean scored weight per (hand, actor, key, power).
         self._prof_score_cache: dict[str, np.ndarray] = {}
         self._neutral_cache: dict[tuple, float] = {}
-        #: The z-scored actor embeddings (``_emb_z``).
-        self._steal_emb_z: dict[str, np.ndarray] = {}
 
     def _init_pitch(self) -> None:
         """The pitch draw's live matchup, its weights and the cell index."""
@@ -721,22 +719,6 @@ class FullPoolSampler:
             out[~valid] = np.float32(scores.mean())
         return out
 
-    def _emb_z(self, actor: str) -> np.ndarray | None:
-        """The z-scored embedding matrix for ``actor`` (memoized). The
-        conditional-rate probe reads it."""
-        z = self._steal_emb_z.get(actor)
-        if z is not None:
-            return z
-        emb = self.a.actor_emb.get(actor)
-        if emb is None:
-            return None
-        vecs, mean, std = emb.get("vecs"), emb.get("mean"), emb.get("std")
-        if vecs is None or mean is None or std is None:
-            return None
-        z = ((vecs - mean) / std).astype(np.float32)
-        self._steal_emb_z[actor] = z
-        return z
-
     def _actor_factor(
         self,
         matrix: str | None,
@@ -1260,7 +1242,7 @@ class FullPoolSampler:
             self._steal_classes = bool(live) and all("class_cells" in m for m in live)
         return self._steal_classes
 
-    def _steal_pick(self, w: np.ndarray, rows: np.ndarray) -> int | None:
+    def _pick_row(self, w: np.ndarray, rows: np.ndarray) -> int | None:
         """One random number -> one row of ``rows`` drawn by its weight ``w``;
         None (no random number used) when every weight is zero."""
         total = float(w.sum())
@@ -1336,7 +1318,7 @@ class FullPoolSampler:
                 if got is None:
                     return None
                 pool, rows, w = got
-                r = self._steal_pick(w, rows)
+                r = self._pick_row(w, rows)
                 if r is None:
                     return None
                 return (bool(pool.attempted[r]), bool(pool.success[r]), False, False, False)
@@ -1354,7 +1336,7 @@ class FullPoolSampler:
         if got is None:
             return None
         pool, rows, w = got
-        r = self._steal_pick(w, rows)
+        r = self._pick_row(w, rows)
         if r is None:
             return None
         return (
@@ -1411,7 +1393,7 @@ class FullPoolSampler:
         if got is None:
             return None
         pool, rows, w = got
-        r = self._steal_pick(w, rows)
+        r = self._pick_row(w, rows)
         if r is None:
             return None
         return (
@@ -2850,7 +2832,7 @@ class FullPoolSampler:
         self,
         hand: str,
         batter_key: str,
-        state: np.ndarray,
+        sit: np.ndarray,
         pitcher_throws: str | None = None,
         bat_home: bool | None = None,
         park_run_factor: float | None = None,
@@ -2908,7 +2890,7 @@ class FullPoolSampler:
           the pitch-result draw is the ball that gets fielded."""
         self._bb_hand = hand
         pool = self.a.bb_pools[hand]
-        sv = np.asarray(state, dtype=np.float32)
+        sv = np.asarray(sit, dtype=np.float32)
         meta = self._transition_meta(hand)
         if meta is None:
             raise RuntimeError(

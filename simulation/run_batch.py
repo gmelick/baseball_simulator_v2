@@ -77,7 +77,7 @@ from typing import Any
 import numpy as np
 
 from simulation.flags import read_int, read_str
-from simulation.game.box_score import BoxScore, GameSimResult
+from simulation.game.box_score import GameSimResult
 from simulation.game.play_game import simulate_game
 from simulation.outputs import cache_codec
 from simulation.outputs.prop_distributions import PropDistributionSet
@@ -1050,9 +1050,7 @@ class BatchRunner:
 
         seeds = [derive_seed(base_seed, i) for i in range(n_iterations)]
         results = self._execute(spec, seeds, self.resolve_max_workers(n_iterations))
-        prop_set = PropDistributionSet.from_boxscores(
-            [r.boxscore if r.boxscore is not None else BoxScore() for r in results]
-        )
+        prop_set = PropDistributionSet.from_results(results)
         if cacheable:
             self.cache.set(key, prop_set, SIM_PROP_SET_TTL_S)
         return prop_set
@@ -1093,9 +1091,7 @@ class BatchRunner:
         if not results:
             return JobOutcome(None, None, 0, n_iterations, cancelled)
         summary = GameSimSummary.from_results(results, confidence_level=self.confidence_level)
-        prop_set = PropDistributionSet.from_boxscores(
-            [r.boxscore if r.boxscore is not None else BoxScore() for r in results]
-        )
+        prop_set = PropDistributionSet.from_results(results)
         return JobOutcome(summary, prop_set, len(results), n_iterations, cancelled)
 
     def record_game(self, spec: GameSpec, seed: int | None) -> Any:

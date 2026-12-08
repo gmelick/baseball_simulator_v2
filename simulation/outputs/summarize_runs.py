@@ -41,7 +41,7 @@ from numpy.typing import NDArray
 # Re-export the per-game result and the box score types the loop attaches to
 # ``GameSimResult.boxscore``, so a consumer has ONE import home. The loop owns
 # these types; this module never redefines them.
-from simulation.game.box_score import BoxScore, GameSimResult, PlayerStatLine
+from simulation.game.box_score import GameSimResult
 
 #: Default two-sided z-multiplier for a 95% normal-approximation interval.
 _Z_95 = 1.959963984540054
@@ -366,9 +366,6 @@ def _mean_ci(values: NDArray, z: float, level: float) -> ConfidenceInterval:
 
 
 __all__ = [
-    "GameSimResult",  # re-exported from simulation.game.box_score
-    "PlayerStatLine",  # the per-game box score line (re-exported)
-    "BoxScore",  # the per-game box score (re-exported)
     "GameSimSummary",
     "ConfidenceInterval",
 ]

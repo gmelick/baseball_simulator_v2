@@ -60,8 +60,8 @@ from bundle.synthetic_bundle import league_artifacts, synthetic_sampler
 from simulation.draws.sampler import FullPoolSampler
 from simulation.game.box_score import GameSimResult
 from simulation.game.play_game import StateMachine, simulate_game
-from simulation.game.run_value import OUTS_PER_INNING, RE24_MATRIX, re24_value
-from simulation.game_state import GameState, Half
+from simulation.game.run_value import RE24_MATRIX, re24_value
+from simulation.game_state import OUTS_PER_INNING, GameState, Half
 
 SEASON = 2024
 PITCHER = 477132

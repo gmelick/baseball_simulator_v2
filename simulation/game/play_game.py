@@ -2893,8 +2893,6 @@ def simulate_game(
 
 
 __all__ = [
-    "BoxScore",
-    "GameSimResult",
     "StateMachine",
     "simulate_game",
 ]

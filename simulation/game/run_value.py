@@ -72,6 +72,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from simulation.game_state import OUTS_PER_INNING
 from simulation.vocabulary import resolve_event_to_canonical
 
 # ---------------------------------------------------------------------------
@@ -110,9 +111,6 @@ RE24_MATRIX: dict[tuple[int, int], float] = {
     (2, 6): 0.58,
     (2, 7): 0.75,
 }
-
-#: Number of outs that ends a half-inning (and zeroes the carry-over RE).
-OUTS_PER_INNING = 3
 
 
 def re24_value(outs: int, runners_state: int, matrix: dict | None = None) -> float:
@@ -246,7 +244,6 @@ def resolve_runs(
 
 __all__ = [
     "RE24_MATRIX",
-    "OUTS_PER_INNING",
     "RunResolution",
     "re24_value",
     "re24_from_rows",

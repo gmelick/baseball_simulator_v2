@@ -478,7 +478,7 @@ def warm_worker_cache(pool_dir: str | None = None) -> bool:
 #: manager hook does nothing) or this marker (the hooks run). The marker holds
 #: no rates: the pitching change is a draw from the change pool, and the steal
 #: weight reads each side's real profile and the league mean off the game state.
-_DEFAULT_MANAGER_PROFILE: dict[str, float] = {}
+_MANAGER_ON: dict[str, float] = {}
 
 
 def _manager_enabled() -> bool:
@@ -606,7 +606,7 @@ def production_machine_factory(seed: int | None, spec: GameSpec) -> StateMachine
     # manager marker and stages the placeholder pen on the machine;
     # ``simulate_game`` seeds that pen onto the GameState unless its own
     # ``bullpen=`` is set.
-    manager = _DEFAULT_MANAGER_PROFILE if _manager_enabled() else None
+    manager = _MANAGER_ON if _manager_enabled() else None
     machine = StateMachine(
         full_pool,
         rng=np.random.default_rng(seed),
