@@ -590,9 +590,8 @@ class HandednessPartition:
 
     hand: str
     profiles: list[PitcherProfile] = field(default_factory=list)
-    keys: list[tuple[int, int]] = field(
-        default_factory=list
-    )  # (pitcher_id, season), parallel to profiles
+    # (pitcher_id, season), parallel to profiles.
+    keys: list[tuple[int, int]] = field(default_factory=list)
 
     # The z-scored command vectors, shape (N, len(COMMAND_FEATURES)).
     cmd_matrix: NDArray | None = None
