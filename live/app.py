@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
 from fastapi.routing import APIRouter
 
-from api.auth import authenticate_websocket
+from api.app.auth import authenticate_websocket
 from ingest.games.parse_live_state import build_live_state
 from live.broadcast import _json_default, connection_manager
 from live.follow_games import LiveIngestionPipeline

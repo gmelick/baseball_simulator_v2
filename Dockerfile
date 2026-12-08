@@ -6,7 +6,7 @@
 # Run:    docker run --env-file .env -p 8000:8000 baseball-sim
 #
 # CI smoke test:
-#   docker run --rm baseball-sim python -c 'import api.main'
+#   docker run --rm baseball-sim python -c 'import api.app.main'
 # =============================================================================
 
 # ---------------------------------------------------------------------------
@@ -116,7 +116,7 @@ EXPOSE 8000
 
 # Default: run the FastAPI app with uvicorn.
 # Override CMD in docker-compose for worker count / reload flags.
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "api.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 
 # ---------------------------------------------------------------------------
@@ -182,4 +182,4 @@ USER appuser
 
 # Tests get the same default CMD as runtime; ``make test`` overrides with
 # ``pytest ...`` via docker-compose run.
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "api.app.main:app", "--host", "0.0.0.0", "--port", "8000"]

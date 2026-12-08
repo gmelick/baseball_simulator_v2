@@ -69,7 +69,7 @@ section below).
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
 | `raw.games` | One row per game: date, type, status, teams, venue, final score, the inning-by-inning line (`inning_scores`), weather, and the schedule fields (start time, doubleheader, detailed state, probable pitchers, first pitch). | the game loader; the live service (`write_live_game_row` in `ingest/games/write_parent_rows.py`); the venue backfill | nearly every reader: the slate, the game page, the betting routes, the bullpen derivation, the scripts |
-| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/lineup_resolver.py`), the game routes, the manager profile, the scripts |
+| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/setup/resolve_lineup.py`), the game routes, the manager profile, the scripts |
 | `raw.game_player_stats` | The official per-player box score: one row per player who APPEARED (no row means the player did not play and a book voids the bet). Batting and pitching lines, `p_started`. No foreign key on `player_id`, on purpose. | the box-score parser; `python -m ingest.games.backfill_box_scores` | the prop grading (`simulation/prop_validation.py`, `scripts/accuracy/`), the lineup resolver (each side's starter), the bullpen derivation |
 | `raw.game_bullpen` | The arms the MLB box lists for a game per side: `started`, `pitched` or `bullpen`. The simulator's pen. | the box-score parser; `python -m ingest.games.backfill_box_scores --bullpen-only` | `simulation/setup/resolve_pen.py`, the lineup resolver, the game routes |
 | `raw.game_bullpen_availability` | Who was AVAILABLE per game (active roster and injured list), with rest fields. | `ingest/bullpens/load_bullpen_availability.py` | the manager profile (`profiles/build_manager_profiles.py`) |
@@ -128,7 +128,7 @@ writer computes an odds hash and skips a duplicate. The code that writes both ta
 
 | Object | Holds | Written by | Read by |
 |---|---|---|---|
-| `sim.sim_runs` | One row per simulation run. A run job moves `queued → running → done / failed / cancelled` and stores its summary, prop distributions, inning grids and the id of its replayed game (`replay_run_id`). `kind` is `pregame`, `whatif_base` or `whatif_change`; every "latest run" read takes `pregame` only. A partial unique index allows one active run per spec. | the run-job registry (`api/sim_jobs.py`); `db.sim_store.store_sim_run` | the slate card, the game page, `api/routes/games_runs.py` |
+| `sim.sim_runs` | One row per simulation run. A run job moves `queued → running → done / failed / cancelled` and stores its summary, prop distributions, inning grids and the id of its replayed game (`replay_run_id`). `kind` is `pregame`, `whatif_base` or `whatif_change`; every "latest run" read takes `pregame` only. A partial unique index allows one active run per spec. | the run-job registry (`api/app/sim_jobs.py`); `db.sim_store.store_sim_run` | the slate card, the game page, `api/routes/game_runs.py` |
 | `sim.lineup_state` | The live state of an in-progress game as JSON (`game_state`), one live row per game. | the live service (`_upsert_lineup_state`) | `GET /api/games/{pk}/live` through `db.sim_store.load_live_game_state` |
 | `sim.live_games` (view) | Today's live games joined to their live row. | — | no code reads it |
 | `sim.purge_expired_sessions()` (function) | Deletes expired, non-live `sim.lineup_state` rows. | — | no code calls it |
@@ -350,18 +350,18 @@ It holds no domain logic, so a test can run it against a stub or an in-memory Du
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `store_sim_run` | Inserts a run's summary into `sim.sim_runs`; returns `run_id`. | `api/routes/games.py` (`_store_history_run`) |
-| `load_latest_sim_run` | The newest finished `pregame` run of a game. | `api/routes/games_slate.py` |
+| `store_sim_run` | Inserts a run's summary into `sim.sim_runs`; returns `run_id`. | `api/routes/game.py` (`_store_history_run`) |
+| `load_latest_sim_run` | The newest finished `pregame` run of a game. | `api/routes/slate.py` |
 | `load_sim_run`, `list_sim_runs` | One run by id; the last N runs of a game. | tests only |
-| `load_live_game_state` | The live `sim.lineup_state` row of a game. | `api/routes/games_feed.py` |
-| `store_play_stream`, `load_play_stream` | Write and read a stored game's pitches, defaults filled. | `api/routes/games.py` |
-| `store_state_snapshots`, `load_state_at`, `load_state_snapshots` | Write the per-pitch states; read one or all. | `api/routes/games.py` |
-| `store_game_card`, `load_game_card` | Write and read the linescore and decisions. The card is built at record time, because it needs the play's next state, which the stored rows drop. | `api/routes/games.py` |
-| `ensure_replay_schema`, `open_replay_store` | Apply the four replay migrations; open the file writable. | `api/main.py` (the lifespan) |
-| `next_replay_run_id`, `latest_replay_run_id`, `prune_replay_runs` | The file's own run numbering, its newest complete run, and the delete of all but the newest five runs of a game. | `api/routes/games.py` |
+| `load_live_game_state` | The live `sim.lineup_state` row of a game. | `api/routes/game_feed.py` |
+| `store_play_stream`, `load_play_stream` | Write and read a stored game's pitches, defaults filled. | `api/routes/game.py` |
+| `store_state_snapshots`, `load_state_at`, `load_state_snapshots` | Write the per-pitch states; read one or all. | `api/routes/game.py` |
+| `store_game_card`, `load_game_card` | Write and read the linescore and decisions. The card is built at record time, because it needs the play's next state, which the stored rows drop. | `api/routes/game.py` |
+| `ensure_replay_schema`, `open_replay_store` | Apply the four replay migrations; open the file writable. | `api/app/main.py` (the lifespan) |
+| `next_replay_run_id`, `latest_replay_run_id`, `prune_replay_runs` | The file's own run numbering, its newest complete run, and the delete of all but the newest five runs of a game. | `api/routes/game.py` |
 
 **Watch out:** a reused `run_id` raises a primary-key error; the caller draws a fresh one
-under `_REPLAY_WRITE_LOCK` in `api/routes/games.py`. `load_latest_sim_run` falls back to
+under `_REPLAY_WRITE_LOCK` in `api/routes/game.py`. `load_latest_sim_run` falls back to
 the newest run of any kind on a database before Alembic 0030.
 
 ### `db/introspect.py`
@@ -399,7 +399,7 @@ so the API reads it without the profile computor's imports.
 | `sql_runner_dest` / `sql_batter_dest` | Each runner's and the batter's base after the play: 0 is out, 4 is scored. | `pools/build_batted_ball_pool.py` |
 | `sql_steal_attempt` / `sql_steal_success` | The one steal label every site reuses. | `profiles/build_running_game_profiles.py`, `score_catcher_pitches.py`, `build_manager_profiles.py`; `pools/build_steal_opportunity_pool.py`, `build_stolen_base_pool.py`; `sql_steal_success` also `scripts/boxscore_audit.py` |
 | `BALL_TYPES`, `CALLED_STRIKE_TYPES`, `WHIFF_TYPES`, `FOUL_TYPES`, `STRIKE_THREE_FOUL_TYPES`, `NON_SWING_TYPES`, `IN_PLAY_TYPES`, `FOUL_TIP_TYPES`, `SAVANT_WHIFF_TYPES` | The pitch-result code sets. `STRIKE_THREE_FOUL_TYPES` marks a two-strike foul tip or foul bunt as strike three. | `profiles/sql.py`; `STRIKE_THREE_FOUL_TYPES` also `scripts/rebuild_pitch_pool.py`, `scripts/pitch_pool_rebuild/checks.py` |
-| `sql_in_play` / `sql_swing` / `sql_savant_whiff` / `sql_called_strike` / `sql_csw` / `sql_list` | Row filters built from those sets. The model's whiff counts a foul tip as contact; Savant's whiff, which the Data Lab shows, counts it as a whiff. | `api/routes/analytics.py`, `api/routes/ai_assistant.py`; `sql_in_play` and `sql_list` also `profiles/sql.py`; `sql_list` also `pools/check_pool_labels.py` |
+| `sql_in_play` / `sql_swing` / `sql_savant_whiff` / `sql_called_strike` / `sql_csw` / `sql_list` | Row filters built from those sets. The model's whiff counts a foul tip as contact; Savant's whiff, which the Data Lab shows, counts it as a whiff. | `api/routes/data_lab/analytics.py`, `api/routes/data_lab/ai_assistant.py`; `sql_in_play` and `sql_list` also `profiles/sql.py`; `sql_list` also `pools/check_pool_labels.py` |
 
 **Watch out:** [test_out_label.py](../../tests/unit/ingest/test_out_label.py) fails when
 any profile site reads `outs_on_pitch`. Filter on `type`, never on `description`, which is

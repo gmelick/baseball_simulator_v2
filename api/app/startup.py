@@ -1,12 +1,12 @@
 """
-api/startup.py
+api/app/startup.py
 ==============
-The startup and shutdown steps of the app's lifespan (``api/main.py``) that no
+The startup and shutdown steps of the app's lifespan (``api/app/main.py``) that no
 test patches.
 
 The lifespan calls each step in turn. A step attaches its resource to
 ``app.state``; a step that fails degrades and logs, except the pitcher engine,
-whose failure stops the boot. The steps log under ``api.main``, the logger of
+whose failure stops the boot. The steps log under ``api.app.main``, the logger of
 the lifespan, so the boot reads as one log.
 """
 
@@ -21,7 +21,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from api.state import (
+from api.app.state import (
     apply_calibration_to_engines,
     build_all_engines,
     build_pitcher_engine,
@@ -143,8 +143,8 @@ async def open_read_only_pool(app: FastAPI, open_pg_pool: Callable[..., Awaitabl
     write, or a failed open or check leaves ``app.state.pg_pool_ro`` None, and
     those routes answer 503.
     """
-    from api.routes.sql_safety import ReadOnlyRoleCheck, check_read_only_role
-    from api.state import redact_dsn
+    from api.app.state import redact_dsn
+    from api.routes.data_lab.sql_safety import ReadOnlyRoleCheck, check_read_only_role
 
     app.state.pg_pool_ro = None
     app.state.sql_console_role = None
@@ -294,7 +294,7 @@ async def build_sim_runner(app: FastAPI) -> None:
     # is pinned before the worker pool starts (the forkserver's workers inherit
     # the environment), so a worker that respawns after a rebuild reads the
     # same version as the shared arrays. The shutdown undoes the pin.
-    from api.bundle_watch import PINNED_ENV, pin_bundle_version
+    from api.app.bundle_watch import PINNED_ENV, pin_bundle_version
     from bundle.find_version import bundle_link
 
     app.state.bundle_pin_prev_env = os.environ.get(PINNED_ENV)
@@ -347,9 +347,9 @@ def start_bundle_watch(app: FastAPI) -> None:
     """Restart the app when the nightly rebuild publishes a new bundle version.
 
     With ``SIM_RESTART_ON_NEW_BUNDLE`` on and a pinned version, a task watches
-    the bundle link (``api.bundle_watch.watch_for_new_bundle``).
+    the bundle link (``api.app.bundle_watch.watch_for_new_bundle``).
     """
-    from api.bundle_watch import restart_enabled, watch_for_new_bundle
+    from api.app.bundle_watch import restart_enabled, watch_for_new_bundle
     from bundle.find_version import bundle_link
 
     app.state.bundle_watch_task = None
@@ -379,7 +379,7 @@ async def close_resources(app: FastAPI) -> None:
             await watch_task
         except (asyncio.CancelledError, Exception):  # noqa: BLE001
             pass
-    from api.bundle_watch import PINNED_ENV as _PINNED_ENV
+    from api.app.bundle_watch import PINNED_ENV as _PINNED_ENV
     from bundle.find_version import unmark_in_use
 
     unmark_in_use(getattr(app.state, "bundle_in_use_marker", None))

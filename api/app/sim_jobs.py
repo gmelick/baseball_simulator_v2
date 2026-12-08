@@ -120,7 +120,7 @@ def row_dict(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
 def _json(value: Any) -> str | None:
     if value is None:
         return None
-    from api.serialization import to_jsonable
+    from api.app.serialization import to_jsonable
 
     return json.dumps(to_jsonable(value))
 

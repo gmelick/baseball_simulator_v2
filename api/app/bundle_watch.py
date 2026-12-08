@@ -1,5 +1,5 @@
 """
-api/bundle_watch.py
+api/app/bundle_watch.py
 ===================
 The app picks up a nightly rebuild by restarting itself.
 

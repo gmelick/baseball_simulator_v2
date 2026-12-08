@@ -1,5 +1,5 @@
 """
-api/errors.py
+api/app/errors.py
 =============
 The app's exception handling: a structured error envelope for a 500.
 

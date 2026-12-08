@@ -225,7 +225,7 @@ class GameSimSummary:
     def to_json(self) -> dict[str, Any]:
         """A JSON-ready dict of the summary: the form the Redis cache stores.
 
-        The shape equals ``api.serialization.to_jsonable(summary)``: the arrays
+        The shape equals ``api.app.serialization.to_jsonable(summary)``: the arrays
         as int lists, each interval as a dict, ``simulated_at`` as ISO-8601 text
         and each inning grid as a pair of lists.
         """

@@ -1,4 +1,4 @@
-"""The pitcher similarity explorer endpoint (api/routes/similarity.py).
+"""The pitcher similarity explorer endpoint (api/routes/similarity/similarity.py).
 
 The tests cover the acceptance criteria of docs/similarity_visualization_spec.md §5:
   - Pure helpers: _BinSpec, compute_score_summary, build_bins,
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from api.routes.similarity import (
+from api.routes.similarity.similarity import (
     COLLAPSED_MAX_BIN_FRACTION,
     DIAGNOSTIC_MEDIAN_TARGET,
     NO_SPREAD_STD_THRESHOLD,
@@ -325,7 +325,7 @@ def app_with_stub_engine():
 
     from fastapi import FastAPI
 
-    from api.routes.similarity import router
+    from api.routes.similarity.similarity import router
 
     app = FastAPI()
     app.include_router(router)
@@ -415,7 +415,7 @@ def test_endpoint_returns_503_when_engine_not_attached():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from api.routes.similarity import router
+    from api.routes.similarity.similarity import router
 
     app = FastAPI()
     app.include_router(router)
@@ -461,7 +461,7 @@ def test_cache_miss_invokes_engine_and_writes_through(app_with_stub_engine):
     """
     from fastapi.testclient import TestClient
 
-    from api.state import make_cache_key
+    from api.app.state import make_cache_key
 
     cache = _InMemoryCache()
     app_with_stub_engine.state.similarity_cache = cache
@@ -488,7 +488,7 @@ def test_cache_hit_skips_engine(app_with_stub_engine):
     """
     from fastapi.testclient import TestClient
 
-    from api.state import make_cache_key
+    from api.app.state import make_cache_key
 
     class _ExplodingEngine:
         _profiles = {(1, 2025): None}
@@ -545,7 +545,7 @@ def test_different_bin_counts_use_different_cache_keys(app_with_stub_engine):
     """
     from fastapi.testclient import TestClient
 
-    from api.state import make_cache_key
+    from api.app.state import make_cache_key
 
     cache = _InMemoryCache()
     app_with_stub_engine.state.similarity_cache = cache

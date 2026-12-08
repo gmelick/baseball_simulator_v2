@@ -1,4 +1,4 @@
-"""The loop-output routes of api/routes/games.py: the game card, the fielders, the box.
+"""The loop-output routes of api/routes/game.py: the game card, the fielders, the box.
 
 WHAT'S COVERED
 --------------
@@ -40,13 +40,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import simulation.simulate_matchup as matchup_mod
-from api.routes.games import router as games_router
+from api.app.serialization import to_jsonable
+from api.routes.game import router as games_router
 from api.schemas import (
     BoxscoreCardModel,
     LinescoreModel,
     PitcherDecisionsModel,
 )
-from api.serialization import to_jsonable
 from db import sim_store
 from simulation.game_state import GameState, Half, PlayResult
 from simulation.outputs.linescore import linescore_from_plays

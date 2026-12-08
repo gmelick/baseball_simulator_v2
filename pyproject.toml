@@ -90,27 +90,27 @@ omit = [
     "*/migrations/*",
     # Live-infra wiring + integration/real-DB paths: exercised by the SIM-371
     # E2E suite + integration tests, not unit tests (same rationale as above).
-    "api/main.py",
-    "api/env_check.py",
-    "api/middleware.py",
-    "api/startup.py",
-    "api/state.py",
+    "api/app/main.py",
+    "api/app/env_check.py",
+    "api/app/middleware.py",
+    "api/app/startup.py",
+    "api/app/state.py",
     "simulation/make_workers.py",
-    "api/routes/games.py",
-    "api/routes/games_feed.py",
-    "api/routes/games_models.py",
-    "api/routes/games_runs.py",
-    "api/routes/games_slate.py",
+    "api/routes/game.py",
+    "api/routes/game_feed.py",
+    "api/routes/game_models.py",
+    "api/routes/game_runs.py",
+    "api/routes/slate.py",
     # SIM-439 Data Lab / Similarity Explorer: live-DB + engine-backed routes,
     # exercised by integration/E2E, not the unit suite (same rationale as
-    # games.py). The pure SELECT-only validator (api/routes/sql_safety.py) is
+    # games.py). The pure SELECT-only validator (api/routes/data_lab/sql_safety.py) is
     # NOT omitted — it is unit-tested in tests/unit/test_sql_safety.py.
-    "api/routes/analytics.py",
-    "api/routes/players.py",
-    "api/routes/schema_introspect.py",
-    "api/routes/sql_runner.py",
-    "api/routes/ai_assistant.py",
-    "api/routes/similarity_explorer.py",
+    "api/routes/data_lab/analytics.py",
+    "api/routes/data_lab/players.py",
+    "api/routes/data_lab/schema_introspect.py",
+    "api/routes/data_lab/sql_runner.py",
+    "api/routes/data_lab/ai_assistant.py",
+    "api/routes/similarity/similarity_explorer.py",
 ]
 
 [tool.coverage.report]

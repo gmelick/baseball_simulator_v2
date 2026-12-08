@@ -1,5 +1,5 @@
 """
-api/routes/games_runs.py
+api/routes/game_runs.py
 ========================
 The reads of a game's simulation runs (the durable ``sim.sim_runs`` rows).
 
@@ -9,10 +9,10 @@ The reads of a game's simulation runs (the durable ``sim.sim_runs`` rows).
     GET    /api/games/{game_pk}/what-if/{base}/{change}  a what-if's two runs and the real final
 
 The routes that start a run (POST /simulate and POST /what-if) live in
-``api/routes/games.py`` with every other route that runs a simulation. The
+``api/routes/game.py`` with every other route that runs a simulation. The
 ``runs/latest`` route stays before ``runs/{run_id}``: the router matches routes
 in order, and ``latest`` would otherwise read as a run id. The aggregate router
-in ``api/routes/games.py`` includes this one.
+in ``api/routes/game.py`` includes this one.
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes._common import _iso
-from api.routes.games_feed import _league_game_payload
-from api.routes.games_models import SimRunModel, WhatIfResult, _sim_summary_lite_from_stored
+from api.routes.game_feed import _league_game_payload
+from api.routes.game_models import SimRunModel, WhatIfResult, _sim_summary_lite_from_stored
 from simulation.outputs.prop_distributions import PropDistributionSet
 
 router = APIRouter()

@@ -37,7 +37,7 @@ DESIGN
     DuckDB (the real engine).
   * **Serialize at the boundary, not here.** ``store_sim_run`` accepts an
     already-jsonable ``summary`` dict (build it with
-    ``api.serialization.to_jsonable(game_sim_summary)``); this module does not
+    ``api.app.serialization.to_jsonable(game_sim_summary)``); this module does not
     import numpy or the simulation dataclasses, so it stays dependency-light.
   * **Stable, documented row shapes.** The play-row schema below is the contract
     the replay endpoints write against and read back -- it is pinned here so
@@ -288,7 +288,7 @@ async def store_sim_run(
     """Persist one Monte-Carlo run's summary; return its new ``run_id``.
 
     ``summary`` must already be JSON-serializable -- build it with
-    ``api.serialization.to_jsonable(game_sim_summary)``. ``base_seed`` is the
+    ``api.app.serialization.to_jsonable(game_sim_summary)``. ``base_seed`` is the
     run's base RNG seed (None when the run was not seeded). The returned
     ``run_id`` is the handle to pass to ``store_play_stream``.
     """
@@ -508,7 +508,7 @@ def load_play_stream(
 # The /state/{at_bat}/{pitch} endpoint needs the field/baserunner/count state AS
 # OF a pitch, which the play_stream rows do NOT carry. This store persists one
 # serialized ``simulation.outputs.field_snapshots.StateAtPitch`` per pitch (a numpy-free JSON
-# object produced by ``api.serialization.to_jsonable`` + ``json.dumps``), keyed
+# object produced by ``api.app.serialization.to_jsonable`` + ``json.dumps``), keyed
 # by (run_id, sequence) and looked up by (game_pk[, run_id], at_bat, pitch).
 #
 # A snapshot dict handed to ``store_state_snapshots`` carries:
@@ -539,7 +539,7 @@ def store_state_snapshots(
     """Persist one per-pitch state-snapshot stream for ``(game_pk, run_id)``.
 
     ``snapshots`` is an iterable of jsonable ``StateAtPitch`` dicts -- typically
-    ``api.serialization.to_jsonable(state_at_pitch)`` for each pitch, i.e. a dict
+    ``api.app.serialization.to_jsonable(state_at_pitch)`` for each pitch, i.e. a dict
     with keys ``at_bat`` / ``pitch`` / ``sequence`` / ``field``. Each snapshot is
     indexed by its ``at_bat`` / ``pitch`` / ``sequence`` and the whole dict is
     stored as JSON text in the ``snapshot`` column. ``sequence`` is required (it
@@ -701,7 +701,7 @@ def store_game_card(
     ``base_seed`` is the seed the game was played at (DuckDB 0032).
 
     ``linescore`` / ``decisions`` are the already-jsonable dicts
-    (``api.serialization.to_jsonable(linescore)`` /
+    (``api.app.serialization.to_jsonable(linescore)`` /
     ``to_jsonable(pitcher_decisions)``); each whole dict is stored verbatim as
     JSON text. Keyed by ``run_id`` (the PK); ``game_pk`` is denormalized for the
     by-game lookup. Idempotency / replacement is the caller's concern (a fresh

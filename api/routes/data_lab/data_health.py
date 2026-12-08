@@ -1,5 +1,5 @@
 """
-api/routes/data_health.py
+api/routes/data_lab/data_health.py
 =========================
 The data-freshness route of the UI.
 
@@ -21,7 +21,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes._common import _get_ro_pool, _iso, _row_get
 
 # Every route on this router requires a login (cookie or API key).

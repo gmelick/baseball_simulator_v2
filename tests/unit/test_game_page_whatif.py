@@ -363,9 +363,9 @@ def client(monkeypatch: pytest.MonkeyPatch):
     from fastapi.testclient import TestClient
     from tests.unit.test_sim_jobs import _Pool as _RunTable
 
-    import api.routes.games as games_mod
-    import api.sim_jobs as sj
-    from api.auth import require_auth
+    import api.app.sim_jobs as sj
+    import api.routes.game as games_mod
+    from api.app.auth import require_auth
 
     async def fake_resolve(conn, game_pk, **kw):
         return _base_state()
@@ -495,7 +495,7 @@ def test_before_first_pitch_either_side_changes_its_lineup_and_starter() -> None
 
 
 def test_the_feed_gives_both_starting_lineups() -> None:
-    from api.routes.games import _feed_lineup_rows
+    from api.routes.game import _feed_lineup_rows
 
     rows = _feed_lineup_rows(FEED)
     for team in {r["team_id"] for r in rows}:
@@ -509,7 +509,7 @@ def test_the_feed_gives_both_starting_lineups() -> None:
 
 
 def test_a_feed_with_no_starters_gives_no_rows() -> None:
-    from api.routes.games import _feed_lineup_rows
+    from api.routes.game import _feed_lineup_rows
 
     feed = copy.deepcopy(FEED)
     for team in feed["liveData"]["boxscore"]["teams"].values():
@@ -540,7 +540,7 @@ class _EmptyLineupConn:
 def test_the_resolver_takes_the_callers_rows_when_the_table_is_empty() -> None:
     import asyncio
 
-    from api.routes.games import _feed_lineup_rows
+    from api.routes.game import _feed_lineup_rows
     from simulation.setup.resolve_lineup import LineupNotIngestedError, resolve_lineup
 
     with pytest.raises(LineupNotIngestedError):

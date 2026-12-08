@@ -59,7 +59,7 @@ the environment tiers.
 
 ### Which code a container runs
 
-The `app` service mounts eleven folders from the checkout: `api/`, `pipeline/`,
+The `app` service mounts eleven folders from the checkout: `api/`, `live/`,
 `betting/`, `ingest/`, `profiles/`, `pools/`, `bundle/`, `operations/`,
 `similarity/`, `simulation/` and `db/`. The `jobs` service mounts the same eleven.
 The `live` service mounts all of them except `similarity/`. The nightly jobs and
@@ -184,7 +184,7 @@ times are UTC; Eastern time is four hours earlier in summer and five in winter.
 |---|---|---|---|---|
 | 07:00 daily | `nightly-finals` | `jobs`, `appuser` | `python -m ingest.games.load_games`: loads every Final game of last season and this season that is not loaded yet. A game that failed on three days is skipped and named in the log. Postgres only. | nothing |
 | 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals load (see below) |
-| after the rebuild | the app's restart | `app` | When the bundle link moves, the app waits for its running simulation jobs (at most 10 minutes) and for any DuckDB writer, then restarts itself to load the new data ([`api/bundle_watch.py`](api/bundle_watch.py)). It is down for a few minutes. | the run jobs |
+| after the rebuild | the app's restart | `app` | When the bundle link moves, the app waits for its running simulation jobs (at most 10 minutes) and for any DuckDB writer, then restarts itself to load the new data ([`api/app/bundle_watch.py`](api/app/bundle_watch.py)). It is down for a few minutes. | the run jobs |
 | 10:00 daily | `nightly-backup-postgres` | `db`, `postgres` | `operations/backup/postgres/pg_backup.sh`: dumps the statistics database. | its own lock |
 | 10:00 daily | `nightly-backup-data` | `jobs`, `appuser` | `python -m operations.backup.duckdb_bundle_backup`: copies the analytics file, the bundle and the small `/data` files. | the rebuild and finals marks |
 | 10:30 daily | `nightly-backup-offsite` | `jobs`, `appuser` | `python -m operations.backup.copy_offsite`: copies the newest backup sets into the OneDrive folder. Takes about 10 to 25 minutes. | the data backup's mark and the Postgres backup's lock |

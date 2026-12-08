@@ -1,5 +1,5 @@
 """
-api/routes/players.py
+api/routes/data_lab/players.py
 =====================
 The player name typeahead and a player's identity, for the Data Lab and the similarity UI.
 
@@ -24,7 +24,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes._common import _get_ro_pool, _row_get
 
 log = logging.getLogger("api.routes.players")

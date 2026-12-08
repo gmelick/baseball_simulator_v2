@@ -1001,7 +1001,7 @@ async def test_score_one_game_skips_when_the_cutoff_cannot_be_resolved(monkeypat
     included: the leak the point-in-time cutoff closes (SIM-535). The test
     confirms that the game is skipped (status "unresolved", no records) and
     that the replay (_replay_game) is NEVER reached."""
-    import api.routes.games as games_mod
+    import api.routes.game as games_mod
     import simulation.setup.build_game_inputs as sim_kwargs_mod
 
     fake_state = object()  # opaque -- never touched if the skip works

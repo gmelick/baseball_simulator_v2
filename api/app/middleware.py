@@ -1,11 +1,11 @@
 """
-api/middleware.py
+api/app/middleware.py
 =================
 The app's own response middleware.
 
 :class:`ParkFactorSourceMiddleware` tells the API caller whether the park
 factors behind a simulation were real. The other middleware the app adds (CORS,
-the rate limit and the latency window) live in ``api/auth.py`` and Starlette.
+the rate limit and the latency window) live in ``api/app/auth.py`` and Starlette.
 """
 
 from __future__ import annotations

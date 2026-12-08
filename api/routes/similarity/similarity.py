@@ -1,9 +1,9 @@
 """
-api/routes/similarity.py
+api/routes/similarity/similarity.py
 ========================
 The pitcher similarity explorer.
 
-The route serves the pitcher engine; ``api/routes/similarity_explorer.py``
+The route serves the pitcher engine; ``api/routes/similarity/similarity_explorer.py``
 serves every engine, and reuses this module's helpers.
 
 The contract (the full document: ``docs/similarity_visualization_spec.md``):
@@ -35,13 +35,8 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
-from api.auth import require_auth
-from api.state import (
-    CACHE_TTL_SECONDS,
-    NameResolver,
-    SimilarityCache,
-    make_cache_key,
-)
+from api.app.auth import require_auth
+from api.app.state import CACHE_TTL_SECONDS, NameResolver, SimilarityCache, make_cache_key
 
 # Type-only import keeps this module importable in environments where
 # the heavy similarity engine deps (numpy, scipy, duckdb) are not present
@@ -140,14 +135,14 @@ class SimilarityDistributionResponse(BaseModel):
 # ---------------------------------------------------------------------------
 #
 # The Protocol types (NameResolver, SimilarityCache) are owned by
-# api/state.py — re-imported above so the route file remains the single
+# api/app/state.py — re-imported above so the route file remains the single
 # place where the HTTP-level contract lives.
 
 
 def get_pitcher_engine(request: Request):
     """
     FastAPI dependency — returns the singleton PitcherSimilarityEngine
-    from app state. The lifespan in ``api.main`` is responsible for
+    from app state. The lifespan in ``api.app.main`` is responsible for
     ``engine.build()`` having been called before the app accepts traffic.
 
     Returns 503 if the engine is not yet attached to app.state.

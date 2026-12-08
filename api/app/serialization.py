@@ -1,5 +1,5 @@
 """
-api/serialization.py
+api/app/serialization.py
 ====================
 The array-safe JSON helper of the API's response models.
 

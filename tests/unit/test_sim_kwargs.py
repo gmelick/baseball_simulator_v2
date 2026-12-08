@@ -15,7 +15,7 @@ Two guards hold the one builder in place:
 
   * :data:`SIM_KWARG_KEYS` pins the full key set, so a dropped key fails CI;
   * the identity checks below fail the moment somebody reintroduces a local copy
-    of either function in ``api/routes/games.py``.
+    of either function in ``api/routes/game.py``.
 
 THE PARK-FACTOR RESOLUTION
 --------------------------
@@ -126,7 +126,7 @@ def test_api_route_reuses_the_shared_builder():
     and then calls ``sim_kwargs_from_state``, so the route reaches both shared
     functions through this one import.
     """
-    import api.routes.games as g
+    import api.routes.game as g
 
     assert matchup_mod.build_sim_kwargs is build_sim_kwargs
     for module in (g, matchup_mod):
@@ -380,7 +380,7 @@ async def test_entry_point_keeps_the_state_UNRESOLVED_when_no_duckdb():
     """No DuckDB is an UNAVAILABLE source, not a neutral answer.
 
     The source answers nothing, so the state stays UNRESOLVED. Calling that
-    "resolved" hides the failure: api/main.py never opens app.state.sim_duckdb,
+    "resolved" hides the failure: api/app/main.py never opens app.state.sim_duckdb,
     so a route with no primed source ships a neutral 1.0, and a "resolved"
     reading says that is fine.
 
@@ -452,7 +452,7 @@ def _stub_resolve_game_state(monkeypatch):
     sentinel stamping in ``_resolve_state_or_error``, not the lineup SQL, so the
     resolver is stubbed and everything downstream of it stays real.
     """
-    import api.routes.games as g
+    import api.routes.game as g
 
     async def _fake(_conn, _game_pk, *_a, **_k):
         return _bare_state()
@@ -530,7 +530,7 @@ _SIM_KWARGS_CALL_SITES: dict[str, dict[str, int]] = {
     # sample-game route, the run job's POST /simulate and the what-if's POST
     # /what-if among them), _resolved_sim_kwargs calls build_matchup_inputs, and
     # GET /simulate calls simulate_matchup.
-    "api/routes/games.py": {"bare": 0, "resolving": 8},
+    "api/routes/game.py": {"bare": 0, "resolving": 8},
     # The set-up step: build_matchup_inputs -> build_sim_kwargs, and
     # simulate_matchup -> build_matchup_inputs.
     "simulation/simulate_matchup.py": {"bare": 0, "resolving": 2},
@@ -929,9 +929,8 @@ _CLAUDE_MD_GAP_SECTION = "## 11. "
 def _repo_file_or_skip(rel_path: str) -> Path:
     """A repo-root file, or a skip naming why it is unreachable.
 
-    ``docker-compose.yml`` bind-mounts only api/, pipeline/, similarity/,
-    simulation/ and db/, so a repo-ROOT file is absent when this suite runs in the
-    app container with no other mount. The make test targets mount the whole
+    ``docker-compose.yml`` bind-mounts only the program folders, so a repo-ROOT
+    file is absent when this suite runs in the app container with no other mount. The make test targets mount the whole
     checkout over /app, and CI runs the unit lane on the host checkout, so every
     one of these guards executes there. The skip reason says which situation you
     are in, so a skipped guard is never mistaken for a passing one.
@@ -1162,7 +1161,7 @@ async def test_build_sim_kwargs_rejects_an_unknown_mode():
 async def test_the_REAL_route_on_a_stack_with_no_sim_duckdb(monkeypatch, caplog):
     """The route, run with no park-factor source.
 
-    ``api/routes/games.py::_resolved_sim_kwargs`` is the only way any route builds
+    ``api/routes/game.py::_resolved_sim_kwargs`` is the only way any route builds
     sim kwargs, and it reads ``app.state.sim_duckdb`` — which the app never sets.
     Run it exactly as production does, with that attribute None and no primed
     source:
@@ -1283,7 +1282,7 @@ def test_a_failed_open_is_reported_not_swallowed(monkeypatch):
 async def test_the_primed_source_serves_a_route_that_passes_con_None(monkeypatch):
     """The primed source is how a route resolves its venue factor.
 
-    Every ``api/routes/games.py`` route passes ``con=app.state.sim_duckdb``, which
+    Every ``api/routes/game.py`` route passes ``con=app.state.sim_duckdb``, which
     the app never sets. Once the lifespan primes the read-only source, that same
     call resolves the real venue factor instead of shipping a neutral 1.0.
     """
@@ -1311,7 +1310,7 @@ async def test_the_REAL_route_with_no_connection_carries_both_managers_profiles(
     a prime at boot. The kwargs must carry each side's manager profile and the
     season's manager league means, so the steal draw's manager weight is not flat.
     """
-    import api.routes.games as g
+    import api.routes.game as g
     from simulation.setup.build_game_inputs import MANAGER_TENDENCY_COLUMNS
 
     con = _PrimedCon(
@@ -1356,17 +1355,17 @@ def test_nothing_is_primed_until_somebody_primes_it():
 
 
 def _lifespan_ast():
-    tree = ast.parse((_REPO_ROOT / "api" / "main.py").read_text(encoding="utf-8"))
+    tree = ast.parse((_REPO_ROOT / "api" / "app" / "main.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.AsyncFunctionDef) and node.name == "lifespan":
             return node
-    raise AssertionError("api/main.py has no lifespan function")
+    raise AssertionError("api/app/main.py has no lifespan function")
 
 
 def _referenced_names(node) -> list[str]:
     """Every bare name mentioned under ``node``.
 
-    Names, not calls: ``api/main.py`` primes through
+    Names, not calls: ``api/app/main.py`` primes through
     ``await asyncio.to_thread(prime_park_factor_source)``, where the function is an
     ARGUMENT and never appears as ``Call.func``.
     """
@@ -1383,7 +1382,7 @@ def test_the_park_factor_source_is_primed_OUTSIDE_the_replay_gate():
     lifespan = _lifespan_ast()
 
     assert "prime_park_factor_source" in _referenced_names(lifespan), (
-        "api/main.py's lifespan no longer primes the park-factor source; the "
+        "api/app/main.py's lifespan no longer primes the park-factor source; the "
         "default stack is park-blind again."
     )
 
@@ -1442,7 +1441,7 @@ def test_docker_compose_keeps_the_replay_store_off_the_analytics_file():
 def _header_for(source):
     from fastapi.testclient import TestClient
 
-    from api.main import create_app
+    from api.app.main import create_app
 
     app = create_app()
     app.state.park_factor_source = source

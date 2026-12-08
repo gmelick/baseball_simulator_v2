@@ -1,4 +1,4 @@
-"""The boot-time builders in api/state.py that the lifespan attaches to ``app.state``.
+"""The boot-time builders in api/app/state.py that the lifespan attaches to ``app.state``.
 
 The tests cover the parts that need no live DuckDB, Postgres or Redis:
 
@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from api.state import (
+from api.app.state import (
     CACHE_TTL_SECONDS,
     RedisSimilarityCache,
     make_cache_key,
@@ -218,7 +218,7 @@ def test_build_pitcher_engine_uses_arg_over_env(monkeypatch):
     We mock the actual engine constructor since we can't instantiate
     against a real DuckDB file in a unit test.
     """
-    import api.state as state_mod
+    import api.app.state as state_mod
 
     monkeypatch.setenv("BASEBALL_DUCKDB_PATH", "/from/env.duckdb")
 
@@ -246,7 +246,7 @@ def test_build_pitcher_engine_uses_arg_over_env(monkeypatch):
 
 
 def test_build_pitcher_engine_falls_back_to_env(monkeypatch):
-    import api.state as state_mod
+    import api.app.state as state_mod
 
     monkeypatch.setenv("BASEBALL_DUCKDB_PATH", "/from/env.duckdb")
     seen = {}
@@ -271,7 +271,7 @@ def test_build_pitcher_engine_falls_back_to_env(monkeypatch):
 
 
 def test_build_pitcher_engine_default_path_when_no_env(monkeypatch):
-    import api.state as state_mod
+    import api.app.state as state_mod
 
     monkeypatch.delenv("BASEBALL_DUCKDB_PATH", raising=False)
     seen = {}

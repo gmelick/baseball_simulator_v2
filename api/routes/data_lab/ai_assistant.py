@@ -1,5 +1,5 @@
 """
-api/routes/ai_assistant.py
+api/routes/data_lab/ai_assistant.py
 ==========================
 The Data Lab's AI assistant (optional; on only with ANTHROPIC_API_KEY).
 
@@ -8,11 +8,11 @@ The Data Lab's AI assistant (optional; on only with ANTHROPIC_API_KEY).
 
 The assistant answers baseball-data questions in natural language by writing a
 read-only SQL query, running it through the **exact same** safe path as the SQL
-console (``api.routes.sql_safety.run_read_only_sql``), and narrating the result.
+console (``api.routes.data_lab.sql_safety.run_read_only_sql``), and narrating the result.
 It can do nothing the console cannot: every query it runs is validated,
 read-only, time-limited, row-capped and shown to the user.
 
-The lifespan (``api/startup.py``) creates the Anthropic client only when
+The lifespan (``api/app/startup.py``) creates the Anthropic client only when
 ``ANTHROPIC_API_KEY`` is set; otherwise ``app.state.anthropic_client`` is
 ``None``, ``/status`` reports ``configured:false`` (the UI shows a setup card)
 and ``/ask`` returns 503. ``/ask`` also returns 503 when the read-only pool is
@@ -41,8 +41,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from api.auth import require_auth
-from api.routes.sql_safety import (
+from api.app.auth import require_auth
+from api.routes.data_lab.sql_safety import (
     DEFAULT_TIMEOUT_MS,
     RO_POOL_UNAVAILABLE_DETAIL,
     SqlValidationError,

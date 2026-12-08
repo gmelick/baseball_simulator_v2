@@ -14,7 +14,7 @@ common, and pin one reader each:
   * the play-by-play (``simulation/outputs/field_snapshots.py``) skips the result and keeps
     its sequence contiguous; it also starts a new at-bat after a thrown pitch
     that ends the half (a two-out caught stealing on a ball);
-  * the replay builder (``api/routes/games.py`` ``_build_replay_artifacts``) keeps
+  * the replay builder (``api/routes/game.py`` ``_build_replay_artifacts``) keeps
     each per-pitch snapshot on its own pitch;
   * the linescore puts the pickoff's play in the half it ended, with no run
     and no hit;
@@ -364,13 +364,13 @@ class TestThePlayByPlay:
 
 
 # ---------------------------------------------------------------------------
-# The replay builder (api/routes/games.py _build_replay_artifacts)
+# The replay builder (api/routes/game.py _build_replay_artifacts)
 # ---------------------------------------------------------------------------
 
 
 class TestTheReplayBuilder:
     def _build(self, monkeypatch):
-        import api.routes.games as games_mod
+        import api.routes.game as games_mod
 
         game, plays = _recorded_game_with_a_no_pitch()
         from simulation.outputs.field_snapshots import PitchContext
@@ -405,7 +405,7 @@ class TestTheReplayBuilder:
         """Each snapshot is the state after its OWN pitch. A builder that
         paired the full stream with the thrown pitches' entries would shift
         every snapshot after the pickoff by one pitch."""
-        from api.serialization import to_jsonable
+        from api.app.serialization import to_jsonable
         from simulation.outputs.field_snapshots import StateAtPitch
 
         plays, _seen, (pbp, snapshots, _ls, _dec, _result) = self._build(monkeypatch)

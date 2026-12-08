@@ -1,10 +1,10 @@
 """
-api/routes/sql_safety.py
+api/routes/data_lab/sql_safety.py
 ========================
 The one read-only SQL path of the Data Lab.
 
-Both the SQL Console (``api/routes/sql_runner.py``) and the AI Assistant
-(``api/routes/ai_assistant.py``) execute ad-hoc SQL through the *same two
+Both the SQL Console (``api/routes/data_lab/sql_runner.py``) and the AI Assistant
+(``api/routes/data_lab/ai_assistant.py``) execute ad-hoc SQL through the *same two
 functions here* so the assistant is physically incapable of doing anything the
 console can't:
 
@@ -32,7 +32,7 @@ The guarantees, in layers:
      database is touched. See :func:`validate_relation_allowlist`.
   7. The read-only role (SIM-443e): the console and the assistant run ONLY on
      the ``BASEBALL_DB_RO_DSN`` pool, a role that can read ``raw.*`` and nothing
-     else. The lifespan (``api/startup.py``) checks the role with
+     else. The lifespan (``api/app/startup.py``) checks the role with
      :func:`check_read_only_role` and refuses a superuser. With no such pool the
      routes answer 503; they never fall back to the main pool. The Data Lab read
      routes (schema, analytics, players, data freshness) also run only on this
@@ -62,10 +62,11 @@ from typing import Any
 import sqlglot
 from sqlglot import exp
 
+from api.app.serialization import to_jsonable
+
 # The 503 text for a missing read-only pool lives in ``_common.py`` (the
 # read-only Data Lab routes use it too); this module re-exports it.
 from api.routes._common import RO_POOL_UNAVAILABLE_DETAIL
-from api.serialization import to_jsonable
 
 # ---------------------------------------------------------------------------
 # The tunables (the environment can set each; .env.example documents them)

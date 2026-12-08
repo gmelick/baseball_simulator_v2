@@ -11,8 +11,8 @@ import os
 
 import pytest
 
-from api import bundle_watch
-from api.state import retry_on_duckdb_lock
+from api.app import bundle_watch
+from api.app.state import retry_on_duckdb_lock
 from bundle.export_reference_tables import build_reference_tables
 from bundle.read_documents import (
     IBB_RATES_FILE,

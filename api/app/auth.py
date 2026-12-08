@@ -1,5 +1,5 @@
 """
-api/auth.py
+api/app/auth.py
 ===========
 The API's security primitives: the login check, the rate limit, the
 latency window and the CORS allowlist.
@@ -127,7 +127,7 @@ def _configured_api_keys() -> set[str]:
 #                        Required; there is no default.
 #   SESSION_TTL_HOURS  — the cookie and token lifetime in hours (default 8).
 #
-# validate_environment() (api/env_check.py) refuses to boot without the first
+# validate_environment() (api/app/env_check.py) refuses to boot without the first
 # two, unless AUTH_DISABLED=1. operations/gen_secrets.py writes both into .env.
 # ---------------------------------------------------------------------------
 

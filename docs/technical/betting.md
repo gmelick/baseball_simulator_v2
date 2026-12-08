@@ -327,7 +327,7 @@ staked. It is used by `edge_report`, `stake_fraction`, `betting_pricing.py` and
 | Name | Simulator output | Called from |
 |---|---|---|
 | `moneyline_edge_report` | the win probability | `betting_pricing.py`, `scripts/accuracy/grading.py` |
-| `prop_edge_report` | a player's prop distribution | `api/routes/games.py`, `scripts/accuracy/grading.py` |
+| `prop_edge_report` | a player's prop distribution | `api/routes/game.py`, `scripts/accuracy/grading.py` |
 | `samples_over_under_edge_report` | one number per simulated game: the game total (label `total`), the first-five runs, a team's runs, the first-inning runs | `betting_pricing.py`, `scripts/accuracy/grading.py` |
 | `three_way_edge_report` | the home, away and tie probabilities of the first-inning and first-five moneylines | `betting_pricing.py` |
 
@@ -391,7 +391,7 @@ comparison skip that side.
 | [`api/routes/betting.py`](../../api/routes/betting.py) | `/edges` and `/signals`; `BetSignalConfig`, `bet_signals_from_edges` |
 | [`api/routes/betting_pricing.py`](../../api/routes/betting_pricing.py) | Every report builder, the de-vigs and the margin rule |
 | [`api/routes/betting_stored_odds.py`](../../api/routes/betting_stored_odds.py) | `check_row`, the book helpers, `reference_margin_from_prices`, `american_to_decimal` |
-| [`api/routes/games.py`](../../api/routes/games.py) | `GET /api/games/{pk}/props/{player_id}/{prop}`; `prop_edge_report` |
+| [`api/routes/game.py`](../../api/routes/game.py) | `GET /api/games/{pk}/props/{player_id}/{prop}`; `prop_edge_report` |
 | [`scripts/accuracy/`](../../scripts/accuracy/) | The accuracy comparison: grading, pricing, the confidence floor and the hypothetical return |
 
 No betting-value measurement runs until every band the acceptance lanes grade is green

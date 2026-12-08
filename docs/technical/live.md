@@ -62,7 +62,7 @@ and the write run on the event loop.
 
 **One publisher.** The app mounts this folder's browser socket route (`ws_router`)
 whatever else runs. `LIVE_PIPELINE_ENABLED` (default off) starts the follower inside the
-app instead of the bridge (`api/startup.py`, `start_live_feed`). Never set it while the
+app instead of the bridge (`api/app/startup.py`, `start_live_feed`). Never set it while the
 `live` service runs: two publishers would double-write every table.
 
 **Docker.** The compose `live` service runs `python -m live.run_live`, with a 1 GB memory
@@ -114,7 +114,7 @@ thread.
 
 | Method | What it does | Called from |
 |---|---|---|
-| `start` / `stop` | `start` opens the pool, Redis and the `LeagueFeed` reader, loads today's Final games into the completed set (`_hydrate_completed_games`) and starts the poller. `stop` closes them all and the vendor thread. | `create_app`'s lifespan; `api/startup.py` (with `LIVE_PIPELINE_ENABLED`) |
+| `start` / `stop` | `start` opens the pool, Redis and the `LeagueFeed` reader, loads today's Final games into the completed set (`_hydrate_completed_games`) and starts the poller. `stop` closes them all and the vendor thread. | `create_app`'s lifespan; `api/app/startup.py` (with `LIVE_PIPELINE_ENABLED`) |
 | `_sync_live_games` | The 30-second poll: the table "What each status calls". | `_schedule_poller` |
 | `_refresh_game_state` | One update of one game (the refresh above). | `MLBGameWebSocket`, `_sync_live_games` |
 | `_fetch_feed` | The game's feed through `LeagueFeed`; on an `aiohttp.ClientError`, the Redis copy. | `_refresh_game_state`, the resimulate route |
@@ -144,7 +144,7 @@ imported (`logging.basicConfig`), in the app's process too.
 
 | Function | What it does | Called from |
 |---|---|---|
-| `game_state_ws` | The browser socket `/ws/games/{game_pk}` on `ws_router`. It checks the login first, joins the game's browser sockets and holds a bridge subscription while open. It pings after 30 seconds of silence. | `api/main.py` and `create_app` mount `ws_router` |
+| `game_state_ws` | The browser socket `/ws/games/{game_pk}` on `ws_router`. It checks the login first, joins the game's browser sockets and holds a bridge subscription while open. It pings after 30 seconds of silence. | `api/app/main.py` and `create_app` mount `ws_router` |
 | `create_app` | The live app: the follower's lifespan (with `publish_to_redis`, a `RedisBroadcaster`), `ws_router`, `/health` (503 when the heartbeat is absent or older than 90 seconds), `/api/pipeline/status`, and `POST /api/games/{game_pk}/resimulate` with a 10-second cooldown per game. The resimulate route builds the state from the feed, or takes the Redis copy for a game it does not watch. | `run_live.main` |
 | `run` | `create_app` served with uvicorn, for a run by hand. | `python -m live.app` |
 
@@ -177,9 +177,9 @@ state.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `RedisBroadcaster` | Publishes each message on `live:game:{game_pk}`. A failed publish logs a warning; the next poll sends a new message. | `create_app`'s lifespan |
-| `RedisBridge` | The app side: one subscription per watched game, counted by reference. The last browser to leave ends it. | `api/startup.py` (`start_live_feed`), `game_state_ws` |
+| `RedisBridge` | The app side: one subscription per watched game, counted by reference. The last browser to leave ends it. | `api/app/startup.py` (`start_live_feed`), `game_state_ws` |
 | `ConnectionManager`, `connection_manager` | The browser sockets of each game in this process. A broadcast sends to a copy of the set and drops a dead socket. | `game_state_ws`; the bridge's forward; the in-app follower |
-| `write_heartbeat` / `heartbeat_age_s` / `heartbeat_status` | `live:heartbeat` (the poll time) and `live:watching` (the live games), each with a 90-second lifetime; the heartbeat's age; `ok`, `stale` or `absent`. | the follower; the live `/health`; `api/main.py` (`/ready`) |
+| `write_heartbeat` / `heartbeat_age_s` / `heartbeat_status` | `live:heartbeat` (the poll time) and `live:watching` (the live games), each with a 90-second lifetime; the heartbeat's age; `ok`, `stale` or `absent`. | the follower; the live `/health`; `api/app/main.py` (`/ready`) |
 | `_json_default` | The JSON fallback of both publishers: a date or a datetime as ISO-8601 text. | the two publishers |
 
 `api/routes/metrics.py` reads `HEARTBEAT_KEY` for its freshness gauge.

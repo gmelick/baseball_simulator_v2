@@ -1,5 +1,5 @@
 """
-api/routes/games.py
+api/routes/game.py
 ===================
 The game routes (prefix ``/api/games``) and the simulation seam they share.
 
@@ -18,8 +18,8 @@ It also holds the reads of the replay store, one stored game per run:
 ``/plays``, ``/state/{at_bat}/{pitch}``, ``/linescore``, ``/decisions`` and
 ``/card``.
 
-The routers it includes add the rest: the slate (``games_slate``), the real
-game (``games_feed``) and the run reads (``games_runs``). Their models live in
+The routers it includes add the rest: the slate (``slate``), the real
+game (``game_feed``) and the run reads (``game_runs``). Their models live in
 ``games_models``. Each sub-router is a bare ``APIRouter()``: the aggregate's
 prefix, tag and login apply to its routes, so the OpenAPI contract does not
 depend on the module a route lives in.
@@ -68,11 +68,12 @@ from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from api.auth import require_auth
-from api.routes import games_feed, games_runs, games_slate
+from api.app.auth import require_auth
+from api.app.serialization import to_jsonable
+from api.routes import game_feed, game_runs, slate
 from api.routes._common import _get_pool, _get_sim_cache, _row_get
-from api.routes.games_feed import _feed_lineup_rows, _league_game_payload, _start_state
-from api.routes.games_models import (
+from api.routes.game_feed import _feed_lineup_rows, _league_game_payload, _start_state
+from api.routes.game_models import (
     GameCardResponse,
     RosterOverride,
     SampleGameResponse,
@@ -83,7 +84,7 @@ from api.routes.games_models import (
     WhatIfStarted,
     WithOverrideResponse,
 )
-from api.routes.games_runs import _get_sim_jobs, _run_model, _stored_prop_set
+from api.routes.game_runs import _get_sim_jobs, _run_model, _stored_prop_set
 from api.schemas import (
     BoxscoreCardModel,
     EdgeReportModel,
@@ -95,7 +96,6 @@ from api.schemas import (
     PropEdgeResponse,
     StateAtPitchModel,
 )
-from api.serialization import to_jsonable
 from betting.pricing import MarketSide, OddsQuote
 from betting.pricing import prop_edge_report as _prop_edge_report
 from db import sim_store
@@ -140,9 +140,9 @@ log = logging.getLogger("api.routes.games")
 #: or API key). The three sub-routers join it here, ahead of this module's own
 #: routes.
 router = APIRouter(prefix="/api/games", tags=["games"], dependencies=[Depends(require_auth)])
-router.include_router(games_slate.router)
-router.include_router(games_feed.router)
-router.include_router(games_runs.router)
+router.include_router(slate.router)
+router.include_router(game_feed.router)
+router.include_router(game_runs.router)
 
 
 # ---------------------------------------------------------------------------

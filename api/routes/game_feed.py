@@ -1,5 +1,5 @@
 """
-api/routes/games_feed.py
+api/routes/game_feed.py
 ========================
 The real game: the league's per-game feed and the live service's stored state.
 
@@ -10,7 +10,7 @@ The real game: the league's per-game feed and the live service's stored state.
 
 One cached copy of the league feed (:func:`_league_game_payload`) serves the
 first three routes, the what-if's start state (:func:`_start_state`) and the
-betting card's grading. The aggregate router in ``api/routes/games.py``
+betting card's grading. The aggregate router in ``api/routes/game.py``
 includes this one. Its routes carry no prefix, tag or dependency of their own.
 """
 
@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from api.routes._common import _get_pool, _get_sim_cache
-from api.routes.games_models import (
+from api.routes.game_models import (
     FeedLive,
     FeedPerson,
     FeedPitcher,

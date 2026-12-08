@@ -1,5 +1,5 @@
 """
-api/routes/analytics.py
+api/routes/data_lab/analytics.py
 =======================
 The Data Lab's summary analytics over raw.pitches.
 
@@ -45,7 +45,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes._common import _get_ro_pool
 from db.statcast_codes import sql_called_strike, sql_csw, sql_in_play, sql_savant_whiff, sql_swing
 

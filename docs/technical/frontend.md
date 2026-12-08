@@ -259,7 +259,7 @@ The JSON request helpers that every client except `auth.ts` and `assistant.ts` u
 [Source](../../frontend/src/api/games.ts) · 692 lines · Tests: [slate.spec.ts](../../frontend/e2e/slate.spec.ts), [gamepage.spec.ts](../../frontend/e2e/gamepage.spec.ts), [simulation.spec.ts](../../frontend/e2e/simulation.spec.ts)
 
 The client of the game routes (`/api/games`). Its interfaces mirror the models in
-`api/routes/games_models.py` and `api/schemas/` by hand.
+`api/routes/game_models.py` and `api/schemas/` by hand.
 
 | Function / class | What it does | Called from |
 |---|---|---|

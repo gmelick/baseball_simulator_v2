@@ -1,4 +1,4 @@
-"""The CORS allowlist and the latency middleware of ``api/auth.py``.
+"""The CORS allowlist and the latency middleware of ``api/app/auth.py``.
 
 - ``resolve_cors_origins``: CORS_ORIGINS first, then FRONTEND_URL, then the named
   dev origins, then one localhost origin. No default is the wildcard ``"*"``.
@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.auth import LatencyMiddleware, resolve_cors_origins
+from api.app.auth import LatencyMiddleware, resolve_cors_origins
 
 # ---------------------------------------------------------------------------
 # resolve_cors_origins — precedence + invariants

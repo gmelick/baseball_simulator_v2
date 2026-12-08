@@ -677,13 +677,13 @@ async def test_score_one_game_puts_the_best_price_on_each_record(monkeypatch):
     import simulation.setup.build_game_inputs as sk
     from simulation.outputs.prop_distributions import PropDistribution, PropDistributionSet
 
-    fake_games = types.ModuleType("api.routes.games")
+    fake_games = types.ModuleType("api.routes.game")
 
     async def _resolve_state(pool, game_pk):
         return types.SimpleNamespace(asof_ymd=None)
 
     fake_games._resolve_state_or_error = _resolve_state  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "api.routes.games", fake_games)
+    monkeypatch.setitem(sys.modules, "api.routes.game", fake_games)
 
     async def _park(state, pool, duck, game_pk):
         return 1.0

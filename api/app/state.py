@@ -1,7 +1,7 @@
 """
-api/state.py
+api/app/state.py
 =============
-The builders of the resources the lifespan (``api/main.py``) attaches to
+The builders of the resources the lifespan (``api/app/main.py``) attaches to
 ``app.state``:
 
   * the similarity engines: ``build_pitcher_engine`` and ``build_all_engines``

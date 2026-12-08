@@ -1,10 +1,10 @@
 """
-api/env_check.py
+api/app/env_check.py
 ================
 The environment check the app runs first at startup.
 
 :func:`validate_environment` stops a misconfigured container at boot, before it
-opens any connection. It logs under ``api.main``, the logger of the lifespan
+opens any connection. It logs under ``api.app.main``, the logger of the lifespan
 that calls it.
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import os
 
-from api.auth import _auth_disabled
+from api.app.auth import _auth_disabled
 
 log = logging.getLogger("api.main")
 

@@ -11,7 +11,7 @@ comparison (``test_accuracy_comparison.py``) and the hypothetical dollar
 return (``test_accuracy_hypothetical_return.py``).
 
 The DB readers + the sim replay are never imported here (they live behind lazy
-``asyncpg`` / ``api.routes.games`` imports inside the async ``run`` path), so this
+``asyncpg`` / ``api.routes.game`` imports inside the async ``run`` path), so this
 module imports cleanly with only numpy + the betting engine available.
 """
 

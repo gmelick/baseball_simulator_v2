@@ -1,5 +1,5 @@
 """
-api/routes/games_slate.py
+api/routes/slate.py
 =========================
 The day slate and the status card of one game.
 
@@ -12,7 +12,7 @@ of each game. The schedule read is cached by date class (20 s today, 10 min
 ahead, 24 h past). On a feed error the last good copy serves, else the stored
 listing (``raw.games``); ``source`` in the response says which.
 
-The aggregate router in ``api/routes/games.py`` includes this one. Its routes
+The aggregate router in ``api/routes/game.py`` includes this one. Its routes
 carry no prefix, tag or dependency of their own.
 """
 
@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from api.routes._common import _get_pool, _get_sim_cache, _iso, _opt_int, _opt_str, _row_get
-from api.routes.games_models import (
+from api.routes.game_models import (
     GameCard,
     GameCardAggregateResponse,
     GamesOnDateResponse,

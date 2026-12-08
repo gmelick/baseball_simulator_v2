@@ -1,7 +1,7 @@
-"""The app's exception handler and its structured error envelope (``api/errors.py``).
+"""The app's exception handler and its structured error envelope (``api/app/errors.py``).
 
 The tests build a small FastAPI app and install the handlers that ``create_app``
-installs (``api.errors.install_exception_handlers``). So the tests run without the
+installs (``api.app.errors.install_exception_handlers``). So the tests run without the
 lifespan, which needs a database.
 
 The TestClient uses ``raise_server_exceptions=False``. The client then returns the
@@ -13,7 +13,7 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from api.errors import install_exception_handlers
+from api.app.errors import install_exception_handlers
 
 
 def _build_app() -> FastAPI:

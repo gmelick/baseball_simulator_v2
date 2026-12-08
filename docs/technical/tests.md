@@ -66,12 +66,12 @@ The Makefile wraps each Python lane in `docker compose run --rm -v "$(CURDIR):/a
 | `make test-regression` | `pytest tests/regression/ -v --tb=short --timeout=60 -m regression` |
 | `make test-integration` | `pytest tests/integration/ -v --tb=short --timeout=120 -m integration` |
 | `make lint` / `make format` | `ruff check . --output-format=full` / `ruff format .` |
-| `make type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ pipeline/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports --python-version 3.13` |
+| `make type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports --python-version 3.13` |
 
 - **The mount.** The `-v "$(CURDIR):/app"` mount puts the whole checkout over the
   image's copy, so a run tests the checkout's `tests/`, `scripts/` and
-  `pyproject.toml`, not the last image build. Compose itself mounts only `api/`,
-  `pipeline/`, `similarity/`, `simulation/` and `db/`. A bare
+  `pyproject.toml`, not the last image build. Compose itself mounts the program
+  folders, not `tests/` or `scripts/`. A bare
   `docker compose run app pytest` without the mount still runs the image's copy.
 - **Name the files.** `make test-unit TESTS="tests/unit/test_x.py tests/unit/test_y.py"`
   runs only those files.
@@ -604,7 +604,7 @@ Node 20 and `npm ci`. A newer run on the same ref cancels an older one.
 | Job | What it runs | Needs |
 |---|---|---|
 | `lint` | `ruff check .` and `ruff format --check .` with ruff 0.16.7 | — |
-| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ pipeline/ api/ simulation/ betting/ operations/ db/` | — |
+| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/` | — |
 | `unit-tests` | the fast unit lane at `--timeout=30` with `--tb=native`, then the 80% coverage gate | — |
 | `slow-tests` | `tests/unit/ -m slow` at `--timeout=120` | — |
 | `regression` | `tests/regression/` at `--timeout=60` | `unit-tests` |

@@ -117,7 +117,7 @@ in-memory bundle of the no-database tests is
     the edges ([Betting](betting.md)).
 
 **The routes and the steps they call.** Three helpers in
-[`api/routes/games.py`](../../api/routes/games.py) read the request for the set-up step.
+[`api/routes/game.py`](../../api/routes/game.py) read the request for the set-up step.
 `resolve_factory_ref` passes the app's factory override to `machine_factory_ref`.
 `_resolve_state_or_error` calls `resolve_matchup_state` and maps a refused lineup to a 503 or
 a 404. `_resolved_sim_kwargs` calls `build_matchup_inputs`. The [API page](api.md) describes
@@ -126,7 +126,7 @@ each route.
 | Route | Set up the matchup | Play and summarize |
 |---|---|---|
 | `GET /api/games/{game_pk}/simulate` | `simulate_matchup` | `simulate_matchup` (`BatchRunner.run`); one game stored for the replay |
-| `POST /api/games/{game_pk}/simulate` (a run job) | the three helpers | `BatchRunner.run_job`, through `api/sim_jobs.py` |
+| `POST /api/games/{game_pk}/simulate` (a run job) | the three helpers | `BatchRunner.run_job`, through `api/app/sim_jobs.py` |
 | `POST /api/games/{game_pk}/what-if` | the three helpers, with the feed's lineup rows when the table holds none | two run jobs at one seed, each with a `start_state` |
 | `POST /api/games/{game_pk}/sample-game` | the three helpers | `BatchRunner.record_game` |
 | `POST /api/games/{game_pk}/simulate/with_override` | the three helpers, then `apply_roster_override` | `run_matchup` twice at one seed |
@@ -161,12 +161,12 @@ request (the database pool, the runner, the overrides) and the response.
 | Function | What it does | Called by |
 |---|---|---|
 | `simulate_matchup` | Sets up the matchup, runs N games in a worker thread and returns a `MatchupRun`. It raises the lineup resolver's errors; the caller maps them to its own answer. | `GET /api/games/{game_pk}/simulate` |
-| `resolve_matchup_state` | The game's `GameState` from its stored lineup (`resolve_game_state`), with the park factor marked unresolved. It takes a connection pool or one connection. `fallback_rows` stand in when the lineup table holds no row. | `simulate_matchup`; `_resolve_state_or_error` in `api/routes/games.py` |
-| `build_matchup_inputs` | Looks up the park factor and both managers' profiles, then builds the sim kwargs (`build_sim_kwargs`). With `con=None` the lookups read the snapshot the app primed at boot. | `simulate_matchup`; `_resolved_sim_kwargs` in `api/routes/games.py` |
+| `resolve_matchup_state` | The game's `GameState` from its stored lineup (`resolve_game_state`), with the park factor marked unresolved. It takes a connection pool or one connection. `fallback_rows` stand in when the lineup table holds no row. | `simulate_matchup`; `_resolve_state_or_error` in `api/routes/game.py` |
+| `build_matchup_inputs` | Looks up the park factor and both managers' profiles, then builds the sim kwargs (`build_sim_kwargs`). With `con=None` the lookups read the snapshot the app primed at boot. | `simulate_matchup`; `_resolved_sim_kwargs` in `api/routes/game.py` |
 | `run_matchup` | Runs N games and folds them into a summary (`BatchRunner.run`). It is sync; an async caller runs it in a worker thread. | `simulate_matchup`; the override route; `api/routes/betting.py` (as `_run_batch`) |
 | `run_matchup_props` | Runs N games and folds them into every player's prop distributions (`BatchRunner.run_prop_set`). The runner caches a seeded set, so the projections card and every prop clicked read one run. | the `/boxscore` and `/props` routes |
 | `apply_roster_override` | A copy of the sim kwargs with an override applied. Full lineups apply first, then the substitutions from left to right, then the pitcher and the bat hand. A slot outside the lineup is skipped. | the `/simulate/with_override` route |
-| `machine_factory_ref` | The machine factory's dotted ref: the caller's override, else `$SIM_MACHINE_FACTORY_REF`, else `PRODUCTION_FACTORY_REF`. | `resolve_factory_ref` in `api/routes/games.py` |
+| `machine_factory_ref` | The machine factory's dotted ref: the caller's override, else `$SIM_MACHINE_FACTORY_REF`, else `PRODUCTION_FACTORY_REF`. | `resolve_factory_ref` in `api/routes/game.py` |
 | `PRODUCTION_FACTORY_REF` | `"simulation.make_workers:production_machine_factory"`. The ref is part of the summary and prop-set cache keys. | `machine_factory_ref` |
 | `MatchupRun` | One finished batch: the state, the spec, the `BatchResult` and the batch's wall-clock seconds. The API's latency gauge reads the seconds. | `simulate_matchup` |
 
@@ -247,7 +247,7 @@ lists, so a player who left cannot return. The API's what-if route runs the two 
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `apply_changes` | A new start state with the moves applied; the input is not changed. Before the first pitch either side may change its lineup or its starter. | `start_what_if` in `api/routes/games.py` |
+| `apply_changes` | A new start state with the moves applied; the input is not changed. Before the first pitch either side may change its lineup or its starter. | `start_what_if` in `api/routes/game.py` |
 | `IllegalChange` | The error for a move the rules or the roster do not allow. The route answers it with 422. | `apply_changes` |
 | `describe_changes` | One plain sentence per move, for the page. | `start_what_if` |
 
@@ -264,13 +264,13 @@ sits apart from the database reads, so a unit test drives it with canned rows.
 | Function / class | What it does | Called by |
 |---|---|---|
 | `resolve_game_state` | `resolve_lineup`, then `build_game_state`: a game id to a starting state. | `simulate_matchup.resolve_matchup_state`, `scripts/sim_stats.py`, `scripts/behaviour_fingerprint.py`, `scripts/trace_game.py` |
-| `resolve_lineup` | Reads the game, every lineup row, the box score's starters and the players' hands, then assembles them. `fallback_rows` stand in when the table holds no row for the game. Last it attaches the real pens. | `resolve_game_state`; `_resolve_lineup_best_effort` in `api/routes/games.py` |
+| `resolve_lineup` | Reads the game, every lineup row, the box score's starters and the players' hands, then assembles them. `fallback_rows` stand in when the table holds no row for the game. Last it attaches the real pens. | `resolve_game_state`; `_resolve_lineup_best_effort` in `api/routes/game.py` |
 | `resolve_lineup_from_rows` | The pure assembly. Each batting slot's occupant is the highest-sequence row that has taken effect (`as_of_at_bat` rewinds the substitutions). The box score's starter wins over the lineup's pitcher row; a recorded pitching change wins over both. | `resolve_lineup` |
 | `build_game_state` | A fresh top-of-the-1st `GameState`: the lineups, the leadoff batter, both pitchers, the hands, both defenses and catchers, the managers and the pen. It refuses a game with no batting order or no pitcher on either side. | `resolve_game_state` |
-| `build_team_defense_map` / `build_defense_map_for_state` | One team's `{position: player id}` map from its current occupants and its pitcher. The second picks the fielding side of a state's half. | `build_game_state`; `_build_replay_artifacts` in `api/routes/games.py` |
+| `build_team_defense_map` / `build_defense_map_for_state` | One team's `{position: player id}` map from its current occupants and its pitcher. The second picks the fielding side of a state's half. | `build_game_state`; `_build_replay_artifacts` in `api/routes/game.py` |
 | `fetch_box_starters` | Each side's starter from the official box (`p_started`). A side with two starter rows is left out. | `resolve_lineup` |
 | `_attach_bullpens` | With `SIM_BULLPEN_SOURCE=box`, the pen from the box's per-game listing (`resolve_pen.fetch_pen_for_game`), with each arm's rest and recent usage. Otherwise the synthetic pen stays. | `resolve_lineup` |
-| `LineupNotIngestedError` / `LineupIncompleteError` | A known game with no lineup rows yet, and a known game whose rows do not make a playable game. The API answers both with 503 and `Retry-After`. | `api/routes/games.py` |
+| `LineupNotIngestedError` / `LineupIncompleteError` | A known game with no lineup rows yet, and a known game whose rows do not make a playable game. The API answers both with 503 and `Retry-After`. | `api/routes/game.py` |
 
 **Flags:** `SIM_BULLPEN_SOURCE` (code default `synthetic`; production `box`).
 
@@ -321,11 +321,11 @@ the file.
 | `UNRESOLVED_PARK_FACTOR` / `mark_park_factor_unresolved` | A float equal to 1.0 that `isinstance` tells apart from a looked-up 1.0, so "nobody looked" never reads as "a neutral park". | `simulate_matchup.resolve_matchup_state` stamps it |
 | `resolve_park_run_factor` / `resolve_park_factor_onto_state` | The venue from `raw.games`, then its regressed run factor from `derived.park_factors`, through a connection or the snapshot. A real row in the 0.5-2.0 range comes back a plain float; every other outcome is the mark, with a reason and a warning. | `build_sim_kwargs`; scripts |
 | `resolve_asof_ymd` | The backtest cutoff: the day before the game, so the simulator never copies the plays it predicts. | `build_sim_kwargs`; `scripts/accuracy/` |
-| `prime_park_factor_source` / `refresh_park_factor_snapshot` | Read the run factors, the manager-seasons and the manager league means into memory in one open, then close the DuckDB file. The lookup re-reads all three when the file changes, at most once a minute. A failed re-read keeps the old snapshots. | `api/main.py` (the prime); `resolve_park_run_factor` (the refresh) |
+| `prime_park_factor_source` / `refresh_park_factor_snapshot` | Read the run factors, the manager-seasons and the manager league means into memory in one open, then close the DuckDB file. The lookup re-reads all three when the file changes, at most once a minute. A failed re-read keeps the old snapshots. | `api/app/main.py` (the prime); `resolve_park_run_factor` (the refresh) |
 | `resolve_manager_profiles_onto_state` | Each side's manager tendencies (this season, then the last) and the season's league means. It reads a connection, or the primed snapshot when the caller passes None. With nothing primed it leaves both sides `{}`, so the unit lane never reads a file. | `build_sim_kwargs`, `scripts/accuracy/replay.py`, `scripts/sim_stats.py` |
 | `ManagerProfileSnapshot` | The manager half of the boot snapshot: profiles by (manager, season), and league means by season. | `prime_park_factor_source`, `resolve_manager_profiles_onto_state` |
-| `open_sim_duckdb` | Opens the analytics file read-only (`BASEBALL_DUCKDB_PATH`), or returns None. | `make_workers`, `api/bundle_watch.py`, scripts |
-| `park_factor_source_status` / `close_park_factor_source` | What the prime found (the `X-Park-Factor-Source` header); drop the snapshots at shutdown. | `api/middleware.py`; `api/main.py` |
+| `open_sim_duckdb` | Opens the analytics file read-only (`BASEBALL_DUCKDB_PATH`), or returns None. | `make_workers`, `api/app/bundle_watch.py`, scripts |
+| `park_factor_source_status` / `close_park_factor_source` | What the prime found (the `X-Park-Factor-Source` header); drop the snapshots at shutdown. | `api/app/middleware.py`; `api/app/main.py` |
 
 **Watch out:** `test_sim_kwargs.py` pins the builder's output to `SIM_KWARG_KEYS`, so a dropped
 key fails the unit lane. A new kwarg needs a matching `simulate_game` parameter, because
@@ -366,8 +366,8 @@ process. It sets every `SIM_*` switch on the sampler and attaches the manager wh
 | `warm_worker_cache` / `_warm_sampler` | Builds the sampler and runs its lazy one-time indexes, so a worker's first game runs at full speed. Never raises. | `run_batch._prewarm_worker`, `scripts/accuracy/replay.py` |
 | `_artifact_dir` | The bundle folder: a `_pool_dir` key, else the version the app pinned (`BASEBALL_ENGINE_ARTIFACT_DIR`), else `BASEBALL_PLAY_POOL_DIR/engine_artifacts`. | `_build_full_pool_sampler` |
 | `_load_ibb_rates` / `_load_venue_run_factors` | The intentional-walk rates and the park run factors: from the bundle's reference data, else from DuckDB read-only. None on any failure. | `production_machine_factory`; `_build_full_pool_sampler` |
-| `_default_bullpen_for_spec` / `set_bullpen_builder` | Six placeholder arms per side with negative ids; the second swaps the builder for a test. | `production_machine_factory`; `api/routes/games.py`; tests |
-| `placeholder_reliever_number` | The number (1-6) of a placeholder arm, read from its negative id. | `api/routes/games.py` |
+| `_default_bullpen_for_spec` / `set_bullpen_builder` | Six placeholder arms per side with negative ids; the second swaps the builder for a test. | `production_machine_factory`; `api/routes/game.py`; tests |
+| `placeholder_reliever_number` | The number (1-6) of a placeholder arm, read from its negative id. | `api/routes/game.py` |
 | `reset_caches` | Clears this process's cached sampler and rates. | tests |
 
 **Flags:** `SIM_MANAGER` and `SIM_MANAGER_DRAW` (code default off; production on), and every
@@ -389,9 +389,9 @@ builds its own game loop.
 |---|---|---|
 | `BatchRunner.run` | Derives N seeds (`derive_seed`: the base seed plus the game's index), plays the games (`_execute`), folds a `GameSimSummary` and caches it for 60 seconds. Returns a `BatchResult`. | `simulate_matchup.run_matchup` |
 | `BatchRunner.run_prop_set` | Plays the games and returns the prop distributions; caches a seeded set for 15 minutes. | `simulate_matchup.run_matchup_props` |
-| `BatchRunner.run_job` | Plays a run job's games in chunks, reports progress and stops on a cancel. It returns the summary and the prop set of one batch (`JobOutcome`). | `api/sim_jobs.py` |
-| `BatchRunner.record_game` | Records one game with its plays on a worker (`record_plays.record_spec`). | `api/routes/games.py` |
-| `BatchRunner.prewarm` | Starts every worker and warms its sampler before the first request, a few at a time (`SIM_PREWARM_MAX_CONCURRENT`), within a 120-second deadline. | `_background_prewarm` in `api/main.py` |
+| `BatchRunner.run_job` | Plays a run job's games in chunks, reports progress and stops on a cancel. It returns the summary and the prop set of one batch (`JobOutcome`). | `api/app/sim_jobs.py` |
+| `BatchRunner.record_game` | Records one game with its plays on a worker (`record_plays.record_spec`). | `api/routes/game.py` |
+| `BatchRunner.prewarm` | Starts every worker and warms its sampler before the first request, a few at a time (`SIM_PREWARM_MAX_CONCURRENT`), within a 120-second deadline. | `_background_prewarm` in `api/app/main.py` |
 | `_execute` / `_map_pool` | One worker: every game in this process, in seed order. More: the warm pool, with the results put back in seed order. | `run`, `run_prop_set`, `run_job` |
 | `_run_one` | The worker's unit of work: build the game loop through the factory, drop the factory-only keys, call `simulate_game`. | `_execute`, `_map_pool` |
 | `GameSpec` | The picklable matchup: the machine factory's dotted ref and the sim kwargs. | the routes, the scripts, the tests |
@@ -400,7 +400,7 @@ builds its own game loop.
 | `rng_driven_machine_factory` | The no-database factory: the production game loop and sampler over `synthetic_bundle.league_artifacts()`. The factory-only `_hit_rate` key reshapes the in-play mix. | `record_plays` (its default), tests, `scripts/behaviour_fingerprint.py` |
 
 **Flags:** `SIM_MP_START_METHOD` (`forkserver`) and `SIM_PREWARM_MAX_CONCURRENT` (code default
-2; production 4), read once at import. `api/startup.py` reads `SIM_RUNNER_WORKERS`; unset, the
+2; production 4), read once at import. `api/app/startup.py` reads `SIM_RUNNER_WORKERS`; unset, the
 runner uses min(CPU count − 1, 10).
 
 **Watch out:** keep the forkserver start method. A forked worker inherits the app's engines
@@ -856,9 +856,9 @@ TB, 1B, 2B, 3B, R, SB, HRR.
 | Function / class | What it does | Called by |
 |---|---|---|
 | `PropDistributionSet.from_boxscores` / `from_results` | Every player's PMFs. A game the player missed counts as zero, so the denominator is always N. A player gets the pitcher props if he ever pitched, and the batter props if he ever batted or ran. HRR is summed per game, never convolved: one home run is a hit, a run and an RBI at once. `from_results` reads the box scores off a list of results. | `BatchRunner.run_prop_set` / `run_job`, `scripts/validate_props.py`, `scripts/accuracy/replay.py` |
-| `PropDistribution.p_over` / `p_under` / `p_push` | The sportsbook convention: a half-point line cannot push; a whole-number line pushes on an exact match. | `betting/pricing.py`, `api/routes/games.py`, `prop_validation` |
-| `PITCHER_PROPS` / `BATTER_PROPS` / `ALL_PROPS` | The prop names, core props first; the frontend shows the chips in this order. | `api/routes/games.py` (`_VALID_PROP_NAMES`), `api/schemas/props.py` |
-| `PropDistributionSet.to_json` / `from_json` | The JSON form the cache and a stored run hold. | `cache_codec`; `api/sim_jobs.py` (the write) and `api/routes/games_runs.py` (the read) |
+| `PropDistribution.p_over` / `p_under` / `p_push` | The sportsbook convention: a half-point line cannot push; a whole-number line pushes on an exact match. | `betting/pricing.py`, `api/routes/game.py`, `prop_validation` |
+| `PITCHER_PROPS` / `BATTER_PROPS` / `ALL_PROPS` | The prop names, core props first; the frontend shows the chips in this order. | `api/routes/game.py` (`_VALID_PROP_NAMES`), `api/schemas/props.py` |
+| `PropDistributionSet.to_json` / `from_json` | The JSON form the cache and a stored run hold. | `cache_codec`; `api/app/sim_jobs.py` (the write) and `api/routes/game_runs.py` (the read) |
 
 **Watch out:** a new prop needs a tuple entry (appended, never reordered), an extractor and the
 matching odds vocabulary entry in `betting/markets.py`.
@@ -872,7 +872,7 @@ The calibrated home and away win probability of a run.
 | Function / class | What it does | Called by |
 |---|---|---|
 | `win_probability` | Folds the ties in, half a win each by default. It smooths with a Beta prior (Jeffreys, α 0.5), so 0 of N never reads 0.0. Then it applies the calibration map and adds a Wald interval. Returns a `WinProbability`. | `api/routes/betting.py`, `scripts/validate_props.py`, `scripts/accuracy/replay.py` |
-| `CalibrationMap.from_report` | A monotone piecewise-linear map from the calibration report's reliability curve; the identity map without one. | `api/startup.py`, `scripts/accuracy/replay.py` |
+| `CalibrationMap.from_report` | A monotone piecewise-linear map from the calibration report's reliability curve; the identity map without one. | `api/app/startup.py`, `scripts/accuracy/replay.py` |
 
 ### `simulation/outputs/game_market_prices.py`
 
@@ -902,7 +902,7 @@ The linescore (runs per inning, plus each team's runs, hits and errors) of one r
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `linescore_from_plays` | Credits each play to the half it happened in; a play that ended a half moves back to it. It charges each error to the fielding side. It marks an unplayed half as None. | `_build_replay_artifacts` in `api/routes/games.py`, `scripts/accuracy/replay.py` |
+| `linescore_from_plays` | Credits each play to the half it happened in; a play that ended a half moves back to it. It charges each error to the fielding side. It marks an unplayed half as None. | `_build_replay_artifacts` in `api/routes/game.py`, `scripts/accuracy/replay.py` |
 
 ### `simulation/outputs/pitcher_decisions.py`
 
@@ -914,7 +914,7 @@ the pitcher of record when the lead is taken for good. A starter needs five inni
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `decisions_from_plays` | Walks the play stream, reading each play's own pitcher and side first, and returns a `PitcherDecisions`. | `_build_replay_artifacts` in `api/routes/games.py` |
+| `decisions_from_plays` | Walks the play stream, reading each play's own pitcher and side first, and returns a `PitcherDecisions`. | `_build_replay_artifacts` in `api/routes/game.py` |
 
 ### `simulation/outputs/record_plays.py`
 
@@ -942,11 +942,11 @@ The data shapes of the game page's replay, and their pure builders.
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `PlayByPlay.from_play_results` | One entry per pitch, grouped into plate appearances; a no-pitch result makes no entry. | `_build_replay_artifacts` in `api/routes/games.py` |
-| `FieldSnapshot.from_game_state` / `StateAtPitch` | The field graphic: the nine fielders, the batter, the runners, the count, the outs and the score. | `api/routes/games.py` |
+| `PlayByPlay.from_play_results` | One entry per pitch, grouped into plate appearances; a no-pitch result makes no entry. | `_build_replay_artifacts` in `api/routes/game.py` |
+| `FieldSnapshot.from_game_state` / `StateAtPitch` | The field graphic: the nine fielders, the batter, the runners, the count, the outs and the score. | `api/routes/game.py` |
 | `PitchContext` | The state before one pitch (inning, half, outs, batter). | `record_plays` |
-| `OverrideDelta.from_summaries` | A baseline run against an override run. | `simulate_with_override_endpoint` in `api/routes/games.py` |
-| `thrown_pitches` | The results that hold a pitch, one per play-by-play entry. | `api/routes/games.py` |
+| `OverrideDelta.from_summaries` | A baseline run against an override run. | `simulate_with_override_endpoint` in `api/routes/game.py` |
+| `thrown_pitches` | The results that hold a pitch, one per play-by-play entry. | `api/routes/game.py` |
 
 ### `simulation/outputs/cache_codec.py`
 

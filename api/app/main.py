@@ -1,5 +1,5 @@
 """
-api/main.py
+api/app/main.py
 ===========
 The FastAPI app of the MLB Baseball Simulation Platform: the app factory and its
 lifespan.
@@ -8,8 +8,8 @@ lifespan.
 health, readiness and SPA routes. It opens no connection, so a test or the
 OpenAPI export can build the app. :func:`lifespan` opens the app's resources at
 startup and closes them at shutdown; its steps that no test patches live in
-:mod:`api.startup`, the environment check in :mod:`api.env_check` and the
-park-factor header in :mod:`api.middleware`.
+:mod:`api.app.startup`, the environment check in :mod:`api.app.env_check` and the
+park-factor header in :mod:`api.app.middleware`.
 """
 
 from __future__ import annotations
@@ -25,17 +25,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from api import startup
-from api.auth import (
+from api.app import startup
+from api.app.auth import (
     LatencyMiddleware,
     RateLimitMiddleware,
     _auth_disabled,
     resolve_cors_origins,
 )
-from api.env_check import validate_environment
-from api.errors import install_exception_handlers
-from api.middleware import ParkFactorSourceMiddleware
-from api.state import make_pg_name_resolver, open_pg_pool, open_redis_cache
+from api.app.env_check import validate_environment
+from api.app.errors import install_exception_handlers
+from api.app.middleware import ParkFactorSourceMiddleware
+from api.app.state import make_pg_name_resolver, open_pg_pool, open_redis_cache
 
 log = logging.getLogger("api.main")
 
@@ -73,7 +73,7 @@ async def lifespan(app: FastAPI):
     park-factor source, the bundle preload) degrade and log.
 
     Shutdown closes the resources in reverse order
-    (:func:`api.startup.close_resources`), then the park-factor source.
+    (:func:`api.app.startup.close_resources`), then the park-factor source.
     """
     validate_environment()
 
@@ -91,7 +91,7 @@ async def lifespan(app: FastAPI):
 
     # The run registry. A queued or running row that a previous process left
     # can never finish, so the boot marks it failed('restart').
-    from api.sim_jobs import SimJobRegistry
+    from api.app.sim_jobs import SimJobRegistry
 
     app.state.sim_jobs = SimJobRegistry(app.state.pg_pool)
     orphans = await app.state.sim_jobs.recover_orphans()
@@ -297,7 +297,7 @@ def create_app() -> FastAPI:
 
     # The pitcher similarity explorer (docs/similarity_visualization_spec.md).
     # The lifespan attaches its engine, name resolver and Redis cache.
-    from api.routes.similarity import router as similarity_router
+    from api.routes.similarity.similarity import router as similarity_router
 
     app.include_router(similarity_router)
 
@@ -306,7 +306,7 @@ def create_app() -> FastAPI:
     # the routes' BatchRunner memoizes summaries and the slate its listing.
     # make_cache() returns a RedisCache only when a server answers ping(), else
     # an in-process InMemoryCache, so the tests need no Redis.
-    from api.routes.games import router as games_router
+    from api.routes.game import router as games_router
     from simulation.run_batch import make_cache
 
     app.state.sim_cache = make_cache()
@@ -321,7 +321,7 @@ def create_app() -> FastAPI:
     # GET /api/data/freshness: the ingest watermark and each season's coverage,
     # aggregate counts only. It reads the read-only pool and answers 503
     # without it.
-    from api.routes.data_health import router as data_health_router
+    from api.routes.data_lab.data_health import router as data_health_router
 
     app.include_router(data_health_router)
 
@@ -350,12 +350,14 @@ def create_app() -> FastAPI:
     # The SQL console, the assistant, analytics, players and schema read only
     # the read-only pool; without it they answer 503, and none falls back to
     # the main pool. The similarity explorer reads the engines, not Postgres.
-    from api.routes.ai_assistant import router as ai_assistant_router
-    from api.routes.analytics import router as analytics_router
-    from api.routes.players import router as players_router
-    from api.routes.schema_introspect import router as schema_router
-    from api.routes.similarity_explorer import router as similarity_explorer_router
-    from api.routes.sql_runner import router as sql_runner_router
+    from api.routes.data_lab.ai_assistant import router as ai_assistant_router
+    from api.routes.data_lab.analytics import router as analytics_router
+    from api.routes.data_lab.players import router as players_router
+    from api.routes.data_lab.schema_introspect import router as schema_router
+    from api.routes.data_lab.sql_runner import router as sql_runner_router
+    from api.routes.similarity.similarity_explorer import (
+        router as similarity_explorer_router,
+    )
 
     app.include_router(sql_runner_router)
     app.include_router(analytics_router)
@@ -474,7 +476,7 @@ def create_app() -> FastAPI:
             "health": "/health",
         }
 
-    # The app's exception handlers: a structured 500 envelope (api/errors.py).
+    # The app's exception handlers: a structured 500 envelope (api/app/errors.py).
     install_exception_handlers(app)
 
     return app

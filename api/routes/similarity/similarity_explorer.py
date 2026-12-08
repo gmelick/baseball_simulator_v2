@@ -1,9 +1,9 @@
 """
-api/routes/similarity_explorer.py
+api/routes/similarity/similarity_explorer.py
 =================================
 The similarity explorer across all eleven engines.
 
-``api/routes/similarity.py`` serves the pitcher engine alone (with ``arsenal``
+``api/routes/similarity/similarity.py`` serves the pitcher engine alone (with ``arsenal``
 and ``command`` fixed). This module serves every engine with each one's own
 component-score fields; both routers mount under ``/api/similarity``:
 
@@ -26,7 +26,7 @@ Two rules of the surface keep it honest:
      size, so the UI can show the gap rather than pretend the bars add up to
      the headline.
 
-The numpy-free helpers of ``api.routes.similarity`` (``compute_score_summary``,
+The numpy-free helpers of ``api.routes.similarity.similarity`` (``compute_score_summary``,
 ``classify_diagnostic``, ``_BinSpec``) serve both routers, so the histogram and
 the diagnostic live in one place.
 """
@@ -42,8 +42,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
-from api.auth import require_auth
-from api.routes.similarity import (
+from api.app.auth import require_auth
+from api.routes.similarity.similarity import (
     _BinSpec,
     classify_diagnostic,
     compute_score_summary,

@@ -1,5 +1,5 @@
 """
-api/routes/games_models.py
+api/routes/game_models.py
 ==========================
 The request and response models of the game routes (``/api/games``).
 

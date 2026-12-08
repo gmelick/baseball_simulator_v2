@@ -63,7 +63,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 
 # ---------------------------------------------------------------------------
 # prometheus_client when it imports, else the hand-rolled writer

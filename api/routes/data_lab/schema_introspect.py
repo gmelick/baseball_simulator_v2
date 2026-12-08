@@ -1,5 +1,5 @@
 """
-api/routes/schema_introspect.py
+api/routes/data_lab/schema_introspect.py
 ===============================
 The read-only schema tree for the Data Lab's schema browser and the AI assistant.
 
@@ -22,7 +22,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes._common import _get_ro_pool, _row_get
 
 # Every route on this router requires a login (cookie or API key).

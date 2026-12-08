@@ -1,12 +1,12 @@
 """
-api/routes/sql_runner.py
+api/routes/data_lab/sql_runner.py
 ========================
 The Data Lab's SQL console: read-only ad-hoc SQL.
 
     POST /api/sql/run   { sql, max_rows? }  ->  SqlRunResponse
 
 A thin handler: it leaves all the safety and the execution to
-``api.routes.sql_safety.run_read_only_sql``, the path the AI assistant uses
+``api.routes.data_lab.sql_safety.run_read_only_sql``, the path the AI assistant uses
 too, so the codebase has one read-only executor. The route requires a login
 (a session cookie or an API key).
 
@@ -30,9 +30,9 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes._common import _get_ro_pool
-from api.routes.sql_safety import (
+from api.routes.data_lab.sql_safety import (
     DEFAULT_MAX_ROWS,
     DEFAULT_TIMEOUT_MS,
     SqlValidationError,

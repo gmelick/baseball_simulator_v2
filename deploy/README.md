@@ -124,7 +124,7 @@ the owner's password never reaches a serving container.
 ## Login
 
 Every API route and the live WebSocket need a credential, in every tier
-([`api/auth.py`](../api/auth.py)):
+([`api/app/auth.py`](../api/app/auth.py)):
 
 | Path | What it needs |
 |---|---|

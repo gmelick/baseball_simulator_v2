@@ -8,7 +8,7 @@ These tests check four things:
   - ``ENVIRONMENT`` plays no part: a protected route answers 401 in
     development, staging, production and with the variable unset;
   - ``AUTH_DISABLED=1`` is the one opt-out, and ``/health``, ``/auth/me`` and
-    ``validate_environment`` (``api/env_check.py``) report it.
+    ``validate_environment`` (``api/app/env_check.py``) report it.
 
 tests/conftest.py sets AUTH_DISABLED=1 for the whole suite. Every test here
 deletes it with monkeypatch first, unless the test is about the opt-out.
@@ -25,7 +25,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from api.auth import SESSION_COOKIE_NAME, _mint_session_token, require_auth
+from api.app.auth import SESSION_COOKIE_NAME, _mint_session_token, require_auth
 
 # Paths that stay open on purpose: the probes, the login itself, the API docs
 # and the SPA catch-all (mounted only when frontend/dist exists).
@@ -83,8 +83,8 @@ def _app():
         app.state.sim_cache = make_cache()
         yield
 
-    with mock.patch("api.main.lifespan", _noop_lifespan):
-        from api.main import create_app
+    with mock.patch("api.app.main.lifespan", _noop_lifespan):
+        from api.app.main import create_app
 
         return create_app()
 
@@ -125,20 +125,18 @@ def test_every_data_route_requires_auth(monkeypatch):
 
 
 def test_each_data_router_carries_the_gate_and_the_open_ones_do_not():
-    from api.routes import (
+    from api.routes import betting, metrics
+    from api.routes import game as games
+    from api.routes.auth import router as auth_router
+    from api.routes.data_lab import (
         ai_assistant,
         analytics,
-        betting,
         data_health,
-        games,
-        metrics,
         players,
         schema_introspect,
-        similarity,
-        similarity_explorer,
         sql_runner,
     )
-    from api.routes.auth import router as auth_router
+    from api.routes.similarity import similarity, similarity_explorer
     from live.app import ws_router
 
     def gated(router) -> bool:
@@ -283,7 +281,7 @@ def test_auth_me_matrix(monkeypatch):
 
 
 def test_validate_environment_requires_the_secrets_in_development(monkeypatch):
-    from api.env_check import validate_environment
+    from api.app.env_check import validate_environment
 
     _env(monkeypatch, environment="development")
     monkeypatch.delenv("SECRET_KEY")
@@ -295,7 +293,7 @@ def test_validate_environment_requires_the_secrets_in_development(monkeypatch):
 
 
 def test_validate_environment_treats_whitespace_as_missing(monkeypatch):
-    from api.env_check import validate_environment
+    from api.app.env_check import validate_environment
 
     _env(monkeypatch, environment="production")
     monkeypatch.setenv("SECRET_KEY", "   ")
@@ -306,7 +304,7 @@ def test_validate_environment_treats_whitespace_as_missing(monkeypatch):
 
 
 def test_validate_environment_warns_and_passes_when_auth_is_disabled(monkeypatch, caplog):
-    from api.env_check import validate_environment
+    from api.app.env_check import validate_environment
 
     _env(monkeypatch)
     monkeypatch.delenv("SECRET_KEY")

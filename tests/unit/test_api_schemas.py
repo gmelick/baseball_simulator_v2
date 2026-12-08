@@ -1,7 +1,7 @@
 """
 test_api_schemas.py
 ===================
-The API's response models (:mod:`api.schemas`) and :mod:`api.serialization`.
+The API's response models (:mod:`api.schemas`) and :mod:`api.app.serialization`.
 
 The simulation and betting dataclasses hold numpy arrays and numpy scalars,
 which plain ``json.dumps`` cannot write. Each response model has a
@@ -27,6 +27,7 @@ import json
 import numpy as np
 import pytest
 
+from api.app.serialization import to_jsonable
 from api.schemas import (
     ConfidenceIntervalModel,
     EdgeReportModel,
@@ -40,7 +41,6 @@ from api.schemas import (
     PlayerRefModel,
     StateAtPitchModel,
 )
-from api.serialization import to_jsonable
 from betting.pricing import MarketSide, OddsQuote, moneyline_edge_report, prop_edge_report
 from simulation.game.box_score import BoxScore, GameSimResult
 from simulation.game_state import Bases, GameState, Half, PlayResult

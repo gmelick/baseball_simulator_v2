@@ -10,7 +10,7 @@ The step after is the sampler in each worker ([Simulation](simulation.md)). The 
 load, once in the app's parent process and once in each worker.
 
 Two other parts touch the bundle. The app pins the version it boots with, and restarts
-itself on a new one ([API](api.md#apibundle_watchpy)). The nightly data backup copies the
+itself on a new one ([API](api.md#apiappbundle_watchpy)). The nightly data backup copies the
 current version ([Operations](operations.md#operationsbackupduckdb_bundle_backuppy)).
 
 ## The steps, and the file of each
@@ -136,8 +136,8 @@ without an image rebuild. The nightly job runs the mounted copy at its next star
 ### The load path in a worker
 
 1. At boot, the app pins the version (`pin_bundle_version` in
-   [`api/bundle_watch.py`](../../api/bundle_watch.py)).
-2. `build_sim_runner` in [`api/startup.py`](../../api/startup.py) loads the bundle once with
+   [`api/app/bundle_watch.py`](../../api/app/bundle_watch.py)).
+2. `build_sim_runner` in [`api/app/startup.py`](../../api/app/startup.py) loads the bundle once with
    `EngineArtifacts.load`. It then calls `extract_shared_arrays`.
 3. `BatchRunner` copies each array once into a named shared-memory segment
    (`publish_shared_arrays` in [`simulation/run_batch.py`](../../simulation/run_batch.py)).
@@ -168,7 +168,7 @@ removes the marker.
 With `SIM_RESTART_ON_NEW_BUNDLE` on (the compose `app` service sets it), a task looks at the
 link every 60 seconds. On a new version it waits for the run jobs (at most 600 seconds),
 then for any DuckDB writer. It then stops the app, and Docker starts it again on the new
-version. The [API page](api.md#apibundle_watchpy) describes the watch.
+version. The [API page](api.md#apiappbundle_watchpy) describes the watch.
 
 The nightly data backup copies the current version, without the in-use markers. A restore
 copies a set into the versions folder and publishes it. The restore drill loads the copy
@@ -248,9 +248,9 @@ half-written file.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/startup.py`, `api/bundle_watch.py`, `simulation/production_factory._artifact_dir`, `operations/backup/duckdb_bundle_backup.py`, `scripts/accuracy/selection.py`, the pool-rebuild scripts, `scripts/running_game_replay.py`, a probe |
+| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/app/startup.py`, `api/app/bundle_watch.py`, `simulation/production_factory._artifact_dir`, `operations/backup/duckdb_bundle_backup.py`, `scripts/accuracy/selection.py`, the pool-rebuild scripts, `scripts/running_game_replay.py`, a probe |
 | `versions_root` | The folder that holds the versions, `engine_artifacts.versions`. | steps 1, 3 and 4; `duckdb_bundle_backup.py` |
-| `resolve_bundle_dir` | The real folder the link points to; the folder itself for a legacy folder. | steps 1 and 4; `api/bundle_watch.py`; `duckdb_bundle_backup.py` |
+| `resolve_bundle_dir` | The real folder the link points to; the folder itself for a legacy folder. | steps 1 and 4; `api/app/bundle_watch.py`; `duckdb_bundle_backup.py` |
 | `mark_in_use` / `unmark_in_use` | Writes or removes `.in_use.<tag>` in a version. The app's tag is its host name. A failed write logs a warning and returns None. | `api/bundle_watch.pin_bundle_version`; `api/startup.close_resources` |
 | `VERSIONS_SUFFIX` / `IN_USE_PREFIX` / `LEGACY_PREFIX` / `PUBLISHED_MARKER` | `.versions`, `.in_use.`, `legacy-` and `.published`. | steps 1, 3 and 4; `duckdb_bundle_backup.py` |
 
