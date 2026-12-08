@@ -178,6 +178,69 @@ def ensure_venue(db: Connections, venue_id: int, season: int, *, force: bool = F
 
 # --- Players ------------------------------------------------------------
 
+#: The ``raw.players`` upsert of both writers (the game loader and the live lineup load).
+#: A conflict refreshes the name, the hands and the position, and keeps a stored birth
+#: date, height, weight and debut date when the new one is empty.
+_PLAYER_UPSERT_SQL = """
+    INSERT INTO raw.players (
+        player_id, full_name, first_name, last_name,
+        birth_date, bats, throws, primary_position,
+        height_inches, weight_lbs, mlb_debut_date
+    ) VALUES ({marks})
+    ON CONFLICT (player_id) DO UPDATE SET
+        full_name        = EXCLUDED.full_name,
+        first_name       = EXCLUDED.first_name,
+        last_name        = EXCLUDED.last_name,
+        bats             = EXCLUDED.bats,
+        throws           = EXCLUDED.throws,
+        primary_position = EXCLUDED.primary_position,
+        birth_date       = COALESCE(EXCLUDED.birth_date,     raw.players.birth_date),
+        height_inches    = COALESCE(EXCLUDED.height_inches,  raw.players.height_inches),
+        weight_lbs       = COALESCE(EXCLUDED.weight_lbs,     raw.players.weight_lbs),
+        mlb_debut_date   = COALESCE(EXCLUDED.mlb_debut_date, raw.players.mlb_debut_date),
+        updated_at       = NOW()
+"""
+PLAYER_UPSERT_SQL_PSYCOPG2 = _PLAYER_UPSERT_SQL.format(marks=",".join(["%s"] * 11))
+PLAYER_UPSERT_SQL_ASYNCPG = _PLAYER_UPSERT_SQL.format(marks=",".join(f"${i}" for i in range(1, 12)))
+
+
+def _iso_date(value: Any) -> date | None:
+    """A person record's ``YYYY-MM-DD`` text as a date; anything else gives None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def player_row(player_id: int, person: dict[str, Any]) -> tuple | None:
+    """One ``raw.players`` row from a league person record, in the upsert's column order.
+
+    ``person`` is the feed's ``gameData.players`` entry or the people endpoint's record.
+    The position is the player's primary position (``primaryPosition``); 'UT' (utility)
+    when it is absent. The dates are ``date`` values, which both database drivers take.
+    None when the batting or throwing hand is unknown: the caller never guesses a hand.
+    """
+    bats = (person.get("batSide") or {}).get("code")
+    throws = (person.get("pitchHand") or {}).get("code")
+    if not bats or not throws:
+        return None
+    name = person.get("fullName") or ""
+    return (
+        player_id,
+        name,
+        person.get("firstName") or name,
+        person.get("lastName") or name,
+        _iso_date(person.get("birthDate")),
+        bats,
+        throws,
+        ((person.get("primaryPosition") or {}).get("abbreviation") or "UT")[:5],
+        parse_height(person.get("height")),
+        person.get("weight"),
+        _iso_date(person.get("mlbDebutDate")),
+    )
+
 
 def ensure_players(db: Connections, game_dict: dict) -> None:
     """Upsert ``raw.players`` for every player in the game's box score.
@@ -188,7 +251,8 @@ def ensure_players(db: Connections, game_dict: dict) -> None:
     guessed: ``simulation/lineup_resolver`` feeds ``bats`` and ``throws`` into
     the sampler's hard filter, and nothing else corrects a wrong hand.
     ``raw.players`` has no season column, so the next reload corrects a wrong
-    row.
+    row. :func:`player_row` builds each row: the position is the player's
+    primary position from his person record.
     """
     boxscore = game_dict.get("liveData", {}).get("boxscore", {}).get("teams", {})
     # The feed's own person records, already fetched.
@@ -228,35 +292,11 @@ def ensure_players(db: Connections, game_dict: dict) -> None:
             except Exception as exc:  # noqa: BLE001 — skip, never fabricate
                 log.warning("People API failed for player %s: %s", pid, exc)
 
-        if not bats or not throws:
+        row = player_row(pid, person)
+        if row is None:
             skipped.append(pid)
             continue
-
-        name = person.get("fullName") or ""
-        first = person.get("firstName") or ""
-        last = person.get("lastName") or ""
-        # The box score's `position` is the LAST position the player held in
-        # this game (see `starting_position` in ingest/mlb/game_feed.py), so
-        # `raw.players.primary_position` holds the last position of the last
-        # game loaded. The default is 'UT' (utility): a default of 'P' asserts
-        # a fact about anyone whose position is absent.
-        position = (pdata.get("position") or {}).get("abbreviation") or "UT"
-
-        rows.append(
-            (
-                pid,
-                name,
-                first or name,
-                last or name,
-                person.get("birthDate"),
-                bats,
-                throws,
-                position,
-                parse_height(person.get("height")),
-                person.get("weight"),
-                person.get("mlbDebutDate"),
-            )
-        )
+        rows.append(row)
 
     if skipped:
         log.warning(
@@ -271,29 +311,7 @@ def ensure_players(db: Connections, game_dict: dict) -> None:
     with get_conn(db) as conn:
         try:
             with conn.cursor() as cur:
-                psycopg2.extras.execute_batch(
-                    cur,
-                    """
-                    INSERT INTO raw.players (
-                        player_id, full_name, first_name, last_name,
-                        birth_date, bats, throws, primary_position,
-                        height_inches, weight_lbs, mlb_debut_date
-                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    ON CONFLICT (player_id) DO UPDATE SET
-                        full_name        = EXCLUDED.full_name,
-                        first_name       = EXCLUDED.first_name,
-                        last_name        = EXCLUDED.last_name,
-                        bats             = EXCLUDED.bats,
-                        throws           = EXCLUDED.throws,
-                        primary_position = EXCLUDED.primary_position,
-                        birth_date       = COALESCE(EXCLUDED.birth_date,     raw.players.birth_date),
-                        height_inches    = COALESCE(EXCLUDED.height_inches,  raw.players.height_inches),
-                        weight_lbs       = COALESCE(EXCLUDED.weight_lbs,     raw.players.weight_lbs),
-                        mlb_debut_date   = COALESCE(EXCLUDED.mlb_debut_date, raw.players.mlb_debut_date),
-                        updated_at       = NOW()
-                    """,
-                    rows,
-                )
+                psycopg2.extras.execute_batch(cur, PLAYER_UPSERT_SQL_PSYCOPG2, rows)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -489,6 +507,73 @@ def ensure_managers(
         conn.commit()
 
 
+#: The ``raw.games`` columns both writers send, in order: the game loader from the final
+#: feed, the live service from a schedule entry (with NULL for what an entry lacks).
+_GAME_ROW_INSERT = """
+    INSERT INTO raw.games (
+        game_pk, season, game_date, game_type, status,
+        venue_id, home_team_id, away_team_id,
+        home_manager_id, away_manager_id,
+        home_score_final, away_score_final,
+        innings_played,
+        home_hits, away_hits, home_errors, away_errors,
+        inning_scores,
+        winning_pitcher_id, losing_pitcher_id, save_pitcher_id,
+        weather_temp, weather_condition,
+        wind_speed, wind_direction
+    ) VALUES ({marks})
+"""
+
+#: The game loader's conflict rule: it is the authority once a game is Final. It
+#: overwrites the identity columns (season, official date, type, status). For the rest,
+#: COALESCE keeps a stored value when the new one is NULL, so a payload without a final
+#: score never blanks a stored one (SIM-440).
+_GAME_ROW_LOADER_CONFLICT = """
+    ON CONFLICT (game_pk) DO UPDATE SET
+        season             = EXCLUDED.season,
+        game_date          = EXCLUDED.game_date,
+        game_type          = EXCLUDED.game_type,
+        status             = EXCLUDED.status,
+        venue_id           = COALESCE(EXCLUDED.venue_id,           raw.games.venue_id),
+        home_team_id       = COALESCE(EXCLUDED.home_team_id,       raw.games.home_team_id),
+        away_team_id       = COALESCE(EXCLUDED.away_team_id,       raw.games.away_team_id),
+        home_manager_id    = COALESCE(EXCLUDED.home_manager_id,    raw.games.home_manager_id),
+        away_manager_id    = COALESCE(EXCLUDED.away_manager_id,    raw.games.away_manager_id),
+        home_score_final   = COALESCE(EXCLUDED.home_score_final,   raw.games.home_score_final),
+        away_score_final   = COALESCE(EXCLUDED.away_score_final,   raw.games.away_score_final),
+        innings_played     = COALESCE(EXCLUDED.innings_played,     raw.games.innings_played),
+        home_hits          = COALESCE(EXCLUDED.home_hits,          raw.games.home_hits),
+        away_hits          = COALESCE(EXCLUDED.away_hits,          raw.games.away_hits),
+        home_errors        = COALESCE(EXCLUDED.home_errors,        raw.games.home_errors),
+        away_errors        = COALESCE(EXCLUDED.away_errors,        raw.games.away_errors),
+        inning_scores      = COALESCE(EXCLUDED.inning_scores,      raw.games.inning_scores),
+        winning_pitcher_id = COALESCE(EXCLUDED.winning_pitcher_id, raw.games.winning_pitcher_id),
+        losing_pitcher_id  = COALESCE(EXCLUDED.losing_pitcher_id,  raw.games.losing_pitcher_id),
+        save_pitcher_id    = COALESCE(EXCLUDED.save_pitcher_id,    raw.games.save_pitcher_id),
+        weather_temp       = COALESCE(EXCLUDED.weather_temp,       raw.games.weather_temp),
+        weather_condition  = COALESCE(EXCLUDED.weather_condition,  raw.games.weather_condition),
+        wind_speed         = COALESCE(EXCLUDED.wind_speed,         raw.games.wind_speed),
+        wind_direction     = COALESCE(EXCLUDED.wind_direction,     raw.games.wind_direction),
+        updated_at         = NOW()
+"""
+
+#: The live service's conflict rule: a stored game changes its status only. The schedule
+#: entry may name a later date than the final feed (a suspended game), and the game
+#: loader owns the identity columns.
+_GAME_ROW_LIVE_CONFLICT = """
+    ON CONFLICT (game_pk) DO UPDATE SET
+        status     = EXCLUDED.status,
+        updated_at = NOW()
+"""
+
+GAME_ROW_SQL_PSYCOPG2 = (
+    _GAME_ROW_INSERT.format(marks=",".join(["%s"] * 25)) + _GAME_ROW_LOADER_CONFLICT
+)
+LIVE_GAME_ROW_SQL_ASYNCPG = (
+    _GAME_ROW_INSERT.format(marks=",".join(f"${i}" for i in range(1, 26))) + _GAME_ROW_LIVE_CONFLICT
+)
+
+
 def ensure_game(
     db: Connections, game_pk: int, season: int, game_dict: dict, managers: dict
 ) -> None:
@@ -546,73 +631,7 @@ def ensure_game(
             import json as _json
 
             cur.execute(
-                """
-                INSERT INTO raw.games (
-                    game_pk, season, game_date, game_type, status,
-                    venue_id, home_team_id, away_team_id,
-                    home_manager_id, away_manager_id,
-                    home_score_final, away_score_final,
-                    innings_played,
-                    home_hits, away_hits, home_errors, away_errors,
-                    inning_scores,
-                    winning_pitcher_id, losing_pitcher_id, save_pitcher_id,
-                    weather_temp, weather_condition,
-                    wind_speed, wind_direction
-                ) VALUES (
-                    %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                    %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                    %s,%s,%s,%s
-                )
-                -- SIM-440: refresh ALL 24 non-key columns on conflict.
-                --
-                -- This clause used to cover 6 of 25. Everything else was
-                -- computed correctly above, bound into the INSERT, and then
-                -- silently discarded on every re-fetch — so a game loaded
-                -- once could never have its innings, hits, errors, inning
-                -- scores, weather, venue or manager ids corrected, on any
-                -- code path in the repo.
-                --
-                -- Two update policies, deliberately different:
-                --
-                --   EXCLUDED.x            (unconditional overwrite) for the
-                --     identity/classification columns this loader is the
-                --     AUTHORITY for. It reads gameData.datetime.officialDate;
-                --     the live pipeline writes the UTC `gameDate` instead, so
-                --     a CT/MT/PT night game it created is stamped with the
-                --     NEXT calendar day. COALESCE would preserve that wrong
-                --     value forever, because it is wrong but not NULL.
-                --
-                --   COALESCE(EXCLUDED.x, raw.games.x)  for enrichment that
-                --     only exists once a game is Final. A scheduled or
-                --     in-progress payload carries NULLs there, and must never
-                --     blank out a good stored value.
-                ON CONFLICT (game_pk) DO UPDATE SET
-                    season             = EXCLUDED.season,
-                    game_date          = EXCLUDED.game_date,
-                    game_type          = EXCLUDED.game_type,
-                    status             = EXCLUDED.status,
-                    venue_id           = COALESCE(EXCLUDED.venue_id,           raw.games.venue_id),
-                    home_team_id       = COALESCE(EXCLUDED.home_team_id,       raw.games.home_team_id),
-                    away_team_id       = COALESCE(EXCLUDED.away_team_id,       raw.games.away_team_id),
-                    home_manager_id    = COALESCE(EXCLUDED.home_manager_id,    raw.games.home_manager_id),
-                    away_manager_id    = COALESCE(EXCLUDED.away_manager_id,    raw.games.away_manager_id),
-                    home_score_final   = COALESCE(EXCLUDED.home_score_final,   raw.games.home_score_final),
-                    away_score_final   = COALESCE(EXCLUDED.away_score_final,   raw.games.away_score_final),
-                    innings_played     = COALESCE(EXCLUDED.innings_played,     raw.games.innings_played),
-                    home_hits          = COALESCE(EXCLUDED.home_hits,          raw.games.home_hits),
-                    away_hits          = COALESCE(EXCLUDED.away_hits,          raw.games.away_hits),
-                    home_errors        = COALESCE(EXCLUDED.home_errors,        raw.games.home_errors),
-                    away_errors        = COALESCE(EXCLUDED.away_errors,        raw.games.away_errors),
-                    inning_scores      = COALESCE(EXCLUDED.inning_scores,      raw.games.inning_scores),
-                    winning_pitcher_id = COALESCE(EXCLUDED.winning_pitcher_id, raw.games.winning_pitcher_id),
-                    losing_pitcher_id  = COALESCE(EXCLUDED.losing_pitcher_id,  raw.games.losing_pitcher_id),
-                    save_pitcher_id    = COALESCE(EXCLUDED.save_pitcher_id,    raw.games.save_pitcher_id),
-                    weather_temp       = COALESCE(EXCLUDED.weather_temp,       raw.games.weather_temp),
-                    weather_condition  = COALESCE(EXCLUDED.weather_condition,  raw.games.weather_condition),
-                    wind_speed         = COALESCE(EXCLUDED.wind_speed,         raw.games.wind_speed),
-                    wind_direction     = COALESCE(EXCLUDED.wind_direction,     raw.games.wind_direction),
-                    updated_at         = NOW()
-                """,
+                GAME_ROW_SQL_PSYCOPG2,
                 (
                     game_pk,
                     season,
@@ -815,15 +834,9 @@ async def write_live_game_row(db: Any, game: dict, columns: ScheduleColumns) -> 
     Handles Preview → Live → Final transitions.
     """
     gd = game
-    status_map = {
-        "Preview": "Preview",
-        "Live": "Live",
-        "Final": "Final",
-        "Postponed": "Postponed",
-        "Cancelled": "Cancelled",
-        "Suspended": "Suspended",
-    }
-    status = status_map.get(gd.get("status", {}).get("abstractGameState", "Preview"), "Preview")
+    # The game loader's status rule: the coded states D, T and C (postponed, suspended,
+    # cancelled) win over the abstract state, which reads "Final" for a postponed game.
+    status = _map_game_status(gd)
 
     # The slate keys games on the league's official date (the local
     # calendar day). gameDate is the UTC start: a West Coast night game's
@@ -848,15 +861,7 @@ async def write_live_game_row(db: Any, game: dict, columns: ScheduleColumns) -> 
         season = game_date.year
 
     await db.execute(
-        """
-        INSERT INTO raw.games (
-            game_pk, season, game_date, game_type, status,
-            venue_id, home_team_id, away_team_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        ON CONFLICT (game_pk) DO UPDATE SET
-            status     = EXCLUDED.status,
-            updated_at = NOW()
-        """,
+        LIVE_GAME_ROW_SQL_ASYNCPG,
         gd["gamePk"],
         season,
         game_date,
@@ -868,6 +873,8 @@ async def write_live_game_row(db: Any, game: dict, columns: ScheduleColumns) -> 
         gd.get("venue", {}).get("id") or None,
         gd.get("teams", {}).get("home", {}).get("team", {}).get("id", 0),
         gd.get("teams", {}).get("away", {}).get("team", {}).get("id", 0),
+        # A schedule entry has no manager, final score, decisions or weather.
+        *([None] * 17),
     )
     await write_schedule_fields(db, gd, columns)
 

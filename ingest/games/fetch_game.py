@@ -62,7 +62,7 @@ class FetchedGame:
 
 def fetch_feed(game_pk: int) -> dict[str, Any]:
     """Read one game's live feed, with each fielder's alignment."""
-    return _get_json(mlb_client.GAME_FEED_URL.format(game_pk=game_pk) + "?hydrate=alignment")
+    return _get_json(mlb_client.game_feed_url(game_pk, alignment=True))
 
 
 def fetch_coaches(team_id: int, game_date: str) -> list[dict[str, Any]]:
