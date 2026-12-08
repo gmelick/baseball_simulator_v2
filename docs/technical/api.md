@@ -367,7 +367,7 @@ list. The section [Logging in](#logging-in) explains the model.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `require_auth(request)` | The router-level dependency: returns `cookie:<sub>` or `api_key:key`, else raises 401 with `WWW-Authenticate`. | Every data router |
-| `authenticate_websocket(websocket)` | The same check on a handshake; closes with 1008 on failure. | `game_state_ws` in `pipeline/live/live_ingestion_pipeline.py` |
+| `authenticate_websocket(websocket)` | The same check on a handshake; closes with 1008 on failure. | `game_state_ws` in `live/app.py` |
 | `_authenticate(cookies, headers)` / `Principal` | The shared core: cookie first, then key. Never raises. | `require_auth`, `authenticate_websocket`, `routes/auth.me` |
 | `_auth_disabled()` | The one opt-out, `AUTH_DISABLED`. | `require_auth`, `authenticate_websocket`, `env_check`, `/health`, `routes/auth.me` |
 | `_mint_session_token` / `_verify_session_token` | The signed token: `<payload>.<signature>`, with `sub`, `iat` and `exp`. | `routes/auth.login`, `_authenticate` |
@@ -783,10 +783,10 @@ a hand-written writer with the same series names.
 
 ## Routes defined outside `api/`
 
-`create_app()` includes one router from the live pipeline package:
+`create_app()` includes one router from the live service's folder:
 
 - `ws_router` (`/ws/games/{game_pk}`, in
-  [live_ingestion_pipeline.py](../../pipeline/live/live_ingestion_pipeline.py)): the handler
+  [live/app.py](../../live/app.py)): the handler
   checks the handshake, registers the socket with `connection_manager`, asks the bridge to
   subscribe to the game's Redis channel, and answers `ping` with `pong`. With no message for
   30 seconds it sends a `ping`.

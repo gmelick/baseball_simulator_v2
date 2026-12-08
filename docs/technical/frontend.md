@@ -145,10 +145,10 @@ code 1008.
 `<host>/ws/games/{gamePk}`. The game page passes `enabled = true` only for a live game.
 
 On the server, `game_state_ws` in
-[`pipeline/live/live_ingestion_pipeline.py`](../../pipeline/live/live_ingestion_pipeline.py) holds
+[`live/app.py`](../../live/app.py) holds
 the socket. The live service publishes each message on the Redis channel `live:game:{pk}`. The
 app subscribes while at least one browser watches that game and forwards each message
-([`pipeline/live/broadcast.py`](../../pipeline/live/broadcast.py)). The channel stores nothing: a
+([`live/broadcast.py`](../../live/broadcast.py)). The channel stores nothing: a
 browser that connects late gets the next message, and the page reads `/live` for the current state.
 
 | Message | What the hook does |

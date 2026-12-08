@@ -33,7 +33,7 @@ DuckDB schema **v32** for the analytics file.
 2. The Savant loaders (`ingest/savant/load_leaderboards.py`,
    `ingest/savant/load_pitch_tracking.py`) and the sprint-speed loader write the
    `raw.savant_*` tables and `raw.sprint_speed`.
-3. The live service (`pipeline/live/`) writes the schedule fields on `raw.games`, the
+3. The live service (`live/`, through the steps of `ingest/` and `betting/`) writes the schedule fields on `raw.games`, the
    posted lineups, the odds rows and `sim.lineup_state`.
 4. The nightly profile computor (`profiles/build_profiles.py`) opens the
    analytics file, attaches Postgres read-only as `pg`, applies
@@ -61,15 +61,15 @@ section below).
 |---|---|---|---|
 | `raw.venues` | One row per ballpark and season: name, city, surface, roof, elevation, the fence distances and wall heights. | the game loader (`ingest/games/write_parent_rows.py`) | the loader, the live service, the slate route, the Data Lab |
 | `raw.teams` | One row per team and season: league, division, home venue. | the game loader (`ingest/games/write_parent_rows.py`) | the loader, the live service, the slate route |
-| `raw.players` | One row per player: name, bat and throw hand, primary position. | the game loader; the live lineup writer (`pipeline/live/lineup_writer.py`) | the lineup resolver, the API's player and prop routes, the Data Lab, the Savant and sprint-speed loaders, the bullpen derivation |
+| `raw.players` | One row per player: name, bat and throw hand, primary position. | the game loader; the live lineup load (`ingest/lineups/load_posted_lineups.py`) | the lineup resolver, the API's player and prop routes, the Data Lab, the Savant and sprint-speed loaders, the bullpen derivation |
 | `raw.managers` | One row per manager and season: the team and the tenure dates (`season_end` NULL while active). | the game loader | the loader (each pitch carries the two managers' ids) |
 
 ### Games, lineups and box scores
 
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
-| `raw.games` | One row per game: date, type, status, teams, venue, final score, the inning-by-inning line (`inning_scores`), weather, and the schedule fields (start time, doubleheader, detailed state, probable pitchers, first pitch). | the game loader; the live service (`pipeline/live/live_ingestion_pipeline.py`); the venue backfill | nearly every reader: the slate, the game page, the betting routes, the bullpen derivation, the scripts |
-| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/setup/resolve_lineup.py`), the game routes, the manager profile, the scripts |
+| `raw.games` | One row per game: date, type, status, teams, venue, final score, the inning-by-inning line (`inning_scores`), weather, and the schedule fields (start time, doubleheader, detailed state, probable pitchers, first pitch). | the game loader; the live service (`write_live_game_row` in `ingest/games/write_parent_rows.py`); the venue backfill | nearly every reader: the slate, the game page, the betting routes, the bullpen derivation, the scripts |
+| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/lineup_resolver.py`), the game routes, the manager profile, the scripts |
 | `raw.game_player_stats` | The official per-player box score: one row per player who APPEARED (no row means the player did not play and a book voids the bet). Batting and pitching lines, `p_started`. No foreign key on `player_id`, on purpose. | the box-score parser; `python -m ingest.games.backfill_box_scores` | the prop grading (`simulation/prop_validation.py`, `scripts/accuracy/`), the lineup resolver (each side's starter), the bullpen derivation |
 | `raw.game_bullpen` | The arms the MLB box lists for a game per side: `started`, `pitched` or `bullpen`. The simulator's pen. | the box-score parser; `python -m ingest.games.backfill_box_scores --bullpen-only` | `simulation/setup/resolve_pen.py`, the lineup resolver, the game routes |
 | `raw.game_bullpen_availability` | Who was AVAILABLE per game (active roster and injured list), with rest fields. | `ingest/bullpens/load_bullpen_availability.py` | the manager profile (`profiles/build_manager_profiles.py`) |

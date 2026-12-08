@@ -101,7 +101,7 @@ draw; the draws use their own hard cells and Gaussian kernels instead.
 | `db` | PostgreSQL 15 | 127.0.0.1:5432 | The `postgres_data` volume. Creates the app roles on a fresh volume (`db/roles/`). The scheduler runs the Postgres backup here as the `postgres` user. |
 | `redis` | Redis 7, password required, 256 MB, least-recently-used eviction | 127.0.0.1:6379 | The sim cache, the similarity cache, the live channels. |
 | `app` | `uvicorn api.main:app --reload` (the image's `dev` target) | 127.0.0.1:8000 | Postgres as `baseball_app`, and the read-only pool as `baseball_ro`; the `duckdb_data` volume at `/data`; Redis; `/backups` and `/offsite` read-only. Mounts `api/`, `pipeline/`, `betting/`, `ingest/`, `profiles/`, `pools/`, `bundle/`, `operations/`, `similarity/`, `simulation/`, `db/` from the checkout. |
-| `live` | `python -m pipeline.live.run_live` | none (8001 inside) | Postgres as `baseball_app`; publishes on Redis. Mounts the same folders as `app` except `similarity/`. |
+| `live` | `python -m live.run_live` | none (8001 inside) | Postgres as `baseball_app`; publishes on Redis. Mounts the same folders as `app` except `similarity/`. |
 | `jobs` | `sleep infinity`: a container the scheduler execs the nightly jobs into, as `appuser` | none | Postgres as `baseball_app`; `/data` read-write; `/backups` and `/offsite` read-write. Mounts the same eleven folders as `app`. |
 | `nginx` | The built React app and the reverse proxy (`frontend/Dockerfile`, `deploy/nginx/nginx.conf`) | 80, every interface | Forwards to the app. |
 | `scheduler` | Ofelia, the cron (`deploy/ofelia/config.ini`) | none | The Docker socket, to exec jobs into `jobs`, `db` and `app`. |
@@ -251,21 +251,22 @@ user's changes ([`simulation/what_if.py`](../../simulation/what_if.py),
 ## The live game-day path
 
 1. The `live` service polls the league schedule every 30 seconds and refreshes the
-   `live:heartbeat` key ([`pipeline/live/run_live.py`](../../pipeline/live/run_live.py),
-   [`pipeline/live/live_ingestion_pipeline.py`](../../pipeline/live/live_ingestion_pipeline.py)).
-2. For a game in Preview, the published-lineup writer stores the posted lineups as
+   `live:heartbeat` key ([`live/run_live.py`](../../live/run_live.py),
+   [`live/follow_games.py`](../../live/follow_games.py)). The service is a trigger: for each
+   game's status it calls the steps of `ingest/` and `betting/`.
+2. For a game in Preview, the posted-lineup load stores the posted lineups as
    `raw.game_lineups` rows with `source = 'published'`, so the game can be simulated
-   before first pitch ([`pipeline/live/lineup_writer.py`](../../pipeline/live/lineup_writer.py)).
+   before first pitch ([`ingest/lineups/load_posted_lineups.py`](../../ingest/lineups/load_posted_lineups.py)).
 3. For a live game, the league's WebSocket is only a change signal. On each message the
    service re-fetches the game's feed, rebuilds the game state, and writes `raw.games`
    and `sim.lineup_state`.
 4. The service stores every book's current BettingPros odds in `raw.game_odds` and
-   `raw.prop_odds` through `betting.load_odds_to_db`, and promotes each game's closing rows at first
+   `raw.prop_odds` through `betting.load_current_odds`, and promotes each game's closing rows at first
    pitch ([betting.md](betting.md)).
 5. The service publishes each browser-bound message on the Redis channel
    `live:game:{game_pk}`. The app's bridge subscribes while a browser watches the game
    and forwards each message to that browser's socket on `/ws/games/{game_pk}`
-   ([`pipeline/live/broadcast.py`](../../pipeline/live/broadcast.py)).
+   ([`live/broadcast.py`](../../live/broadcast.py)).
 
 The live path runs no simulation. A user starts every run.
 

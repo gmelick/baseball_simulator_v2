@@ -524,13 +524,16 @@ through Redis.
 1. [ingest/mlb/schedule.py](../../ingest/mlb/schedule.py),
    [ingest/mlb/game_feed.py](../../ingest/mlb/game_feed.py) and
    [ingest/mlb/client.py](../../ingest/mlb/client.py): the schedule and the game feed.
-2. [pipeline/live/run_live.py](../../pipeline/live/run_live.py) and
-   [pipeline/live/live_ingestion_pipeline.py](../../pipeline/live/live_ingestion_pipeline.py):
-   the service and its loop.
-3. [pipeline/live/ingestion/](../../pipeline/live/ingestion/): the WebSocket, the game
-   state builder and the odds hooks, which call `betting/load_odds_to_db.py`.
-4. [pipeline/live/lineup_writer.py](../../pipeline/live/lineup_writer.py) and
-   [pipeline/live/broadcast.py](../../pipeline/live/broadcast.py).
+2. [live/run_live.py](../../live/run_live.py), [live/follow_games.py](../../live/follow_games.py)
+   and [live/app.py](../../live/app.py): the service, its loop and its app. The follower
+   decides when; the steps below do the work.
+3. [live/mlb_socket.py](../../live/mlb_socket.py), [live/settings.py](../../live/settings.py)
+   and [live/broadcast.py](../../live/broadcast.py): the league's change signal, the
+   cadences, and the Redis road to the browsers.
+4. The steps it calls: [ingest/games/parse_live_state.py](../../ingest/games/parse_live_state.py),
+   [ingest/games/write_live_state.py](../../ingest/games/write_live_state.py),
+   [ingest/lineups/load_posted_lineups.py](../../ingest/lineups/load_posted_lineups.py) and
+   [betting/load_current_odds.py](../../betting/load_current_odds.py).
 
 **Check.**
 

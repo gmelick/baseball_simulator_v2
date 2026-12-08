@@ -517,13 +517,13 @@ The tables group the 279 modules by the code they cover. "slow" marks a module w
 | [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py) | The Savant loader's season guards; the outs-above-average and jump boards |
 | [test_db_dsn.py](../../tests/unit/test_db_dsn.py) | The connection string has no default password |
 
-### The live service and the slate (`pipeline/live/`, `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`)
+### The live service and the slate (`live/`, `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`)
 
 | File | What it pins |
 |---|---|
-| [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/test_live_pipeline_setup.py) | The live ingestion pipeline |
-| [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/test_live_connection_manager.py), [test_live_game_state_builder.py](../../tests/unit/test_live_game_state_builder.py), [test_live_resimulate_cooldown.py](../../tests/unit/test_live_resimulate_cooldown.py) | The Redis bridge and heartbeat, the WebSocket fan-out, the game-state builder, the resimulate cooldown |
-| [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py) | The published-lineup writer |
+| [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/test_live_pipeline_setup.py) | The game follower and its app |
+| [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/test_live_connection_manager.py), [test_live_game_state_builder.py](../../tests/unit/test_live_game_state_builder.py), [test_live_resimulate_cooldown.py](../../tests/unit/test_live_resimulate_cooldown.py) | The Redis bridge and heartbeat, the WebSocket fan-out, the live game state (`build_live_state`), the resimulate cooldown |
+| [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py) | The posted-lineup load |
 | [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py) | The schedule client; the game feed parser and route |
 
 ### Odds and betting (`betting/`)
