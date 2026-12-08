@@ -30,7 +30,7 @@ addopts = [
 [tool.ruff]
 target-version = "py313"
 line-length    = 100
-src            = ["api", "pipeline", "live", "similarity", "simulation", "betting", "db", "tests"]
+src            = ["api", "live", "similarity", "simulation", "betting", "db", "tests"]
 
 # Markdown is prose, not source. Ruff 0.16 began formatting Python code blocks
 # INSIDE .md files, which would rewrite (a) illustrative snippets in README /
@@ -57,7 +57,7 @@ ignore = ["E501", "B008", "B904", "SIM102", "SIM103", "SIM105", "SIM108", "SIM11
 "scripts/**" = ["E402"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["api", "pipeline", "live", "similarity", "simulation", "betting", "bundle", "db", "ingest", "operations", "pools", "profiles"]
+known-first-party = ["api", "live", "similarity", "simulation", "betting", "bundle", "db", "ingest", "operations", "pools", "profiles"]
 
 [tool.mypy]
 python_version         = "3.13"
@@ -73,8 +73,8 @@ exclude                = ["tests/", "db/migrations/"]
 # ---------------------------------------------------------------------------
 # Coverage scope (pytest-cov / coverage.py)
 #
-# Coverage is measured for similarity/, pipeline/, simulation/, betting/ and
-# api/, excluding modules that are pure CLI / diagnostic / real-time
+# Coverage is measured for the program folders (the source list below),
+# excluding modules that are pure CLI / diagnostic / real-time
 # orchestration scripts, plus integration/E2E-exercised endpoint + real-DB
 # modules that the unit suite only mock-touches (so the 80% gate reflects
 # unit-testable code, not live-DB/integration paths). simulation/ + betting/
@@ -82,7 +82,7 @@ exclude                = ["tests/", "db/migrations/"]
 # covered exceptions.
 # ---------------------------------------------------------------------------
 [tool.coverage.run]
-source = ["similarity", "pipeline", "live", "simulation", "betting", "api", "ingest", "profiles", "pools", "bundle", "operations", "db"]
+source = ["similarity", "live", "simulation", "betting", "api", "ingest", "profiles", "pools", "bundle", "operations", "db"]
 omit = [
     "similarity/fit_constants/*",
     "similarity/check_scores.py",

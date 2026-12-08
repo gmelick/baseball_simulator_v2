@@ -74,7 +74,6 @@ WORKDIR /app
 
 # Copy application source (respects .dockerignore)
 COPY api/         ./api/
-COPY pipeline/    ./pipeline/
 COPY live/        ./live/
 COPY similarity/  ./similarity/
 COPY simulation/  ./simulation/

@@ -431,7 +431,6 @@ services:
       # Mount source for hot-reload in development
       # Comment out for a production-like build test
       - ./api:/app/api
-      - ./pipeline:/app/pipeline
       - ./live:/app/live
       - ./betting:/app/betting
       - ./ingest:/app/ingest
@@ -525,7 +524,6 @@ services:
       retries: 3
       start_period: 90s
     volumes:
-      - ./pipeline:/app/pipeline
       - ./live:/app/live
       - ./betting:/app/betting
       - ./ingest:/app/ingest
@@ -580,7 +578,6 @@ services:
     volumes:
       - duckdb_data:/data
       - ./api:/app/api
-      - ./pipeline:/app/pipeline
       - ./live:/app/live
       - ./betting:/app/betting
       - ./ingest:/app/ingest
