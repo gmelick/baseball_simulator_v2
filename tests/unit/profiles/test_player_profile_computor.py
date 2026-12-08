@@ -9,11 +9,12 @@ Covers:
   - Logistic helpers (_fit_logistic_model, _predict_proba, _quick_auc)
   - GMM fitting helpers (_fit_gmm_for_pitcher, _label_component)
   - build_run_expectancy_matrix with a mocked DuckDB connection
-  - PlayerProfileComputor lifecycle (__init__, _connect, _close, _run_schema_ddl,
-    _delete_seasons, run() with all heavy ETL methods backed by a stubbed
-    DuckDB connection that returns empty DataFrames so the early-exit
-    branches inside each _compute_* method are exercised)
-  - LeagueAverageProfiles.compute() with mocked DuckDB connection
+  - The build's connection and run: open_connection, apply_schema,
+    delete_seasons, and run() / build_all() with every step on a stubbed
+    DuckDB connection. The stub returns empty DataFrames, so each step
+    takes its early exit.
+  - compute_league_averages() and main()'s league-average pass, with a
+    mocked DuckDB connection
 
 All DuckDB / PostgreSQL access is replaced with a MagicMock that simulates
 the shapes the production code expects (fetchall / fetchdf returning empty
@@ -23,6 +24,7 @@ brittle data-shape assertions).
 
 from __future__ import annotations
 
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -31,7 +33,9 @@ import pytest
 
 from profiles import build_profiles as ppc
 from profiles.build_run_expectancy import RE24_APPROX, build_run_expectancy_matrix
-from profiles.compute_league_averages import LeagueAverageProfiles  # noqa: E402
+from profiles.clear_seasons import delete_seasons
+from profiles.compute_league_averages import compute_league_averages
+from profiles.connection import apply_schema, open_connection
 from profiles.constants import (  # noqa: E402
     MIN_BATTER_PA,
     MIN_PITCHER_PITCHES,
@@ -57,6 +61,9 @@ from profiles.fit_arsenals import (
     _fit_gmm_for_pitcher,
     _label_component,
 )
+from profiles.fit_play_models import compute_infield_oaa, compute_outfield_catch_probability
+from profiles.score_catcher_pitches import compute_catcher_blocking, compute_catcher_framing
+from profiles.score_fielder_plays import compute_dp_metrics
 from profiles.sql import (  # noqa: E402
     BARREL_MAX_LA,
     BARREL_MIN_LA,
@@ -421,7 +428,7 @@ class TestBuildReMatrix:
 
 
 # ===========================================================================
-# PlayerProfileComputor — lifecycle (mocked DuckDB)
+# The build's connection and run — lifecycle (mocked DuckDB)
 # ===========================================================================
 
 
@@ -436,43 +443,64 @@ def _stub_mock_conn() -> MagicMock:
     return conn
 
 
-class TestComputorLifecycle:
-    def test_init(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        assert c._pg_dsn == "postgresql://x"
-        assert c._duckdb_path == "/tmp/y.duckdb"
-        assert c._conn is None
-        assert c._re_matrix == {}
+class TestBuildLifecycle:
+    def test_run_opens_one_connection_runs_the_steps_and_closes_it(self):
+        """run() opens the DuckDB file with the Postgres address, hands the
+        connection to build_all(), and closes it."""
+        stub = _stub_mock_conn()
+        with (
+            patch("profiles.build_profiles.open_connection", return_value=stub) as opened,
+            patch("profiles.build_profiles.build_all") as build_all,
+        ):
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024])
+        opened.assert_called_once_with("/tmp/y.duckdb", "postgresql://x")
+        build_all.assert_called_once_with(stub, [2024], full_rebuild=False, asof=None)
+        stub.close.assert_called_once()
 
-    def test_close_when_no_conn_noop(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        c._close()  # should not raise
-        assert c._conn is None
+    def test_build_all_hands_the_run_expectancy_matrix_to_the_double_play_step(self):
+        """The double-play step reads the run-expectancy matrix that
+        build_all() builds first. No matrix exists before build_all() runs."""
+        stub = _stub_mock_conn()
+        matrix = {(0, 0b000): 0.48}
+        with (
+            patch("profiles.build_profiles.build_run_expectancy_matrix", return_value=matrix),
+            patch("profiles.build_profiles.compute_dp_metrics") as dp_step,
+        ):
+            ppc.build_all(stub, [2024])
+        dp_step.assert_called_once_with(stub, [2024], asof=None, re_matrix=matrix)
 
-    def test_connect_opens_and_attaches_postgres(self):
-        with patch("profiles.build_profiles.duckdb.connect") as mock_connect:
+    def test_run_closes_the_connection_when_a_step_raises(self):
+        stub = _stub_mock_conn()
+        with (
+            patch("profiles.build_profiles.open_connection", return_value=stub),
+            patch("profiles.build_profiles.build_all", side_effect=RuntimeError("step failed")),
+            pytest.raises(RuntimeError, match="step failed"),
+        ):
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024])
+        stub.close.assert_called_once()
+
+    def test_open_connection_opens_and_attaches_postgres(self):
+        with patch("profiles.connection.duckdb.connect") as mock_connect:
             mock_connect.return_value = _stub_mock_conn()
-            c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-            c._connect()
-            assert c._conn is not None
+            conn = open_connection("/tmp/y.duckdb", "postgresql://x")
+            assert conn is mock_connect.return_value
+            mock_connect.assert_called_once_with("/tmp/y.duckdb")
             # Confirm we installed/loaded the postgres extension and ATTACHed
-            executed = [call.args[0] for call in c._conn.execute.call_args_list]
+            executed = [call.args[0] for call in conn.execute.call_args_list]
             assert any("INSTALL postgres" in sql for sql in executed)
             assert any("ATTACH" in sql for sql in executed)
-            c._close()
-            assert c._conn is None
+            # The caller owns the connection: open_connection leaves it open.
+            conn.close.assert_not_called()
 
-    def test_run_schema_ddl_skips_when_schema_present(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        c._conn = _stub_mock_conn()
-        # First execute() succeeds → schema is present → method returns early
-        c._run_schema_ddl()
+    def test_apply_schema_skips_when_schema_present(self):
+        conn = _stub_mock_conn()
+        # First execute() succeeds → schema is present → the function returns early
+        apply_schema(conn)
         # Confirm the probe SQL was issued
-        first_sql = c._conn.execute.call_args_list[0].args[0]
+        first_sql = conn.execute.call_args_list[0].args[0]
         assert "pitcher_season_metrics" in first_sql
 
-    def test_run_schema_ddl_applies_schema_file_when_missing(self, tmp_path, monkeypatch):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
+    def test_apply_schema_applies_schema_file_when_missing(self, tmp_path, monkeypatch):
         # First call to execute() raises (schema missing); subsequent calls succeed.
         conn = MagicMock()
         result_ok = MagicMock()
@@ -484,7 +512,6 @@ class TestComputorLifecycle:
             return result_ok
 
         conn.execute.side_effect = execute_side
-        c._conn = conn
 
         # Stage a fake schema file under the expected path.
         schema_dir = tmp_path / "db" / "schemas"
@@ -492,13 +519,12 @@ class TestComputorLifecycle:
         schema_dir.joinpath("02_duckdb_schema.sql").write_text("-- empty DDL")
         monkeypatch.chdir(tmp_path)
 
-        c._run_schema_ddl()
+        apply_schema(conn)
         # The DDL contents (or fallback CREATE SCHEMA) should have been executed.
         all_sql = " ".join(call.args[0] for call in conn.execute.call_args_list)
         assert "DDL" in all_sql or "SCHEMA" in all_sql
 
-    def test_run_schema_ddl_fallback_when_no_file(self, tmp_path, monkeypatch):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
+    def test_apply_schema_fallback_when_no_file(self, tmp_path, monkeypatch):
         conn = MagicMock()
         result_ok = MagicMock()
         result_ok.fetchall.return_value = []
@@ -509,43 +535,39 @@ class TestComputorLifecycle:
             return result_ok
 
         conn.execute.side_effect = execute_side
-        c._conn = conn
 
         # No schema file present in cwd
         monkeypatch.chdir(tmp_path)
-        c._run_schema_ddl()
+        apply_schema(conn)
         all_sql = " ".join(call.args[0] for call in conn.execute.call_args_list)
         # Fallback path creates schemas explicitly
         assert "CREATE SCHEMA IF NOT EXISTS derived" in all_sql
 
     def test_delete_seasons_executes_per_table(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        c._conn = _stub_mock_conn()
-        c._delete_seasons([2023, 2024])
-        sqls = [call.args[0] for call in c._conn.execute.call_args_list]
+        conn = _stub_mock_conn()
+        delete_seasons(conn, [2023, 2024])
+        sqls = [call.args[0] for call in conn.execute.call_args_list]
         # Should issue DELETE for at least the seasoned derived tables
         assert any("DELETE FROM derived.pitcher_season_metrics" in s for s in sqls)
         assert any("DELETE FROM derived.batter_season_metrics" in s for s in sqls)
 
 
 # ===========================================================================
-# PlayerProfileComputor.run() smoke test — exercises every _compute_* method
+# run() smoke test — exercises every step of build_all()
 # ===========================================================================
 
 
-class TestComputorRunSmoke:
+class TestBuildRunSmoke:
     def test_run_smoke_completes_with_stubbed_conn(self):
         """Exercise the full run() pipeline with a stubbed connection that
-        returns empty DataFrames everywhere — every `_compute_*` method should
-        early-exit on insufficient data without raising."""
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-
-        # Patch duckdb.connect so _connect() returns our stub
+        returns empty DataFrames everywhere — every step should early-exit
+        on insufficient data without raising."""
+        # Patch duckdb.connect so open_connection() returns our stub
         stub = _stub_mock_conn()
 
         with (
             patch(
-                "profiles.build_profiles.duckdb.connect",
+                "profiles.connection.duckdb.connect",
                 return_value=stub,
             ),
             patch(
@@ -553,21 +575,19 @@ class TestComputorRunSmoke:
                 return_value={},
             ),
         ):
-            # No seasons → defaults to current year
-            c.run(seasons=[2024], full_rebuild=False)
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024], full_rebuild=False)
 
         # Connection should have been opened and closed
-        assert c._conn is None
+        stub.close.assert_called_once()
         # ATTACH was executed at least once
         executed = [call.args[0] for call in stub.execute.call_args_list]
         assert any("ATTACH" in sql for sql in executed)
 
     def test_run_with_full_rebuild_calls_delete(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
         stub = _stub_mock_conn()
         with (
             patch(
-                "profiles.build_profiles.duckdb.connect",
+                "profiles.connection.duckdb.connect",
                 return_value=stub,
             ),
             patch(
@@ -575,50 +595,70 @@ class TestComputorRunSmoke:
                 return_value={},
             ),
         ):
-            c.run(seasons=[2024], full_rebuild=True)
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024], full_rebuild=True)
         sqls = [call.args[0] for call in stub.execute.call_args_list]
         assert any("DELETE" in s for s in sqls)
 
     def test_run_default_seasons_uses_current_year(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
         stub = _stub_mock_conn()
         with (
             patch(
-                "profiles.build_profiles.duckdb.connect",
+                "profiles.connection.duckdb.connect",
                 return_value=stub,
             ),
             patch(
                 "profiles.build_profiles.build_run_expectancy_matrix",
                 return_value={},
             ),
+            patch("profiles.build_profiles.build_all", wraps=ppc.build_all) as build_all,
         ):
-            c.run()  # no seasons argument
-        assert c._conn is None  # closed cleanly
+            ppc.run("postgresql://x", "/tmp/y.duckdb")  # no seasons argument
+        assert build_all.call_args.args[1] == [date.today().year]
+        stub.close.assert_called_once()  # closed cleanly
 
 
 # ===========================================================================
-# LeagueAverageProfiles
+# The league averages
 # ===========================================================================
 
 
-class TestLeagueAverageProfiles:
-    def test_init(self):
-        lap = LeagueAverageProfiles(duckdb_path="/tmp/y.duckdb")
-        assert lap._path == "/tmp/y.duckdb"
+class TestLeagueAverages:
+    def test_main_runs_the_league_average_pass_on_the_duckdb_file_and_closes_it(self):
+        """main() opens the DuckDB file at --duckdb-path for the league
+        averages and closes the connection after the pass."""
+        stub = _stub_mock_conn()
+        argv = [
+            "--seasons",
+            "2024",
+            "2025",
+            "--dsn",
+            "postgresql://x",
+            "--duckdb-path",
+            "/tmp/y.duckdb",
+        ]
+        with (
+            patch("profiles.build_profiles.run") as run,
+            patch("profiles.build_profiles.duckdb.connect", return_value=stub) as mock_connect,
+        ):
+            ppc.main(argv)
+        run.assert_called_once_with(
+            "postgresql://x", "/tmp/y.duckdb", seasons=[2024, 2025], full_rebuild=False, asof=None
+        )
+        mock_connect.assert_called_once_with("/tmp/y.duckdb")
+        sqls = [call.args[0] for call in stub.execute.call_args_list]
+        assert any("INSERT OR REPLACE INTO derived.league_averages" in s for s in sqls)
+        # Close was called on the connection the league-average pass opened
+        stub.close.assert_called_once()
 
     def test_compute_runs_all_inserts(self):
         stub = _stub_mock_conn()
-        with patch("profiles.build_profiles.duckdb.connect", return_value=stub):
-            lap = LeagueAverageProfiles(duckdb_path="/tmp/y.duckdb")
-            lap.compute(seasons=[2024, 2025])
+        compute_league_averages(stub, seasons=[2024, 2025])
         sqls = [call.args[0] for call in stub.execute.call_args_list]
         # Pitcher, batter, and 8 position-specific fielder inserts
         assert any("'pitcher'" in s for s in sqls)
         assert any("'batter'" in s for s in sqls)
         assert any("fielder_C" in s for s in sqls)
         assert any("fielder_RF" in s for s in sqls)
-        # Close was called on the connection (DuckDB context manager pattern)
-        stub.close.assert_called_once()
 
 
 # ===========================================================================
@@ -710,8 +750,8 @@ def _make_outfield_plays_df(n: int = 800) -> pd.DataFrame:
     )
 
 
-class TestComputorIterationPaths:
-    """Exercise the pandas/sklearn iteration paths inside `_compute_*` methods
+class TestStepIterationPaths:
+    """Exercise the pandas/sklearn iteration paths inside the `compute_*` steps
     by supplying real DataFrames via a side_effect-based mock conn."""
 
     def _make_method_conn(self, df: pd.DataFrame) -> MagicMock:
@@ -729,42 +769,36 @@ class TestComputorIterationPaths:
         return conn
 
     def test_catcher_framing_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_taken_pitches_df())
-        c._compute_catcher_framing(seasons=[2024])
+        conn = self._make_method_conn(_make_taken_pitches_df())
+        compute_catcher_framing(conn, seasons=[2024])
         # The conn should have been used to register the framing_agg frame
-        c._conn.register.assert_called()
+        conn.register.assert_called()
 
     def test_catcher_framing_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
         # Only 10 rows → below the 1000-row threshold → early return
-        c._conn = self._make_method_conn(_make_taken_pitches_df(n=10))
-        c._compute_catcher_framing(seasons=[2024])
-        c._conn.register.assert_not_called()
+        conn = self._make_method_conn(_make_taken_pitches_df(n=10))
+        compute_catcher_framing(conn, seasons=[2024])
+        conn.register.assert_not_called()
 
     def test_catcher_blocking_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_blocking_pitches_df())
-        c._compute_catcher_blocking(seasons=[2024])
-        c._conn.register.assert_called()
+        conn = self._make_method_conn(_make_blocking_pitches_df())
+        compute_catcher_blocking(conn, seasons=[2024])
+        conn.register.assert_called()
 
     def test_catcher_blocking_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_blocking_pitches_df(n=20))
-        c._compute_catcher_blocking(seasons=[2024])
-        c._conn.register.assert_not_called()
+        conn = self._make_method_conn(_make_blocking_pitches_df(n=20))
+        compute_catcher_blocking(conn, seasons=[2024])
+        conn.register.assert_not_called()
 
     def test_outfield_catch_probability_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_outfield_plays_df())
-        c._compute_outfield_catch_probability(seasons=[2024])
-        # Method may have registered intermediate frames
+        conn = self._make_method_conn(_make_outfield_plays_df())
+        compute_outfield_catch_probability(conn, seasons=[2024])
+        # The step may have registered intermediate frames
         # (just ensuring it completed without raising is the win here)
 
     def test_outfield_catch_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_outfield_plays_df(n=10))
-        c._compute_outfield_catch_probability(seasons=[2024])
+        conn = self._make_method_conn(_make_outfield_plays_df(n=10))
+        compute_outfield_catch_probability(conn, seasons=[2024])
         # Just verify no crash
 
 
@@ -864,26 +898,21 @@ class TestInfieldOAAAndDP:
         return conn
 
     def test_infield_oaa_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_infield_plays_df(n=10)])
-        c._compute_infield_oaa(seasons=[2024])
+        conn = self._make_seq_conn([_make_infield_plays_df(n=10)])
+        compute_infield_oaa(conn, seasons=[2024])
 
     def test_infield_oaa_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_infield_plays_df(n=800), _make_sprint_speed_df(n=200)])
-        c._compute_infield_oaa(seasons=[2024])
+        conn = self._make_seq_conn([_make_infield_plays_df(n=800), _make_sprint_speed_df(n=200)])
+        compute_infield_oaa(conn, seasons=[2024])
 
     def test_dp_metrics_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_dp_plays_df(n=10)])
-        c._re_matrix = {}
-        c._compute_dp_metrics(seasons=[2024])
+        conn = self._make_seq_conn([_make_dp_plays_df(n=10)])
+        compute_dp_metrics(conn, seasons=[2024], re_matrix={})
 
     def test_dp_metrics_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_dp_plays_df(n=400), _make_sprint_speed_df(n=200)])
+        conn = self._make_seq_conn([_make_dp_plays_df(n=400), _make_sprint_speed_df(n=200)])
         # Provide a small run-expectancy matrix so re_start/re_end lookups work
-        c._re_matrix = {
+        re_matrix = {
             (0, 0b001): 0.83,
             (1, 0b001): 0.50,
             (2, 0b001): 0.22,
@@ -891,4 +920,4 @@ class TestInfieldOAAAndDP:
             (1, 0b000): 0.26,
             (2, 0b000): 0.10,
         }
-        c._compute_dp_metrics(seasons=[2024])
+        compute_dp_metrics(conn, seasons=[2024], re_matrix=re_matrix)

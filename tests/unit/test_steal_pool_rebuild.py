@@ -60,6 +60,7 @@ from steal_pool_rebuild.preflight import bundle_problems  # noqa: E402
 
 import pools.record_builds as pool_meta  # noqa: E402
 from bundle.export_steal_pool import build_steal_pool_artifact
+from pools.build_steal_opportunity_pool import build_steal_opportunity_pool
 
 WINDOW = [2023, 2024, 2025, 2026]
 
@@ -764,9 +765,7 @@ def _builder_game(c) -> None:
 
 
 def _build(c) -> None:
-    comp = rb.ppc.PlayerProfileComputor.__new__(rb.ppc.PlayerProfileComputor)
-    comp._conn = c
-    comp._build_steal_opportunity_pool([2024], incremental=False)
+    build_steal_opportunity_pool(c, [2024], incremental=False)
 
 
 def _all_checks(c, counts) -> dict[str, bool]:
@@ -783,7 +782,7 @@ def _all_checks(c, counts) -> dict[str, bool]:
 
 
 class TestAgainstTheBuilder:
-    """The checks against the computor's own rebuild (``__new__`` bypass)."""
+    """The checks against the pool builder's own rebuild."""
 
     def test_every_check_passes_on_the_first_rebuild(self):
         c = _db()
@@ -797,8 +796,9 @@ class TestAgainstTheBuilder:
         rb.count_pickoff_rows(c, [2024])
         counts = rb.pickoff_summary(c, [2024])
         assert (counts[2024].fit, counts[2024].tag_groups, counts[2024].rows) == (3, 1, 2)
-        # Autocommit here: DuckDB 1.1 (this host) refuses to delete and
-        # re-insert a primary key in one transaction; the container's does not.
+        # The builder deletes and re-inserts the rows in one transaction of its
+        # own (SIM-661). DuckDB 1.1 (this host) refuses to delete and re-insert a
+        # primary key in one transaction. DuckDB 1.4 and later (the container's) accept it.
         _build(c)
         assert _all_checks(c, counts) == dict.fromkeys("abcdefgh", True)
         rows = c.execute(
@@ -989,9 +989,7 @@ def _file_databases(tmp_path: Path) -> tuple[str, str]:
             "VALUES ('pitch_pool', ?, 1, 'sim553.1')",
             [s],
         )
-    comp = rb.ppc.PlayerProfileComputor.__new__(rb.ppc.PlayerProfileComputor)
-    comp._conn = c
-    comp._build_steal_opportunity_pool(WINDOW, incremental=False)
+    build_steal_opportunity_pool(c, WINDOW, incremental=False)
     c.execute("UPDATE sim.pool_build_metadata SET builder_version = 'sim553.1'")
     c.execute("DELETE FROM sim.steal_opportunity_pool WHERE is_pickoff_row")
     c.execute(f"ATTACH '{Path(pg_path).as_posix()}' AS pgfile")

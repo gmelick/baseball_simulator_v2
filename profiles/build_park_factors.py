@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 
-from profiles.base import ComputorBase
+import duckdb
+
 from profiles.constants import PARK_PRIOR_PA
 from profiles.shrink_to_league import shrink_counts_to_league_sql
 from profiles.sql import sql_seasons
@@ -12,49 +13,46 @@ from profiles.sql import sql_seasons
 log = logging.getLogger("player_profile_computor")
 
 
-class ParkFactorsMixin(ComputorBase):
-    """Builds ``derived.park_factors``."""
+def compute_park_factors(conn: duckdb.DuckDBPyConnection, seasons: list[int]) -> None:
+    """Rebuild ``derived.park_factors``: one row per venue, season and event type.
 
-    def _compute_park_factors(self, seasons: list[int]) -> None:
-        """Rebuild ``derived.park_factors``: one row per venue, season and event type.
+    The event types: HR, 1B, 2B, 3B, BB, K, GB, FB and R (runs). A factor is
+    the venue's rate of the event over the league's rate; 1.0 is neutral.
+    ``regressed_factor`` shrinks the overall factor toward 1.0 (Bayesian
+    shrinkage: it pulls a small sample toward the league). At
+    ``sample_pa == PARK_PRIOR_PA`` it is half the venue's own factor. An
+    overall factor with no events reads 1.0.
 
-        The event types: HR, 1B, 2B, 3B, BB, K, GB, FB and R (runs). A factor is
-        the venue's rate of the event over the league's rate; 1.0 is neutral.
-        ``regressed_factor`` shrinks the overall factor toward 1.0 (Bayesian
-        shrinkage: it pulls a small sample toward the league). At
-        ``sample_pa == PARK_PRIOR_PA`` it is half the venue's own factor. An
-        overall factor with no events reads 1.0.
+    ``factor_vs_l`` and ``factor_vs_r`` split on the BATTER's side
+    (``stand``), the usual convention: short porches and the outfield's
+    shape act on the batter's pull side, and the pitch and outcome reads
+    filter on ``stand``. ``stand`` is the side the batter took in that plate
+    appearance, so it is never 'S'; ``bat_hand``, the roster's side, is 'S'
+    for a switch hitter (db/schemas/01_postgres_schema.sql defines both).
+    So every plate appearance lands in a real L or R split. Each split is
+    the venue's vs-hand rate over the league's vs-hand rate, so it centres
+    on 1.0 by itself. The splits are stored unshrunk.
 
-        ``factor_vs_l`` and ``factor_vs_r`` split on the BATTER's side
-        (``stand``), the usual convention: short porches and the outfield's
-        shape act on the batter's pull side, and the pitch and outcome reads
-        filter on ``stand``. ``stand`` is the side the batter took in that plate
-        appearance, so it is never 'S'; ``bat_hand``, the roster's side, is 'S'
-        for a switch hitter (db/schemas/01_postgres_schema.sql defines both).
-        So every plate appearance lands in a real L or R split. Each split is
-        the venue's vs-hand rate over the league's vs-hand rate, so it centres
-        on 1.0 by itself. The splits are stored unshrunk.
+    Every reader takes the 'R' row's ``regressed_factor``, never the raw
+    ``factor_overall``: the situation engine, and the simulator's park
+    weight on the fielding draw.
+    """
+    log.info("Computing park factors …")
+    season_list = sql_seasons(seasons)
 
-        Every reader takes the 'R' row's ``regressed_factor``, never the raw
-        ``factor_overall``: the situation engine, and the simulator's park
-        weight on the fielding draw.
-        """
-        log.info("Computing park factors …")
-        season_list = sql_seasons(seasons)
+    # The overall factor shrinks toward 1.0, the league's factor, on the
+    # venue's plate appearances: the thin-sample rule in its count form.
+    regressed_factor = shrink_counts_to_league_sql(
+        own_total="COALESCE(factor_overall, 1.0) * sample_pa",
+        n="sample_pa",
+        league="1.0",
+        prior=PARK_PRIOR_PA,
+    )
 
-        # The overall factor shrinks toward 1.0, the league's factor, on the
-        # venue's plate appearances: the thin-sample rule in its count form.
-        regressed_factor = shrink_counts_to_league_sql(
-            own_total="COALESCE(factor_overall, 1.0) * sample_pa",
-            n="sample_pa",
-            league="1.0",
-            prior=PARK_PRIOR_PA,
-        )
-
-        # One DuckDB query builds every (venue, season, factor) row. Each plate
-        # appearance counts once, at its venue, so the home and away halves
-        # are not counted twice.
-        self._conn.execute(f"""
+    # One DuckDB query builds every (venue, season, factor) row. Each plate
+    # appearance counts once, at its venue, so the home and away halves
+    # are not counted twice.
+    conn.execute(f"""
             INSERT OR REPLACE INTO derived.park_factors
 
             WITH pa AS (
@@ -243,4 +241,4 @@ class ParkFactorsMixin(ComputorBase):
                 {regressed_factor} AS regressed_factor
             FROM melted
         """)
-        log.info("  Park factors done.")
+    log.info("  Park factors done.")

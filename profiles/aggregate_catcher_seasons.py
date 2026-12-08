@@ -13,8 +13,13 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from profiles.base import ComputorBase
+import duckdb
+
+from profiles.clear_seasons import delete_season_rows
 from profiles.constants import MIN_CATCHER_SB_ATTEMPTS
+from profiles.keep_one_cutoff import refuse_a_mixed_cutoff, stamp_one_cutoff
+from profiles.read_sources import savant_season_sql
+from profiles.write_temp_tables import ensure_placeholder_tables
 
 log = logging.getLogger("player_profile_computor")
 
@@ -61,37 +66,34 @@ _CATCHER_PLACEHOLDER_DDL = {
 }
 
 
-class CatcherProfilesMixin(ComputorBase):
-    """Builds ``derived.catcher_season_metrics`` from per-play temp tables."""
+def aggregate_catcher_season_metrics(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Join the framing, blocking and throwing temp tables and two Savant
+    boards into ``derived.catcher_season_metrics``.
 
-    def _aggregate_catcher_season_metrics(
-        self, seasons: list[int], asof: date | None = None
-    ) -> None:
-        """Join the framing, blocking and throwing temp tables and two Savant
-        boards into ``derived.catcher_season_metrics``.
+    The temp tables carry no date; their builders already cut them at
+    ``asof``. The Savant pop-time and catcher-throwing boards carry only a
+    season number, so each join takes the Savant season shift
+    (``_savant_season_sql``): a season that ended before the cutoff joins
+    its own row, and the season that contains the cutoff joins the prior
+    season's row, because its own row is still growing. Arm strength and
+    pop time repeat from year to year, so the substitute costs little.
+    """
+    log.info("Aggregating catcher season metrics …")
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    savant_season = savant_season_sql("COALESCE(f.season, b.season, t.season)", asof)
 
-        The temp tables carry no date; their builders already cut them at
-        ``asof``. The Savant pop-time and catcher-throwing boards carry only a
-        season number, so each join takes the Savant season shift
-        (``_savant_season_sql``): a season that ended before the cutoff joins
-        its own row, and the season that contains the cutoff joins the prior
-        season's row, because its own row is still growing. Arm strength and
-        pop time repeat from year to year, so the substitute costs little.
-        """
-        log.info("Aggregating catcher season metrics …")
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        savant_season = self._savant_season_sql("COALESCE(f.season, b.season, t.season)", asof)
+    # A builder skips its table on a small sample; the FULL OUTER JOIN
+    # needs all three.
+    ensure_placeholder_tables(conn, _CATCHER_PLACEHOLDER_DDL)
 
-        # A builder skips its table on a small sample; the FULL OUTER JOIN
-        # needs all three.
-        self._ensure_placeholder_tables(_CATCHER_PLACEHOLDER_DDL)
+    refuse_a_mixed_cutoff(conn, "derived.catcher_season_metrics", seasons, asof_date)
 
-        self._refuse_a_mixed_cutoff("derived.catcher_season_metrics", seasons, asof_date)
+    delete_season_rows(conn, "derived.catcher_season_metrics", seasons, asof)
 
-        self._delete_season_rows("derived.catcher_season_metrics", seasons, asof)
-
-        self._conn.execute(f"""
+    conn.execute(f"""
             INSERT INTO derived.catcher_season_metrics (
                 player_id, season,
                 pitches_received_total, called_pitches, called_strikes,
@@ -206,10 +208,10 @@ class CatcherProfilesMixin(ComputorBase):
                 ON sct.player_id = COALESCE(f.catcher_id, b.catcher_id, t.catcher_id)
                AND sct.season    = {savant_season}
         """)
-        self._stamp_one_cutoff("derived.catcher_season_metrics", asof_sql)
+    stamp_one_cutoff(conn, "derived.catcher_season_metrics", asof_sql)
 
-        # The aggregate is the temp tables' only reader.
-        for t in _CATCHER_PLACEHOLDER_DDL:
-            self._conn.execute(f"DROP TABLE IF EXISTS {t}")
+    # The aggregate is the temp tables' only reader.
+    for t in _CATCHER_PLACEHOLDER_DDL:
+        conn.execute(f"DROP TABLE IF EXISTS {t}")
 
-        log.info("  Catcher season metrics aggregated.")
+    log.info("  Catcher season metrics aggregated.")

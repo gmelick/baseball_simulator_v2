@@ -315,12 +315,11 @@ class TestThePitchPoolSeasonExpression(unittest.TestCase):
 
         import pools.build_pitch_pool as bpp
 
-        comp = bpp.PitchPoolMixin.__new__(bpp.PitchPoolMixin)
-        comp._conn = object()
+        conn = object()
         with mock.patch.object(bpp, "_seasons_to_build", return_value=None) as gate:
-            comp._build_pitch_pool([2027], incremental=True)
+            bpp.build_pitch_pool(conn, [2027], incremental=True)
         gate.assert_called_once_with(
-            comp._conn, "pitch_pool", [2027], True, season_expr=bpp.SEASON_OF_ROW
+            conn, "pitch_pool", [2027], True, season_expr=bpp.SEASON_OF_ROW
         )
         self.assertEqual(bpp.SEASON_OF_ROW, "CAST(EXTRACT(year FROM game_date) AS SMALLINT)")
 

@@ -6,6 +6,8 @@ out labels, the barrel band, the fielding-credit mask and the fatigue window exp
 
 from __future__ import annotations
 
+from datetime import date
+
 from db.statcast_codes import (
     BALL_TYPES,
     CALLED_STRIKE_TYPES,
@@ -25,6 +27,17 @@ from db.statcast_codes import (
 def sql_seasons(seasons) -> str:
     """Render seasons as the inside of a SQL ``IN`` list: ``2025, 2026``."""
     return ", ".join(str(int(s)) for s in seasons)
+
+
+def sql_date_cutoff(asof: date | str | None) -> str:
+    """The ``AND game_date <= DATE '...'`` filter of a cutoff build; a blank with no cutoff.
+
+    ``asof`` is a date or its ISO text.
+    """
+    if asof is None:
+        return ""
+    day = asof if isinstance(asof, str) else asof.isoformat()
+    return f"AND game_date <= DATE '{day}'"
 
 
 # ---------------------------------------------------------------------------

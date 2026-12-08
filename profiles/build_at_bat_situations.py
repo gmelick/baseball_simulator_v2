@@ -7,28 +7,26 @@ from __future__ import annotations
 
 import logging
 
-from profiles.base import ComputorBase
+import duckdb
+
 from profiles.sql import SQL_PITCHER_PITCH_COUNT, sql_seasons
 
 log = logging.getLogger("player_profile_computor")
 
 
-class AtBatSituationsMixin(ComputorBase):
-    """Build ``derived.at_bat_situations``."""
+def build_at_bat_situations(conn: duckdb.DuckDBPyConnection, seasons: list[int]) -> None:
+    """Write ``derived.at_bat_situations``: one row per plate appearance of ``seasons``.
 
-    def _build_at_bat_situations(self, seasons: list[int]) -> None:
-        """Write ``derived.at_bat_situations``: one row per plate appearance of ``seasons``.
+    Each row holds the state at the plate appearance's FIRST pitch, so the
+    outs, the bases and the score are the ones the batter came up to.
+    ``leverage_index`` is a product of four factors: the inning, the score
+    margin, the runners and the outs. ``INSERT OR REPLACE`` on the key
+    ``(game_pk, at_bat_number)`` makes a rerun safe.
+    """
+    log.info("Building derived.at_bat_situations …")
+    season_list = sql_seasons(seasons)
 
-        Each row holds the state at the plate appearance's FIRST pitch, so the
-        outs, the bases and the score are the ones the batter came up to.
-        ``leverage_index`` is a product of four factors: the inning, the score
-        margin, the runners and the outs. ``INSERT OR REPLACE`` on the key
-        ``(game_pk, at_bat_number)`` makes a rerun safe.
-        """
-        log.info("Building derived.at_bat_situations …")
-        season_list = sql_seasons(seasons)
-
-        self._conn.execute(f"""
+    conn.execute(f"""
             INSERT OR REPLACE INTO derived.at_bat_situations (
                 play_id, game_pk, season, venue_id, at_bat_number,
                 inning, top_or_bottom, outs_when_up,
@@ -87,4 +85,4 @@ class AtBatSituationsMixin(ComputorBase):
                 batter_pa_seq                                                     AS batter_pa_count
             FROM pa
         """)
-        log.info("  derived.at_bat_situations done.")
+    log.info("  derived.at_bat_situations done.")

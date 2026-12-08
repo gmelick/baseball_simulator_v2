@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import logging
 
+import duckdb
+
 from db.statcast_codes import sql_batter_dest, sql_play_outs, sql_runner_dest
 from pools.choose_seasons import _seasons_to_build
 from pools.record_builds import _record_pool_build
+from pools.replace_pool_rows import replace_pool_rows
 from pools.weight_by_recency import _recency_weight_sql
-from profiles.base import ComputorBase
 from profiles.sql import (
     _ASSIST_SLOTS,
     _PUTOUT_SLOTS,
@@ -22,34 +24,38 @@ from profiles.sql import (
 log = logging.getLogger("player_profile_computor")
 
 
-class BattedBallPoolMixin(ComputorBase):
-    """Build the batted-ball pool."""
+def build_outcome_pool(
+    conn: duckdb.DuckDBPyConnection,
+    seasons: list[int],
+    incremental: bool = False,
+    *,
+    own_transaction: bool = True,
+) -> None:
+    """Rebuild ``sim.outcome_pool`` from the in-play rows of ``sim.pitch_pool``.
 
-    def _build_outcome_pool(self, seasons: list[int], incremental: bool = False) -> None:
-        """Rebuild ``sim.outcome_pool`` from the in-play rows of ``sim.pitch_pool``.
+    Each row adds the batted ball, the result, the runners' transitions, the
+    defensive alignment, the fielding chain (the positions credited with a
+    putout or an assist) and the recency weight. The
+    build reads the fielder's position number from the ``fielder_N``
+    columns, so the simulator knows which position fielded the ball. It
+    reads ``sim.pitch_pool``, so it runs after ``_build_pitch_pool``. With
+    ``incremental``, only the seasons whose source or builder changed
+    rebuild.
 
-        Each row adds the batted ball, the result, the runners' transitions, the
-        defensive alignment, the fielding chain (the positions credited with a
-        putout or an assist) and the recency weight. The
-        build reads the fielder's position number from the ``fielder_N``
-        columns, so the simulator knows which position fielded the ball. It
-        reads ``sim.pitch_pool``, so it runs after ``_build_pitch_pool``. With
-        ``incremental``, only the seasons whose source or builder changed
-        rebuild.
+    ⚠ The INSERT is positional (no column list): the SELECT order MUST match
+    the DDL column order in db/schemas/02_duckdb_schema.sql.
+    """
+    plan = _seasons_to_build(conn, "outcome_pool", seasons, incremental)
+    if plan is None:
+        return
+    seasons, ref_season = plan
+    season_list = sql_seasons(seasons)
+    recency_expr = _recency_weight_sql("pp.season", ref_season)
 
-        ⚠ The INSERT is positional (no column list): the SELECT order MUST match
-        the DDL column order in db/schemas/02_duckdb_schema.sql.
-        """
-        plan = _seasons_to_build(self._conn, "outcome_pool", seasons, incremental)
-        if plan is None:
-            return
-        seasons, ref_season = plan
-        season_list = sql_seasons(seasons)
-        recency_expr = _recency_weight_sql("pp.season", ref_season)
-
-        self._conn.execute(f"DELETE FROM sim.outcome_pool WHERE season IN ({season_list})")
-
-        self._conn.execute(f"""
+    replace_pool_rows(
+        conn,
+        "outcome_pool",
+        f"""
             INSERT INTO sim.outcome_pool
 
             WITH bip AS (
@@ -237,6 +243,9 @@ class BattedBallPoolMixin(ComputorBase):
                 bip.putout_pos_mask,
                 bip.assist_pos_mask
             FROM bip
-        """)
-        log.info("  sim.outcome_pool done.")
-        _record_pool_build(self._conn, "outcome_pool", seasons, ref_season)
+        """,
+        seasons,
+        own_transaction=own_transaction,
+    )
+    log.info("  sim.outcome_pool done.")
+    _record_pool_build(conn, "outcome_pool", seasons, ref_season)

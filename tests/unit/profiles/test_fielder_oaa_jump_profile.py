@@ -42,8 +42,11 @@ import pytest
 
 duckdb = pytest.importorskip("duckdb")
 
-from profiles.build_profiles import PlayerProfileComputor  # noqa: E402
-from profiles.compute_league_averages import LeagueAverageProfiles  # noqa: E402
+from profiles.aggregate_fielder_seasons import (  # noqa: E402
+    _FIELDER_PLACEHOLDER_DDL,
+    aggregate_fielder_season_metrics,
+)
+from profiles.compute_league_averages import compute_league_averages  # noqa: E402
 from profiles.constants import (  # noqa: E402
     FIELDER_TAIL_COLUMNS,
     JUMP_ALPHA_PRIOR_PLAYS,
@@ -55,23 +58,6 @@ SCHEMA_SQL = REPO / "db" / "schemas" / "02_duckdb_schema.sql"
 VERSION_FILE = REPO / "db" / "schemas" / "duckdb_schema_version.txt"
 MIGRATIONS = REPO / "db" / "migrations" / "duckdb"
 MIGRATION_0030 = MIGRATIONS / "0030_sim532_fielder_oaa_jump.sql"
-COMPUTOR = REPO / "profiles" / "build_profiles.py"
-
-
-def _method_source(name: str) -> str:
-    """One computor method's source, from its ``def`` line (the method may live
-    in a mixin of ``profiles/``)."""
-    src = inspect.getsource(getattr(PlayerProfileComputor, name))
-    return src[src.index(f"def {name}") :]
-
-
-def _computor_source() -> str:
-    """The computor's whole source: the main module and its ``profiles`` package."""
-    paths = [
-        *sorted(COMPUTOR.parent.glob("*.py")),
-        *sorted((COMPUTOR.parent.parent / "pools").glob("*.py")),
-    ]
-    return "\n".join(p.read_text(encoding="utf-8") for p in paths)
 
 
 JUMP_COLUMNS = ("jump_reaction_ft", "jump_burst_ft", "jump_route_ft")
@@ -90,12 +76,9 @@ def _real_ddl(table: str) -> str:
 
 
 def _placeholder_ddl(table: str) -> str:
-    """The aggregator's own placeholder DDL for a ``_tmp_*`` table, copied
-    from the source so the fixture's columns can never drift from it."""
-    src = _computor_source()
-    start = src.index(f"CREATE TABLE IF NOT EXISTS {table} (")
-    end = src.index(")", start)
-    return src[start : end + 1]
+    """The aggregator's own placeholder DDL for a ``_tmp_*`` table, read from
+    its module so the fixture's columns can never drift from it."""
+    return _FIELDER_PLACEHOLDER_DDL[table]
 
 
 def _conn() -> duckdb.DuckDBPyConnection:
@@ -187,12 +170,6 @@ def _seed_boards(c: duckdb.DuckDBPyConnection) -> None:
     c.executemany("INSERT INTO pg.raw.savant_outfield_jump VALUES (?, ?, ?, ?, ?, ?)", _JUMP_ROWS)
 
 
-def _computor(c: duckdb.DuckDBPyConnection) -> PlayerProfileComputor:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = c
-    return comp
-
-
 def _tail(c: duckdb.DuckDBPyConnection, player_id: int, position: str, season: int = 2024) -> tuple:
     return c.execute(
         f"SELECT opportunities, {TAIL_SQL} FROM derived.fielder_season_metrics "
@@ -223,7 +200,7 @@ def _built(
             "VALUES (?, 'CF', 2023, ?, 1.0, 3)",
             [PLAYER, stored_prior_chances],
         )
-    _computor(c)._aggregate_fielder_season_metrics(seasons or [2024], asof=asof)
+    aggregate_fielder_season_metrics(c, seasons or [2024], asof=asof)
     return c
 
 
@@ -358,7 +335,7 @@ class TestAggregatorExecuted:
 
 
 def _aggregator_body() -> str:
-    return _method_source("_aggregate_fielder_season_metrics")
+    return inspect.getsource(aggregate_fielder_season_metrics)
 
 
 # ===========================================================================
@@ -484,6 +461,15 @@ class TestMigration0030:
 # ===========================================================================
 
 
+def _compute_league_averages(path: str, seasons: list[int]) -> None:
+    """Write the league-average rows of ``seasons`` into the DuckDB file at ``path``."""
+    con = duckdb.connect(path)
+    try:
+        compute_league_averages(con, seasons)
+    finally:
+        con.close()
+
+
 class TestLeagueWriter:
     def _rows(self, tmp_path: Path) -> dict[str, dict]:
         path = str(tmp_path / "sim532.duckdb")
@@ -505,7 +491,7 @@ class TestLeagueWriter:
             "(6, 'C', 2024, 0.0, 0.01, NULL, FALSE, NULL, NULL, NULL, NULL, NULL, NULL)"
         )
         con.close()
-        LeagueAverageProfiles(path).compute([2024])
+        _compute_league_averages(path, [2024])
         con = duckdb.connect(path, read_only=True)
         rows = {
             e: json.loads(pj) if isinstance(pj, str) else pj
@@ -553,7 +539,7 @@ class TestLeagueWriter:
             "VALUES (1, 'CF', 2024, 2.0, 0.01, FALSE)"
         )
         con.close()
-        LeagueAverageProfiles(path).compute([2024])
+        _compute_league_averages(path, [2024])
         con = duckdb.connect(path, read_only=True)
         pj = con.execute(
             "SELECT profile_json FROM derived.league_averages WHERE entity_type = 'fielder_CF'"

@@ -3,7 +3,8 @@ test_gmm_batch_pipeline.py
 =======================
 Unit tests for SIM-113 — GMM batch pipeline performance.
 
-Covers the three helpers extracted from PlayerProfileComputor's GMM pass:
+Covers the four helpers of the arsenal mixture fit (profiles/fit_arsenals.py),
+which compute_pitcher_profiles calls:
   * _resolve_gmm_workers  — dynamic pool sizing (replaces hardcoded 8)
   * _chunk_tasks          — round-robin partitioning for chunked submission
   * _fit_gmm_batch        — one worker fits a chunk of pitchers (per-chunk IPC)

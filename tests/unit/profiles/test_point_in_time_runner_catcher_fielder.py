@@ -21,24 +21,54 @@ table, so the fill takes the plain ``game_date <= cutoff`` filter and the
 run-value guard the board needed is gone.
 
 Most tests follow test_point_in_time_pitcher_manager.py's style: reading the
-computor's actual source text and asserting the cutoff reaches every dated
+builders' actual source text and asserting the cutoff reaches every dated
 source, rather than executing the SQL against a live DuckDB (which a fast
 unit test does not have). Where a shared helper renders the SQL (the cutoff
 delete, the Savant season shift, the leakage queries), the test reads the
-statements a method runs against a recording stub connection instead.
+statements a function runs against a recording stub connection instead.
 """
 
 from __future__ import annotations
 
 import inspect
 import re
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
-from profiles.build_profiles import PlayerProfileComputor
+from profiles.aggregate_catcher_seasons import aggregate_catcher_season_metrics
+from profiles.aggregate_fielder_seasons import aggregate_fielder_season_metrics
+from profiles.build_profiles import build_all
 from profiles.build_run_expectancy import build_run_expectancy_matrix
+from profiles.build_running_game_profiles import (
+    build_baserunner_steal_metrics,
+    build_pitcher_steal_metrics,
+    compute_baserunner_profiles,
+)
+from profiles.check_leakage import (
+    assert_baserunner_profiles_have_no_leakage,
+    assert_catcher_profiles_have_no_leakage,
+    assert_fielder_profiles_have_no_leakage,
+    assert_pitcher_steal_profiles_have_no_leakage,
+)
+from profiles.fill_late_columns import compute_catcher_uncaught_k3, fill_outfield_arm_block
+from profiles.fit_play_models import compute_infield_oaa, compute_outfield_catch_probability
+from profiles.read_sources import play_events_disengagement_cte, savant_season_sql
+from profiles.score_catcher_pitches import (
+    compute_catcher_blocking,
+    compute_catcher_framing,
+    compute_catcher_throwing,
+)
+from profiles.score_fielder_plays import (
+    compute_bunt_defense,
+    compute_dp_metrics,
+    compute_error_decomposition,
+    compute_first_base_scooping,
+)
+from profiles.sql import sql_date_cutoff
 
 REPO = Path(__file__).resolve().parents[3]
 MIGRATION = (
@@ -64,7 +94,7 @@ ALL_ENGINES = [
 
 
 def _computor_source() -> str:
-    """The computor's whole source: the main module and its ``profiles`` package."""
+    """The whole source of the build: every module of ``profiles/`` and ``pools/``."""
     paths = [
         *sorted(COMPUTOR.parent.glob("*.py")),
         *sorted((COMPUTOR.parent.parent / "pools").glob("*.py")),
@@ -72,11 +102,9 @@ def _computor_source() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in paths)
 
 
-def _method_source(name: str) -> str:
-    """One computor method's source, from its ``def`` line (the method may live
-    in a mixin of ``profiles/``)."""
-    src = inspect.getsource(getattr(PlayerProfileComputor, name))
-    return src[src.index(f"def {name}") :]
+def _run_source() -> str:
+    """The source of ``build_all``, the recipe that calls every step in order."""
+    return inspect.getsource(build_all)
 
 
 def _nowhitespace(text: str) -> str:
@@ -84,6 +112,9 @@ def _nowhitespace(text: str) -> str:
     survives ANY line-wrap style ruff might choose."""
     return re.sub(r"\s+", "", text)
 
+
+#: The line that renders a builder's cutoff filter through the shared helper.
+CUTOFF_FROM_THE_HELPER = "date_cutoff = sql_date_cutoff(asof)"
 
 CUTOFF = date(2024, 6, 15)
 #: The raw.pitches leakage query of a 2024 build as of CUTOFF.
@@ -113,12 +144,11 @@ class _Recorder:
         return []
 
 
-def _rendered(method: str, *args, play_events: bool = True, **kwargs) -> list[str]:
-    """Every statement ``method`` runs, each with its whitespace collapsed."""
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = _Recorder(play_events)
-    getattr(comp, method)(*args, **kwargs)
-    return [" ".join(sql.split()) for sql in comp._conn.sql]
+def _rendered(step: Callable, *args, play_events: bool = True, **kwargs) -> list[str]:
+    """Every statement ``step`` runs, each with its whitespace collapsed."""
+    conn = _Recorder(play_events)
+    step(conn, *args, **kwargs)
+    return [" ".join(sql.split()) for sql in conn.sql]
 
 
 def _insert(statements: list[str]) -> str:
@@ -132,8 +162,17 @@ def _shifted(col: str) -> str:
     return f"(CASE WHEN {col} = 2024 THEN {col} - 1 ELSE {col} END)"
 
 
+def test_the_shared_cutoff_filter_cuts_game_date_at_the_cutoff() -> None:
+    """Every builder below renders its ``{date_cutoff}`` through this helper:
+    the plain ``game_date <= cutoff`` filter on a cutoff build, nothing on a
+    live build."""
+    assert sql_date_cutoff(CUTOFF) == "AND game_date <= DATE '2024-06-15'"
+    assert sql_date_cutoff("2024-06-15") == "AND game_date <= DATE '2024-06-15'"
+    assert sql_date_cutoff(None) == ""
+
+
 def test_the_savant_season_helper_shifts_only_a_cutoff_build() -> None:
-    shift = PlayerProfileComputor._savant_season_sql
+    shift = savant_season_sql
     assert shift("bsm.season", None) == "bsm.season"
     assert shift("bsm.season", CUTOFF) == _shifted("bsm.season")
 
@@ -145,49 +184,47 @@ def test_the_savant_season_helper_shifts_only_a_cutoff_build() -> None:
 
 
 def test_baserunner_profiles_filter_raw_pitches_by_the_cutoff() -> None:
-    body = _method_source("_compute_baserunner_profiles")
-    assert "game_date <= DATE '{asof_sql}'" in body
+    body = inspect.getsource(compute_baserunner_profiles)
+    assert CUTOFF_FROM_THE_HELPER in body
     assert body.count("{date_cutoff}") == 1
 
 
 def test_baserunner_profiles_season_shift_the_sprint_speed_join() -> None:
-    cut = _insert(_rendered("_compute_baserunner_profiles", [2024], asof=CUTOFF))
+    cut = _insert(_rendered(compute_baserunner_profiles, [2024], asof=CUTOFF))
     assert f"ss.season = {_shifted('ap.season')}" in cut
-    live = _insert(_rendered("_compute_baserunner_profiles", [2024], asof=None))
+    live = _insert(_rendered(compute_baserunner_profiles, [2024], asof=None))
     assert "ss.season = ap.season " in live
 
 
 def test_a_baserunner_cutoff_build_deletes_seasons_that_had_not_started() -> None:
-    cut = _rendered("_compute_baserunner_profiles", [2024], asof=CUTOFF)
+    cut = _rendered(compute_baserunner_profiles, [2024], asof=CUTOFF)
     assert (
         "DELETE FROM derived.baserunner_season_metrics WHERE season IN (2024) OR season > 2024"
         in cut
     )
-    live = _rendered("_compute_baserunner_profiles", [2024], asof=None)
+    live = _rendered(compute_baserunner_profiles, [2024], asof=None)
     assert not any(sql.startswith("DELETE") for sql in live)
 
 
 def test_every_baserunner_profile_ends_up_stamped() -> None:
-    body = _method_source("_compute_baserunner_profiles")
+    body = inspect.getsource(compute_baserunner_profiles)
     assert "AS asof_date" in body
     # SIM-551: the whole-table stamp through the shared helper, guarded by
     # the pre-write check against a mixed cutoff.
     assert (
-        'self._refuse_a_mixed_cutoff("derived.baserunner_season_metrics", seasons, asof_date)'
+        'refuse_a_mixed_cutoff(conn, "derived.baserunner_season_metrics", seasons, asof_date)'
         in body
     )
-    assert 'self._stamp_one_cutoff("derived.baserunner_season_metrics", asof_sql)' in body
+    assert 'stamp_one_cutoff(conn, "derived.baserunner_season_metrics", asof_sql)' in body
 
 
 def test_the_baserunner_leakage_assertion_covers_raw_pitches() -> None:
-    statements = _rendered("_assert_baserunner_profiles_have_no_leakage", [2024], CUTOFF)
+    statements = _rendered(assert_baserunner_profiles_have_no_leakage, [2024], CUTOFF)
     assert statements == [PITCHES_LEAK_SQL]
 
 
 def test_baserunner_asof_is_threaded_from_run() -> None:
-    assert "self._compute_baserunner_profiles(seasons,asof=asof)" in _nowhitespace(
-        _computor_source()
-    )
+    assert "compute_baserunner_profiles(conn,seasons,asof=asof)" in _nowhitespace(_run_source())
 
 
 # ---------------------------------------------------------------------------
@@ -196,37 +233,35 @@ def test_baserunner_asof_is_threaded_from_run() -> None:
 
 
 def test_baserunner_steal_metrics_filter_raw_pitches_by_the_cutoff() -> None:
-    body = _method_source("_build_baserunner_steal_metrics")
-    assert "game_date <= DATE '{asof_sql}'" in body
+    body = inspect.getsource(build_baserunner_steal_metrics)
+    assert CUTOFF_FROM_THE_HELPER in body
     assert body.count("{date_cutoff}") == 1
 
 
 def test_a_baserunner_steal_cutoff_build_deletes_seasons_that_had_not_started() -> None:
-    cut = _rendered("_build_baserunner_steal_metrics", [2024], asof=CUTOFF)
+    cut = _rendered(build_baserunner_steal_metrics, [2024], asof=CUTOFF)
     assert (
         "DELETE FROM derived.baserunner_steal_metrics WHERE season IN (2024) OR season > 2024"
         in cut
     )
-    live = _rendered("_build_baserunner_steal_metrics", [2024], asof=None)
+    live = _rendered(build_baserunner_steal_metrics, [2024], asof=None)
     assert not any(sql.startswith("DELETE") for sql in live)
 
 
 def test_every_baserunner_steal_profile_ends_up_stamped() -> None:
-    body = _method_source("_build_baserunner_steal_metrics")
+    body = inspect.getsource(build_baserunner_steal_metrics)
     # asof_date is named in the explicit INSERT column list, not appended
     # positionally, so this checks the column list carries it.
     assert re.search(r"steal_success_rate_2b, below_minimum_sample,\s*\n\s*asof_date", body)
     assert (
-        'self._refuse_a_mixed_cutoff("derived.baserunner_steal_metrics", seasons, asof_date)'
+        'refuse_a_mixed_cutoff(conn, "derived.baserunner_steal_metrics", seasons, asof_date)'
         in body
     )
-    assert 'self._stamp_one_cutoff("derived.baserunner_steal_metrics", asof_sql)' in body
+    assert 'stamp_one_cutoff(conn, "derived.baserunner_steal_metrics", asof_sql)' in body
 
 
 def test_baserunner_steal_asof_is_threaded_from_run() -> None:
-    assert "self._build_baserunner_steal_metrics(seasons,asof=asof)" in _nowhitespace(
-        _computor_source()
-    )
+    assert "build_baserunner_steal_metrics(conn,seasons,asof=asof)" in _nowhitespace(_run_source())
 
 
 # ---------------------------------------------------------------------------
@@ -236,85 +271,71 @@ def test_baserunner_steal_asof_is_threaded_from_run() -> None:
 
 
 def test_pitcher_steal_metrics_filter_raw_pitches_by_the_cutoff() -> None:
-    body = _method_source("_build_pitcher_steal_metrics")
-    assert "game_date <= DATE '{asof_sql}'" in body
+    body = inspect.getsource(build_pitcher_steal_metrics)
+    assert CUTOFF_FROM_THE_HELPER in body
     assert body.count("{date_cutoff}") == 1
 
 
 def test_pitcher_steal_metrics_threads_its_cutoff_to_both_cte_helpers() -> None:
-    body = _nowhitespace(_method_source("_build_pitcher_steal_metrics"))
-    assert "self._play_events_outs_cte(asof_sqlifasofisnotNoneelseNone)" in body
-    assert "self._play_events_disengagement_cte(" in body
+    body = _nowhitespace(inspect.getsource(build_pitcher_steal_metrics))
+    assert "play_events_outs_cte(conn,asof_sqlifasofisnotNoneelseNone)" in body
+    assert "play_events_disengagement_cte(conn,asof_sqlifasofisnotNoneelseNone)" in body
     assert body.count("asof_sqlifasofisnotNoneelseNone") == 2
 
 
 def test_the_disengagement_helper_takes_an_optional_cutoff() -> None:
-    body = _method_source("_play_events_disengagement_cte")
+    body = inspect.getsource(play_events_disengagement_cte)
     assert "asof_sql: str | None = None" in body
-    assert "game_date <= DATE '{asof_sql}'" in body
+    assert "cutoff = sql_date_cutoff(asof_sql)" in body
+    assert "{cutoff}" in body
 
 
 def test_disengagement_cte_with_no_cutoff_omits_the_date_filter() -> None:
-    from unittest.mock import MagicMock
-
-    import profiles.build_profiles as ppc
-
-    c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-    c._conn = MagicMock()
-    c._conn.execute.return_value = None
-    sql = c._play_events_disengagement_cte()
+    conn = MagicMock()
+    conn.execute.return_value = None
+    sql = play_events_disengagement_cte(conn)
     assert "game_date" not in sql
 
 
 def test_disengagement_cte_with_a_cutoff_adds_the_date_filter() -> None:
-    from unittest.mock import MagicMock
-
-    import profiles.build_profiles as ppc
-
-    c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-    c._conn = MagicMock()
-    c._conn.execute.return_value = None
-    sql = c._play_events_disengagement_cte("2024-04-15")
+    conn = MagicMock()
+    conn.execute.return_value = None
+    sql = play_events_disengagement_cte(conn, "2024-04-15")
     assert "game_date <= DATE '2024-04-15'" in sql
 
 
 def test_disengagement_cte_falls_back_when_the_table_is_absent() -> None:
-    from unittest.mock import MagicMock
-
-    import profiles.build_profiles as ppc
-
-    c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-    c._conn = MagicMock()
-    c._conn.execute.side_effect = Exception("table not found")
-    sql = c._play_events_disengagement_cte("2024-04-15")
+    conn = MagicMock()
+    conn.execute.side_effect = Exception("table not found")
+    sql = play_events_disengagement_cte(conn, "2024-04-15")
     assert "WHERE FALSE" in sql
     assert "game_date" not in sql
 
 
 def test_a_pitcher_steal_cutoff_build_deletes_seasons_that_had_not_started() -> None:
-    cut = _rendered("_build_pitcher_steal_metrics", [2024], asof=CUTOFF)
+    cut = _rendered(build_pitcher_steal_metrics, [2024], asof=CUTOFF)
     assert (
         "DELETE FROM derived.pitcher_steal_metrics WHERE season IN (2024) OR season > 2024" in cut
     )
-    live = _rendered("_build_pitcher_steal_metrics", [2024], asof=None)
+    live = _rendered(build_pitcher_steal_metrics, [2024], asof=None)
     assert not any(sql.startswith("DELETE") for sql in live)
 
 
 def test_the_pitcher_steal_leakage_assertion_covers_both_sources() -> None:
     play_events_sql = PITCHES_LEAK_SQL.replace("pg.raw.pitches", "pg.raw.play_events")
-    statements = _rendered("_assert_pitcher_steal_profiles_have_no_leakage", [2024], CUTOFF)
+    statements = _rendered(assert_pitcher_steal_profiles_have_no_leakage, [2024], CUTOFF)
     assert PITCHES_LEAK_SQL in statements
     assert play_events_sql in statements
     # An absent raw.play_events is skipped, not checked.
     absent = _rendered(
-        "_assert_pitcher_steal_profiles_have_no_leakage", [2024], CUTOFF, play_events=False
+        assert_pitcher_steal_profiles_have_no_leakage, [2024], CUTOFF, play_events=False
     )
     assert PITCHES_LEAK_SQL in absent
     assert play_events_sql not in absent
 
 
 def test_pitcher_steal_asof_is_threaded_from_run() -> None:
-    assert "self._build_pitcher_steal_metrics(seasons, asof=asof)" in _computor_source()
+    assert "build_pitcher_steal_metrics(conn, seasons, asof=asof)" in _run_source()
 
 
 # ---------------------------------------------------------------------------
@@ -324,63 +345,63 @@ def test_pitcher_steal_asof_is_threaded_from_run() -> None:
 
 
 @pytest.mark.parametrize(
-    "method,expected_cutoffs",
+    "step,expected_cutoffs",
     [
-        ("_compute_catcher_framing", 1),
-        ("_compute_catcher_blocking", 1),
-        ("_compute_catcher_throwing", 2),
-        ("_compute_catcher_uncaught_k3", 1),
+        pytest.param(compute_catcher_framing, 1, id="compute_catcher_framing"),
+        pytest.param(compute_catcher_blocking, 1, id="compute_catcher_blocking"),
+        pytest.param(compute_catcher_throwing, 2, id="compute_catcher_throwing"),
+        pytest.param(compute_catcher_uncaught_k3, 1, id="compute_catcher_uncaught_k3"),
     ],
 )
-def test_catcher_methods_filter_raw_pitches_by_the_cutoff(
-    method: str, expected_cutoffs: int
+def test_catcher_steps_filter_raw_pitches_by_the_cutoff(
+    step: Callable, expected_cutoffs: int
 ) -> None:
-    body = _method_source(method)
-    assert "game_date <= DATE" in body
+    body = inspect.getsource(step)
+    assert CUTOFF_FROM_THE_HELPER in body
     assert body.count("{date_cutoff}") == expected_cutoffs
 
 
 def test_a_catcher_cutoff_build_deletes_seasons_that_had_not_started() -> None:
-    cut = _rendered("_aggregate_catcher_season_metrics", [2024], asof=CUTOFF)
+    cut = _rendered(aggregate_catcher_season_metrics, [2024], asof=CUTOFF)
     assert (
         "DELETE FROM derived.catcher_season_metrics WHERE season IN (2024) OR season > 2024" in cut
     )
-    live = _rendered("_aggregate_catcher_season_metrics", [2024], asof=None)
+    live = _rendered(aggregate_catcher_season_metrics, [2024], asof=None)
     assert "DELETE FROM derived.catcher_season_metrics WHERE season IN (2024)" in live
 
 
 def test_catcher_aggregator_season_shifts_the_two_savant_joins() -> None:
     col = "COALESCE(f.season, b.season, t.season)"
-    cut = _insert(_rendered("_aggregate_catcher_season_metrics", [2024], asof=CUTOFF))
+    cut = _insert(_rendered(aggregate_catcher_season_metrics, [2024], asof=CUTOFF))
     assert f"spt.season = {_shifted(col)}" in cut
     assert f"sct.season = {_shifted(col)}" in cut
-    live = _insert(_rendered("_aggregate_catcher_season_metrics", [2024], asof=None))
+    live = _insert(_rendered(aggregate_catcher_season_metrics, [2024], asof=None))
     assert f"spt.season = {col}" in live
     assert f"sct.season = {col}" in live
 
 
 def test_every_catcher_profile_ends_up_stamped() -> None:
-    body = _method_source("_aggregate_catcher_season_metrics")
+    body = inspect.getsource(aggregate_catcher_season_metrics)
     assert "below_minimum_sample, updated_at, asof_date" in body
     assert (
-        'self._refuse_a_mixed_cutoff("derived.catcher_season_metrics", seasons, asof_date)' in body
+        'refuse_a_mixed_cutoff(conn, "derived.catcher_season_metrics", seasons, asof_date)' in body
     )
-    assert 'self._stamp_one_cutoff("derived.catcher_season_metrics", asof_sql)' in body
+    assert 'stamp_one_cutoff(conn, "derived.catcher_season_metrics", asof_sql)' in body
 
 
 def test_the_catcher_leakage_assertion_covers_raw_pitches() -> None:
-    statements = _rendered("_assert_catcher_profiles_have_no_leakage", [2024], CUTOFF)
+    statements = _rendered(assert_catcher_profiles_have_no_leakage, [2024], CUTOFF)
     assert statements == [PITCHES_LEAK_SQL]
 
 
 def test_catcher_asof_is_threaded_from_run() -> None:
-    src = _computor_source()
+    src = _run_source()
     for call in [
-        "self._compute_catcher_framing(seasons, asof=asof)",
-        "self._compute_catcher_blocking(seasons, asof=asof)",
-        "self._compute_catcher_throwing(seasons, asof=asof)",
-        "self._aggregate_catcher_season_metrics(seasons, asof=asof)",
-        "self._compute_catcher_uncaught_k3(seasons, asof=asof)",
+        "compute_catcher_framing(conn, seasons, asof=asof)",
+        "compute_catcher_blocking(conn, seasons, asof=asof)",
+        "compute_catcher_throwing(conn, seasons, asof=asof)",
+        "aggregate_catcher_season_metrics(conn, seasons, asof=asof)",
+        "compute_catcher_uncaught_k3(conn, seasons, asof=asof)",
     ]:
         assert call in src, call
 
@@ -396,26 +417,27 @@ def test_catcher_asof_is_threaded_from_run() -> None:
 
 
 @pytest.mark.parametrize(
-    "method",
+    "step",
     [
-        "_compute_outfield_catch_probability",
-        "_compute_infield_oaa",
-        "_compute_dp_metrics",
-        "_compute_bunt_defense",
-        "_compute_first_base_scooping",
-        "_compute_error_decomposition",
+        compute_outfield_catch_probability,
+        compute_infield_oaa,
+        compute_dp_metrics,
+        compute_bunt_defense,
+        compute_first_base_scooping,
+        compute_error_decomposition,
     ],
+    ids=lambda step: step.__name__,
 )
-def test_fielder_per_play_methods_filter_raw_pitches_by_the_cutoff(
-    method: str,
+def test_fielder_per_play_steps_filter_raw_pitches_by_the_cutoff(
+    step: Callable,
 ) -> None:
-    body = _method_source(method)
-    assert "game_date <= DATE" in body
+    body = inspect.getsource(step)
+    assert CUTOFF_FROM_THE_HELPER in body
     assert body.count("{date_cutoff}") == 1
 
 
 def test_infield_oaa_season_shifts_its_sprint_speed_lookup() -> None:
-    body = _method_source("_compute_infield_oaa")
+    body = inspect.getsource(compute_infield_oaa)
     assert "def _speed_lookup_season(row_season: int) -> int:" in body
     assert "return asof_date.year - 1" in body
     assert "_speed_lookup_season(int(r[" in body
@@ -423,17 +445,17 @@ def test_infield_oaa_season_shifts_its_sprint_speed_lookup() -> None:
 
 def test_dp_metrics_season_shifts_its_sprint_speed_join() -> None:
     """The join renders through the shared helper (its own test is above)."""
-    body = _method_source("_compute_dp_metrics")
-    assert 'self._savant_season_sql("bsm.season", asof)' in body
+    body = inspect.getsource(compute_dp_metrics)
+    assert 'savant_season_sql("bsm.season", asof)' in body
     assert "ss.season = {sprint_speed_season}" in body
 
 
 def test_a_fielder_cutoff_build_deletes_seasons_that_had_not_started() -> None:
-    cut = _rendered("_aggregate_fielder_season_metrics", [2024], asof=CUTOFF)
+    cut = _rendered(aggregate_fielder_season_metrics, [2024], asof=CUTOFF)
     assert (
         "DELETE FROM derived.fielder_season_metrics WHERE season IN (2024) OR season > 2024" in cut
     )
-    live = _rendered("_aggregate_fielder_season_metrics", [2024], asof=None)
+    live = _rendered(aggregate_fielder_season_metrics, [2024], asof=None)
     assert "DELETE FROM derived.fielder_season_metrics WHERE season IN (2024)" in live
 
 
@@ -442,13 +464,13 @@ def test_fielder_aggregator_season_shifts_all_four_savant_joins() -> None:
     (the last two joined by SIM-532; neither board has a date control). The
     baserunning board's join left with SIM-550: the arm block now comes
     from our own dated pool."""
-    cut = _insert(_rendered("_aggregate_fielder_season_metrics", [2024], asof=CUTOFF))
+    cut = _insert(_rendered(aggregate_fielder_season_metrics, [2024], asof=CUTOFF))
     assert cut.count(f"season = {_shifted('c.season')}") == 4
-    live = _insert(_rendered("_aggregate_fielder_season_metrics", [2024], asof=None))
+    live = _insert(_rendered(aggregate_fielder_season_metrics, [2024], asof=None))
     for alias in ("ss", "sas", "soaa", "sj"):
         assert f"{alias}.season = {_shifted('c.season')}" in cut, alias
         assert re.search(rf"\b{alias}\.season = c\.season(\s|$)", live), alias
-    body = _method_source("_aggregate_fielder_season_metrics")
+    body = inspect.getsource(aggregate_fielder_season_metrics)
     assert "savant_baserunning" not in body
     assert "of_arm_runs_in_cutoff_season" not in body  # the run-value guard is gone
 
@@ -457,19 +479,16 @@ def test_the_arm_block_fill_filters_the_pool_by_the_cutoff_and_not_without() -> 
     """SIM-550: the pool carries game_date, so the fill takes the plain
     ``game_date <= cutoff`` filter — no season shift — and a live build
     (asof None) applies no date filter at all."""
-    body = _method_source("_fill_outfield_arm_block")
+    body = inspect.getsource(fill_outfield_arm_block)
     assert "FROM sim.advancement_opportunity_pool" in body
-    assert (
-        'date_cutoff = f"AND game_date <= DATE \'{asof.isoformat()}\'" if asof is not None else ""'
-        in body
-    )
+    assert CUTOFF_FROM_THE_HELPER in body
     # Once in the pool CTE, once in the leakage query.
     assert body.count("{date_cutoff}") == 2
     assert "savant_season" not in body
 
 
 def test_the_arm_block_leakage_check_names_the_pool() -> None:
-    body = _method_source("_fill_outfield_arm_block")
+    body = inspect.getsource(fill_outfield_arm_block)
     assert '"sim.advancement_opportunity_pool"' in body
     assert "SELECT MAX(game_date) FROM sim.advancement_opportunity_pool" in body
     assert "asof or date.today()" in body
@@ -482,7 +501,7 @@ def test_every_fielder_profile_ends_up_stamped_last() -> None:
     must read ``FIELDER_TAIL_COLUMNS`` in order."""
     from profiles.constants import FIELDER_TAIL_COLUMNS
 
-    body = _method_source("_aggregate_fielder_season_metrics")
+    body = inspect.getsource(aggregate_fielder_season_metrics)
     sprint_idx = body.index("ss.sprint_speed AS sprint_speed")
     asof_idx = body.index("DATE '{asof_sql}' AS asof_date")
     assert asof_idx > sprint_idx
@@ -493,35 +512,35 @@ def test_every_fielder_profile_ends_up_stamped_last() -> None:
     # Nothing follows the tail before the FROM.
     assert body.index("FROM combined_oaa c") > positions[-1]
     assert (
-        'self._refuse_a_mixed_cutoff("derived.fielder_season_metrics", seasons, asof_date)' in body
+        'refuse_a_mixed_cutoff(conn, "derived.fielder_season_metrics", seasons, asof_date)' in body
     )
-    assert 'self._stamp_one_cutoff("derived.fielder_season_metrics", asof_sql)' in body
+    assert 'stamp_one_cutoff(conn, "derived.fielder_season_metrics", asof_sql)' in body
 
 
 def test_the_fielder_leakage_assertion_covers_raw_pitches() -> None:
-    statements = _rendered("_assert_fielder_profiles_have_no_leakage", [2024], CUTOFF)
+    statements = _rendered(assert_fielder_profiles_have_no_leakage, [2024], CUTOFF)
     assert statements == [PITCHES_LEAK_SQL]
 
 
 def test_fielder_asof_is_threaded_from_run() -> None:
-    src = _computor_source()
+    run_body = _run_source()
     for call in [
-        "self._compute_outfield_catch_probability(seasons, asof=asof)",
-        "self._compute_infield_oaa(seasons, asof=asof)",
-        "self._compute_dp_metrics(seasons, asof=asof)",
-        "self._compute_bunt_defense(seasons, asof=asof)",
-        "self._compute_first_base_scooping(seasons, asof=asof)",
-        "self._compute_error_decomposition(seasons, asof=asof)",
-        "self._aggregate_fielder_season_metrics(seasons, asof=asof)",
-        "self._fill_outfield_arm_block(seasons, asof=asof)",
+        "compute_outfield_catch_probability(conn, seasons, asof=asof)",
+        "compute_infield_oaa(conn, seasons, asof=asof)",
+        # The double-play step also takes the run-expectancy matrix.
+        "compute_dp_metrics(conn, seasons, asof=asof,",
+        "compute_bunt_defense(conn, seasons, asof=asof)",
+        "compute_first_base_scooping(conn, seasons, asof=asof)",
+        "compute_error_decomposition(conn, seasons, asof=asof)",
+        "aggregate_fielder_season_metrics(conn, seasons, asof=asof)",
+        "fill_outfield_arm_block(conn, seasons, asof=asof)",
     ]:
-        assert call in src, call
+        assert call in run_body, call
     # SIM-550: the dead extraction is gone, and the fill runs after the pool
     # it reads.
-    assert "_compute_outfield_arm_metrics" not in src
-    run_body = _method_source("run")
-    assert run_body.index("self._build_advancement_opportunity_pool(") < run_body.index(
-        "self._fill_outfield_arm_block("
+    assert "compute_outfield_arm_metrics" not in _computor_source()
+    assert run_body.index("build_advancement_opportunity_pool(") < run_body.index(
+        "fill_outfield_arm_block("
     )
 
 
@@ -534,6 +553,7 @@ def test_fielder_asof_is_threaded_from_run() -> None:
 def test_run_expectancy_matrix_takes_an_optional_cutoff() -> None:
     body = inspect.getsource(build_run_expectancy_matrix)
     assert "asof: date | None = None" in body
+    assert CUTOFF_FROM_THE_HELPER in body
     assert body.count("{date_cutoff}") == 2
 
 
@@ -544,7 +564,7 @@ def test_run_expectancy_matrix_skips_persisting_a_cutoff_build() -> None:
 
 
 def test_run_expectancy_matrix_asof_is_threaded_from_run() -> None:
-    assert "build_run_expectancy_matrix(self._conn, seasons, asof=asof)" in _computor_source()
+    assert "build_run_expectancy_matrix(conn, seasons, asof=asof)" in _run_source()
 
 
 # ---------------------------------------------------------------------------

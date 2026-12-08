@@ -164,16 +164,14 @@ def _load_workload_records(
 ) -> list[dict[str, Any]]:
     """The bullpen workload rows of ``seasons``, as records.
 
-    The function opens a ``PlayerProfileComputor`` for its DuckDB connection
-    (which attaches Postgres read-only) and runs :func:`compute_bullpen_workload`
-    on it.
+    The function opens the profile build's DuckDB connection (which attaches
+    Postgres read-only) and runs :func:`compute_bullpen_workload` on it.
     """
-    from profiles.build_profiles import PlayerProfileComputor
+    from profiles.connection import open_connection
 
-    computor = PlayerProfileComputor(pg_dsn=pg_dsn, duckdb_path=duckdb_path)
-    computor._connect()
+    conn = open_connection(duckdb_path, pg_dsn)
     try:
-        df = compute_bullpen_workload(computor._conn, seasons)
+        df = compute_bullpen_workload(conn, seasons)
     finally:
-        computor._close()
+        conn.close()
     return df.to_dict("records") if df is not None and not df.empty else []

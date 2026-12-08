@@ -10,64 +10,73 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from db.introspect import duck_relation_readable
+import duckdb
+
 from db.statcast_codes import sql_steal_attempt, sql_steal_success
-from profiles.base import ComputorBase
+from profiles.check_leakage import (
+    assert_baserunner_profiles_have_no_leakage,
+    assert_baserunner_steal_profiles_have_no_leakage,
+    assert_pitcher_steal_profiles_have_no_leakage,
+)
+from profiles.clear_seasons import delete_season_rows
 from profiles.constants import (
     MIN_PITCHER_BASERUNNER_EVENTS,
     MIN_RUNNER_ADV_OPPS,
     MIN_RUNNER_SB_ATTEMPTS,
     MIN_RUNNER_STEAL_ATTEMPTS,
 )
-from profiles.sql import SQL_OUTS_RECORDED, sql_seasons
+from profiles.keep_one_cutoff import refuse_a_mixed_cutoff, stamp_one_cutoff
+from profiles.read_sources import (
+    play_events_disengagement_cte,
+    play_events_outs_cte,
+    savant_season_sql,
+)
+from profiles.sql import SQL_OUTS_RECORDED, sql_date_cutoff, sql_seasons
 
 log = logging.getLogger("player_profile_computor")
 
 
-class BaserunnerProfilesMixin(ComputorBase):
-    """Builds ``derived.baserunner_season_metrics``,
-    ``derived.baserunner_steal_metrics`` and ``derived.pitcher_steal_metrics``.
+def compute_baserunner_profiles(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Build each runner's season profile: the extra-base advancement rates
+    and the stolen-base rates, from the runner columns of ``raw.pitches``.
+
+    An attempt is a runner who tried to advance: he was safe or thrown out.
+    A success is a runner who reached the next base safely. The stop rate
+    is 1 minus the attempt rate.
+
+    The sprint speed comes from ``raw.sprint_speed`` (Savant). The last
+    four columns come from Savant's baserunning board
+    (``raw.savant_baserunning``, the runner's own side): his extra-base
+    chances, his attempt rate, the rate a typical runner attempts in the
+    same chances, and the difference. Of the four, the extra-base runner
+    engine reads only the difference, because it repeats from year to year
+    better than the raw rate. The INSERT has no column list, so these four stay last, in
+    ``XB_COLUMN_ORDER``. NULL means no Savant row.
+
+    ``asof`` keeps ``raw.pitches`` to ``game_date <= asof``. The two Savant
+    boards carry only a season number, no date, so each join takes the
+    Savant season shift (``_savant_season_sql``): a season that ended
+    before the cutoff joins its own row, and the season that contains the
+    cutoff joins the prior season's row. That season's own row is still
+    growing and holds games after the cutoff. Sprint speed repeats closely
+    from year to year, so the substitute costs little. The design is in
+    ``docs/audit/2026-09-10-savant-point-in-time-data.md`` §5.
     """
+    log.info("Computing baserunner profiles …")
+    season_list = sql_seasons(seasons)
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    date_cutoff = sql_date_cutoff(asof)
+    sprint_speed_season = savant_season_sql("ap.season", asof)
 
-    def _compute_baserunner_profiles(self, seasons: list[int], asof: date | None = None) -> None:
-        """Build each runner's season profile: the extra-base advancement rates
-        and the stolen-base rates, from the runner columns of ``raw.pitches``.
+    refuse_a_mixed_cutoff(conn, "derived.baserunner_season_metrics", seasons, asof_date)
 
-        An attempt is a runner who tried to advance: he was safe or thrown out.
-        A success is a runner who reached the next base safely. The stop rate
-        is 1 minus the attempt rate.
+    if asof is not None:
+        delete_season_rows(conn, "derived.baserunner_season_metrics", seasons, asof)
 
-        The sprint speed comes from ``raw.sprint_speed`` (Savant). The last
-        four columns come from Savant's baserunning board
-        (``raw.savant_baserunning``, the runner's own side): his extra-base
-        chances, his attempt rate, the rate a typical runner attempts in the
-        same chances, and the difference. Of the four, the extra-base runner
-        engine reads only the difference, because it repeats from year to year
-        better than the raw rate. The INSERT has no column list, so these four stay last, in
-        ``XB_COLUMN_ORDER``. NULL means no Savant row.
-
-        ``asof`` keeps ``raw.pitches`` to ``game_date <= asof``. The two Savant
-        boards carry only a season number, no date, so each join takes the
-        Savant season shift (``_savant_season_sql``): a season that ended
-        before the cutoff joins its own row, and the season that contains the
-        cutoff joins the prior season's row. That season's own row is still
-        growing and holds games after the cutoff. Sprint speed repeats closely
-        from year to year, so the substitute costs little. The design is in
-        ``docs/audit/2026-09-10-savant-point-in-time-data.md`` §5.
-        """
-        log.info("Computing baserunner profiles …")
-        season_list = sql_seasons(seasons)
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        date_cutoff = f"AND game_date <= DATE '{asof_sql}'" if asof is not None else ""
-        sprint_speed_season = self._savant_season_sql("ap.season", asof)
-
-        self._refuse_a_mixed_cutoff("derived.baserunner_season_metrics", seasons, asof_date)
-
-        if asof is not None:
-            self._delete_season_rows("derived.baserunner_season_metrics", seasons, asof)
-
-        self._conn.execute(f"""
+    conn.execute(f"""
             INSERT OR REPLACE INTO derived.baserunner_season_metrics
 
             WITH runner_events AS (
@@ -262,64 +271,60 @@ class BaserunnerProfilesMixin(ComputorBase):
             LEFT JOIN pg.raw.savant_baserunning sbr
                 ON ap.player_id = sbr.player_id AND sbr.season = {sprint_speed_season}
         """)
-        self._stamp_one_cutoff("derived.baserunner_season_metrics", asof_sql)
-        self._assert_baserunner_profiles_have_no_leakage(seasons, asof_date)
-        log.info("  Baserunner profiles done.")
+    stamp_one_cutoff(conn, "derived.baserunner_season_metrics", asof_sql)
+    assert_baserunner_profiles_have_no_leakage(conn, seasons, asof_date)
+    log.info("  Baserunner profiles done.")
 
-    def _assert_baserunner_profiles_have_no_leakage(self, seasons: list[int], asof: date) -> None:
-        """Run the cutoff leakage check on ``raw.pitches``.
 
-        The two Savant boards carry no date to check; the season shift guards them.
-        """
-        self._check_pitch_sources_leakage(seasons, asof)
+def build_baserunner_steal_metrics(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Build ``derived.baserunner_steal_metrics``, the table the steal-runner
+    similarity engine reads.
 
-    def _build_baserunner_steal_metrics(self, seasons: list[int], asof: date | None = None) -> None:
-        """Build ``derived.baserunner_steal_metrics``, the table the steal-runner
-        similarity engine reads.
+    Per runner-season, from the steal labels of ``raw.pitches``:
+      * sample_steal_attempts   — steal attempts of second, third or home,
+        one per pitch; a pitch with two attempts goes to the trailing runner
+      * sample_first_base_opps  — plate appearances begun on first base
+      * sample_second_base_opps — plate appearances begun on second base
+      * steal_attempt_rate      — attempts / first-base chances
+      * steal_attempt_rate_2b   — attempts of third / second-base chances
+      * steal_success_rate / _2b — the share of those attempts that succeed
 
-        Per runner-season, from the steal labels of ``raw.pitches``:
-          * sample_steal_attempts   — steal attempts of second, third or home,
-            one per pitch; a pitch with two attempts goes to the trailing runner
-          * sample_first_base_opps  — plate appearances begun on first base
-          * sample_second_base_opps — plate appearances begun on second base
-          * steal_attempt_rate      — attempts / first-base chances
-          * steal_attempt_rate_2b   — attempts of third / second-base chances
-          * steal_success_rate / _2b — the share of those attempts that succeed
+    The jump timings (reaction time, burst distance, break angle) are not
+    computed: Statcast does not publish them. The lead, in feet, comes from
+    Savant's basestealing board (``raw.savant_basestealing``): the primary
+    lead before the pitch, the secondary lead after the pitcher's first
+    move, the jump (their difference), and ``n_init``, the pitches the lead
+    was measured over. The steal-runner engine's lead sub-score reads them.
 
-        The jump timings (reaction time, burst distance, break angle) are not
-        computed: Statcast does not publish them. The lead, in feet, comes from
-        Savant's basestealing board (``raw.savant_basestealing``): the primary
-        lead before the pitch, the secondary lead after the pitcher's first
-        move, the jump (their difference), and ``n_init``, the pitches the lead
-        was measured over. The steal-runner engine's lead sub-score reads them.
+    The driver holds a row for every runner who had a chance (a plate
+    appearance begun on first or second), not only the runners who ran. A
+    runner who never ran has attempt rate 0.0 and a NULL success rate
+    (unmeasured), and his lead still lets the engine compare him. The
+    engine's confidence basis is his chances, ``sample_first_base_opps``
+    plus ``sample_second_base_opps``, never below his attempts. So no row
+    reads confidence 0, not even a runner whose chances were all on second
+    or whose only attempts were of third or home.
 
-        The driver holds a row for every runner who had a chance (a plate
-        appearance begun on first or second), not only the runners who ran. A
-        runner who never ran has attempt rate 0.0 and a NULL success rate
-        (unmeasured), and his lead still lets the engine compare him. The
-        engine's confidence basis is his chances, ``sample_first_base_opps``
-        plus ``sample_second_base_opps``, never below his attempts. So no row
-        reads confidence 0, not even a runner whose chances were all on second
-        or whose only attempts were of third or home.
+    ``asof`` keeps ``raw.pitches``, the only dated source, to
+    ``game_date <= asof``. The Savant board takes the season shift: the
+    season that contains the cutoff joins the prior season's row. The
+    write is INSERT OR REPLACE on (player_id, season).
+    """
+    log.info("Building derived.baserunner_steal_metrics …")
+    season_list = sql_seasons(seasons)
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    date_cutoff = sql_date_cutoff(asof)
+    savant_season = savant_season_sql("r.season", asof)
 
-        ``asof`` keeps ``raw.pitches``, the only dated source, to
-        ``game_date <= asof``. The Savant board takes the season shift: the
-        season that contains the cutoff joins the prior season's row. The
-        write is INSERT OR REPLACE on (player_id, season).
-        """
-        log.info("Building derived.baserunner_steal_metrics …")
-        season_list = sql_seasons(seasons)
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        date_cutoff = f"AND game_date <= DATE '{asof_sql}'" if asof is not None else ""
-        savant_season = self._savant_season_sql("r.season", asof)
+    refuse_a_mixed_cutoff(conn, "derived.baserunner_steal_metrics", seasons, asof_date)
 
-        self._refuse_a_mixed_cutoff("derived.baserunner_steal_metrics", seasons, asof_date)
+    if asof is not None:
+        delete_season_rows(conn, "derived.baserunner_steal_metrics", seasons, asof)
 
-        if asof is not None:
-            self._delete_season_rows("derived.baserunner_steal_metrics", seasons, asof)
-
-        self._conn.execute(f"""
+    conn.execute(f"""
             INSERT OR REPLACE INTO derived.baserunner_steal_metrics (
                 player_id, season, sample_steal_attempts, sample_first_base_opps,
                 steal_attempt_rate, steal_attempt_rate_2b,
@@ -434,66 +439,61 @@ class BaserunnerProfilesMixin(ComputorBase):
             LEFT JOIN opp_2b o2 ON o2.player_id = r.player_id AND o2.season = r.season
             LEFT JOIN savant sv ON sv.player_id = r.player_id AND sv.season = {savant_season}
         """)
-        self._stamp_one_cutoff("derived.baserunner_steal_metrics", asof_sql)
-        self._assert_baserunner_steal_profiles_have_no_leakage(seasons, asof_date)
-        log.info("  derived.baserunner_steal_metrics done.")
+    stamp_one_cutoff(conn, "derived.baserunner_steal_metrics", asof_sql)
+    assert_baserunner_steal_profiles_have_no_leakage(conn, seasons, asof_date)
+    log.info("  derived.baserunner_steal_metrics done.")
 
-    def _assert_baserunner_steal_profiles_have_no_leakage(
-        self, seasons: list[int], asof: date
-    ) -> None:
-        """Prove raw.pitches contributed no row dated after the cutoff."""
-        self._check_pitch_sources_leakage(seasons, asof)
 
-    def _build_pitcher_steal_metrics(self, seasons: list[int], asof: date | None = None) -> None:
-        """Build ``derived.pitcher_steal_metrics``, the table the pitcher-hold
-        similarity engine reads.
+def build_pitcher_steal_metrics(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Build ``derived.pitcher_steal_metrics``, the table the pitcher-hold
+    similarity engine reads.
 
-        Outcomes only, per pitcher-season, from ``raw.pitches``:
-          * sample_baserunner_events      — plate appearances with a runner on base
-          * sample_steal_attempts_against — steal attempts while he pitched
-          * sb_against_per_9              — steals allowed × 27 / outs, pickoff
-            outs included
-          * cs_rate_forced                — (attempts − successes) / attempts
-          * steal_attempt_rate_allowed    — attempts / baserunner events
-          * pickoff_rate / stepoff_rate   — pickoff throws and stepoffs per
-            pitch with a runner on first or second, from ``raw.play_events``
-            (the pitcher who threw). The feed records stepoffs only from 2023,
-            the first pitch-clock season, so an earlier stepoff rate is 0 for
-            lack of data, not a habit.
+    Outcomes only, per pitcher-season, from ``raw.pitches``:
+      * sample_baserunner_events      — plate appearances with a runner on base
+      * sample_steal_attempts_against — steal attempts while he pitched
+      * sb_against_per_9              — steals allowed × 27 / outs, pickoff
+        outs included
+      * cs_rate_forced                — (attempts − successes) / attempts
+      * steal_attempt_rate_allowed    — attempts / baserunner events
+      * pickoff_rate / stepoff_rate   — pickoff throws and stepoffs per
+        pitch with a runner on first or second, from ``raw.play_events``
+        (the pitcher who threw). The feed records stepoffs only from 2023,
+        the first pitch-clock season, so an earlier stepoff rate is 0 for
+        lack of data, not a habit.
 
-        The attempt labels use the shared expressions of
-        ``db/statcast_codes.py``: the steal columns OR ``events``, because a
-        caught stealing that ends the plate appearance lives only in
-        ``events``. The delivery timings are not computed. The lead the pitcher
-        allows, in feet, comes from Savant's pitcher running-game board
-        (``raw.savant_pitcher_running_game``): the primary lead, the secondary
-        lead, the jump he gives up, and ``n_init``. The pitcher-hold engine's
-        hold sub-score reads them. The write is INSERT OR REPLACE on
-        (pitcher_id, season).
+    The attempt labels use the shared expressions of
+    ``db/statcast_codes.py``: the steal columns OR ``events``, because a
+    caught stealing that ends the plate appearance lives only in
+    ``events``. The delivery timings are not computed. The lead the pitcher
+    allows, in feet, comes from Savant's pitcher running-game board
+    (``raw.savant_pitcher_running_game``): the primary lead, the secondary
+    lead, the jump he gives up, and ``n_init``. The pitcher-hold engine's
+    hold sub-score reads them. The write is INSERT OR REPLACE on
+    (pitcher_id, season).
 
-        ``asof`` keeps both dated sources to ``game_date <= asof``:
-        ``raw.pitches`` and ``raw.play_events`` (through
-        ``_play_events_outs_cte`` and ``_play_events_disengagement_cte``). The
-        Savant board takes the season shift: the season that contains the
-        cutoff joins the prior season's row.
-        """
-        log.info("Building derived.pitcher_steal_metrics …")
-        season_list = sql_seasons(seasons)
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        date_cutoff = f"AND game_date <= DATE '{asof_sql}'" if asof is not None else ""
-        pickoff_outs_cte = self._play_events_outs_cte(asof_sql if asof is not None else None)
-        disengagement_cte = self._play_events_disengagement_cte(
-            asof_sql if asof is not None else None
-        )
-        savant_season = self._savant_season_sql("p.season", asof)
+    ``asof`` keeps both dated sources to ``game_date <= asof``:
+    ``raw.pitches`` and ``raw.play_events`` (through
+    ``_play_events_outs_cte`` and ``_play_events_disengagement_cte``). The
+    Savant board takes the season shift: the season that contains the
+    cutoff joins the prior season's row.
+    """
+    log.info("Building derived.pitcher_steal_metrics …")
+    season_list = sql_seasons(seasons)
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    date_cutoff = sql_date_cutoff(asof)
+    pickoff_outs_cte = play_events_outs_cte(conn, asof_sql if asof is not None else None)
+    disengagement_cte = play_events_disengagement_cte(conn, asof_sql if asof is not None else None)
+    savant_season = savant_season_sql("p.season", asof)
 
-        self._refuse_a_mixed_cutoff("derived.pitcher_steal_metrics", seasons, asof_date)
+    refuse_a_mixed_cutoff(conn, "derived.pitcher_steal_metrics", seasons, asof_date)
 
-        if asof is not None:
-            self._delete_season_rows("derived.pitcher_steal_metrics", seasons, asof)
+    if asof is not None:
+        delete_season_rows(conn, "derived.pitcher_steal_metrics", seasons, asof)
 
-        self._conn.execute(f"""
+    conn.execute(f"""
             INSERT OR REPLACE INTO derived.pitcher_steal_metrics (
                 pitcher_id, season, throws,
                 sample_baserunner_events, sample_steal_attempts_against,
@@ -599,43 +599,6 @@ class BaserunnerProfilesMixin(ComputorBase):
             LEFT JOIN pg.raw.savant_pitcher_running_game sv
                 ON sv.player_id = p.pitcher_id AND sv.season = {savant_season}
         """)
-        self._stamp_one_cutoff("derived.pitcher_steal_metrics", asof_sql)
-        self._assert_pitcher_steal_profiles_have_no_leakage(seasons, asof_date)
-        log.info("  derived.pitcher_steal_metrics done.")
-
-    def _assert_pitcher_steal_profiles_have_no_leakage(
-        self, seasons: list[int], asof: date
-    ) -> None:
-        """Run the cutoff leakage check on ``raw.pitches`` and ``raw.play_events``.
-
-        The check skips ``raw.play_events`` when the table is absent.
-        """
-        self._check_pitch_sources_leakage(seasons, asof, play_events=True)
-
-    def _play_events_disengagement_cte(self, asof_sql: str | None = None) -> str:
-        """The SQL of the pickoff throws and stepoffs per (pitcher, season), from
-        ``raw.play_events``.
-
-        These are the pitcher's hold-runner habits: how often he throws over
-        and how often he steps off. ``pitcher_id`` is the pitcher who threw.
-        A ``pickoff_error`` is still a throw, so it counts. The relation is
-        empty when the table is absent (a database before Alembic 0018, or a
-        unit-test fixture).
-
-        ``asof_sql`` (an ISO date) keeps only the plays at or before the
-        cutoff; ``None`` keeps every play of the season.
-        """
-        if not duck_relation_readable(self._conn, "pg.raw.play_events"):
-            return (
-                "SELECT NULL::INTEGER AS pitcher_id, NULL::SMALLINT AS season, "
-                "0 AS n_pickoffs, 0 AS n_stepoffs WHERE FALSE"
-            )
-        cutoff = f"AND game_date <= DATE '{asof_sql}'" if asof_sql is not None else ""
-        return (
-            "SELECT pitcher_id::INTEGER AS pitcher_id, season::SMALLINT AS season, "
-            "SUM(CASE WHEN event_type IN ('pickoff', 'pickoff_error') "
-            "THEN 1 ELSE 0 END) AS n_pickoffs, "
-            "SUM(CASE WHEN event_type = 'stepoff' THEN 1 ELSE 0 END) AS n_stepoffs "
-            f"FROM pg.raw.play_events WHERE pitcher_id IS NOT NULL {cutoff} "
-            "GROUP BY pitcher_id, season"
-        )
+    stamp_one_cutoff(conn, "derived.pitcher_steal_metrics", asof_sql)
+    assert_pitcher_steal_profiles_have_no_leakage(conn, seasons, asof_date)
+    log.info("  derived.pitcher_steal_metrics done.")

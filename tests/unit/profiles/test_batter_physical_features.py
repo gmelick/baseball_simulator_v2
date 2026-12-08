@@ -4,7 +4,7 @@ fielder and catcher arm measurements that the same profile build fills.
 
 Three of these tests guard failures that are SILENT in production:
 
-  * the positional-insert contract. ``_compute_batter_profiles`` inserts with no
+  * the positional-insert contract. ``compute_batter_profiles`` inserts with no
     column list, so DuckDB matches the SELECT to the table by POSITION. If the
     migration and the SELECT tail disagree, every batter's bat speed lands in
     the stance-angle column and nothing errors.
@@ -24,7 +24,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from profiles.build_profiles import PlayerProfileComputor
+from profiles.aggregate_fielder_seasons import aggregate_fielder_season_metrics
+from profiles.fill_late_columns import fill_outfield_arm_block
 from similarity.calibration.report import CalibrationReport
 from similarity.engines.batter_similarity import (
     PHYSICAL_FEATURES,
@@ -48,15 +49,8 @@ VERSION_FILE = REPO / "db" / "schemas" / "duckdb_schema_version.txt"
 COMPUTOR = REPO / "profiles" / "build_profiles.py"
 
 
-def _method_source(name: str) -> str:
-    """One computor method's source, from its ``def`` line (the method may live
-    in a mixin of ``profiles/``)."""
-    src = inspect.getsource(getattr(PlayerProfileComputor, name))
-    return src[src.index(f"def {name}") :]
-
-
 def _computor_source() -> str:
-    """The computor's whole source: the main module and its ``profiles`` package."""
+    """The whole source of the build: every module of ``profiles/`` and ``pools/``."""
     paths = [
         *sorted(COMPUTOR.parent.glob("*.py")),
         *sorted((COMPUTOR.parent.parent / "pools").glob("*.py")),
@@ -291,7 +285,7 @@ def test_a_fitted_physical_sigma_is_applied() -> None:
 #
 # The outfield arm block comes from our own advancement pool. The aggregator
 # writes the six advancement columns NULL BY DESIGN, and
-# `_fill_outfield_arm_block` fills them after the pools are built. Savant's
+# `fill_outfield_arm_block` fills them after the pools are built. Savant's
 # baserunning board is not a source: its rows describe how the outfielder RUNS
 # the bases (the outfield arm block, SIM-550). The throw velocity comes from
 # the arm-strength board.
@@ -309,11 +303,11 @@ _ARM_BLOCK_COLUMNS = (
 
 
 def _fill_step_body() -> str:
-    return _method_source("_fill_outfield_arm_block")
+    return inspect.getsource(fill_outfield_arm_block)
 
 
 def _aggregator_body() -> str:
-    return _method_source("_aggregate_fielder_season_metrics")
+    return inspect.getsource(aggregate_fielder_season_metrics)
 
 
 def test_the_fill_step_writes_every_arm_block_column_and_nulls_the_run_value() -> None:
@@ -335,7 +329,7 @@ def test_the_aggregator_writes_the_arm_block_null_for_the_fill_step() -> None:
     for col in (*_ARM_BLOCK_COLUMNS, "of_arm_runs"):
         assert re.search(rf"NULL::\w+\s+AS {col}\b", body), f"{col} is not written NULL"
     assert "savant_baserunning" not in body
-    assert "_fill_outfield_arm_block" in body, "the comment must name the step that fills them"
+    assert "fill_outfield_arm_block" in body, "the comment must name the step that fills them"
 
 
 def test_the_throw_velocity_still_comes_from_the_arm_strength_board() -> None:

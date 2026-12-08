@@ -9,12 +9,17 @@ from __future__ import annotations
 import logging
 from datetime import date
 
+import duckdb
+
 from db.statcast_codes import sql_steal_attempt
-from profiles.base import ComputorBase
+from profiles.check_leakage import assert_manager_profiles_have_no_leakage
+from profiles.clear_seasons import delete_season_rows
 from profiles.constants import MIN_MANAGER_GAMES
-from profiles.sql import sql_seasons
+from profiles.keep_one_cutoff import refuse_a_mixed_cutoff, stamp_one_cutoff
+from profiles.sql import sql_date_cutoff, sql_seasons
 
 log = logging.getLogger("player_profile_computor")
+
 
 #: The fielding team's manager: the home manager fields the top half, the
 #: away manager the bottom.
@@ -22,63 +27,67 @@ _SQL_FIELDING_MANAGER = (
     "CASE WHEN inning_topbot = 'Top' THEN home_manager_id ELSE away_manager_id END"
 )
 
+
 #: The simple leverage tests, the same as the situation engine's: a close, late
 #: game is high leverage; a lopsided or early game is low.
 _SQL_HIGH_LEVERAGE = "ABS(bat_score - fld_score) <= 1 AND inning >= 7"
+
+
 _SQL_LOW_LEVERAGE = "ABS(bat_score - fld_score) >= 4 OR inning <= 5"
+
 
 #: The leverage bucket as a label: 'high', 'low' or 'mid'.
 _SQL_LI_BUCKET = (
     f"CASE WHEN {_SQL_HIGH_LEVERAGE} THEN 'high' WHEN {_SQL_LOW_LEVERAGE} THEN 'low' ELSE 'mid' END"
 )
 
+
 #: The leverage bucket as a number: low=0 / mid=1 / high=2.
 _SQL_LI_LEVEL = f"CASE WHEN {_SQL_HIGH_LEVERAGE} THEN 2 WHEN {_SQL_LOW_LEVERAGE} THEN 0 ELSE 1 END"
 
 
-class ManagerProfilesMixin(ComputorBase):
-    """Builds ``derived.manager_season_metrics``."""
+def compute_manager_profiles(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Build each manager's season profile in the manager engine's terms:
+    usage, aggression and platoon.
 
-    def _compute_manager_profiles(self, seasons: list[int], asof: date | None = None) -> None:
-        """Build each manager's season profile in the manager engine's terms:
-        usage, aggression and platoon.
+    The batting manager owns the offensive decisions: the pinch hitter, the
+    steal, the sacrifice bunt, the squeeze and the platoon advantage. The
+    fielding manager owns the late defensive substitution and the usage.
+    Six usage metrics come from the pitcher stints in ``raw.pitches`` (the
+    ``staff`` step): the starter's pitch count and early hook, the opener,
+    the bulk arm, the leverage at the closer's entry, and the share of
+    high-leverage pitches thrown by relievers. Statcast flags no hit-and-run
+    and no double switch, so those two columns stay NULL.
 
-        The batting manager owns the offensive decisions: the pinch hitter, the
-        steal, the sacrifice bunt, the squeeze and the platoon advantage. The
-        fielding manager owns the late defensive substitution and the usage.
-        Six usage metrics come from the pitcher stints in ``raw.pitches`` (the
-        ``staff`` step): the starter's pitch count and early hook, the opener,
-        the bulk arm, the leverage at the closer's entry, and the share of
-        high-leverage pitches thrown by relievers. Statcast flags no hit-and-run
-        and no double switch, so those two columns stay NULL.
+    The seventh usage metric, ``available_reliever_usage_rate``, divides the
+    relievers used by the relievers used plus the relievers available but
+    held. The held arms come from ``raw.game_bullpen_availability``, the full
+    roster of each game. The rate is NULL for a manager-season with no
+    availability rows, and the engine then keeps its default.
 
-        The seventh usage metric, ``available_reliever_usage_rate``, divides the
-        relievers used by the relievers used plus the relievers available but
-        held. The held arms come from ``raw.game_bullpen_availability``, the full
-        roster of each game. The rate is NULL for a manager-season with no
-        availability rows, and the engine then keeps its default.
+    ``asof`` keeps ``raw.pitches`` to ``game_date <= asof``. Every source is
+    our own data, so the date filter is enough; no Savant season shift
+    applies. ``raw.game_bullpen_availability`` needs no filter of its own: it
+    reaches the output only through a join onto the cut ``staff`` rows. The
+    write is INSERT OR REPLACE on (manager_id, season).
+    """
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    log.info("Computing manager profiles (as of %s) …", asof_sql)
+    season_list = sql_seasons(seasons)
+    date_cutoff = sql_date_cutoff(asof)
 
-        ``asof`` keeps ``raw.pitches`` to ``game_date <= asof``. Every source is
-        our own data, so the date filter is enough; no Savant season shift
-        applies. ``raw.game_bullpen_availability`` needs no filter of its own: it
-        reaches the output only through a join onto the cut ``staff`` rows. The
-        write is INSERT OR REPLACE on (manager_id, season).
-        """
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        log.info("Computing manager profiles (as of %s) …", asof_sql)
-        season_list = sql_seasons(seasons)
-        date_cutoff = f"AND game_date <= DATE '{asof_sql}'" if asof is not None else ""
+    refuse_a_mixed_cutoff(conn, "derived.manager_season_metrics", seasons, asof_date)
 
-        self._refuse_a_mixed_cutoff("derived.manager_season_metrics", seasons, asof_date)
+    if asof is not None:
+        # INSERT OR REPLACE overwrites only the rows the query produces.
+        # Without the delete, a season that had not started at the cutoff
+        # keeps its rows from an earlier full build.
+        delete_season_rows(conn, "derived.manager_season_metrics", seasons, asof)
 
-        if asof is not None:
-            # INSERT OR REPLACE overwrites only the rows the query produces.
-            # Without the delete, a season that had not started at the cutoff
-            # keeps its rows from an earlier full build.
-            self._delete_season_rows("derived.manager_season_metrics", seasons, asof)
-
-        self._conn.execute(f"""
+    conn.execute(f"""
             INSERT OR REPLACE INTO derived.manager_season_metrics (
                 manager_id, season, sample_games, sample_starter_decisions,
                 starter_avg_pitch_count, starter_pull_pct_before_100,
@@ -365,15 +374,7 @@ class ManagerProfilesMixin(ComputorBase):
             LEFT JOIN bullpen_opp bo ON bo.manager_id = g.manager_id AND bo.season = g.season
         """)
 
-        self._stamp_one_cutoff("derived.manager_season_metrics", asof_sql)
+    stamp_one_cutoff(conn, "derived.manager_season_metrics", asof_sql)
 
-        self._assert_manager_profiles_have_no_leakage(seasons, asof_date)
-        log.info("  Manager profiles done (as of %s).", asof_sql)
-
-    def _assert_manager_profiles_have_no_leakage(self, seasons: list[int], asof: date) -> None:
-        """Run the cutoff leakage check on ``raw.pitches``.
-
-        ``raw.game_bullpen_availability`` needs no check: it reaches the output
-        only through a join onto the cut ``staff`` rows.
-        """
-        self._check_pitch_sources_leakage(seasons, asof)
+    assert_manager_profiles_have_no_leakage(conn, seasons, asof_date)
+    log.info("  Manager profiles done (as of %s).", asof_sql)

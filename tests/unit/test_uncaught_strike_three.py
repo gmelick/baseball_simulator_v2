@@ -2,7 +2,7 @@
 tests/unit/test_uncaught_strike_three.py
 =====================================
 SIM-517 part A — the uncaught-strike-3 slice of the catcher receiving
-profile (``PlayerProfileComputor._compute_catcher_uncaught_k3``).
+profile (``profiles.fill_late_columns.compute_catcher_uncaught_k3``).
 
 The label: a strikeout-final pitch whose PA description names a wild pitch
 or a passed ball. The output: raw counts in ``sample_``-prefixed columns
@@ -22,7 +22,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from profiles.build_profiles import PlayerProfileComputor
+from pools.build_pitch_pool import build_pitch_pool
+from profiles.fill_late_columns import _UNCAUGHT_K3_EB_PRIOR_N, compute_catcher_uncaught_k3
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_SQL = (REPO_ROOT / "db" / "schemas" / "02_duckdb_schema.sql").read_text(encoding="utf-8")
@@ -63,9 +64,7 @@ def _catcher_row(c, catcher):
 
 
 def _compute(c) -> None:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = c
-    comp._compute_catcher_uncaught_k3([2025])
+    compute_catcher_uncaught_k3(c, [2025])
 
 
 def _row(c, catcher):
@@ -131,7 +130,7 @@ class TestTheShrinkage:
             _k3(c, 1, ab, catcher=901)
         _compute(c)
         league = 1.0 / 10.0
-        n_prior = PlayerProfileComputor._UNCAUGHT_K3_EB_PRIOR_N
+        n_prior = _UNCAUGHT_K3_EB_PRIOR_N
         a = _row(c, 900)[2]
         b = _row(c, 901)[2]
         assert a == pytest.approx((1 + n_prior * league) / (3 + n_prior))
@@ -155,7 +154,7 @@ class TestPitchPoolReceivingColumns:
 
         from pools.build_pitch_pool import SQL_GOT_AWAY
 
-        src = inspect.getsource(PlayerProfileComputor._build_pitch_pool)
+        src = inspect.getsource(build_pitch_pool)
         assert "fielder_2                           AS catcher_id" in src
         assert "{SQL_GOT_AWAY}" in src
         # got_away = the parser flag OR the uncaught-K3 des label.

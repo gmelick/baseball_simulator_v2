@@ -4,39 +4,45 @@ from __future__ import annotations
 
 import logging
 
+import duckdb
+
 from db.statcast_codes import sql_steal_attempt, sql_steal_success
 from pools.choose_seasons import _seasons_to_build
 from pools.label_game_state import sql_runners_state, sql_score_diff
 from pools.record_builds import _record_pool_build
+from pools.replace_pool_rows import replace_pool_rows
 from pools.weight_by_recency import _recency_weight_sql
-from profiles.base import ComputorBase
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
 
 
-class StolenBasePoolMixin(ComputorBase):
-    """Build the stolen-base pool."""
+def build_stolen_base_pool(
+    conn: duckdb.DuckDBPyConnection,
+    seasons: list[int],
+    incremental: bool = False,
+    *,
+    own_transaction: bool = True,
+) -> None:
+    """Rebuild ``sim.stolen_base_pool``: one row per steal attempt in ``raw.pitches``.
 
-    def _build_stolen_base_pool(self, seasons: list[int], incremental: bool = False) -> None:
-        """Rebuild ``sim.stolen_base_pool``: one row per steal attempt in ``raw.pitches``.
+    Each row copies the runner's and the catcher's metrics from the
+    ``derived.*`` tables and ``raw.sprint_speed``, so the simulator scores
+    similarity with no join at run time. The pitcher's metric is NULL. Each
+    row also carries the recency weight. With ``incremental``, only the
+    seasons whose source or builder changed rebuild.
+    """
+    plan = _seasons_to_build(conn, "stolen_base_pool", seasons, incremental)
+    if plan is None:
+        return
+    seasons, ref_season = plan
+    season_list = sql_seasons(seasons)
+    recency_expr = _recency_weight_sql("s.season", ref_season)
 
-        Each row copies the runner's and the catcher's metrics from the
-        ``derived.*`` tables and ``raw.sprint_speed``, so the simulator scores
-        similarity with no join at run time. The pitcher's metric is NULL. Each
-        row also carries the recency weight. With ``incremental``, only the
-        seasons whose source or builder changed rebuild.
-        """
-        plan = _seasons_to_build(self._conn, "stolen_base_pool", seasons, incremental)
-        if plan is None:
-            return
-        seasons, ref_season = plan
-        season_list = sql_seasons(seasons)
-        recency_expr = _recency_weight_sql("s.season", ref_season)
-
-        self._conn.execute(f"DELETE FROM sim.stolen_base_pool WHERE season IN ({season_list})")
-
-        self._conn.execute(f"""
+    replace_pool_rows(
+        conn,
+        "stolen_base_pool",
+        f"""
             INSERT INTO sim.stolen_base_pool
 
             WITH sb_pitches AS (
@@ -129,6 +135,9 @@ class StolenBasePoolMixin(ComputorBase):
                 ON ss.player_id = s.runner_id AND ss.season = s.season
             WHERE s.runner_id IS NOT NULL
               AND s.base_attempted IS NOT NULL
-        """)
-        log.info("  sim.stolen_base_pool done.")
-        _record_pool_build(self._conn, "stolen_base_pool", seasons, ref_season)
+        """,
+        seasons,
+        own_transaction=own_transaction,
+    )
+    log.info("  sim.stolen_base_pool done.")
+    _record_pool_build(conn, "stolen_base_pool", seasons, ref_season)

@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 from datetime import date
 
+import duckdb
 import numpy as np
 import pandas as pd
 
-from profiles.base import ComputorBase
+from profiles.check_leakage import assert_pitcher_profiles_have_no_leakage
+from profiles.clear_seasons import delete_season_rows
 from profiles.constants import (
     FIP_CONSTANT,
     MIN_PITCHER_PITCHES,
@@ -20,63 +22,65 @@ from profiles.fit_arsenals import (
     _flush_gmm_results,
     _resolve_gmm_workers,
 )
+from profiles.keep_one_cutoff import refuse_a_mixed_cutoff, stamp_one_cutoff
+from profiles.read_sources import play_events_outs_cte
 from profiles.sql import (
     SQL_IN_PLAY,
     SQL_OUTS_RECORDED,
     SQL_SWING,
     SQL_WHIFF,
+    sql_date_cutoff,
     sql_seasons,
 )
 
 log = logging.getLogger("player_profile_computor")
 
 
-class PitcherProfilesMixin(ComputorBase):
-    """Builds ``derived.pitcher_season_metrics`` and ``derived.pitcher_gmm_components``."""
+def compute_pitcher_profiles(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Rebuild the pitcher profiles of ``seasons`` and their arsenal mixtures.
 
-    def _compute_pitcher_profiles(self, seasons: list[int], asof: date | None = None) -> None:
-        """Rebuild the pitcher profiles of ``seasons`` and their arsenal mixtures.
+    Two passes:
+      1. SQL: every command metric and result statistic, in DuckDB.
+      2. Python: one arsenal mixture (GMM, a Gaussian mixture model) per
+         qualifying pitcher-season, fitted in a process pool; then the
+         model JSON and the component rows.
 
-        Two passes:
-          1. SQL: every command metric and result statistic, in DuckDB.
-          2. Python: one arsenal mixture (GMM, a Gaussian mixture model) per
-             qualifying pitcher-season, fitted in a process pool; then the
-             model JSON and the component rows.
+    Pass 2 reads each season's pitches in key order (game, at-bat, pitch),
+    because the seeded fit depends on the row order.
 
-        Pass 2 reads each season's pitches in key order (game, at-bat, pitch),
-        because the seeded fit depends on the row order.
+    ``asof`` is the date the profile's data runs through, as for the batter
+    profiles. Every source here (``raw.pitches`` in both passes,
+    ``raw.play_events`` in the pickoff-out CTE) is our own dated data. So a
+    plain ``game_date <= cutoff`` filter is enough; unlike the batter
+    profile's Savant boards, no prior-season fallback is needed.
+    """
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    log.info("Computing pitcher profiles (as of %s) …", asof_sql)
+    season_list = sql_seasons(seasons)
+    date_cutoff = sql_date_cutoff(asof)
+    pickoff_outs_cte = play_events_outs_cte(conn, asof_sql if asof is not None else None)
 
-        ``asof`` is the date the profile's data runs through, as for the batter
-        profiles. Every source here (``raw.pitches`` in both passes,
-        ``raw.play_events`` in the pickoff-out CTE) is our own dated data. So a
-        plain ``game_date <= cutoff`` filter is enough; unlike the batter
-        profile's Savant boards, no prior-season fallback is needed.
-        """
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        log.info("Computing pitcher profiles (as of %s) …", asof_sql)
-        season_list = sql_seasons(seasons)
-        date_cutoff = f"AND game_date <= DATE '{asof_sql}'" if asof is not None else ""
-        pickoff_outs_cte = self._play_events_outs_cte(asof_sql if asof is not None else None)
+    # The check runs before any write.
+    refuse_a_mixed_cutoff(conn, "derived.pitcher_season_metrics", seasons, asof_date)
 
-        # The check runs before any write.
-        self._refuse_a_mixed_cutoff("derived.pitcher_season_metrics", seasons, asof_date)
+    # Delete the child rows first, so that INSERT OR REPLACE on
+    # pitcher_season_metrics can remove the old parent row without a
+    # foreign-key violation.
+    delete_season_rows(conn, "derived.pitcher_gmm_components", seasons, asof)
+    if asof is not None:
+        # The removal rule of the batter profiles: INSERT OR REPLACE
+        # overwrites only the rows the query below produces. A season that
+        # had not started at the cutoff (no 2025 pitcher on 15 April 2024)
+        # would otherwise survive a backtest rebuild from an earlier,
+        # full-season run. The child table's delete above covers the same
+        # seasons.
+        delete_season_rows(conn, "derived.pitcher_season_metrics", seasons, asof)
 
-        # Delete the child rows first, so that INSERT OR REPLACE on
-        # pitcher_season_metrics can remove the old parent row without a
-        # foreign-key violation.
-        self._delete_season_rows("derived.pitcher_gmm_components", seasons, asof)
-        if asof is not None:
-            # The removal rule of the batter profiles: INSERT OR REPLACE
-            # overwrites only the rows the query below produces. A season that
-            # had not started at the cutoff (no 2025 pitcher on 15 April 2024)
-            # would otherwise survive a backtest rebuild from an earlier,
-            # full-season run. The child table's delete above covers the same
-            # seasons.
-            self._delete_season_rows("derived.pitcher_season_metrics", seasons, asof)
-
-        # --- Pass 1: command + result metrics ----------------------------
-        self._conn.execute(f"""
+    # --- Pass 1: command + result metrics ----------------------------
+    conn.execute(f"""
                 INSERT OR REPLACE INTO derived.pitcher_season_metrics (
                     pitcher_id, season, p_throws, sample_pitches,
                     gmm_model,
@@ -212,42 +216,40 @@ class PitcherProfilesMixin(ComputorBase):
                     ON po.pitcher_id = pitch_stats.pitcher_id
                    AND po.season = pitch_stats.season
             """)
-        log.info("  Pitcher command metrics inserted (GMM pending).")
+    log.info("  Pitcher command metrics inserted (GMM pending).")
 
-        # --- Pass 2: GMM fitting -----------------------------------------
-        # One query per season fetches every qualifying pitcher's pitch
-        # vectors; one query per pitcher-season would be thousands of round
-        # trips. pandas splits the rows by pitcher, and a process pool fits
-        # the mixtures across the CPU cores.
-        qualifying = self._conn.execute(
-            f"""
+    # --- Pass 2: GMM fitting -----------------------------------------
+    # One query per season fetches every qualifying pitcher's pitch
+    # vectors; one query per pitcher-season would be thousands of round
+    # trips. pandas splits the rows by pitcher, and a process pool fits
+    # the mixtures across the CPU cores.
+    qualifying = conn.execute(
+        f"""
                 SELECT DISTINCT pitcher_id, season
                 FROM derived.pitcher_season_metrics
                 WHERE season IN ({season_list})
                   AND below_minimum_sample = FALSE
                 ORDER BY season, pitcher_id
                 """
-        ).fetchall()
+    ).fetchall()
 
-        log.info("  Fitting GMMs for %d pitcher/season pairs …", len(qualifying))
+    log.info("  Fitting GMMs for %d pitcher/season pairs …", len(qualifying))
 
-        # One season is about 700,000 rows, well within memory.
-        from collections import defaultdict
+    # One season is about 700,000 rows, well within memory.
+    from collections import defaultdict
 
-        by_season: dict[int, list[int]] = defaultdict(list)
-        for pitcher_id, season in qualifying:
-            by_season[season].append(pitcher_id)
+    by_season: dict[int, list[int]] = defaultdict(list)
+    for pitcher_id, season in qualifying:
+        by_season[season].append(pitcher_id)
 
-        fit_tasks: list[tuple[int, int, pd.DataFrame]] = []
+    fit_tasks: list[tuple[int, int, pd.DataFrame]] = []
 
-        for season, pitcher_ids in sorted(by_season.items()):
-            id_list = ", ".join(str(p) for p in pitcher_ids)
-            log.info(
-                "  Fetching pitch vectors for season %s (%d pitchers) …", season, len(pitcher_ids)
-            )
+    for season, pitcher_ids in sorted(by_season.items()):
+        id_list = ", ".join(str(p) for p in pitcher_ids)
+        log.info("  Fetching pitch vectors for season %s (%d pitchers) …", season, len(pitcher_ids))
 
-            season_df = self._conn.execute(
-                f"""
+        season_df = conn.execute(
+            f"""
                     SELECT
                         pitcher                     AS pitcher_id,
                         release_speed               AS velo,
@@ -270,75 +272,64 @@ class PitcherProfilesMixin(ComputorBase):
                     -- is the table's primary key, so the order is total.
                     ORDER BY game_pk, at_bat_number, pitch_number
                     """
-            ).df()
+        ).df()
 
-            for pitcher_id in pitcher_ids:
-                pitcher_df = season_df[season_df["pitcher_id"] == pitcher_id].drop(
-                    columns=["pitcher_id"]
-                )
-                fit_tasks.append((pitcher_id, season, pitcher_df))
+        for pitcher_id in pitcher_ids:
+            pitcher_df = season_df[season_df["pitcher_id"] == pitcher_id].drop(
+                columns=["pitcher_id"]
+            )
+            fit_tasks.append((pitcher_id, season, pitcher_df))
 
-        from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures import ProcessPoolExecutor, as_completed
 
-        # Float32 feature arrays, not DataFrames, keep small the bytes each
-        # task sends to its worker process.
-        array_tasks = [
-            (df[GMM_FEATURE_NAMES].to_numpy(dtype=np.float32), pid, ssn)
-            for pid, ssn, df in fit_tasks
-        ]
-        n_workers = _resolve_gmm_workers(len(array_tasks))
-        chunks = _chunk_tasks(array_tasks, n_workers)
-        log.info(
-            "  Fitting GMMs: %d pitchers across %d workers (%d chunks) …",
-            len(array_tasks),
-            n_workers,
-            len(chunks),
-        )
+    # Float32 feature arrays, not DataFrames, keep small the bytes each
+    # task sends to its worker process.
+    array_tasks = [
+        (df[GMM_FEATURE_NAMES].to_numpy(dtype=np.float32), pid, ssn) for pid, ssn, df in fit_tasks
+    ]
+    n_workers = _resolve_gmm_workers(len(array_tasks))
+    chunks = _chunk_tasks(array_tasks, n_workers)
+    log.info(
+        "  Fitting GMMs: %d pitchers across %d workers (%d chunks) …",
+        len(array_tasks),
+        n_workers,
+        len(chunks),
+    )
 
-        fitted: list[tuple[int, int, dict, list[dict]]] = []
-        fallbacks: list[tuple[int, int]] = []
+    fitted: list[tuple[int, int, dict, list[dict]]] = []
+    fallbacks: list[tuple[int, int]] = []
 
-        # _fit_gmm_batch is a module-level function so it pickles cleanly.
-        with ProcessPoolExecutor(max_workers=n_workers) as pool:
-            future_to_chunk = {pool.submit(_fit_gmm_batch, chunk): chunk for chunk in chunks}
-            for future in as_completed(future_to_chunk):
-                try:
-                    chunk_results = future.result()
-                except Exception as exc:
-                    # A crashed chunk marks every pitcher in it as a fallback,
-                    # as a failed single fit does.
-                    log.error("GMM worker chunk crashed: %s", exc)
-                    fallbacks.extend((pid, ssn) for _arr, pid, ssn in future_to_chunk[future])
-                    continue
-                for pitcher_id, season, model_json, component_rows in chunk_results:
-                    if model_json is None:
-                        fallbacks.append((pitcher_id, season))
-                    else:
-                        fitted.append((pitcher_id, season, model_json, component_rows))
+    # _fit_gmm_batch is a module-level function so it pickles cleanly.
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        future_to_chunk = {pool.submit(_fit_gmm_batch, chunk): chunk for chunk in chunks}
+        for future in as_completed(future_to_chunk):
+            try:
+                chunk_results = future.result()
+            except Exception as exc:
+                # A crashed chunk marks every pitcher in it as a fallback,
+                # as a failed single fit does.
+                log.error("GMM worker chunk crashed: %s", exc)
+                fallbacks.extend((pid, ssn) for _arr, pid, ssn in future_to_chunk[future])
+                continue
+            for pitcher_id, season, model_json, component_rows in chunk_results:
+                if model_json is None:
+                    fallbacks.append((pitcher_id, season))
+                else:
+                    fitted.append((pitcher_id, season, model_json, component_rows))
 
-        _flush_gmm_results(self._conn, fitted, fallbacks)
+    _flush_gmm_results(conn, fitted, fallbacks)
 
-        gmm_success = len(fitted)
-        gmm_fallback = len(fallbacks)
+    gmm_success = len(fitted)
+    gmm_fallback = len(fallbacks)
 
-        log.info(
-            "  GMM fitting complete: %d fitted, %d fell back to minimum-sample flag.",
-            gmm_success,
-            gmm_fallback,
-        )
+    log.info(
+        "  GMM fitting complete: %d fitted, %d fell back to minimum-sample flag.",
+        gmm_success,
+        gmm_fallback,
+    )
 
-        # Leave the whole table at ONE cutoff, as _compute_batter_profiles does.
-        self._stamp_one_cutoff("derived.pitcher_season_metrics", asof_sql)
+    # Leave the whole table at ONE cutoff, as _compute_batter_profiles does.
+    stamp_one_cutoff(conn, "derived.pitcher_season_metrics", asof_sql)
 
-        self._assert_pitcher_profiles_have_no_leakage(seasons, asof_date)
-        log.info("  Pitcher profiles done (as of %s).", asof_sql)
-
-    def _assert_pitcher_profiles_have_no_leakage(self, seasons: list[int], asof: date) -> None:
-        """Raise RuntimeError when a source of the pitcher profiles postdates the cutoff.
-
-        Two sources feed the pitcher profiles. ``raw.pitches`` feeds both
-        passes, so one check covers both. ``raw.play_events`` feeds the
-        pickoff-out CTE; when the table is absent, the check skips it, because
-        a missing table is a question of the schema, not a leak.
-        """
-        self._check_pitch_sources_leakage(seasons, asof, play_events=True)
+    assert_pitcher_profiles_have_no_leakage(conn, seasons, asof_date)
+    log.info("  Pitcher profiles done (as of %s).", asof_sql)

@@ -12,9 +12,15 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from profiles.base import ComputorBase
+import duckdb
+
+from profiles.check_leakage import assert_fielder_profiles_have_no_leakage
+from profiles.clear_seasons import delete_season_rows
 from profiles.constants import MIN_FIELDER_PLAYS
 from profiles.field_geometry import RUNS_PER_OAA_INFIELD, RUNS_PER_OAA_OUTFIELD
+from profiles.keep_one_cutoff import refuse_a_mixed_cutoff, stamp_one_cutoff
+from profiles.read_sources import savant_season_sql
+from profiles.write_temp_tables import ensure_placeholder_tables
 
 log = logging.getLogger("player_profile_computor")
 
@@ -86,83 +92,82 @@ _FIELDER_PLACEHOLDER_DDL = {
 }
 
 
-class FielderProfilesMixin(ComputorBase):
-    """Builds ``derived.fielder_season_metrics``."""
+# ------------------------------------------------------------------
+# The season aggregate
+# ------------------------------------------------------------------
 
-    # ------------------------------------------------------------------
-    # The season aggregate
-    # ------------------------------------------------------------------
 
-    def _ensure_fielder_temp_tables_exist(self) -> None:
-        """Create an empty placeholder for each per-play temp table that does
-        not exist yet.
+def _ensure_fielder_temp_tables_exist(conn: duckdb.DuckDBPyConnection) -> None:
+    """Create an empty placeholder for each per-play temp table that does
+    not exist yet.
 
-        A per-play step returns early, with no table, when its sample is too
-        small. The placeholder lets the aggregate's join find no rows; it never
-        stands in for real data.
-        """
-        self._ensure_placeholder_tables(_FIELDER_PLACEHOLDER_DDL)
+    A per-play step returns early, with no table, when its sample is too
+    small. The placeholder lets the aggregate's join find no rows; it never
+    stands in for real data.
+    """
+    ensure_placeholder_tables(conn, _FIELDER_PLACEHOLDER_DDL)
 
-    def _aggregate_fielder_season_metrics(
-        self, seasons: list[int], asof: date | None = None
-    ) -> None:
-        """Join the per-play temp tables and four Savant boards into the rows of
-        ``derived.fielder_season_metrics``.
 
-        The six per-play temp tables carry no date; their builders already cut
-        them at ``asof``. The four Savant boards (sprint speed, arm strength,
-        outs above average, the outfield jump) carry only a season number, so
-        each join takes the Savant season shift (``_savant_season_sql``): a
-        season that ended before the cutoff joins its own row, and the season
-        that contains the cutoff joins the prior season's row. Each figure
-        repeats from year to year, so the substitute costs little.
+def aggregate_fielder_season_metrics(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Join the per-play temp tables and four Savant boards into the rows of
+    ``derived.fielder_season_metrics``.
 
-        The per-100 figure of Savant's outs above average divides the outs by
-        the chances of the same season. At a cutoff, the season that contains
-        the cutoff takes the prior season's outs, so it takes the prior
-        season's chances too, never its own partial count. They come from
-        this build when the prior season is in ``seasons``, else from the
-        prior season's surviving row in the table. The one-cutoff guard makes
-        sure a surviving row is a completed season. With no prior-season
-        chances the figure is NULL, and the model reads the league mean.
+    The six per-play temp tables carry no date; their builders already cut
+    them at ``asof``. The four Savant boards (sprint speed, arm strength,
+    outs above average, the outfield jump) carry only a season number, so
+    each join takes the Savant season shift (``_savant_season_sql``): a
+    season that ended before the cutoff joins its own row, and the season
+    that contains the cutoff joins the prior season's row. Each figure
+    repeats from year to year, so the substitute costs little.
 
-        The six outfield arm columns and ``of_arm_runs`` are written NULL.
-        ``_fill_outfield_arm_block`` fills the six after the pools are built.
-        ``of_arm_runs`` stays NULL, because the model does not read it.
+    The per-100 figure of Savant's outs above average divides the outs by
+    the chances of the same season. At a cutoff, the season that contains
+    the cutoff takes the prior season's outs, so it takes the prior
+    season's chances too, never its own partial count. They come from
+    this build when the prior season is in ``seasons``, else from the
+    prior season's surviving row in the table. The one-cutoff guard makes
+    sure a surviving row is a completed season. With no prior-season
+    chances the figure is NULL, and the model reads the league mean.
 
-        The INSERT has no column list, so the column order matters. The six
-        Savant columns come last, after ``asof_date``, in
-        ``OAA_JUMP_COLUMN_ORDER``. The outs above average join is per position:
-        Savant publishes the board once per position, so a player's figure
-        differs between his LF and CF rows. The jump join is per player, and an
-        infield row gets NULL jump columns.
-        """
-        log.info("Aggregating fielder season metrics …")
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        savant_season = self._savant_season_sql("c.season", asof)
-        # The chances of the outs' own season (see the docstring): at a cutoff,
-        # `prev` from this build, else `stored` from the table.
-        savant_denominator = (
-            f"(CASE WHEN c.season = {asof_date.year} "
-            "THEN COALESCE(prev.opportunities, stored.opportunities) "
-            "ELSE c.opportunities END)"
-            if asof is not None
-            else "c.opportunities"
-        )
+    The six outfield arm columns and ``of_arm_runs`` are written NULL.
+    ``_fill_outfield_arm_block`` fills the six after the pools are built.
+    ``of_arm_runs`` stays NULL, because the model does not read it.
 
-        # Without the placeholders, a small data load fails with a DuckDB
-        # "Catalog Error: Table with name _tmp_of_plays does not exist!".
-        self._ensure_fielder_temp_tables_exist()
+    The INSERT has no column list, so the column order matters. The six
+    Savant columns come last, after ``asof_date``, in
+    ``OAA_JUMP_COLUMN_ORDER``. The outs above average join is per position:
+    Savant publishes the board once per position, so a player's figure
+    differs between his LF and CF rows. The jump join is per player, and an
+    infield row gets NULL jump columns.
+    """
+    log.info("Aggregating fielder season metrics …")
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    savant_season = savant_season_sql("c.season", asof)
+    # The chances of the outs' own season (see the docstring): at a cutoff,
+    # `prev` from this build, else `stored` from the table.
+    savant_denominator = (
+        f"(CASE WHEN c.season = {asof_date.year} "
+        "THEN COALESCE(prev.opportunities, stored.opportunities) "
+        "ELSE c.opportunities END)"
+        if asof is not None
+        else "c.opportunities"
+    )
 
-        self._refuse_a_mixed_cutoff("derived.fielder_season_metrics", seasons, asof_date)
+    # Without the placeholders, a small data load fails with a DuckDB
+    # "Catalog Error: Table with name _tmp_of_plays does not exist!".
+    _ensure_fielder_temp_tables_exist(conn)
 
-        # The INSERT replaces nothing, so the run's seasons go first. A cutoff
-        # build also drops each later season, which would otherwise keep its
-        # rows from a full build.
-        self._delete_season_rows("derived.fielder_season_metrics", seasons, asof)
+    refuse_a_mixed_cutoff(conn, "derived.fielder_season_metrics", seasons, asof_date)
 
-        self._conn.execute(f"""
+    # The INSERT replaces nothing, so the run's seasons go first. A cutoff
+    # build also drops each later season, which would otherwise keep its
+    # rows from a full build.
+    delete_season_rows(conn, "derived.fielder_season_metrics", seasons, asof)
+
+    conn.execute(f"""
             INSERT INTO derived.fielder_season_metrics
 
             WITH
@@ -446,22 +451,11 @@ class FielderProfilesMixin(ComputorBase):
             LEFT JOIN pg.raw.savant_outfield_jump sj
                 ON c.player_id = sj.player_id AND sj.season = {savant_season}
         """)
-        self._stamp_one_cutoff("derived.fielder_season_metrics", asof_sql)
-        self._assert_fielder_profiles_have_no_leakage(seasons, asof_date)
+    stamp_one_cutoff(conn, "derived.fielder_season_metrics", asof_sql)
+    assert_fielder_profiles_have_no_leakage(conn, seasons, asof_date)
 
-        # The aggregate is the per-play temp tables' only reader.
-        for table in _FIELDER_PLACEHOLDER_DDL:
-            self._conn.execute(f"DROP TABLE IF EXISTS {table}")
+    # The aggregate is the per-play temp tables' only reader.
+    for table in _FIELDER_PLACEHOLDER_DDL:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
 
-        log.info("  Fielder season metrics aggregated.")
-
-    def _assert_fielder_profiles_have_no_leakage(self, seasons: list[int], asof: date) -> None:
-        """Run the cutoff leakage check on ``raw.pitches``.
-
-        The six per-play builders and the aggregate read ``raw.pitches`` under
-        the same season and cutoff filter, so one check covers them all. The
-        four Savant boards carry no date to check; the season shift guards
-        them. ``_fill_outfield_arm_block`` checks the arm block's own dated
-        source, the advancement pool.
-        """
-        self._check_pitch_sources_leakage(seasons, asof)
+    log.info("  Fielder season metrics aggregated.")

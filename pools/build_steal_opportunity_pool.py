@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import logging
 
+import duckdb
+
 from db.introspect import duck_columns, duck_relation_readable
 from db.statcast_codes import sql_steal_attempt, sql_steal_success
 from pools.choose_seasons import _seasons_to_build
 from pools.label_game_state import sql_score_diff
 from pools.record_builds import _record_pool_build
+from pools.replace_pool_rows import replace_pool_rows
 from pools.weight_by_recency import _recency_weight_sql
-from profiles.base import ComputorBase
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
@@ -50,63 +52,65 @@ def _require_steal_pool_0031(conn) -> None:
         )
 
 
-class StealOpportunityPoolMixin(ComputorBase):
-    """Build the steal-opportunity pool."""
+def build_steal_opportunity_pool(
+    conn: duckdb.DuckDBPyConnection,
+    seasons: list[int],
+    incremental: bool = False,
+    *,
+    own_transaction: bool = True,
+) -> None:
+    """Rebuild ``sim.steal_opportunity_pool``: one row per pitch where a steal was POSSIBLE.
 
-    def _build_steal_opportunity_pool(self, seasons: list[int], incremental: bool = False) -> None:
-        """Rebuild ``sim.steal_opportunity_pool``: one row per pitch where a steal was POSSIBLE.
+    ``sim.stolen_base_pool`` holds only ATTEMPTS, so a draw over it attempts
+    a steal every time: it has no denominator. This pool keeps the
+    ``attempted`` flag beside ``success``, so ONE draw answers both "does
+    the runner go" and "safe or caught". The catcher then affects the
+    DECISION, not only the outcome.
 
-        ``sim.stolen_base_pool`` holds only ATTEMPTS, so a draw over it attempts
-        a steal every time: it has no denominator. This pool keeps the
-        ``attempted`` flag beside ``success``, so ONE draw answers both "does
-        the runner go" and "safe or caught". The catcher then affects the
-        DECISION, not only the outcome.
+    An opportunity is a pair: the LEAD runner and the open base ahead of
+    him, as in the live decision.
+      * A runner on 1B with 2B open -> target_base 2 (the runner on 1B).
+      * A runner on 2B with 3B open -> target_base 3 (the runner on 2B).
+        This includes 1B+2B, where the lead runner drives a double steal.
+    Steals of home are out of scope.
 
-        An opportunity is a pair: the LEAD runner and the open base ahead of
-        him, as in the live decision.
-          * A runner on 1B with 2B open -> target_base 2 (the runner on 1B).
-          * A runner on 2B with 3B open -> target_base 3 (the runner on 2B).
-            This includes 1B+2B, where the lead runner drives a double steal.
-        Steals of home are out of scope.
+    Each pitch row carries its pitch class (``pitch_class``, the pitch
+    pool's ``outcome_type``); the steal draw after the pitch filters on it.
 
-        Each pitch row carries its pitch class (``pitch_class``, the pitch
-        pool's ``outcome_type``); the steal draw after the pitch filters on it.
+    A pickoff outcome (an out or an error) whose plate appearance holds no
+    pitch of its pair becomes a PICKOFF ROW of its own: the throw came
+    before the first pitch. A pickoff row has ``is_pickoff_row`` TRUE,
+    ``pitch_id`` the negative of the play record's id, ``pitch_number`` 0
+    and the count 0-0, because the count at the throw is not stored. It
+    holds the outs and the score before the throw, is never attempted, and
+    has a NULL ``pitch_class``. An outcome with a pitch of its pair tags
+    that pitch and makes no row, so no outcome counts twice. A pickoff
+    row's catcher is the one on the nearest pitch of the same half-inning,
+    the earlier plate appearance on a tie. With no such pitch, the catcher
+    is NULL.
 
-        A pickoff outcome (an out or an error) whose plate appearance holds no
-        pitch of its pair becomes a PICKOFF ROW of its own: the throw came
-        before the first pitch. A pickoff row has ``is_pickoff_row`` TRUE,
-        ``pitch_id`` the negative of the play record's id, ``pitch_number`` 0
-        and the count 0-0, because the count at the throw is not stored. It
-        holds the outs and the score before the throw, is never attempted, and
-        has a NULL ``pitch_class``. An outcome with a pitch of its pair tags
-        that pitch and makes no row, so no outcome counts twice. A pickoff
-        row's catcher is the one on the nearest pitch of the same half-inning,
-        the earlier plate appearance on a tie. With no such pitch, the catcher
-        is NULL.
+    ⚠ The INSERT is positional (no column list): the SELECT order MUST match
+    the DDL column order in db/schemas/02_duckdb_schema.sql. The builder
+    refuses a table without the migration-0031 columns BEFORE it deletes
+    anything.
+    """
+    plan = _seasons_to_build(conn, "steal_opportunity_pool", seasons, incremental)
+    if plan is None:
+        return
+    seasons, ref_season = plan
+    season_list = sql_seasons(seasons)
+    recency_expr = _recency_weight_sql("f.season", ref_season)
+    pickoff_recency_expr = _recency_weight_sql("e.season", ref_season)
+    pickoff_cte = _pickoff_outcomes_cte(conn, season_list)
 
-        ⚠ The INSERT is positional (no column list): the SELECT order MUST match
-        the DDL column order in db/schemas/02_duckdb_schema.sql. The builder
-        refuses a table without the migration-0031 columns BEFORE it deletes
-        anything.
-        """
-        plan = _seasons_to_build(self._conn, "steal_opportunity_pool", seasons, incremental)
-        if plan is None:
-            return
-        seasons, ref_season = plan
-        season_list = sql_seasons(seasons)
-        recency_expr = _recency_weight_sql("f.season", ref_season)
-        pickoff_recency_expr = _recency_weight_sql("e.season", ref_season)
-        pickoff_cte = self._pickoff_outcomes_cte(season_list)
+    # Probe before the DELETE: a positional INSERT that fails after it
+    # leaves the season with no steal rows.
+    _require_steal_pool_0031(conn)
 
-        # Probe before the DELETE: a positional INSERT that fails after it
-        # leaves the season with no steal rows.
-        _require_steal_pool_0031(self._conn)
-
-        self._conn.execute(
-            f"DELETE FROM sim.steal_opportunity_pool WHERE season IN ({season_list})"
-        )
-
-        self._conn.execute(f"""
+    replace_pool_rows(
+        conn,
+        "steal_opportunity_pool",
+        f"""
             INSERT INTO sim.steal_opportunity_pool
 
             -- SIM-554: MATERIALIZED, so the Postgres pitch rows are read once.
@@ -307,49 +311,53 @@ class StealOpportunityPoolMixin(ComputorBase):
             LEFT JOIN pickoff_catcher pc
                 ON pc.event_id = e.id
                AND pc.rn       = 1
-        """)
-        log.info("  sim.steal_opportunity_pool done.")
-        _record_pool_build(self._conn, "steal_opportunity_pool", seasons, ref_season)
+        """,
+        seasons,
+        own_transaction=own_transaction,
+    )
+    log.info("  sim.steal_opportunity_pool done.")
+    _record_pool_build(conn, "steal_opportunity_pool", seasons, ref_season)
 
-    def _pickoff_outcomes_cte(self, season_list: str) -> str:
-        """Return the SQL of each pickoff throw, mapped to the pair of its held runner.
 
-        The base state entering the play picks the pair:
+def _pickoff_outcomes_cte(conn: duckdb.DuckDBPyConnection, season_list: str) -> str:
+    """Return the SQL of each pickoff throw, mapped to the pair of its held runner.
 
-          * A runner on 1B with 2B open -> the target-2 pair. An out at base 1
-            is a plain pickoff. An out at base 2 is a picked-off caught
-            stealing: the runner broke for the next base, and MLB scores a
-            caught stealing.
-          * A runner on 2B with 3B open -> the target-3 pair. An out at 2 is
-            plain; an out at 3 is advancing.
+    The base state entering the play picks the pair:
 
-        The query drops the throws that fit no pair: a runner held at 3B or
-        thrown out at home, and a 1B pickoff with 1B and 2B both taken (the
-        pool's row for that pitch belongs to the 2B runner). They are rare
-        (about 0.006 a team-game), a residual like the steals of home. The
-        relation is empty when ``pg.raw.play_events`` is absent (an old
-        database, or a unit-test fixture).
+      * A runner on 1B with 2B open -> the target-2 pair. An out at base 1
+        is a plain pickoff. An out at base 2 is a picked-off caught
+        stealing: the runner broke for the next base, and MLB scores a
+        caught stealing.
+      * A runner on 2B with 3B open -> the target-3 pair. An out at 2 is
+        plain; an out at 3 is advancing.
 
-        Each row also carries the throw's own facts: its id, the runner, the
-        pitcher, the half-inning, and the outs and the score before the throw.
-        The pool builder tags an outcome to one pitch of its pair in the plate
-        appearance. An outcome with no such pitch (the throw came before the
-        first pitch) becomes a pickoff row built from these columns. Every row
-        is a throw; most throws have no outcome (``is_out_i`` and ``is_err_i``
-        both 0).
-        """
-        if not duck_relation_readable(self._conn, "pg.raw.play_events"):
-            return (
-                "SELECT NULL::BIGINT AS id, NULL::INTEGER AS game_pk, "
-                "NULL::INTEGER AS at_bat_number, NULL::DATE AS game_date, "
-                "NULL::SMALLINT AS season, NULL::INTEGER AS runner_id, "
-                "NULL::INTEGER AS pitcher_id, NULL::SMALLINT AS inning, "
-                "NULL::VARCHAR AS inning_topbot, NULL::SMALLINT AS outs_before, "
-                "NULL::SMALLINT AS bat_score, NULL::SMALLINT AS fld_score, "
-                "NULL::SMALLINT AS target_base, 0 AS is_out_i, 0 AS is_adv_i, "
-                "0 AS is_err_i WHERE FALSE"
-            )
-        return f"""
+    The query drops the throws that fit no pair: a runner held at 3B or
+    thrown out at home, and a 1B pickoff with 1B and 2B both taken (the
+    pool's row for that pitch belongs to the 2B runner). They are rare
+    (about 0.006 a team-game), a residual like the steals of home. The
+    relation is empty when ``pg.raw.play_events`` is absent (an old
+    database, or a unit-test fixture).
+
+    Each row also carries the throw's own facts: its id, the runner, the
+    pitcher, the half-inning, and the outs and the score before the throw.
+    The pool builder tags an outcome to one pitch of its pair in the plate
+    appearance. An outcome with no such pitch (the throw came before the
+    first pitch) becomes a pickoff row built from these columns. Every row
+    is a throw; most throws have no outcome (``is_out_i`` and ``is_err_i``
+    both 0).
+    """
+    if not duck_relation_readable(conn, "pg.raw.play_events"):
+        return (
+            "SELECT NULL::BIGINT AS id, NULL::INTEGER AS game_pk, "
+            "NULL::INTEGER AS at_bat_number, NULL::DATE AS game_date, "
+            "NULL::SMALLINT AS season, NULL::INTEGER AS runner_id, "
+            "NULL::INTEGER AS pitcher_id, NULL::SMALLINT AS inning, "
+            "NULL::VARCHAR AS inning_topbot, NULL::SMALLINT AS outs_before, "
+            "NULL::SMALLINT AS bat_score, NULL::SMALLINT AS fld_score, "
+            "NULL::SMALLINT AS target_base, 0 AS is_out_i, 0 AS is_adv_i, "
+            "0 AS is_err_i WHERE FALSE"
+        )
+    return f"""
                 SELECT
                     id, game_pk, at_bat_number, game_date, season,
                     runner_id, pitcher_id, inning, inning_topbot,

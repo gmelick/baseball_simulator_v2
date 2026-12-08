@@ -12,7 +12,7 @@ from datetime import date
 
 import duckdb
 
-from profiles.sql import sql_seasons
+from profiles.sql import sql_date_cutoff, sql_seasons
 
 log = logging.getLogger("player_profile_computor")
 
@@ -53,7 +53,7 @@ def build_run_expectancy_matrix(
     """
     season_list = sql_seasons(seasons)
     log.info("Building run expectancy matrix for seasons %s …", seasons)
-    date_cutoff = f"AND game_date <= DATE '{asof.isoformat()}'" if asof is not None else ""
+    date_cutoff = sql_date_cutoff(asof)
 
     df = conn.execute(f"""
         WITH plays AS (

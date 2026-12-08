@@ -5,8 +5,12 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from profiles.base import ComputorBase
+import duckdb
+
+from profiles.check_leakage import assert_batter_profiles_have_no_leakage
+from profiles.clear_seasons import delete_season_rows
 from profiles.constants import MIN_BATTER_PA
+from profiles.keep_one_cutoff import refuse_a_mixed_cutoff, stamp_one_cutoff
 from profiles.sql import (
     COMPETITIVE_BAT_SPEED_MIN,
     HARD_HIT_MIN_VELO,
@@ -26,44 +30,43 @@ from profiles.sql import (
 log = logging.getLogger("player_profile_computor")
 
 
-class BatterProfilesMixin(ComputorBase):
-    """Builds ``derived.batter_season_metrics``."""
+def compute_batter_profiles(
+    conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
+) -> None:
+    """Rebuild ``derived.batter_season_metrics`` for ``seasons``.
 
-    def _compute_batter_profiles(self, seasons: list[int], asof: date | None = None) -> None:
-        """Rebuild ``derived.batter_season_metrics`` for ``seasons``.
+    ``asof`` is the date the profile's data runs through. It filters every
+    source in this query, so a profile built for a backtest holds no pitch,
+    swing or stance measurement recorded after the simulated date. Unset,
+    it means "everything known today", which a live simulation wants.
 
-        ``asof`` is the date the profile's data runs through. It filters every
-        source in this query, so a profile built for a backtest holds no pitch,
-        swing or stance measurement recorded after the simulated date. Unset,
-        it means "everything known today", which a live simulation wants.
+    The cutoff is not a per-season idea. A season that ENDED before the
+    cutoff is admissible whole: a 2023 aggregate holds nothing that
+    postdates a 2025 date. Only the season that contains the cutoff is
+    truncated, and the date arithmetic does that with no special case.
+    """
+    asof_date = asof or date.today()
+    asof_sql = asof_date.isoformat()
+    log.info("Computing batter profiles (as of %s) …", asof_sql)
+    season_list = sql_seasons(seasons)
 
-        The cutoff is not a per-season idea. A season that ENDED before the
-        cutoff is admissible whole: a 2023 aggregate holds nothing that
-        postdates a 2025 date. Only the season that contains the cutoff is
-        truncated, and the date arithmetic does that with no special case.
-        """
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        log.info("Computing batter profiles (as of %s) …", asof_sql)
-        season_list = sql_seasons(seasons)
+    # The check runs before any write.
+    refuse_a_mixed_cutoff(conn, "derived.batter_season_metrics", seasons, asof_date)
 
-        # The check runs before any write.
-        self._refuse_a_mixed_cutoff("derived.batter_season_metrics", seasons, asof_date)
+    if asof is not None:
+        # A point-in-time build must REMOVE as well as write.
+        # INSERT OR REPLACE overwrites only the rows the query produces, so
+        # two kinds of stale row would otherwise survive a backtest rebuild
+        # and leak the future:
+        #   * a season that had not started at the cutoff (there is no 2025
+        #     batter on 15 April 2024);
+        #   * a batter of the cutoff season with no plate appearance yet,
+        #     whose full-season row from an earlier build would remain.
+        # Only the cutoff path deletes; the live nightly run only inserts
+        # or replaces.
+        delete_season_rows(conn, "derived.batter_season_metrics", seasons, asof)
 
-        if asof is not None:
-            # A point-in-time build must REMOVE as well as write.
-            # INSERT OR REPLACE overwrites only the rows the query produces, so
-            # two kinds of stale row would otherwise survive a backtest rebuild
-            # and leak the future:
-            #   * a season that had not started at the cutoff (there is no 2025
-            #     batter on 15 April 2024);
-            #   * a batter of the cutoff season with no plate appearance yet,
-            #     whose full-season row from an earlier build would remain.
-            # Only the cutoff path deletes; the live nightly run only inserts
-            # or replaces.
-            self._delete_season_rows("derived.batter_season_metrics", seasons, asof)
-
-        self._conn.execute(f"""
+    conn.execute(f"""
             INSERT OR REPLACE INTO derived.batter_season_metrics
 
             WITH batter_pitches AS (
@@ -433,52 +436,11 @@ class BatterProfilesMixin(ComputorBase):
             LEFT JOIN savant_stance st
                 ON st.st_batter_id = bp.batter_id AND st.st_season = bp.season
         """)
-        # Leave the whole table at ONE cutoff. The seasons this run did not
-        # touch passed _refuse_a_mixed_cutoff above, so every survivor is a
-        # whole season, and its stamp at this cutoff is true: this is what we
-        # know as of the cutoff.
-        self._stamp_one_cutoff("derived.batter_season_metrics", asof_sql)
+    # Leave the whole table at ONE cutoff. The seasons this run did not
+    # touch passed _refuse_a_mixed_cutoff above, so every survivor is a
+    # whole season, and its stamp at this cutoff is true: this is what we
+    # know as of the cutoff.
+    stamp_one_cutoff(conn, "derived.batter_season_metrics", asof_sql)
 
-        self._assert_batter_profiles_have_no_leakage(seasons, asof_date)
-        log.info("  Batter profiles done (as of %s).", asof_sql)
-
-    def _assert_batter_profiles_have_no_leakage(self, seasons: list[int], asof: date) -> None:
-        """Raise RuntimeError when a source of the batter profiles postdates the cutoff.
-
-        The query above holds the filters, so in principle this check can only
-        pass. That is why it is here: the query is long, it has five dated
-        sources, and the next person to add a sixth will not remember. A
-        missing cutoff gives no error and no visibly wrong number; it gives a
-        backtest that quietly knows the future. The check is meant to catch
-        that, but each check query applies the cutoff itself, so today it cannot
-        fail (SIM-655).
-        """
-        self._check_pitch_sources_leakage(seasons, asof)
-        season_list = sql_seasons(seasons)
-        checks = (
-            (
-                "raw.savant_pitch_tracking",
-                f"SELECT MAX(t.game_date) FROM pg.raw.savant_pitch_tracking t "
-                f"JOIN pg.raw.pitches p ON p.game_pk = t.game_pk "
-                f"AND p.at_bat_number = t.at_bat_number "
-                f"AND p.pitch_number = t.pitch_number "
-                f"WHERE p.season IN ({season_list}) AND p.game_date <= DATE '{asof}'",
-            ),
-            (
-                "raw.savant_bat_tracking",
-                f"SELECT MAX(asof_date) FROM pg.raw.savant_bat_tracking "
-                f"WHERE season IN ({season_list}) AND asof_date <= DATE '{asof}'",
-            ),
-            (
-                "raw.savant_swing_path",
-                f"SELECT MAX(asof_date) FROM pg.raw.savant_swing_path "
-                f"WHERE season IN ({season_list}) AND asof_date <= DATE '{asof}'",
-            ),
-            (
-                "raw.savant_batting_stance",
-                f"SELECT MAX(asof_date) FROM pg.raw.savant_batting_stance "
-                f"WHERE season IN ({season_list}) AND asof_date <= DATE '{asof}'",
-            ),
-        )
-        for source, sql in checks:
-            self._check_leakage(source, sql, asof)
+    assert_batter_profiles_have_no_leakage(conn, seasons, asof_date)
+    log.info("  Batter profiles done (as of %s).", asof_sql)

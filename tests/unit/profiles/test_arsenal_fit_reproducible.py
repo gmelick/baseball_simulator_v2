@@ -2,7 +2,7 @@
 
 The seeded mixture fit (``random_state=42``) depends on the order of its input rows, and
 DuckDB's parallel Postgres scan returns the rows in a new order on every read. So the
-pitch-vector query of ``_compute_pitcher_profiles`` orders the rows by the table's key,
+pitch-vector query of ``compute_pitcher_profiles`` orders the rows by the table's key,
 ``(game_pk, at_bat_number, pitch_number)`` (SIM-580). Two layers under test:
 
   * the definition of done: the same pitches, stored in two different orders, give the
@@ -10,7 +10,7 @@ pitch-vector query of ``_compute_pitcher_profiles`` orders the rows by the table
     component rows);
   * the key: the fit receives each pitcher's rows in key order, whatever the stored order.
 
-The fixture runs the real method over an in-memory DuckDB with a stub ``pg.raw.pitches``
+The fixture runs the real function over an in-memory DuckDB with a stub ``pg.raw.pitches``
 (an in-memory table returns its rows in insertion order, so a shuffled insert stands in for
 the parallel scan) and the real DDL of the two derived tables. A thread pool stands in for
 the process pool, so no process forks in the unit lane.
@@ -28,7 +28,7 @@ import numpy as np
 import pytest
 
 from profiles import build_pitcher_profiles as pitcher_module
-from profiles.build_profiles import PlayerProfileComputor
+from profiles.build_pitcher_profiles import compute_pitcher_profiles
 from profiles.fit_arsenals import GMM_FEATURE_NAMES
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -129,10 +129,9 @@ def _shuffled(rows: list[tuple]) -> list[tuple]:
 
 
 def _build(rows: list[tuple]) -> duckdb.DuckDBPyConnection:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = _conn(rows)
-    comp._compute_pitcher_profiles([SEASON])
-    return comp._conn
+    conn = _conn(rows)
+    compute_pitcher_profiles(conn, [SEASON])
+    return conn
 
 
 def _scan_keys(c: duckdb.DuckDBPyConnection) -> list[tuple]:
@@ -163,7 +162,8 @@ def _arsenals(c: duckdb.DuckDBPyConnection) -> dict:
 
 @pytest.fixture(autouse=True)
 def _thread_pool(monkeypatch):
-    # pitcher.py imports the pool class inside the method, so patch the package's.
+    # build_pitcher_profiles imports the pool class inside the function, so patch
+    # the package's.
     monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", ThreadPoolExecutor)
 
 

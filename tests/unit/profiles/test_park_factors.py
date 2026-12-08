@@ -23,9 +23,10 @@ import unittest
 
 import duckdb
 
-import profiles.build_profiles as ppc
+from pools.build_pitch_pool import build_pitch_pool
 from pools.choose_seasons import _canonical_ref_season, _seasons_needing_rebuild
 from pools.record_builds import _record_pool_build
+from profiles.build_park_factors import compute_park_factors
 
 MIGRATION_0007 = os.path.join(
     os.path.dirname(__file__),
@@ -110,10 +111,8 @@ def _seed_park_pas(c):
 
 
 def _run_park_factors(c, seasons):
-    """Invoke the real _compute_park_factors against the in-memory conn."""
-    obj = ppc.PlayerProfileComputor.__new__(ppc.PlayerProfileComputor)
-    obj._conn = c
-    ppc.PlayerProfileComputor._compute_park_factors(obj, seasons)
+    """Invoke the real compute_park_factors against the in-memory conn."""
+    compute_park_factors(c, seasons)
 
 
 # ---------------------------------------------------------------------------
@@ -354,14 +353,12 @@ class TestStandBatHandContract(unittest.TestCase):
     def test_pool_stand_is_raw_pitches_stand(self):
         """`sim.pitch_pool.stand` must be raw.pitches.stand, read directly.
 
-        `_build_pitch_pool` is where the pool's handedness key is produced;
-        `_build_outcome_pool` then carries it forward as `pp.stand`.
+        `build_pitch_pool` is where the pool's handedness key is produced;
+        `build_outcome_pool` then carries it forward as `pp.stand`.
         """
         import inspect
 
-        from profiles.build_profiles import PlayerProfileComputor
-
-        src = inspect.getsource(PlayerProfileComputor._build_pitch_pool)
+        src = inspect.getsource(build_pitch_pool)
         code = "\n".join(ln for ln in src.splitlines() if not ln.strip().startswith("--"))
 
         self.assertNotIn(
@@ -379,7 +376,7 @@ class TestStandBatHandContract(unittest.TestCase):
         self.assertRegex(
             code,
             r"(?m)^\s+stand,\s*$",
-            "expected a bare `stand,` projection in _build_pitch_pool",
+            "expected a bare `stand,` projection in build_pitch_pool",
         )
 
     def test_pool_stand_is_never_S_in_practice(self):

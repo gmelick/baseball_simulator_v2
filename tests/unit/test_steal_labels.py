@@ -13,7 +13,7 @@ Two layers here:
 
   * the ``sql_steal_attempt``/``sql_steal_success`` helpers — the single
     canonical definition every builder must use;
-  * ``_build_pitcher_steal_metrics`` over an in-memory DuckDB emulating
+  * ``build_pitcher_steal_metrics`` over an in-memory DuckDB emulating
     ``pg.raw.pitches`` + ``pg.raw.play_events`` — the event-CS attempt count
     (SIM-506) and the SIM-504 item 3 disengagement rates.
 
@@ -27,7 +27,7 @@ import duckdb
 import pytest
 
 from db.statcast_codes import sql_any_steal_attempt, sql_steal_attempt, sql_steal_success
-from profiles.build_profiles import PlayerProfileComputor
+from profiles.build_running_game_profiles import build_pitcher_steal_metrics
 
 # ---------------------------------------------------------------------------
 # The helpers
@@ -99,7 +99,7 @@ def _conn(with_play_events: bool = True) -> duckdb.DuckDBPyConnection:
         "steal_attempt_rate_allowed DOUBLE, "
         "pickoff_rate DOUBLE, stepoff_rate DOUBLE, "
         "below_minimum_sample BOOLEAN, "
-        # SIM-537: the cutoff stamp (migration 0028) — _build_pitcher_steal_metrics
+        # SIM-537: the cutoff stamp (migration 0028) — build_pitcher_steal_metrics
         # names it in its INSERT's explicit column list.
         "asof_date DATE, "
         # SIM-531: the lead the pitcher allows (migration 0029) — named in the
@@ -125,9 +125,7 @@ def _pitch(c, ab, pn, *, on_1b=None, on_2b=None, ev=None, att2=False, suc2=False
 
 
 def _build(c) -> None:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = c
-    comp._build_pitcher_steal_metrics([2024])
+    build_pitcher_steal_metrics(c, [2024])
 
 
 def _row(c):
