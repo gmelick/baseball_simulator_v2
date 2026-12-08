@@ -1,7 +1,8 @@
-"""operations/backup/common.py — the helpers the two backup jobs share.
+"""operations/backup/common.py — what the two backup jobs share.
 
-The DuckDB and bundle backup and the off-site copy use them. The module is pure
-standard library, because the off-site copy must never import duckdb.
+The layout of a backup root, each job's default waits, the two error types,
+the clock, the two loggers and the file helpers. The module is pure standard
+library: the off-site copy and the API import it, and neither may load duckdb.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -21,9 +22,73 @@ Clock = Callable[[], float]
 Sleep = Callable[[float], object]
 
 
+#: The three stores, in the order the reports list them.
+STORES = ("postgres", "duckdb", "bundle")
+
+#: The file that marks a set as complete.
+MANIFEST = "manifest.json"
+
+
+#: The manifest goes here first, then moves over ``manifest.json``.
+MANIFEST_TMP = MANIFEST + ".tmp"
+
+
+#: The suffix of a set in progress.
+PARTIAL_SUFFIX = ".partial"
+
+#: The format of a set id: the run's UTC start time.
+SET_ID_FORMAT = "%Y%m%dT%H%M%SZ"
+
+
+#: The DuckDB copy inside a set. DuckDB finds its WAL at ``<file>.wal``.
+DUCKDB_COPY = "baseball_sim.duckdb"
+WAL_SUFFIX = ".wal"
+
+
+#: The default waits, in seconds. Each one has a command-line flag.
+DATA_DEFAULTS: dict[str, float] = {
+    "grace_s": 60.0,
+    "wait_s": 7200.0,
+    "poll_s": 60.0,
+    "stale_s": 21600.0,
+    "lock_wait_s": 1800.0,
+    "lock_poll_s": 60.0,
+    "rerun_window_s": 3600.0,
+}
+
+
+#: The default waits, in seconds. Each one has a command-line flag.
+#: ``lock_stale_s`` is the age at which a lock reads as stale.
+OFFSITE_DEFAULTS: dict[str, float] = {
+    "grace_s": 0.0,
+    "wait_s": 7200.0,
+    "poll_s": 60.0,
+    "stale_s": 21600.0,
+    "lock_stale_s": 21600.0,
+}
+
+
+class BackupError(RuntimeError):
+    """A store's backup, verify or restore failed. The message says why."""
+
+
+class OffsiteError(RuntimeError):
+    """A store's off-site copy failed. The message says why."""
+
+
 def iso_utc(dt: datetime) -> str:
     """Return a time as ``YYYY-MM-DDTHH:MM:SSZ`` in UTC."""
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log_data(message: str) -> None:
+    """Print one log line with a UTC stamp."""
+    print(f"[backup-data {iso_utc(datetime.now(UTC))}] {message}", flush=True)
+
+
+def log_offsite(message: str) -> None:
+    """Print one log line with a UTC stamp."""
+    print(f"[backup-offsite {iso_utc(datetime.now(UTC))}] {message}", flush=True)
 
 
 def root_path(flag: Path | None, env: str, default: str) -> Path:
@@ -91,56 +156,9 @@ def copy_file_synced(src: Path, dest: Path) -> None:
     fsync_path(dest)
 
 
-def fresh_marks(mark_dir: Path, names: Iterable[str], stale_s: float, now: float) -> list[str]:
-    """Return the jobs among ``names`` that run now.
-
-    A job runs while its ``<name>.running`` mark (written by
-    ``operations/jobs/with_mark.sh``) holds a start epoch younger than
-    ``stale_s``. An older mark is one a dead job left.
-    """
-    fresh: list[str] = []
-    for name in names:
-        path = mark_dir / f"{name}.running"
-        try:
-            started = float(path.read_text(encoding="utf-8").strip() or 0)
-        except (OSError, ValueError):
-            continue
-        if now - started < stale_s:
-            fresh.append(name)
-    return fresh
-
-
-def wait_while_busy(
-    busy: Callable[[float], list[str]],
-    *,
-    grace_s: float,
-    wait_s: float,
-    poll_s: float,
-    clock: Clock,
-    sleep: Sleep,
-    log: Callable[[str], None],
-) -> bool:
-    """Wait while ``busy(now)`` names a running job. Return False on a timeout.
-
-    The wait starts with ``grace_s``, so a job fired in the same second has
-    time to write its mark.
-    """
-    if grace_s > 0:
-        sleep(grace_s)
-    deadline = clock() + wait_s
-    while True:
-        running = busy(clock())
-        if not running:
-            return True
-        if clock() >= deadline:
-            log(f"{', '.join(running)} still runs after {wait_s:.0f} s; the wait gives up")
-            return False
-        log(f"{', '.join(running)} runs; waiting {poll_s:.0f} s")
-        sleep(poll_s)
-
-
-def prune_victims(sets: list[tuple[datetime, str]], keep: int, protect: set[str]) -> list[str]:
-    """Return the set ids to prune: all but the newest ``keep``, never one in ``protect``."""
-    ordered = sorted(sets)
-    keep_ids = {set_id for _, set_id in ordered[-keep:]} if keep > 0 else set()
-    return [set_id for _, set_id in ordered if set_id not in keep_ids and set_id not in protect]
+def _unlink_quiet(path: Path) -> None:
+    """Delete a file; ignore an error."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass

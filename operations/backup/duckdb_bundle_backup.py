@@ -32,699 +32,36 @@ the other); 2 a refusal before any write.
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import shutil
-import socket
 import sys
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import duckdb
 
-from bundle.versions import (
-    IN_USE_PREFIX,
-    PUBLISHED_MARKER,
-    bundle_link,
-    publish_bundle_version,
-    resolve_bundle_dir,
-    versions_root,
-)
-from operations.backup.backup_sets import (
-    MANIFEST,
-    PARTIAL_SUFFIX,
-    SET_ID_FORMAT,
-    STORES,
-    SetInfo,
-    age_hours,
-    broken_sets,
-    complete_sets,
-    drill_line,
-    newest_complete_set,
-    parse_set_id,
-    read_manifest_file,
-)
+from operations.backup.check_roots import free_space_for_set
 from operations.backup.common import (
-    GIB,
+    DATA_DEFAULTS,
+    SET_ID_FORMAT,
+    BackupError,
     Clock,
     Sleep,
-    copy_file_synced,
     env_float,
-    fresh_marks,
-    fsync_path,
-    human_bytes,
-    iso_utc,
-    prune_victims,
+    log_data,
     root_path,
-    sha256_file,
-    wait_while_busy,
 )
-
-TOOL = "operations.backup.duckdb_bundle_backup"
+from operations.backup.copy_stores import Opener, backup_bundle, backup_duckdb
+from operations.backup.find_sets import recent_sets
+from operations.backup.prune_sets import clear_partials, prune_sets
+from operations.backup.report_status import print_local_status
+from operations.backup.restore_set import restore_bundle, restore_duckdb
+from operations.backup.verify_set import verify_set
+from operations.backup.wait_for_quiet import wait_for_marks
 
 #: The stores this module backs up. The db container backs up Postgres.
 DATA_STORES = ("duckdb", "bundle")
-
-#: The DuckDB copy inside a set. DuckDB finds its WAL at ``<file>.wal``.
-DUCKDB_COPY = "baseball_sim.duckdb"
-WAL_SUFFIX = ".wal"
-
-#: The folder of the small files inside a DuckDB set.
-DATA_FILES_DIR = "data_files"
-
-#: The jobs that write the data stores. A backup waits while one runs.
-WRITER_MARKS = ("nightly-rebuild", "nightly-finals")
-
-#: The default waits, in seconds. Each one has a command-line flag.
-DEFAULTS: dict[str, float] = {
-    "grace_s": 60.0,
-    "wait_s": 7200.0,
-    "poll_s": 60.0,
-    "stale_s": 21600.0,
-    "lock_wait_s": 1800.0,
-    "lock_poll_s": 60.0,
-    "rerun_window_s": 3600.0,
-}
-
-Opener = Callable[..., Any]
-
-
-class BackupError(RuntimeError):
-    """A store's backup, verify or restore failed. The message says why."""
-
-
-# ---------------------------------------------------------------------------
-# Small helpers
-# ---------------------------------------------------------------------------
-
-
-def log(message: str) -> None:
-    """Print one log line with a UTC stamp."""
-    print(f"[backup-data {iso_utc(datetime.now(UTC))}] {message}", flush=True)
-
-
-def _files_under(base: Path) -> list[Path]:
-    """Return every file under ``base`` except its manifest, sorted."""
-    return sorted(p for p in base.rglob("*") if p.is_file() and p != base / MANIFEST)
-
-
-def clear_partials(root: Path, stores: Iterable[str]) -> list[Path]:
-    """Delete every ``*.partial`` set of the stores. Return the deleted folders.
-
-    The scheduler never overlaps two runs, so a partial set at the start of a
-    run is always dead.
-    """
-    removed: list[Path] = []
-    for store in stores:
-        store_dir = root / store
-        if not store_dir.is_dir():
-            continue
-        for entry in sorted(store_dir.iterdir()):
-            if entry.name.endswith(PARTIAL_SUFFIX):
-                shutil.rmtree(entry, ignore_errors=True)
-                removed.append(entry)
-                log(f"deleted the dead partial set {store}/{entry.name}")
-    return removed
-
-
-# ---------------------------------------------------------------------------
-# The free-space guard and retention
-# ---------------------------------------------------------------------------
-
-
-def free_space_ok(
-    root: Path,
-    store: str,
-    *,
-    min_free_gb: float = 10.0,
-    factor: float = 1.5,
-) -> bool:
-    """Return True when the backup disk has room for a new set of ``store``.
-
-    The room needed is the larger of ``min_free_gb`` GiB and ``factor`` times
-    the newest set. When the disk is short, the guard deletes the oldest set
-    while more than two remain, and checks again.
-    """
-    while True:
-        sets = complete_sets(root, store)
-        newest = sets[-1].bytes if sets else 0
-        needed = max(min_free_gb * GIB, factor * newest)
-        free = shutil.disk_usage(root).free
-        if free >= needed:
-            return True
-        if len(sets) <= 2:
-            log(
-                f"refused: {store} needs {human_bytes(int(needed))} free on {root}, "
-                f"{human_bytes(free)} is free, and only {len(sets)} sets remain"
-            )
-            return False
-        oldest = sets[0]
-        log(f"short of space: deleting the oldest {store} set {oldest.set_id}")
-        shutil.rmtree(oldest.path, ignore_errors=True)
-
-
-def prune_sets(root: Path, store: str, keep: int, current: str | None) -> list[str]:
-    """Keep the newest ``keep`` sets of ``store``, and ``current`` always. Return the deleted ids.
-
-    A broken set (its manifest does not read) is neither counted nor deleted; the
-    run logs it for a person to check.
-    """
-    for path in broken_sets(root, store):
-        log(f"the {store} set {path.name} has a manifest that does not read; prune leaves it")
-    sets = complete_sets(root, store)
-    by_id = {s.set_id: s for s in sets}
-    protect = {current} if current is not None else set()
-    removed = prune_victims([(s.created_at, s.set_id) for s in sets], keep, protect)
-    for set_id in removed:
-        shutil.rmtree(by_id[set_id].path, ignore_errors=True)
-        log(f"pruned the {store} set {set_id}")
-    return removed
-
-
-# ---------------------------------------------------------------------------
-# The writer wait and the read-only open
-# ---------------------------------------------------------------------------
-
-
-def wait_for_marks(
-    mark_dir: Path,
-    *,
-    grace_s: float = DEFAULTS["grace_s"],
-    wait_s: float = DEFAULTS["wait_s"],
-    poll_s: float = DEFAULTS["poll_s"],
-    stale_s: float = DEFAULTS["stale_s"],
-    clock: Clock = time.time,
-    sleep: Sleep = time.sleep,
-) -> bool:
-    """Wait while a job that writes the data stores runs. Return False on a timeout."""
-    return wait_while_busy(
-        lambda now: fresh_marks(mark_dir, WRITER_MARKS, stale_s, now),
-        grace_s=grace_s,
-        wait_s=wait_s,
-        poll_s=poll_s,
-        clock=clock,
-        sleep=sleep,
-        log=log,
-    )
-
-
-def is_lock_error(exc: BaseException) -> bool:
-    """Return True for the error DuckDB raises while another process holds the file."""
-    if type(exc).__name__ != "IOException":
-        return False
-    msg = str(exc).lower()
-    return "lock" in msg or "already open" in msg
-
-
-def open_read_only(
-    path: Path,
-    *,
-    lock_wait_s: float = DEFAULTS["lock_wait_s"],
-    lock_poll_s: float = DEFAULTS["lock_poll_s"],
-    opener: Opener = duckdb.connect,
-    clock: Clock = time.monotonic,
-    sleep: Sleep = time.sleep,
-) -> Any | None:
-    """Open a DuckDB file read-only. Return None when a writer holds it past the wait.
-
-    Any error other than the lock error rises at once.
-    """
-    started = clock()
-    while True:
-        try:
-            return opener(str(path), read_only=True)
-        except Exception as exc:
-            if not is_lock_error(exc):
-                raise
-            if clock() - started >= lock_wait_s:
-                log(f"a writer still holds {path} after {lock_wait_s:.0f} s ({exc})")
-                return None
-            log(f"a writer holds {path} ({exc}); retrying in {lock_poll_s:.0f} s")
-            sleep(lock_poll_s)
-
-
-def table_counts(con: Any) -> dict[str, int]:
-    """Return the row count of every table, keyed ``schema.table``."""
-    rows = con.execute(
-        "SELECT schema_name, table_name FROM duckdb_tables() "
-        "WHERE database_name = current_database() ORDER BY schema_name, table_name"
-    ).fetchall()
-    counts: dict[str, int] = {}
-    for schema, table in rows:
-        quoted = '"{}"."{}"'.format(schema.replace('"', '""'), table.replace('"', '""'))
-        row = con.execute(f"SELECT count(*) FROM {quoted}").fetchone()
-        counts[f"{schema}.{table}"] = int(row[0])
-    return counts
-
-
-def count_copy(path: Path) -> dict[str, int]:
-    """Return the table counts of a DuckDB copy, opened read-only."""
-    con = duckdb.connect(str(path), read_only=True)
-    try:
-        return table_counts(con)
-    finally:
-        con.close()
-
-
-def _count_diff(want: dict[str, int], got: dict[str, int]) -> str:
-    """Return the tables whose counts differ, as one line of text."""
-    parts = []
-    for key in sorted(set(want) | set(got)):
-        if key not in got:
-            parts.append(f"{key} missing table")
-        elif key not in want:
-            parts.append(f"{key} unexpected table")
-        elif want[key] != got[key]:
-            parts.append(f"{key} count {got[key]} != {want[key]}")
-    return "; ".join(parts) or "none"
-
-
-# ---------------------------------------------------------------------------
-# Writing a set
-# ---------------------------------------------------------------------------
-
-
-def _start_set(root: Path, store: str, set_id: str) -> Path:
-    """Create an empty ``<set_id>.partial`` folder. Return its path."""
-    if (root / store / set_id).exists():
-        raise BackupError(f"the {store} set {set_id} already exists")
-    partial = root / store / f"{set_id}{PARTIAL_SUFFIX}"
-    shutil.rmtree(partial, ignore_errors=True)
-    partial.mkdir(parents=True)
-    return partial
-
-
-def _finish_set(
-    root: Path,
-    store: str,
-    set_id: str,
-    partial: Path,
-    extra: dict[str, Any],
-    started: float,
-) -> tuple[Path, int, float]:
-    """Hash every file, write the manifest last, flush, then rename the set.
-
-    Return the final folder, its bytes and the run's seconds.
-    """
-    files = []
-    total = 0
-    paths = _files_under(partial)
-    for path in paths:
-        size = path.stat().st_size
-        total += size
-        files.append(
-            {
-                "path": path.relative_to(partial).as_posix(),
-                "bytes": size,
-                "sha256": sha256_file(path),
-            }
-        )
-    seconds = round(time.monotonic() - started, 3)
-    manifest: dict[str, Any] = {
-        "store": store,
-        "set": set_id,
-        "created_at": iso_utc(datetime.now(UTC)),
-        "seconds": seconds,
-        "bytes": total,
-        "host": socket.gethostname(),
-        "tool": TOOL,
-        "files": files,
-    }
-    manifest.update(extra)
-    for folder in sorted({p.parent for p in paths}):
-        fsync_path(folder)
-    manifest_path = partial / MANIFEST
-    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
-    fsync_path(manifest_path)
-    fsync_path(partial)
-    final = root / store / set_id
-    os.rename(partial, final)
-    fsync_path(final.parent)
-    return final, total, seconds
-
-
-def backup_small_files(
-    set_dir: Path,
-    *,
-    calibration: Path,
-    prop_validation: Path,
-    mark_dir: Path,
-) -> list[str]:
-    """Copy the small data files into ``<set>/data_files``. Return their paths in the set.
-
-    A missing file is skipped. The ``.running`` marks describe a job, not data,
-    so only the ``.last`` marks go in.
-    """
-    dest_dir = set_dir / DATA_FILES_DIR
-    sources = [(calibration, calibration.name), (prop_validation, prop_validation.name)]
-    if mark_dir.is_dir():
-        sources += [(p, f"ingest_marks/{p.name}") for p in sorted(mark_dir.glob("*.last"))]
-    copied: list[str] = []
-    for src, name in sources:
-        if not src.is_file():
-            log(f"no {src}; skipped")
-            continue
-        copy_file_synced(src, dest_dir / name)
-        copied.append(f"{DATA_FILES_DIR}/{name}")
-    return copied
-
-
-def backup_duckdb(
-    root: Path,
-    set_id: str,
-    *,
-    duckdb_path: Path,
-    calibration: Path,
-    prop_validation: Path,
-    mark_dir: Path,
-    lock_wait_s: float = DEFAULTS["lock_wait_s"],
-    lock_poll_s: float = DEFAULTS["lock_poll_s"],
-    opener: Opener = duckdb.connect,
-    clock: Clock = time.monotonic,
-    sleep: Sleep = time.sleep,
-) -> Path:
-    """Back up the DuckDB file and the small files into ``duckdb/<set_id>``. Return the set.
-
-    The read-only handle stops a writer from changing the file during the
-    copy. The copy must then give the same table counts.
-    """
-    started = time.monotonic()
-    if not duckdb_path.is_file():
-        raise BackupError(f"no DuckDB file at {duckdb_path}")
-    con = open_read_only(
-        duckdb_path,
-        lock_wait_s=lock_wait_s,
-        lock_poll_s=lock_poll_s,
-        opener=opener,
-        clock=clock,
-        sleep=sleep,
-    )
-    if con is None:
-        raise BackupError("a writer held the DuckDB file for the whole lock wait")
-    wal = Path(str(duckdb_path) + WAL_SUFFIX)
-    try:
-        partial = _start_set(root, "duckdb", set_id)
-        counts = table_counts(con)
-        version = str(con.execute("SELECT version()").fetchone()[0])
-        copy_file_synced(duckdb_path, partial / DUCKDB_COPY)
-        wal_included = wal.is_file()
-        if wal_included:
-            copy_file_synced(wal, partial / (DUCKDB_COPY + WAL_SUFFIX))
-    finally:
-        con.close()
-    copy_counts = count_copy(partial / DUCKDB_COPY)
-    if copy_counts != counts:
-        raise BackupError(
-            f"the copy's table counts differ from the source's: {_count_diff(counts, copy_counts)}"
-        )
-    data_files = backup_small_files(
-        partial, calibration=calibration, prop_validation=prop_validation, mark_dir=mark_dir
-    )
-    final, total, seconds = _finish_set(
-        root,
-        "duckdb",
-        set_id,
-        partial,
-        {
-            "duckdb_version": version,
-            "source_path": str(duckdb_path),
-            "wal_included": wal_included,
-            "counts": counts,
-            "data_files": data_files,
-        },
-        started,
-    )
-    print(f"BACKUP OK duckdb {set_id} {total} bytes {seconds} s", flush=True)
-    return final
-
-
-def _ignore_in_use(_dir: str, names: list[str]) -> set[str]:
-    """Return the app's in-use markers among ``names``, for ``copytree`` to skip."""
-    return {n for n in names if n.startswith(IN_USE_PREFIX)}
-
-
-def backup_bundle(root: Path, set_id: str, *, play_pool_dir: Path) -> Path:
-    """Copy the published bundle version into ``bundle/<set_id>/<build id>``. Return the set."""
-    started = time.monotonic()
-    link = Path(bundle_link(play_pool_dir))
-    if not link.is_dir():
-        raise BackupError(f"no published bundle at {link}")
-    source = Path(resolve_bundle_dir(str(link)))
-    build_id = source.name
-    partial = _start_set(root, "bundle", set_id)
-    shutil.copytree(source, partial / build_id, ignore=_ignore_in_use)
-    for path in _files_under(partial):
-        fsync_path(path)
-    marker = source / PUBLISHED_MARKER
-    published_at = marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
-    final, total, seconds = _finish_set(
-        root,
-        "bundle",
-        set_id,
-        partial,
-        {"build_id": build_id, "source_path": str(source), "published_at": published_at},
-        started,
-    )
-    print(f"BACKUP OK bundle {set_id} {total} bytes {seconds} s", flush=True)
-    return final
-
-
-# ---------------------------------------------------------------------------
-# Reading, verifying and restoring a set
-# ---------------------------------------------------------------------------
-
-
-def find_set(root: Path, store: str, set_id: str) -> SetInfo | None:
-    """Return the complete set ``set_id`` of ``store`` ('latest' is the newest), or None."""
-    if set_id == "latest":
-        return newest_complete_set(root, store)
-    for info in complete_sets(root, store):
-        if info.set_id == set_id:
-            return info
-    return None
-
-
-def read_manifest(info: SetInfo) -> dict[str, Any]:
-    """Return the manifest of a complete set. Raise BackupError when it does not read.
-
-    Every file entry must name a path, so the checks that follow never meet a
-    malformed entry.
-    """
-    name = f"{info.store}/{info.set_id}"
-    loaded = read_manifest_file(info.path)
-    if loaded is None:
-        raise BackupError(f"the manifest of {name} does not read")
-    files = loaded.get("files", [])
-    if not isinstance(files, list) or not all(
-        isinstance(e, dict) and isinstance(e.get("path"), str) and e["path"] for e in files
-    ):
-        raise BackupError(f"the manifest of {name} has a bad file list")
-    counts = loaded.get("counts", {})
-    if not isinstance(counts, dict):
-        raise BackupError(f"the manifest of {name} has bad table counts")
-    return loaded
-
-
-def check_hashes(
-    info: SetInfo, manifest: dict[str, Any], only: set[str] | None = None
-) -> list[str]:
-    """Check each listed file (or each in ``only``) by size and sha256. Return the problems."""
-    problems: list[str] = []
-    for entry in manifest.get("files", []):
-        rel = str(entry["path"])
-        if only is not None and rel not in only:
-            continue
-        path = info.path / rel
-        if not path.is_file():
-            problems.append(f"{rel} is missing")
-            continue
-        size = path.stat().st_size
-        if size != entry.get("bytes"):
-            problems.append(f"{rel} size {size} != {entry.get('bytes')}")
-            continue
-        want = entry.get("sha256")
-        if want is not None and sha256_file(path) != want:
-            problems.append(f"{rel} sha256 mismatch")
-    return problems
-
-
-def load_bundle(path: Path) -> None:
-    """Load a bundle copy with the engine-artifact loader.
-
-    The import sits here so the backup run never loads the loader's heavy imports.
-    """
-    from bundle.load_bundle import EngineArtifacts
-
-    EngineArtifacts.load(str(path))
-
-
-def verify_duckdb_set(info: SetInfo) -> list[str]:
-    """Check a DuckDB set: every hash, then the copy's counts. Return the problems."""
-    manifest = read_manifest(info)
-    problems = check_hashes(info, manifest)
-    copy = info.path / DUCKDB_COPY
-    if not copy.is_file():
-        return [*problems, f"{DUCKDB_COPY} is missing"]
-    try:
-        got = count_copy(copy)
-    except Exception as exc:  # a corrupt copy raises a DuckDB error of any kind
-        return [*problems, f"the copy does not open: {exc}"]
-    want = {str(k): int(v) for k, v in manifest.get("counts", {}).items()}
-    if got != want:
-        problems.append(f"table counts differ: {_count_diff(want, got)}")
-    return problems
-
-
-def verify_bundle_set(info: SetInfo) -> list[str]:
-    """Check a bundle set: every hash, then a load of the copy. Return the problems."""
-    manifest = read_manifest(info)
-    problems = check_hashes(info, manifest)
-    build_id = str(manifest.get("build_id") or "")
-    build_dir = info.path / build_id
-    if not build_id or not build_dir.is_dir():
-        return [*problems, "the build id folder is missing"]
-    started = time.monotonic()
-    try:
-        load_bundle(build_dir)
-    except Exception as exc:  # the loader raises many kinds of error
-        return [*problems, f"the bundle does not load: {type(exc).__name__}: {exc}"]
-    log(f"the bundle copy {build_id} loaded in {time.monotonic() - started:.1f} s")
-    return problems
-
-
-def verify_set(root: Path, set_id: str) -> bool:
-    """Verify the DuckDB and bundle sets ``set_id`` ('latest' is each store's newest).
-
-    Return True when at least one set exists and every set found verifies.
-    """
-    checks = {"duckdb": verify_duckdb_set, "bundle": verify_bundle_set}
-    found = 0
-    ok = True
-    for store, check in checks.items():
-        info = find_set(root, store, set_id)
-        if info is None:
-            log(f"VERIFY {store}: no complete set {set_id}")
-            continue
-        found += 1
-        problems = check(info)
-        if problems:
-            ok = False
-            log(f"VERIFY FAIL {store} {info.set_id}: " + "; ".join(problems))
-        else:
-            log(f"VERIFY OK {store} {info.set_id} ({human_bytes(info.bytes)})")
-    if found == 0:
-        log(f"VERIFY FAIL: no DuckDB or bundle set {set_id}")
-        return False
-    return ok
-
-
-def restore_duckdb(root: Path, set_id: str, *, duckdb_path: Path) -> None:
-    """Put a DuckDB set back onto the live path with ``os.replace``.
-
-    Stop every DuckDB reader first and restart the app after, because an open
-    reader keeps reading the old file.
-    """
-    info = find_set(root, "duckdb", set_id)
-    if info is None:
-        raise BackupError(f"no complete DuckDB set {set_id}")
-    manifest = read_manifest(info)
-    src = info.path / DUCKDB_COPY
-    src_wal = info.path / (DUCKDB_COPY + WAL_SUFFIX)
-    names = {DUCKDB_COPY} | ({src_wal.name} if src_wal.is_file() else set())
-    problems = check_hashes(info, manifest, only=names)
-    if problems or not src.is_file():
-        raise BackupError("the set fails its check: " + ("; ".join(problems) or "no copy"))
-    live_wal = Path(str(duckdb_path) + WAL_SUFFIX)
-    tmp = Path(str(duckdb_path) + ".restore-tmp")
-    tmp_wal = Path(str(live_wal) + ".restore-tmp")
-    copy_file_synced(src, tmp)
-    if src_wal.is_file():
-        copy_file_synced(src_wal, tmp_wal)
-    if live_wal.exists():
-        # The live WAL belongs to the old file; replayed onto the restored one, it corrupts it.
-        aside = Path(f"{live_wal}.pre-restore-{datetime.now(UTC).strftime(SET_ID_FORMAT)}")
-        os.replace(live_wal, aside)
-        log(f"moved the live WAL aside to {aside}")
-    os.replace(tmp, duckdb_path)
-    if src_wal.is_file():
-        os.replace(tmp_wal, live_wal)
-    fsync_path(duckdb_path.parent)
-    log(f"RESTORE OK duckdb {info.set_id} -> {duckdb_path}; restart the app now")
-
-
-def restore_bundle(root: Path, set_id: str, *, play_pool_dir: Path, force: bool = False) -> Path:
-    """Copy a bundle set back as a version and publish it. Return the version folder."""
-    info = find_set(root, "bundle", set_id)
-    if info is None:
-        raise BackupError(f"no complete bundle set {set_id}")
-    manifest = read_manifest(info)
-    build_id = str(manifest.get("build_id") or "")
-    src = info.path / build_id
-    if not build_id or not src.is_dir():
-        raise BackupError(f"the bundle set {info.set_id} has no build id folder")
-    problems = check_hashes(info, manifest)
-    if problems:
-        raise BackupError("the set fails its check: " + "; ".join(problems))
-    link = Path(bundle_link(play_pool_dir))
-    dest = Path(versions_root(str(link))) / build_id
-    if dest.exists() and not force:
-        raise BackupError(f"{dest} exists; pass --force to copy over it")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(src, dest, dirs_exist_ok=True)
-    publish_bundle_version(str(link), str(dest))
-    log(f"RESTORE OK bundle {info.set_id} -> {dest} (published)")
-    return dest
-
-
-# ---------------------------------------------------------------------------
-# Status
-# ---------------------------------------------------------------------------
-
-
-def status_rows(root: Path, now: datetime | None = None) -> dict[str, dict[str, Any] | None]:
-    """Return the newest complete set of each store, as plain data."""
-    now = now or datetime.now(UTC)
-    rows: dict[str, dict[str, Any] | None] = {}
-    for store in STORES:
-        sets = complete_sets(root, store)
-        if not sets:
-            rows[store] = None
-            continue
-        info = sets[-1]
-        rows[store] = {
-            "set": info.set_id,
-            "created_at": iso_utc(info.created_at),
-            "age_hours": round(age_hours(info, now), 2),
-            "bytes": info.bytes,
-            "sets": len(sets),
-        }
-    return rows
-
-
-def print_status(root: Path, as_json: bool) -> None:
-    """Print the newest set of every store, as text or as JSON."""
-    rows = status_rows(root)
-    if as_json:
-        print(json.dumps(rows, indent=2, sort_keys=True))
-        return
-    print(f"backups under {root}")
-    for store, row in rows.items():
-        if row is None:
-            print(f"  {store:<8} none")
-            continue
-        print(
-            f"  {store:<8} {row['set']}  created {row['created_at']}  "
-            f"age {row['age_hours']:.1f} h  {human_bytes(row['bytes'])}  ({row['sets']} sets)"
-        )
-    print(drill_line(root, datetime.now(UTC)))
-
-
-# ---------------------------------------------------------------------------
-# The command line
-# ---------------------------------------------------------------------------
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -741,7 +78,7 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="the data folder; given, it beats the path variables (default /data)",
     )
-    for name, default in DEFAULTS.items():
+    for name, default in DATA_DEFAULTS.items():
         p.add_argument("--" + name.replace("_", "-"), type=float, default=default)
     p.add_argument("--keep", type=int, default=None)
     p.add_argument(
@@ -777,27 +114,6 @@ def _paths(data_root: Path | None) -> dict[str, Path]:
     }
 
 
-def recent_sets(
-    root: Path, stores: Sequence[str], *, window_s: float, now: float
-) -> dict[str, str]:
-    """Return ``{store: set id}`` for each store whose newest set is under ``window_s`` old.
-
-    A crash rerun skips those stores. A window of 0 or less turns the check off.
-    """
-    if window_s <= 0:
-        return {}
-    done: dict[str, str] = {}
-    for store in stores:
-        info = newest_complete_set(root, store)
-        if info is None:
-            continue
-        # The set id is the run's start time, on the clock ``now`` reads.
-        started = parse_set_id(info.set_id) or info.created_at
-        if 0 <= now - started.timestamp() < window_s:
-            done[store] = info.set_id
-    return done
-
-
 def run_backup(
     root: Path,
     stores: Sequence[str],
@@ -810,7 +126,7 @@ def run_backup(
 ) -> int:
     """Back up the stores. Return the exit code (0, 1 or 2)."""
     if not root.is_dir() or not os.access(root, os.W_OK):
-        log(f"refused: the backup root {root} is missing or cannot be written")
+        log_data(f"refused: the backup root {root} is missing or cannot be written")
         return 2
     keep = args.keep if args.keep is not None else int(env_float("BACKUP_KEEP", 3))
     min_free_gb = env_float("BACKUP_MIN_FREE_GB", 10.0)
@@ -819,19 +135,21 @@ def run_backup(
     window = 0.0 if getattr(args, "new_set", False) else float(args.rerun_window_s)
     done = recent_sets(root, stores, window_s=window, now=clock())
     for store, done_id in done.items():
-        log(f"the {store} set {done_id} is under {window:.0f} s old; the rerun skips the store")
+        log_data(
+            f"the {store} set {done_id} is under {window:.0f} s old; the rerun skips the store"
+        )
     stores = [s for s in stores if s not in done]
     if not stores:
-        log("every store already has its set from this run; nothing to do")
+        log_data("every store already has its set from this run; nothing to do")
         return 0
     for store in stores:
-        if not free_space_ok(root, store, min_free_gb=min_free_gb, factor=factor):
+        if not free_space_for_set(root, store, min_free_gb=min_free_gb, factor=factor):
             return 2
     if done:
         set_id = max(done.values())  # the rerun keeps the first attempt's set id
     else:
         set_id = datetime.fromtimestamp(clock(), UTC).strftime(SET_ID_FORMAT)
-    log(f"backup run {set_id}: {', '.join(stores)} into {root}")
+    log_data(f"backup run {set_id}: {', '.join(stores)} into {root}")
     failed: list[str] = []
     if "duckdb" in stores:
         if not wait_for_marks(
@@ -843,7 +161,7 @@ def run_backup(
             clock=clock,
             sleep=sleep,
         ):
-            log("FAIL duckdb: a writer job still runs; the DuckDB store is skipped")
+            log_data("FAIL duckdb: a writer job still runs; the DuckDB store is skipped")
             failed.append("duckdb")
         else:
             try:
@@ -861,16 +179,16 @@ def run_backup(
                     sleep=sleep,
                 )
             except Exception as exc:  # one store's failure must not stop the other
-                log(f"FAIL duckdb: {type(exc).__name__}: {exc}")
+                log_data(f"FAIL duckdb: {type(exc).__name__}: {exc}")
                 failed.append("duckdb")
     if "bundle" in stores:
         try:
             backup_bundle(root, set_id, play_pool_dir=paths["play_pool"])
         except Exception as exc:  # one store's failure must not stop the other
-            log(f"FAIL bundle: {type(exc).__name__}: {exc}")
+            log_data(f"FAIL bundle: {type(exc).__name__}: {exc}")
             failed.append("bundle")
     if failed:
-        log(f"the run failed ({', '.join(failed)}); nothing is pruned")
+        log_data(f"the run failed ({', '.join(failed)}); nothing is pruned")
         return 1
     for store in stores:
         prune_sets(root, store, keep, current=set_id)
@@ -892,14 +210,14 @@ def main(
     root = root_path(args.backups_root, "BACKUP_ROOT", "/backups")
     paths = _paths(args.data_root)
     if args.status:
-        print_status(root, args.json)
+        print_local_status(root, args.json)
         return 0
     try:
         if args.verify_set:
             return 0 if verify_set(root, args.verify_set) else 1
         if args.restore_duckdb or args.restore_bundle:
             if not args.yes:
-                log("refused: a restore replaces live data; pass --yes")
+                log_data("refused: a restore replaces live data; pass --yes")
                 return 2
             if args.restore_duckdb:
                 restore_duckdb(root, args.restore_duckdb, duckdb_path=paths["duckdb"])
@@ -909,7 +227,7 @@ def main(
                 )
             return 0
     except BackupError as exc:
-        log(f"FAIL: {exc}")
+        log_data(f"FAIL: {exc}")
         return 1
     stores = [s for s in DATA_STORES if not args.only or s in args.only]
     return run_backup(root, stores, paths, args, clock=clock, sleep=sleep, opener=opener)

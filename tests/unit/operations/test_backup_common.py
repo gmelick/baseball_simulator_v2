@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from operations.backup import common
+from operations.backup import common, prune_sets, wait_for_quiet
 from operations.backup import copy_offsite as off
 from operations.backup import duckdb_bundle_backup as ds
 
@@ -28,13 +28,30 @@ class FakeClock:
         self.now += seconds
 
 
-def test_both_jobs_use_the_one_wait_prune_and_stamp() -> None:
-    assert ds.wait_while_busy is common.wait_while_busy
-    assert off.wait_while_busy is common.wait_while_busy
-    assert ds.prune_victims is common.prune_victims
-    assert off.prune_victims is common.prune_victims
-    assert ds.iso_utc is common.iso_utc
-    assert off.iso_utc is common.iso_utc
+def test_both_jobs_use_the_one_wait_prune_and_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[str] = []
+
+    def one_wait(_busy: object, **kw: object) -> bool:
+        waits.append(str(kw["log"].__name__))  # type: ignore[attr-defined]
+        return True
+
+    monkeypatch.setattr(wait_for_quiet, "wait_while_busy", one_wait)
+    assert wait_for_quiet.wait_for_marks(tmp_path)
+    assert wait_for_quiet.wait_until_quiet(tmp_path, tmp_path)
+    assert waits == ["log_data", "log_offsite"]
+
+    keeps: list[int] = []
+
+    def one_rule(_sets: object, keep: int, _protect: object) -> list[str]:
+        keeps.append(keep)
+        return []
+
+    monkeypatch.setattr(prune_sets, "prune_victims", one_rule)
+    prune_sets.prune_sets(tmp_path, "duckdb", 3, current=None)
+    prune_sets.prune_offsite(tmp_path, "duckdb", 2, protect=set())
+    assert keeps == [3, 2]
     assert ds.root_path is common.root_path
     assert off.root_path is common.root_path
 
@@ -79,7 +96,7 @@ def test_fsync_path_flushes_a_file(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_the_wait_returns_at_once_when_nothing_runs() -> None:
     clock = FakeClock()
     logs: list[str] = []
-    ok = common.wait_while_busy(
+    ok = wait_for_quiet.wait_while_busy(
         lambda _now: [],
         grace_s=0,
         wait_s=60,
@@ -97,7 +114,7 @@ def test_the_wait_sleeps_the_grace_then_polls_until_quiet() -> None:
     clock = FakeClock()
     quiet_at = clock.now + 5 + 20
     logs: list[str] = []
-    ok = common.wait_while_busy(
+    ok = wait_for_quiet.wait_while_busy(
         lambda now: ["the job"] if now < quiet_at else [],
         grace_s=5,
         wait_s=600,
@@ -114,7 +131,7 @@ def test_the_wait_sleeps_the_grace_then_polls_until_quiet() -> None:
 def test_the_wait_gives_up_at_its_limit() -> None:
     clock = FakeClock()
     logs: list[str] = []
-    ok = common.wait_while_busy(
+    ok = wait_for_quiet.wait_while_busy(
         lambda _now: ["a", "b"],
         grace_s=0,
         wait_s=30,
@@ -134,9 +151,9 @@ def _t(hour: int) -> datetime:
 
 def test_prune_keeps_the_newest_and_never_a_protected_set() -> None:
     sets = [(_t(3), "c"), (_t(1), "a"), (_t(2), "b"), (_t(4), "d")]
-    assert common.prune_victims(sets, 2, set()) == ["a", "b"]
-    assert common.prune_victims(sets, 2, {"a"}) == ["b"]
-    assert common.prune_victims(sets, 0, {"d"}) == ["a", "b", "c"]
+    assert prune_sets.prune_victims(sets, 2, set()) == ["a", "b"]
+    assert prune_sets.prune_victims(sets, 2, {"a"}) == ["b"]
+    assert prune_sets.prune_victims(sets, 0, {"d"}) == ["a", "b", "c"]
 
 
 def test_prune_sets_never_deletes_the_current_set(tmp_path: Path) -> None:
@@ -144,6 +161,6 @@ def test_prune_sets_never_deletes_the_current_set(tmp_path: Path) -> None:
     for set_id in ("20261101T100000Z", "20261102T100000Z", "20261103T100000Z"):
         (store / set_id).mkdir(parents=True)
         (store / set_id / "manifest.json").write_text("{}", encoding="utf-8")
-    removed = ds.prune_sets(tmp_path, "duckdb", 1, current="20261101T100000Z")
+    removed = prune_sets.prune_sets(tmp_path, "duckdb", 1, current="20261101T100000Z")
     assert removed == ["20261102T100000Z"]
     assert sorted(p.name for p in store.iterdir()) == ["20261101T100000Z", "20261103T100000Z"]

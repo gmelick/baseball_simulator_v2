@@ -41,129 +41,42 @@ job still tried the others); 2 a refusal before any write.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import os
-import shutil
-import socket
-import stat
 import sys
 import time
-from dataclasses import dataclass
-from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
-from typing import Any
+from pathlib import Path
 
-from operations.backup.backup_sets import (
-    MANIFEST,
-    PARTIAL_SUFFIX,
-    STORES,
-    SetInfo,
-    age_hours,
-    complete_sets,
-    drill_line,
-    newest_complete_set,
-    read_manifest_file,
-)
+from operations.backup.check_roots import check_roots, free_space_for_copies
 from operations.backup.common import (
-    CHUNK,
-    GIB,
+    OFFSITE_DEFAULTS,
+    STORES,
     Clock,
     Sleep,
     env_float,
-    fresh_marks,
-    fsync_fd,
-    fsync_path,
     human_bytes,
-    iso_utc,
-    prune_victims,
+    log_offsite,
     root_path,
-    sha256_file,
-    wait_while_busy,
 )
-
-#: The mark of the data backup job. The copy waits while it runs.
-DATA_JOB_MARK = "nightly-backup"
-
-#: The Postgres backup's lock file under the backup root: "<pid> <start epoch>".
-POSTGRES_LOCK_OWNER = Path("postgres") / ".lock" / "owner"
-
-#: The copy lock in the mark folder: "<pid> <start epoch> <host>".
-COPY_LOCK = "offsite-copy.lock"
-
-#: The probe file that tells whether the two roots are one folder.
-#: It has no leading dot, because OneDrive refuses some dot names.
-PROBE_PREFIX = "offsite-probe-"
-
-#: The manifest goes here first, then moves over ``manifest.json``.
-MANIFEST_TMP = MANIFEST + ".tmp"
-
-#: The manifest move retries while OneDrive holds the folder.
-REPLACE_TRIES = 10
-REPLACE_DELAY_S = 3.0
+from operations.backup.copy_to_offsite import copy_set
+from operations.backup.find_sets import StorePlan, complete_sets, plan_store
+from operations.backup.prune_sets import (
+    clean_dead_folders,
+    dead_folders,
+    prune_offsite,
+    prune_victims,
+)
+from operations.backup.report_status import print_offsite_status
+from operations.backup.wait_for_quiet import (
+    COPY_LOCK,
+    busy_reasons,
+    lock_holder,
+    release_lock,
+    take_lock,
+    wait_until_quiet,
+)
 
 #: The off-site sets kept per store when no flag or variable says otherwise.
 DEFAULT_KEEP = 3
-
-#: The default waits, in seconds. Each one has a command-line flag.
-#: ``lock_stale_s`` is the age at which a lock reads as stale.
-DEFAULTS: dict[str, float] = {
-    "grace_s": 0.0,
-    "wait_s": 7200.0,
-    "poll_s": 60.0,
-    "stale_s": 21600.0,
-    "lock_stale_s": 21600.0,
-}
-
-
-class OffsiteError(RuntimeError):
-    """A store's off-site copy failed. The message says why."""
-
-
-@dataclass(frozen=True)
-class FileEntry:
-    """One file of a set, as its manifest lists it."""
-
-    rel: str
-    size: int
-    sha256: str | None
-
-
-@dataclass(frozen=True)
-class CopyResult:
-    """What one set copy did: files copied, files kept, bytes and seconds."""
-
-    copied: int
-    kept: int
-    size: int
-    seconds: float
-
-
-@dataclass(frozen=True)
-class StorePlan:
-    """The wanted sets of one store, and the ones among them that need a copy."""
-
-    store: str
-    wanted: list[SetInfo]
-    work: list[SetInfo]
-
-
-# ---------------------------------------------------------------------------
-# Small helpers
-# ---------------------------------------------------------------------------
-
-
-def log(message: str) -> None:
-    """Print one log line with a UTC stamp."""
-    print(f"[backup-offsite {iso_utc(datetime.now(UTC))}] {message}", flush=True)
-
-
-def _unlink_quiet(path: Path) -> None:
-    """Delete a file; ignore an error."""
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 def resolve_keep(flag: int | None) -> int:
@@ -180,506 +93,12 @@ def resolve_keep(flag: int | None) -> int:
             try:
                 value = int(float(raw))
             except ValueError:
-                log(f"ignored {name}={raw!r}: not a number")
+                log_offsite(f"ignored {name}={raw!r}: not a number")
                 continue
             break
     if value is None:
         value = DEFAULT_KEEP
     return max(1, value)
-
-
-# ---------------------------------------------------------------------------
-# Manifests and the mirrored check
-# ---------------------------------------------------------------------------
-
-
-def read_manifest_bytes(set_dir: Path) -> tuple[bytes, list[FileEntry]]:
-    """Return a set's manifest as its bytes and its file list.
-
-    Raise OSError when the manifest cannot be read, and OffsiteError when it
-    does not parse or lists a path outside the set.
-    """
-    raw = (set_dir / MANIFEST).read_bytes()
-    try:
-        loaded = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise OffsiteError(f"the manifest of {set_dir} does not parse: {exc}") from exc
-    if not isinstance(loaded, dict) or not isinstance(loaded.get("files"), list):
-        raise OffsiteError(f"the manifest of {set_dir} has no file list")
-    entries: list[FileEntry] = []
-    for item in loaded["files"]:
-        rel = item.get("path") if isinstance(item, dict) else None
-        size = item.get("bytes") if isinstance(item, dict) else None
-        if (
-            not isinstance(rel, str)
-            or not rel
-            or isinstance(size, bool)
-            or not isinstance(size, int)
-        ):
-            raise OffsiteError(f"the manifest of {set_dir} has a bad file entry: {item!r}")
-        pure = PurePosixPath(rel)
-        if pure.is_absolute() or ".." in pure.parts or rel in (MANIFEST, MANIFEST_TMP):
-            raise OffsiteError(f"the manifest of {set_dir} lists a path outside the set: {rel}")
-        sha = item.get("sha256")
-        entries.append(FileEntry(rel=rel, size=size, sha256=sha if isinstance(sha, str) else None))
-    return raw, entries
-
-
-def is_mirrored(info: SetInfo, dest: Path) -> bool:
-    """Return True when ``dest`` holds a complete copy of the local set ``info``.
-
-    The check uses the manifest bytes and each file's size, never a hash: a
-    stat does not download an online-only OneDrive file.
-    """
-    try:
-        want, entries = read_manifest_bytes(info.path)
-        got = (dest / MANIFEST).read_bytes()
-    except (OSError, OffsiteError):
-        return False
-    if got != want:
-        return False
-    for entry in entries:
-        try:
-            st = (dest / entry.rel).stat()
-        except OSError:
-            return False
-        if not stat.S_ISREG(st.st_mode) or st.st_size != entry.size:
-            return False
-    return True
-
-
-# ---------------------------------------------------------------------------
-# The refusals, the wait and the free-space guard
-# ---------------------------------------------------------------------------
-
-
-def _same_by_realpath(a: Path, b: Path) -> bool:
-    """Return True when two paths resolve to one folder."""
-    return os.path.realpath(a) == os.path.realpath(b)
-
-
-def check_roots(backups_root: Path, offsite_root: Path, *, dry_run: bool = False) -> str | None:
-    """Return None when the run may go on, else the reason it refuses.
-
-    Two mounts of one folder have different paths, so the check writes a probe
-    file off-site and looks for it under the backup root. A dry run writes
-    nothing and compares the real paths only.
-    """
-    if not backups_root.is_dir():
-        return f"the backup root {backups_root} is missing"
-    if not offsite_root.is_dir():
-        return f"the off-site root {offsite_root} is missing"
-    if _same_by_realpath(backups_root, offsite_root):
-        return f"the two roots are one folder ({backups_root})"
-    if dry_run:
-        return None
-    if not os.access(offsite_root, os.W_OK):
-        return f"the off-site root {offsite_root} cannot be written"
-    probe = offsite_root / f"{PROBE_PREFIX}{os.getpid()}.tmp"
-    try:
-        probe.write_bytes(b"")
-    except OSError as exc:
-        return f"the off-site root {offsite_root} cannot be written ({exc})"
-    try:
-        if (backups_root / probe.name).exists():
-            return (
-                f"the two roots are one folder (the probe {probe.name} shows under {backups_root})"
-            )
-    finally:
-        _unlink_quiet(probe)
-    return None
-
-
-def postgres_lock_epoch(backups_root: Path) -> float | None:
-    """Return the start epoch in the Postgres backup's lock, or None when none is readable."""
-    try:
-        fields = (backups_root / POSTGRES_LOCK_OWNER).read_text(encoding="utf-8").split()
-    except OSError:
-        return None
-    if len(fields) < 2:
-        return None
-    try:
-        return float(fields[1])
-    except ValueError:
-        return None
-
-
-def busy_reasons(
-    backups_root: Path,
-    mark_dir: Path,
-    *,
-    stale_s: float,
-    lock_stale_s: float,
-    now: float,
-) -> list[str]:
-    """Return the backup jobs that run now. An empty list means the copy may start.
-
-    A ``postgres/*.partial`` folder with no lock is a dead run, so the copy
-    never waits on one.
-    """
-    reasons = [f"the {name} job" for name in fresh_marks(mark_dir, (DATA_JOB_MARK,), stale_s, now)]
-    epoch = postgres_lock_epoch(backups_root)
-    if epoch is not None and now - epoch < lock_stale_s:
-        reasons.append("the Postgres backup (postgres/.lock)")
-    return reasons
-
-
-def wait_until_quiet(
-    backups_root: Path,
-    mark_dir: Path,
-    *,
-    grace_s: float = DEFAULTS["grace_s"],
-    wait_s: float = DEFAULTS["wait_s"],
-    poll_s: float = DEFAULTS["poll_s"],
-    stale_s: float = DEFAULTS["stale_s"],
-    lock_stale_s: float = DEFAULTS["lock_stale_s"],
-    clock: Clock = time.time,
-    sleep: Sleep = time.sleep,
-) -> bool:
-    """Wait while a backup job runs. Return False on a timeout."""
-    return wait_while_busy(
-        lambda now: busy_reasons(
-            backups_root, mark_dir, stale_s=stale_s, lock_stale_s=lock_stale_s, now=now
-        ),
-        grace_s=grace_s,
-        wait_s=wait_s,
-        poll_s=poll_s,
-        clock=clock,
-        sleep=sleep,
-        log=log,
-    )
-
-
-def free_space_ok(
-    offsite_root: Path, needed_bytes: int, *, min_free_gb: float, factor: float
-) -> bool:
-    """Return True when the off-site disk has room for ``needed_bytes``.
-
-    The room needed is the larger of ``min_free_gb`` GiB and ``factor`` times
-    the bytes. The check reads the local disk, because the container cannot
-    see the OneDrive quota.
-    """
-    needed = max(min_free_gb * GIB, factor * needed_bytes)
-    free = shutil.disk_usage(offsite_root).free
-    log(
-        f"the copy needs {human_bytes(int(needed))} free and {human_bytes(free)} is free "
-        f"under {offsite_root} (the local disk, not the OneDrive quota)"
-    )
-    return free >= needed
-
-
-# ---------------------------------------------------------------------------
-# The copy lock
-# ---------------------------------------------------------------------------
-
-
-def _pid_alive(pid: int) -> bool:
-    """Return True when a process with this pid runs here. Only POSIX can probe a pid."""
-    if os.name != "posix":
-        return True  # on Windows os.kill(pid, 0) sends a signal; the lock's age decides
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True  # the process exists but belongs to another user
-    return True
-
-
-def lock_holder(lock: Path, *, lock_stale_s: float, now: float) -> str | None:
-    """Return who holds the copy lock, or None when no live run holds it.
-
-    A lock is stale when it is older than ``lock_stale_s``, or when this host
-    took it and its pid is gone, so a crash rerun can take it. Another host's
-    pid cannot be probed, so there only the age decides.
-    """
-    try:
-        text = lock.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        return f"the lock cannot be read ({exc})"
-    fields = text.split()
-    try:
-        pid: int | None = int(fields[0])
-    except (IndexError, ValueError):
-        pid = None
-    try:
-        epoch = float(fields[1])
-    except (IndexError, ValueError):
-        try:
-            epoch = lock.stat().st_mtime
-        except OSError:
-            return None
-    host = fields[2] if len(fields) > 2 else None
-    age_s = now - epoch
-    if age_s >= lock_stale_s:
-        return None
-    if pid is not None and host == socket.gethostname() and not _pid_alive(pid):
-        return None
-    owner = f"pid {pid}" if pid is not None else "an unknown pid"
-    return f"{owner} on {host or 'an unknown host'}, {age_s:.0f} s old"
-
-
-def take_lock(mark_dir: Path, *, lock_stale_s: float, now: float) -> tuple[Path | None, str | None]:
-    """Take the copy lock. Return (the lock, None), or (None, the reason for a refusal).
-
-    O_EXCL stops two runs from both creating the lock. A stale lock is removed
-    and taken once more. When the mark folder cannot be written, the run goes
-    on unlocked and says so, as ``with_mark.sh`` does.
-    """
-    lock = mark_dir / COPY_LOCK
-    try:
-        mark_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        log(f"cannot write the mark folder {mark_dir} ({exc}); the copy runs unlocked")
-        return None, None
-    for _attempt in range(2):
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-        except FileExistsError:
-            holder = lock_holder(lock, lock_stale_s=lock_stale_s, now=now)
-            if holder is not None:
-                return None, f"another off-site copy run holds {lock} ({holder})"
-            log(f"removing a stale copy lock {lock}")
-            _unlink_quiet(lock)
-            continue
-        except OSError as exc:
-            log(f"cannot create the copy lock {lock} ({exc}); the copy runs unlocked")
-            return None, None
-        try:
-            os.write(fd, f"{os.getpid()} {int(now)} {socket.gethostname()}\n".encode())
-        finally:
-            os.close(fd)
-        return lock, None
-    return None, f"another off-site copy run took {lock}"
-
-
-def release_lock(lock: Path) -> None:
-    """Delete the copy lock when this run still owns it."""
-    try:
-        fields = lock.read_text(encoding="utf-8").split()
-    except OSError:
-        return
-    if fields and fields[0] == str(os.getpid()):
-        _unlink_quiet(lock)
-
-
-# ---------------------------------------------------------------------------
-# Copying a set
-# ---------------------------------------------------------------------------
-
-
-def copy_and_hash(src: Path, dest: Path) -> str:
-    """Copy ``src`` to ``dest`` and flush it. Return the sha256 of the bytes read.
-
-    The source is read once. The copy uses plain reads and writes, because
-    ``shutil.copyfile`` uses ``sendfile``, which is unpredictable over the
-    Docker Desktop bind mount.
-    """
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256()
-    with open(src, "rb") as fin, open(dest, "wb") as fout:
-        while chunk := fin.read(CHUNK):
-            digest.update(chunk)
-            fout.write(chunk)
-        fout.flush()
-        fsync_fd(fout.fileno())
-    return digest.hexdigest()
-
-
-def _file_matches(path: Path, entry: FileEntry, use_hash: bool) -> bool:
-    """Return True when ``path`` has the entry's size and, with ``use_hash``, its sha256."""
-    try:
-        st = path.stat()
-    except OSError:
-        return False
-    if not stat.S_ISREG(st.st_mode) or st.st_size != entry.size:
-        return False
-    if not use_hash or entry.sha256 is None:
-        return True
-    try:
-        return sha256_file(path) == entry.sha256
-    except OSError:
-        return False
-
-
-def check_source(info: SetInfo, entries: list[FileEntry]) -> None:
-    """Refuse a local set whose files are missing or differ in size from its manifest."""
-    for entry in entries:
-        name = f"{info.store}/{info.set_id}/{entry.rel}"
-        try:
-            size = (info.path / entry.rel).stat().st_size
-        except OSError as exc:
-            raise OffsiteError(f"the local set is damaged: {name} cannot be read ({exc})") from exc
-        if size != entry.size:
-            raise OffsiteError(
-                f"the local set is damaged: {name} has {size} bytes, its manifest says {entry.size}"
-            )
-
-
-def write_manifest(
-    manifest_bytes: bytes,
-    dest: Path,
-    *,
-    tries: int = REPLACE_TRIES,
-    delay_s: float = REPLACE_DELAY_S,
-    sleep: Sleep = time.sleep,
-) -> None:
-    """Write the source manifest's bytes unchanged as ``dest/manifest.json``.
-
-    The bytes go to ``manifest.json.tmp`` first, so a half-written manifest
-    never reads as complete. The move retries on PermissionError, which
-    OneDrive raises while it holds the folder. On give-up the ``.tmp`` is
-    deleted and the set stays incomplete. The mirrored check compares the
-    bytes, so they must not change.
-    """
-    tmp = dest / MANIFEST_TMP
-    final = dest / MANIFEST
-    try:
-        with open(tmp, "wb") as fh:
-            fh.write(manifest_bytes)
-            fh.flush()
-            fsync_fd(fh.fileno())
-        for attempt in range(1, tries + 1):
-            try:
-                os.replace(tmp, final)
-            except PermissionError as exc:
-                if attempt >= tries:
-                    raise OffsiteError(
-                        f"the manifest move in {dest} failed {tries} times: {exc}"
-                    ) from exc
-                log(f"the manifest move in {dest} failed ({exc}); retrying in {delay_s:.0f} s")
-                sleep(delay_s)
-                continue
-            fsync_path(dest)
-            return
-    except BaseException:
-        _unlink_quiet(tmp)
-        raise
-
-
-def copy_set(
-    info: SetInfo,
-    offsite_root: Path,
-    *,
-    use_hash: bool = True,
-    sleep: Sleep = time.sleep,
-) -> CopyResult:
-    """Copy one local set into ``offsite_root/<store>/<set id>``, the manifest last.
-
-    Only the files the manifest lists are copied. A destination file that
-    already matches is kept, so a rerun resumes a crashed copy.
-    """
-    started = time.monotonic()
-    manifest_bytes, entries = read_manifest_bytes(info.path)
-    check_source(info, entries)
-    dest = offsite_root / info.store / info.set_id
-    dest.mkdir(parents=True, exist_ok=True)
-    # Delete an older manifest, so the folder reads as incomplete during the copy.
-    (dest / MANIFEST).unlink(missing_ok=True)
-    copied = kept = 0
-    for entry in entries:
-        name = f"{info.store}/{info.set_id}/{entry.rel}"
-        target = dest / entry.rel
-        if _file_matches(target, entry, use_hash):
-            kept += 1
-            continue
-        digest = copy_and_hash(info.path / entry.rel, target)
-        if entry.sha256 is not None and digest != entry.sha256:
-            raise OffsiteError(
-                f"the local set is damaged: {name} does not match its manifest sha256"
-            )
-        if use_hash and sha256_file(target) != digest:
-            raise OffsiteError(f"the read-back of {name} does not match the source")
-        copied += 1
-    for folder in sorted({(dest / e.rel).parent for e in entries}):
-        fsync_path(folder)
-    write_manifest(manifest_bytes, dest, sleep=sleep)
-    return CopyResult(
-        copied=copied, kept=kept, size=info.bytes, seconds=round(time.monotonic() - started, 3)
-    )
-
-
-# ---------------------------------------------------------------------------
-# Dead folders and retention
-# ---------------------------------------------------------------------------
-
-
-def dead_folders(offsite_root: Path, store: str, wanted: set[str]) -> list[Path]:
-    """Return the dead off-site folders of ``store`` that no wanted set needs.
-
-    A folder is dead when it ends in ``.partial`` or has no manifest that reads.
-    The local set is the truth, so a broken off-site copy is safe to delete. A
-    wanted set's dead folder is left for the copy to resume.
-    """
-    try:
-        entries = sorted((offsite_root / store).iterdir())
-    except OSError:
-        return []
-    dead: list[Path] = []
-    for entry in entries:
-        if not entry.is_dir() or entry.name in wanted:
-            continue
-        if entry.name.endswith(PARTIAL_SUFFIX) or read_manifest_file(entry) is None:
-            dead.append(entry)
-    return dead
-
-
-def clean_dead_folders(offsite_root: Path, store: str, wanted: set[str]) -> list[str]:
-    """Delete the dead off-site folders of ``store``. Return their names."""
-    removed: list[str] = []
-    for entry in dead_folders(offsite_root, store, wanted):
-        shutil.rmtree(entry, ignore_errors=True)
-        removed.append(entry.name)
-        if entry.exists():
-            log(f"the dead off-site folder {store}/{entry.name} stays: a file is held")
-        else:
-            log(f"deleted the dead off-site folder {store}/{entry.name}")
-    return removed
-
-
-def prune_offsite(offsite_root: Path, store: str, keep: int, protect: set[str]) -> list[str]:
-    """Keep the newest ``keep`` off-site sets of ``store``. Return the pruned ids.
-
-    A set in ``protect`` is never pruned; otherwise the next night copies it
-    back. The manifest goes first, so a half-deleted set never reads as
-    complete. A file OneDrive still holds stays until the next dead-folder clean.
-    """
-    sets = complete_sets(offsite_root, store)
-    by_id = {s.set_id: s for s in sets}
-    removed: list[str] = []
-    for set_id in prune_victims([(s.created_at, s.set_id) for s in sets], keep, protect):
-        info = by_id[set_id]
-        try:
-            (info.path / MANIFEST).unlink()
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            log(f"could not prune the off-site {store} set {set_id} ({exc}); the next run retries")
-            continue
-        shutil.rmtree(info.path, ignore_errors=True)
-        removed.append(set_id)
-        if info.path.exists():
-            log(
-                f"pruned the off-site {store} set {set_id}; a held file keeps its folder "
-                "until the next run's dead-folder clean"
-            )
-        else:
-            log(f"pruned the off-site {store} set {set_id}")
-    return removed
-
-
-# ---------------------------------------------------------------------------
-# The run
-# ---------------------------------------------------------------------------
-
-
-def plan_store(backups_root: Path, offsite_root: Path, store: str, keep: int) -> StorePlan:
-    """Return the newest ``keep`` local sets of ``store`` and the ones not yet mirrored."""
-    wanted = complete_sets(backups_root, store)[-keep:]
-    work = [i for i in wanted if not is_mirrored(i, offsite_root / store / i.set_id)]
-    return StorePlan(store=store, wanted=wanted, work=work)
 
 
 def mirror_store(
@@ -690,7 +109,7 @@ def mirror_store(
     work_ids = {i.set_id for i in plan.work}
     clean_dead_folders(offsite_root, plan.store, wanted_ids)
     if not plan.wanted:
-        log(f"no complete local {plan.store} set; nothing to copy")
+        log_offsite(f"no complete local {plan.store} set; nothing to copy")
     copied: list[str] = []
     for info in plan.wanted:
         if info.set_id not in work_ids:
@@ -736,13 +155,13 @@ def _plans_with_room(
     """Return the store plans, or None when the free-space guard refuses them."""
     plans = [plan_store(backups_root, offsite_root, store, keep) for store in stores]
     needed = sum(info.bytes for plan in plans for info in plan.work)
-    if needed > 0 and not free_space_ok(
+    if needed > 0 and not free_space_for_copies(
         offsite_root,
         needed,
         min_free_gb=env_float("BACKUP_MIN_FREE_GB", 10.0),
         factor=env_float("BACKUP_FREE_FACTOR", 1.5),
     ):
-        log(f"refused: the off-site disk is short of space for {human_bytes(needed)}")
+        log_offsite(f"refused: the off-site disk is short of space for {human_bytes(needed)}")
         return None
     return plans
 
@@ -761,9 +180,9 @@ def run_copy(
     """Copy the stores off-site. Return the exit code (0, 1 or 2)."""
     reason = check_roots(backups_root, offsite_root, dry_run=args.dry_run)
     if reason is not None:
-        log(f"refused: {reason}")
+        log_offsite(f"refused: {reason}")
         return 2
-    waits = {name: float(getattr(args, name)) for name in DEFAULTS}
+    waits = {name: float(getattr(args, name)) for name in OFFSITE_DEFAULTS}
     if args.dry_run:
         # A dry run writes nothing, so it takes no lock and does not wait.
         now = clock()
@@ -775,10 +194,12 @@ def run_copy(
             now=now,
         )
         if busy:
-            log(f"{', '.join(busy)} runs; a real run would wait")
+            log_offsite(f"{', '.join(busy)} runs; a real run would wait")
         holder = lock_holder(mark_dir / COPY_LOCK, lock_stale_s=waits["lock_stale_s"], now=now)
         if holder is not None:
-            log(f"another off-site copy run holds the lock ({holder}); a real run would refuse")
+            log_offsite(
+                f"another off-site copy run holds the lock ({holder}); a real run would refuse"
+            )
         plans = _plans_with_room(backups_root, offsite_root, stores, keep)
         if plans is None:
             return 2
@@ -787,7 +208,7 @@ def run_copy(
     # The lock spans the wait and the copy.
     lock, refusal = take_lock(mark_dir, lock_stale_s=waits["lock_stale_s"], now=clock())
     if refusal is not None:
-        log(f"refused: {refusal}")
+        log_offsite(f"refused: {refusal}")
         return 2
     try:
         return _copy_locked(
@@ -821,82 +242,26 @@ def _copy_locked(
         clock=clock,
         sleep=sleep,
     ):
-        log("the copy goes on: a complete set is always safe to copy; --status shows BEHIND")
+        log_offsite(
+            "the copy goes on: a complete set is always safe to copy; --status shows BEHIND"
+        )
     plans = _plans_with_room(backups_root, offsite_root, stores, keep)
     if plans is None:
         return 2
-    log(f"off-site copy of {', '.join(stores)} from {backups_root} to {offsite_root}, keep {keep}")
+    log_offsite(
+        f"off-site copy of {', '.join(stores)} from {backups_root} to {offsite_root}, keep {keep}"
+    )
     failed: list[str] = []
     for plan in plans:
         try:
             mirror_store(plan, offsite_root, keep, use_hash=not args.no_hash, sleep=sleep)
         except Exception as exc:  # one store's failure must not stop the others
-            log(f"FAIL {plan.store}: {type(exc).__name__}: {exc}")
+            log_offsite(f"FAIL {plan.store}: {type(exc).__name__}: {exc}")
             failed.append(plan.store)
     if failed:
-        log(f"the run failed ({', '.join(failed)}); a failed store prunes nothing")
+        log_offsite(f"the run failed ({', '.join(failed)}); a failed store prunes nothing")
         return 1
     return 0
-
-
-# ---------------------------------------------------------------------------
-# Status
-# ---------------------------------------------------------------------------
-
-
-def status_rows(
-    backups_root: Path, offsite_root: Path, now: datetime | None = None
-) -> dict[str, dict[str, Any]]:
-    """Return, per store, the newest local set, the newest off-site set, and whether it is mirrored."""
-    now = now or datetime.now(UTC)
-    rows: dict[str, dict[str, Any]] = {}
-    for store in STORES:
-        local = newest_complete_set(backups_root, store)
-        off_sets = complete_sets(offsite_root, store)
-        newest = off_sets[-1] if off_sets else None
-        mirrored = local is not None and is_mirrored(local, offsite_root / store / local.set_id)
-        rows[store] = {
-            "local": None
-            if local is None
-            else {"set": local.set_id, "created_at": iso_utc(local.created_at)},
-            "offsite": None
-            if newest is None
-            else {
-                "set": newest.set_id,
-                "created_at": iso_utc(newest.created_at),
-                "age_hours": round(age_hours(newest, now), 2),
-                "bytes": newest.bytes,
-                "sets": len(off_sets),
-            },
-            "mirrored": mirrored,
-        }
-    return rows
-
-
-def print_status(backups_root: Path, offsite_root: Path, as_json: bool) -> None:
-    """Print the status rows as text or as JSON."""
-    rows = status_rows(backups_root, offsite_root)
-    if as_json:
-        print(json.dumps(rows, indent=2, sort_keys=True))
-        return
-    print(f"off-site copies under {offsite_root} (local sets under {backups_root})")
-    for store, row in rows.items():
-        local, off = row["local"], row["offsite"]
-        local_text = local["set"] if local else "-"
-        off_text = (
-            f"{off['set']}  age {off['age_hours']:.1f} h  {human_bytes(off['bytes'])}  "
-            f"({off['sets']} sets)"
-            if off
-            else "-"
-        )
-        verdict = "none" if local is None else ("MIRRORED" if row["mirrored"] else "BEHIND")
-        print(f"  {store:<8} local {local_text}  off-site {off_text}  {verdict}")
-    print(drill_line(offsite_root, datetime.now(UTC)))
-
-
-# ---------------------------------------------------------------------------
-# The command line
-# ---------------------------------------------------------------------------
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -924,7 +289,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--status", action="store_true", help="the newest local and off-site sets")
     p.add_argument("--json", action="store_true", help="with --status: print JSON")
-    for name, default in DEFAULTS.items():
+    for name, default in OFFSITE_DEFAULTS.items():
         p.add_argument("--" + name.replace("_", "-"), type=float, default=default)
     return p
 
@@ -944,7 +309,7 @@ def main(
     offsite_root = root_path(args.offsite_root, "OFFSITE_ROOT", "/offsite")
     mark_dir = root_path(args.mark_dir, "INGEST_MARK_DIR", "/data/ingest_marks")
     if args.status:
-        print_status(backups_root, offsite_root, args.json)
+        print_offsite_status(backups_root, offsite_root, args.json)
         return 0
     stores = [s for s in STORES if not args.only or s in args.only]
     keep = resolve_keep(args.keep)
