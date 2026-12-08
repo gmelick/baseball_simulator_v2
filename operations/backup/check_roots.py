@@ -1,8 +1,9 @@
 """operations/backup/check_roots.py — step 1: refuse before any write.
 
-The data backup refuses a disk that is short of space after it deletes old
-sets. The off-site copy refuses a missing root, an off-site root it cannot
-write, two roots that are one folder, and a disk short of space for the copies.
+The data backup refuses a backup root that is missing or read-only, and a disk
+that is short of space after it deletes old sets. The off-site copy refuses a
+missing root, an off-site root it cannot write, two roots that are one folder,
+and a disk short of space for the copies.
 """
 
 from __future__ import annotations
@@ -15,6 +16,13 @@ from operations.backup.common import GIB, _unlink_quiet, human_bytes, log_data, 
 from operations.backup.find_sets import complete_sets
 
 # --- The data backup (10:00 UTC) --------------------------------------------------------------
+
+
+def check_backup_root(root: Path) -> str | None:
+    """Return None when the data backup may write under ``root``, else the reason it refuses."""
+    if not root.is_dir() or not os.access(root, os.W_OK):
+        return f"the backup root {root} is missing or cannot be written"
+    return None
 
 
 def free_space_for_set(

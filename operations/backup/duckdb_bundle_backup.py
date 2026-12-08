@@ -41,7 +41,7 @@ from pathlib import Path
 
 import duckdb
 
-from operations.backup.check_roots import free_space_for_set
+from operations.backup.check_roots import check_backup_root, free_space_for_set
 from operations.backup.common import (
     DATA_DEFAULTS,
     SET_ID_FORMAT,
@@ -125,8 +125,9 @@ def run_backup(
     opener: Opener = duckdb.connect,
 ) -> int:
     """Back up the stores. Return the exit code (0, 1 or 2)."""
-    if not root.is_dir() or not os.access(root, os.W_OK):
-        log_data(f"refused: the backup root {root} is missing or cannot be written")
+    reason = check_backup_root(root)
+    if reason is not None:
+        log_data(f"refused: {reason}")
         return 2
     keep = args.keep if args.keep is not None else int(env_float("BACKUP_KEEP", 3))
     min_free_gb = env_float("BACKUP_MIN_FREE_GB", 10.0)

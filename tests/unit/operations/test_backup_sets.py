@@ -1,18 +1,28 @@
-"""SIM-525 — the reader of the backup sets (operations/backup/backup_sets.py).
+"""SIM-525 — the backup sets: the listers and readers (operations/backup/find_sets.py)
+and the status (operations/backup/report_status.py).
 
-A set is complete only when its manifest exists. The API's backup-age gauge
-reads this module, so it must not import duckdb.
+A set is complete only when its manifest reads as a JSON object. The API's
+backup-age gauge reads report_status.py, so neither file may import duckdb.
+
+The three set listers (the Python one, the restore drill's copy and the Postgres
+backup's shell one) must name the same complete sets (SIM-662). Both jobs'
+manifest readers refuse a file path outside its set (SIM-663).
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
+import operations.backup.backup_drill as drill
 from operations.backup import common, find_sets, report_status
+from operations.backup.common import BackupError, OffsiteError
 
 
 def _make_set(root: Path, store: str, set_id: str, *, complete: bool = True, **manifest) -> Path:
@@ -159,3 +169,127 @@ def test_failures_alone_read_overdue(tmp_path):
     _drill(tmp_path, "20261115T140000Z", {"ok": False})
     line = report_status.drill_line(tmp_path, datetime(2026, 11, 15, 15, tzinfo=UTC))
     assert line.endswith("FAIL  age 0.0 d  OVERDUE (no pass in 35 days)")
+
+
+# --- the three set listers name the same sets (SIM-662) ----------------------------------
+
+PG_BACKUP = (
+    Path(__file__).resolve().parents[3] / "operations" / "backup" / "postgres" / "pg_backup.sh"
+)
+LISTER_START = "# --- The set lister"
+LISTER_END = "# --- end of the set lister ---"
+
+#: One manifest per set: the good ones read, the broken ones do not.
+MANIFESTS = {
+    "20261201T100000Z": b'{"store": "postgres", "bytes": 10, "files": []}',
+    "20261202T100000Z": b'{\n  "store": "postgres",\n  "bytes": 10,\n  "files": [\n  ]\n}\n',
+    "20261203T100000Z": b"{}",
+    "20261204T100000Z": b'{"store": "postgres", "bytes": 10, "files": [{"path": "a", "by',  # cut short
+    "20261205T100000Z": b"",  # empty
+    "20261206T100000Z": b"[1, 2]",  # not an object
+    "20261207T100000Z": b'{"store": "postgres"} trailing',
+    "20261208T100000Z": b'{"store": "post\x00\x00\x00\x00"}',  # a zeroed run
+    "20261209T100000Z": b'{"store": "postgr\xe5s"}',  # a flipped bit: not UTF-8
+    "20261210T100000Z": b'{"a": [1, 2,], "b": 1}',
+}
+GOOD_SETS = ["20261201T100000Z", "20261202T100000Z", "20261203T100000Z"]
+
+
+def _store_with_one_broken_manifest_of_each_kind(root: Path) -> Path:
+    store = root / "postgres"
+    for set_id, raw in MANIFESTS.items():
+        (store / set_id).mkdir(parents=True)
+        (store / set_id / "manifest.json").write_bytes(raw)
+    (store / "20261211T100000Z").mkdir()  # no manifest: incomplete, not broken
+    (store / "20261212T100000Z.partial").mkdir()
+    (store / "20261212T100000Z.partial" / "manifest.json").write_bytes(b"{}")
+    return store
+
+
+def _shell_lister(store: Path) -> tuple[list[str], list[str]]:
+    """Run the lister block of pg_backup.sh alone. Return (complete, broken)."""
+    text = PG_BACKUP.read_text(encoding="utf-8")
+    block = text[text.index(LISTER_START) : text.index(LISTER_END)]
+    program = (
+        'store="$1"\n' + block + 'echo "complete:"\ncomplete_sets\necho "broken:"\nbroken_sets\n'
+    )
+    script = store.parent / "lister.sh"
+    script.write_text(program, encoding="utf-8", newline="\n")
+    out = subprocess.run(
+        ["sh", str(script), store.as_posix()], capture_output=True, text=True, timeout=300
+    )
+    assert out.returncode == 0, out.stderr
+    words = out.stdout.split()
+    return words[words.index("complete:") + 1 : words.index("broken:")], words[
+        words.index("broken:") + 1 :
+    ]
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh (Git Bash on Windows)")
+def test_the_shell_python_and_drill_listers_name_the_same_complete_sets(tmp_path):
+    store = _store_with_one_broken_manifest_of_each_kind(tmp_path)
+    shell_complete, shell_broken = _shell_lister(store)
+    python_complete = [s.set_id for s in find_sets.complete_sets(tmp_path, "postgres")]
+    python_broken = [p.name for p in find_sets.broken_sets(tmp_path, "postgres")]
+    assert python_complete == GOOD_SETS
+    assert shell_complete == GOOD_SETS
+    assert drill.complete_sets(store) == GOOD_SETS
+    assert shell_broken == python_broken == sorted(set(MANIFESTS) - set(GOOD_SETS))
+
+
+# --- one path rule for both manifest readers (SIM-663) ------------------------------------
+
+OUTSIDE = [
+    "/etc/passwd",
+    "../escape.bin",
+    "dump/../../escape.bin",
+    "manifest.json",
+    "manifest.json.tmp",
+]
+
+
+@pytest.mark.parametrize("rel", OUTSIDE)
+def test_the_path_rule_refuses_a_path_outside_the_set(rel):
+    assert find_sets.outside_set(rel)
+
+
+@pytest.mark.parametrize("rel", ["dump/toc.dat", "a..b/c", "./x", "20261014T080000Z/.published"])
+def test_the_path_rule_keeps_a_path_inside_the_set(rel):
+    assert not find_sets.outside_set(rel)
+
+
+def _set_listing(root: Path, rel: str) -> Path:
+    path = root / "duckdb" / "20261015T100000Z"
+    path.mkdir(parents=True)
+    (path / "payload.bin").write_bytes(b"x" * 10)
+    files = [{"path": "payload.bin", "bytes": 10, "sha256": None}, {"path": rel, "bytes": 1}]
+    (path / "manifest.json").write_text(json.dumps({"bytes": 11, "files": files}))
+    return path
+
+
+@pytest.mark.parametrize("rel", OUTSIDE)
+def test_the_data_backup_reader_refuses_a_path_outside_the_set(tmp_path, rel):
+    _set_listing(tmp_path, rel)
+    (info,) = find_sets.complete_sets(tmp_path, "duckdb")
+    with pytest.raises(BackupError, match="lists a path outside the set"):
+        find_sets.read_manifest(info)
+
+
+@pytest.mark.parametrize("rel", OUTSIDE)
+def test_the_offsite_reader_refuses_a_path_outside_the_set(tmp_path, rel):
+    path = _set_listing(tmp_path, rel)
+    with pytest.raises(OffsiteError, match="lists a path outside the set"):
+        find_sets.read_manifest_bytes(path)
+
+
+def test_the_data_verify_refuses_a_path_outside_the_set_before_it_reads_it(tmp_path, capsys):
+    from operations.backup import duckdb_bundle_backup as ds
+
+    outside = tmp_path / "escape.bin"
+    outside.write_bytes(b"x")
+    _set_listing(tmp_path / "backups", "../../../escape.bin")
+    argv = ["--backups-root", str(tmp_path / "backups"), "--verify-set", "20261015T100000Z"]
+    assert ds.main(argv) == 1
+    out = capsys.readouterr().out
+    assert "lists a path outside the set: ../../../escape.bin" in out
+    assert "escape.bin is missing" not in out and "escape.bin size" not in out

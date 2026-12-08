@@ -77,6 +77,17 @@ def read_manifest_file(path: Path) -> dict[str, object] | None:
     return loaded if isinstance(loaded, dict) else None
 
 
+def outside_set(rel: str) -> bool:
+    """Return True when a manifest's file path leaves its set folder or names the manifest.
+
+    The rule refuses an absolute path, a path with ``..``, and the manifest's own
+    name or its temporary name. It reads the path as a POSIX path, as the jobs
+    write it. Both jobs' manifest readers call it (SIM-663).
+    """
+    pure = PurePosixPath(rel)
+    return pure.is_absolute() or ".." in pure.parts or rel in (MANIFEST, MANIFEST_TMP)
+
+
 def _read_set(store: str, path: Path) -> SetInfo | None:
     """Return the set in ``path``, or None when it is not a complete set."""
     manifest = read_manifest_file(path)
@@ -151,8 +162,8 @@ def find_set(root: Path, store: str, set_id: str) -> SetInfo | None:
 def read_manifest(info: SetInfo) -> dict[str, Any]:
     """Return the manifest of a complete set. Raise BackupError when it does not read.
 
-    Every file entry must name a path, so the checks that follow never meet a
-    malformed entry.
+    Every file entry must name a path inside the set (``outside_set``), so the
+    checks that follow never meet a malformed entry or read a file outside the set.
     """
     name = f"{info.store}/{info.set_id}"
     loaded = read_manifest_file(info.path)
@@ -163,6 +174,11 @@ def read_manifest(info: SetInfo) -> dict[str, Any]:
         isinstance(e, dict) and isinstance(e.get("path"), str) and e["path"] for e in files
     ):
         raise BackupError(f"the manifest of {name} has a bad file list")
+    for entry in files:
+        if outside_set(entry["path"]):
+            raise BackupError(
+                f"the manifest of {name} lists a path outside the set: {entry['path']}"
+            )
     counts = loaded.get("counts", {})
     if not isinstance(counts, dict):
         raise BackupError(f"the manifest of {name} has bad table counts")
@@ -226,8 +242,7 @@ def read_manifest_bytes(set_dir: Path) -> tuple[bytes, list[FileEntry]]:
             or not isinstance(size, int)
         ):
             raise OffsiteError(f"the manifest of {set_dir} has a bad file entry: {item!r}")
-        pure = PurePosixPath(rel)
-        if pure.is_absolute() or ".." in pure.parts or rel in (MANIFEST, MANIFEST_TMP):
+        if outside_set(rel):
             raise OffsiteError(f"the manifest of {set_dir} lists a path outside the set: {rel}")
         sha = item.get("sha256")
         entries.append(FileEntry(rel=rel, size=size, sha256=sha if isinstance(sha, str) else None))

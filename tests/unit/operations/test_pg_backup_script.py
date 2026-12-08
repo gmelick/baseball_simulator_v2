@@ -324,6 +324,55 @@ def test_retention_keeps_three_complete_sets(fake):
     assert sets[:2] == list(TS[2:])
 
 
+def _break(root: Path, ts: str) -> Path:
+    """Cut the manifest of a set short, as a crash or a disk fault leaves it."""
+    d = root / "postgres" / ts
+    (d / "manifest.json").write_text('{"store": "postgres", "set": "', encoding="utf-8")
+    return d
+
+
+def _good_sets(root: Path) -> list[str]:
+    """The sets whose manifest reads as a JSON object (the Python rule)."""
+    good = []
+    for p in sorted((root / "postgres").iterdir()):
+        try:
+            if isinstance(json.loads((p / "manifest.json").read_text(encoding="utf-8")), dict):
+                good.append(p.name)
+        except (OSError, ValueError):
+            continue
+    return good
+
+
+def test_a_broken_set_is_neither_counted_nor_deleted_by_the_retention(fake):
+    # SIM-662: the newest set before this run has a manifest that does not read.
+    env, root, _logs = fake
+    for ts in TS[:3]:
+        _make_set(root, ts)
+    _make_set(root, TS[3])
+    broken = _break(root, TS[3])
+    res = _run(BACKUP_SH, env=env)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"the set {TS[3]} has a manifest that does not read" in res.stdout
+    assert broken.is_dir()  # nothing deletes a broken set
+    good = _good_sets(root)
+    assert len(good) == 3  # three good sets stay, the new one among them
+    assert good[:2] == list(TS[1:3])
+
+
+def test_the_guard_never_deletes_a_broken_set(fake):
+    env, root, logs = fake
+    _make_set(root, TS[0])
+    broken = _break(root, TS[0])  # the oldest set
+    for ts in TS[1:]:
+        _make_set(root, ts)
+    env["FAKE_DF_FREE_KB"] = "1024"
+    res = _run(BACKUP_SH, env=env)
+    assert res.returncode == 2
+    assert broken.is_dir()
+    assert _good_sets(root) == list(TS[2:])  # the guard deleted the oldest good set only
+    assert not (logs / "pg_dump.argv").exists()
+
+
 def test_a_failed_dump_exits_1_and_prunes_nothing(fake):
     env, root, _logs = fake
     for ts in TS:
