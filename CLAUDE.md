@@ -19,7 +19,7 @@
   edges and the expected value).
 - **Primary use case:** predict player props (pitcher strikeouts, batter hits / home runs /
   total bases, and the rest of the fifteen markets) and find +EV betting edges. The model is
-  judged by the accuracy comparison (`scripts/accuracy_comparison.py`): its probabilities and
+  judged by the accuracy comparison (`validation/accuracy/accuracy_comparison.py`): its probabilities and
   the de-vigged closing line's, scored with a proper scoring rule (Brier, log loss) on the same
   outcomes. Closing line value (CLV: how a bet's price compares with the closing price)
   describes the market; the model is not judged by it (owner ruling 2026-09-28). Every model
@@ -119,14 +119,14 @@
   DOWN. See `deploy/monitoring/secrets/README.md`.
 - **`scripts/` is NOT volume-mounted** into the running app container; only `api/`,
   `ingest/`, `profiles/`, `pools/`, `bundle/`, `live/`, `betting/`, `operations/`,
-  `similarity/`, `simulation/` and `db/` are. The
+  `similarity/`, `simulation/`, `validation/` and `db/` are. The
   nightly jobs and the backups live in `operations/`, so they are mounted. `scripts/` is baked
   into the image. Edits to `scripts/` reach the
   running container only after `docker compose build app` and `docker compose up -d app`.
   Edits to the mounted folders need only `docker compose restart app`. Run a script that is
   not in the image yet with `docker compose run --rm -v "$PWD:/app" app python scripts/<x>.py`.
 - **Every program folder but `scripts/` is mounted into `app` and `jobs`, and every one but
-  `scripts/` and `similarity/` into `live`.** An edit to one needs no image rebuild; the nightly jobs (the profile build, the bundle build, the odds
+  `scripts/`, `similarity/` and `validation/` into `live`.** An edit to one needs no image rebuild; the nightly jobs (the profile build, the bundle build, the odds
   pass) run the mounted copy.
 - **The container test and lint targets run the checkout (SIM-567).** The seven Makefile
   targets (`test`, `test-unit`, `test-regression`, `test-integration`, `lint`, `format`,
@@ -185,11 +185,11 @@ of the old `BACKLOG.md` is frozen at `docs/archive/BACKLOG-history.md`.
   comparison on 250 games resolves only large effects (the strikeout market needs 83,000
   pitcher-games to resolve a 0.0005 Brier effect; 250 games give 482). Per change, the gates
   are cheap: the unit and regression lanes, and a ten-game smoke of the affected channels
-  (`scripts/sim_stats.py`) to catch a collapse. "OFF until its weight lands" means OFF until
+  (`validation/sim_stats.py`) to catch a collapse. "OFF until its weight lands" means OFF until
   its best-known default exists.
 - **Every similarity power is 1 (owner ruling 2026-09-16)** until the designed experiment fits
   the tunable parameters together. The weights are fitted TOGETHER, once, when the owner calls
-  the model final: one designed experiment over every factor (`scripts/designed_experiment.py`;
+  the model final: one designed experiment over every factor (`validation/weight_fit/designed_experiment.py`;
   each arm flips several factors, so 16–20 arms read every factor's effect and the pairwise
   interactions; about three days of unattended compute). The fitted values (batter 1.0,
   fielder 1.2, steal runner 12, advancement runner 20, catcher throwing 2, pitcher against the
@@ -213,12 +213,12 @@ of the old `BACKLOG.md` is frozen at `docs/archive/BACKLOG-history.md`.
   `POOL_REFERENCES`, 16 bands); runs and the home-win share stay game-graded. The pool totals
   cannot see a labelling defect, because they read the same labels: the pool's label check
   (`pools/check_pool_labels.py`, `tests/acceptance/test_pool_label_check.py`,
-  `scripts/pool_window_census.py --strict`) fails when the pool's count chain drifts more than
+  `validation/pool_window_census.py --strict`) fails when the pool's count chain drifts more than
   0.5% from real plate appearances.
 - **The balanced certifying set (owner ruling 2026-09-09).** The lane grades on 45 games from
   three full-day slates (every team three times), chosen so every graded channel's
   actor-matched expectation sits within 0.6% of the pool's totals
-  (`scripts/balanced_game_set.py`). The default lane is 45 × 130 = 5,850 game-sims. The
+  (`validation/balanced_game_set.py`). The default lane is 45 × 130 = 5,850 game-sims. The
   home-win channel is underpowered below 13,365 game-sims.
 - **The pool window (owner ruling 2026-08-20):** the last three COMPLETED seasons plus the
   current one (`RECENCY_FLOOR_SEASONS = 4`; 2023–2026 today).
@@ -259,10 +259,10 @@ The loop cheat sheet holds the detail; these are the facts a change most often t
   then its result. The fielding draw filters by the born ball's class, weights by the born
   ball's kernel, the batter and fielder matrices and the park in the wall zone only, then runs
   the fence stage against the live park's fence (`park_geometry.json`, certified by
-  `scripts/fence_check.py`).
+  `validation/fence_check.py`).
 - **Every out is on a pitcher's line.** The run ledger (`_commit_run_delta`) is the one place a
   play becomes runs and outs, and `_record_outs` is the one writer of a pitcher's outs.
-  `scripts/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played.
+  `validation/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played.
 - **Built and OFF:** catcher receiving (`SIM_CATCHER_RECEIVING`, SIM-526), fatigue's
   pitch-count term, the pitch similarity on the fielding draw, the batting-side weight on the
   pitch draw and the reliever-hand weight. The cheat sheet's §4 lists their switches.
@@ -333,8 +333,8 @@ and the three paths (a simulation request, game day, the nightly builds).
   `kernel.py`, `arsenal_distance.py`, `arsenal_cache.py`), `build_actor_scores.py` and
   `check_concentration.py` (the nightly actor score matrices), `fit_constants/` (`make
   calibrate`'s fit, `python -m similarity.fit_constants.run_fit`, one file per engine),
-  `check_scores.py` (`python -m similarity.check_scores <engine>`, a check by hand) and
-  `backtesting/`. `api/app/state.py`'s `ENGINE_REGISTRY` builds the engines.
+  `check_scores.py` (`python -m similarity.check_scores <engine>`, a check by hand).
+  `api/app/state.py`'s `ENGINE_REGISTRY` builds the engines.
 - `ingest/` — the loaders of the raw data, as plain functions, one file per step (find,
   fetch, parse, check, write, record): `mlb/` (the MLB Stats API client, the schedule and
   the game feed), `games/` (the finished-game loader, the box score and the repair
@@ -383,9 +383,14 @@ and the three paths (a simulation request, game day, the nightly builds).
   container runs) and `gen_secrets.py` (the secrets generator).
 - `frontend/` — the React app; `frontend/openapi.json` is the API snapshot and
   `src/api/schema.d.ts` is generated from it.
-- `scripts/` — the loaders, the pool rebuilds (with their step packages),
-  the measurement tools (with `accuracy/`), and the one-off probes in `scripts/probes/`. Every
-  run output goes to `results/` (ignored by git and Docker); a record a doc cites is committed
+- `validation/` — the tools that measure the model, each run as `python -m validation.<name>`:
+  `accuracy/` (the accuracy comparison against the closing line), `props/` (the prop and
+  win-probability validation, `make validate-props`), `weight_fit/` (the designed
+  experiment), `backtesting/`, `sim_stats.py` (the smoke of the channels), `fence_check.py`,
+  `balanced_game_set.py`, `pool_window_census.py` and the replay checks.
+- `scripts/` — the pool rebuilds (with their step packages), the repository tools
+  (`docs_file_index.py`, `export_openapi.py`, `behaviour_fingerprint.py`), the trace and the
+  probes in `scripts/probes/`. Every run output goes to `results/` (ignored by git and Docker); a record a doc cites is committed
   to `docs/audit/records/`.
 - `tests/` — `unit/`, `regression/`, `acceptance/`, `integration/`, `performance/`.
 - `deploy/` — nginx, Prometheus + Grafana, the Ofelia schedule. `docs/` — see `docs/README.md`.
@@ -495,7 +500,7 @@ make test-unit           # unit tests (TESTS="tests/unit/test_x.py" names files)
 make test-regression     # engine invariant gate (no snapshots — see §7)
 make test-integration    # integration tests (testcontainers; they skip without a Docker socket)
 make lint / make format  # ruff check / ruff format
-make type-check          # mypy over the eleven program folders
+make type-check          # mypy over the twelve program folders
 make profile-computor    # rebuild the DuckDB profiles + pools
 make engine-artifacts    # build + publish a new bundle version
 make calibrate           # fit /data/calibration.json (drops the reliability curve — §2b)
@@ -514,9 +519,9 @@ make restore-postgres SET=<ts>  # restore one Postgres set (refuses a populated 
 Raw equivalents (target **Python 3.13**):
 
 ```
-pytest tests/unit/ -m "not slow" --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db
+pytest tests/unit/ -m "not slow" --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db --cov=validation
 ruff check .   &&   ruff format --check .
-mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/   # CI scope; config in pyproject.toml
+mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ validation/   # CI scope; config in pyproject.toml
 python scripts/docs_file_index.py                      # regenerate the file index (stdlib + git)
 ```
 
@@ -568,7 +573,7 @@ section stops saying "Runs run ~7-8% low". Change that sentence only with a re-c
   advantage landed. The batted-ball draw hard-conditions on the batting side
   (`SIM_HOME_OFF_WEIGHT=0.0`). The home_win_pct band must reject that baseline.
 - **Read R-level moves only from a multi-game batch of at least 400 sims per game.** The
-  per-channel breakouts of `scripts/sim_stats.py` are the lens, not the global R mean.
+  per-channel breakouts of `validation/sim_stats.py` are the lens, not the global R mean.
 
 ## 12. Phase roadmap
 

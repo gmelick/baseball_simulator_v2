@@ -1,19 +1,20 @@
 # Scripts
 
 The `scripts/` folder holds the command-line tools that are not a step of the program. They
-are the two pool rebuilds, the calibration fit, the repository tools, a per-pitch trace,
+are the two pool rebuilds, the repository tools, a per-pitch trace,
 the crash probe and four probes. No script serves a user request; the API and the
 simulator never import one. Operators and the test lanes run them.
 
 The tools that measure the model live in `validation/`: see
 [Measuring the model](validation.md). The loaders live in `ingest/` and `betting/`
-([Data ingestion](ingest.md), [Betting](betting.md)). The nightly shell jobs, the backups
+([Data ingestion](ingest.md), [Betting](betting.md)). The fit of the similarity
+constants (`make calibrate`) lives in `similarity/fit_constants/`
+([Similarity](similarity.md#step-7-fit-the-constants)). The nightly shell jobs, the backups
 and the secrets generator live in `operations/` ([Operations](operations.md)).
 
 | Kind | Files |
 |---|---|
 | The pool rebuilds | [`rebuild_pitch_pool.py`](#scriptsrebuild_pitch_poolpy-and-scriptspitch_pool_rebuild) with `pitch_pool_rebuild/`; [`rebuild_steal_pool.py`](#scriptsrebuild_steal_poolpy-and-scriptssteal_pool_rebuild) with `steal_pool_rebuild/` |
-| The calibration fit | [`fit_calibration.py`](#scriptsfit_calibrationpy) |
 | The repository tools | [`export_openapi.py`](#scriptsexport_openapipy), [`check_file_integrity.py`](#scriptscheck_file_integritypy), [`docs_file_index.py`](#scriptsdocs_file_indexpy), [`behaviour_fingerprint.py`](#scriptsbehaviour_fingerprintpy) |
 | Debugging | [`trace_game.py`](#scriptstrace_gamepy), [`genexpr_crash_probe.py`](#scriptsgenexpr_crash_probepy) |
 | The probes | [`probes/`](#probes): three probes and the offline scan two of them load |
@@ -107,36 +108,6 @@ failed check rolls the columns back with the rows. Never apply 0031 as a separat
 | [`steal_pool_rebuild/export.py`](../../scripts/steal_pool_rebuild/export.py) (350 lines) | Steps 5–7: the export, the round-trip, the steal band centres and the rollback text. |
 | [`steal_pool_rebuild/common.py`](../../scripts/steal_pool_rebuild/common.py) (141 lines) | The paths, the files of a whole steal pool, the labels and the exit codes. |
 | [`steal_pool_rebuild/__init__.py`](../../scripts/steal_pool_rebuild/__init__.py) (9 lines) | The step map. |
-
----
-
-## The calibration fit
-
-### `similarity/fit_constants/run_fit.py`
-
-[Source](../../similarity/fit_constants/run_fit.py) · 296 lines · Tests: none
-
-Fits the `CalibrationReport` over the DuckDB profiles and writes it to `--output`
-(`CALIBRATION_REPORT_PATH`, else `/data/calibration.json`). The app loads that file at
-boot. It applies the per-engine bandwidths to every similarity engine that exposes
-`apply_calibration`, and derives the win-probability map from any reliability curve the
-file holds. `SimilarityCalibrator.calibrate_from_population` fits the batter, pitcher,
-fielder and baserunner engines and the bandwidths of the catcher, steal-runner,
-pitcher-steal and manager engines. The pitcher arsenal anchor samples same-hand W₂
-distances (the Wasserstein-2 distance between two pitchers' pitch-mix models) from the
-built pitcher engine (`--arsenal-sample`, 40,000 pairs). `--no-arsenal`, or a failed
-sample, keeps the 4.10 default. `--validate` builds the batter engine alone. It logs the
-engine's mean per-query median similarity against the 0.50 target. A build error skips
-the check with a warning.
-
-Run: `make calibrate`, after the profile computor.
-
-**Watch out:** the script writes the whole file, so it drops the win-probability
-reliability curve. Write the curve back with
-`python -m validation.props.validate_props --write-calibration`, or with
-`write_reliability_curve_to_calibration_report` from `/data/prop_validation.json`
-([Measuring the model](validation.md#validationpropsprop_validationpy)), or the app boots
-uncalibrated.
 
 ---
 

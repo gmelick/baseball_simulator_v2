@@ -23,10 +23,10 @@ Every source and config file in the repository, in the order of the [code review
 | [10. The API](#stage-10) | 44 | 13,631 |
 | [11. Game day: the live service](#stage-11) | 6 | 1,548 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
-| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,889 |
+| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,890 |
 | [14. Measurement and maintenance tools](#stage-14) | 60 | 26,322 |
 | [15. Tests and CI](#stage-15) | 320 | 123,430 |
-| **All** | **813** | **268,629** |
+| **All** | **813** | **268,630** |
 
 <a id="stage-1"></a>
 
@@ -574,7 +574,7 @@ How the services run, what runs every night, and how the data is backed up. The 
 | [`requirements-docs.txt`](../../requirements-docs.txt) | 5 | The packages that build the technical reference website (MkDocs). | — |
 | [`mkdocs.yml`](../../mkdocs.yml) | 72 | The MkDocs settings that build the technical reference website from docs/technical/. | — |
 | [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) | 24 | pre-commit configuration | — |
-| [`.gitignore`](../../.gitignore) | 179 | MLB Baseball Simulation Platform — .gitignore | — |
+| [`.gitignore`](../../.gitignore) | 180 | MLB Baseball Simulation Platform — .gitignore | — |
 | [`.gitattributes`](../../.gitattributes) | 24 | Normalize all text files to LF in the git object store. | — |
 | [`.dockerignore`](../../.dockerignore) | 86 | .dockerignore — files excluded from Docker build context | — |
 

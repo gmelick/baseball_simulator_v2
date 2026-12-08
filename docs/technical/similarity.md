@@ -17,8 +17,8 @@ the matrices travel to the workers in the bundle ([Bundle](bundle.md)).
 | 7. Fit the constants (by hand: `make calibrate`) | Fit every engine's bandwidths, priors and weights; write `/data/calibration.json` | [`fit_constants/run_fit.py`](#similarityfit_constantsrun_fitpy) (the run), [`fit_constants/fit_shared.py`](#similarityfit_constantsfit_sharedpy) (the shared fits), [`fit_constants/<engine>.py`](#similarityfit_constants-one-file-per-engine) (one fit per engine), [`fit_constants/write_report.py`](#similarityfit_constantswrite_reportpy) (the file) |
 | Check an engine (by hand) | The spread, balance and symmetry of one engine's scores | [`check_scores.py`](#similaritycheck_scorespy): `python -m similarity.check_scores <engine>` |
 
-[`similarity/backtesting/`](#similaritybacktesting) is an offline validation library; no
-step calls it.
+The offline backtests moved to `validation/backtesting/`
+([Measuring the model](validation.md#validationbacktesting)).
 
 ## The terms
 
@@ -503,7 +503,7 @@ same feature space the engine scores in.
 **Watch out:** the catcher, steal-runner, pitcher-against-the-run and manager fits skip an
 absent table; the batter, pitcher, fielder and advancement-runner fits raise on one. The run
 writes the whole file, so it drops the win-probability reliability curve until
-`scripts/validate_props.py --write-calibration` writes it back (CLAUDE.md §2b).
+`validation/props/validate_props.py --write-calibration` writes it back (CLAUDE.md §2b).
 
 ### `similarity/fit_constants/fit_shared.py`
 
@@ -558,7 +558,7 @@ reliability curve, which the prop validation writes.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.app.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.outputs.win_probability`, `simulation.prop_validation` |
+| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.app.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.outputs.win_probability`, `validation.props.prop_validation` |
 | `summary()` | The report as text, with the reliability blocks of `_RELIABILITY_BLOCKS`. | `run_fit.main` |
 | `to_json` / `from_json` / `equals` | A lossless JSON form; numpy arrays are tagged. An unknown key is ignored and a missing key takes its default. | `run_fit.main`, `api.app.state.load_calibration_report` |
 
@@ -580,19 +580,3 @@ builds one of seven engines and prints its report.
 | `run_batter_diagnostics` / `run_fielder_diagnostics` / `run_baserunner_diagnostics` | Engine-specific runners: sample query profiles, collect every sub-score, run the checks. | `main` |
 | `run_generic_diagnostics(engine, sub_score_names, ...)` | The same for any engine keyed by (player, season) with named sub-scores. | `main` (the catcher, manager and both steal engines) |
 
-## Backtesting
-
-### `similarity/backtesting/`
-
-[Source](../../similarity/backtesting/) · Tests: [test_probabilistic_backtester.py](../../tests/unit/test_probabilistic_backtester.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py)
-
-An offline validation library on in-memory data; no database, no live caller. The production
-win-probability and prop calibration runs on the binary path of
-[prop_validation.py](../../simulation/prop_validation.py), which imports only the constants
-`DEFAULT_N_BINS` and `OUTCOME_PROB_EPS` from here.
-
-| Module | Lines | What it holds |
-|---|---|---|
-| [`__init__.py`](../../similarity/backtesting/__init__.py) | 46 | Re-exports the two modules' public names. |
-| [`backtester.py`](../../similarity/backtesting/backtester.py) | 540 | Scores of an (n, c) probability matrix against n labels: `expected_calibration_error` (the binned gap between stated confidence and hit rate), `brier_score`, `log_loss`, `reliability_curve`, `evaluate_distributions`. `walk_forward_ablation` scores a model against a league-average baseline on expanding-window folds. |
-| [`recency_walk_forward.py`](../../similarity/backtesting/recency_walk_forward.py) | 334 | `walk_forward_folds` (expanding-window season splits), `recency_weighted_prediction` (a k-nearest-neighbour average, k 8, with or without the pool's `recency_weight`) and `walk_forward_recency_eval` (the error change the weight brings, per fold). |

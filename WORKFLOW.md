@@ -444,7 +444,7 @@ the next boot: rerun `make validate-props` with `--write-calibration` (it
 simulates real games, so it is slow), or reuse the last validation report:
 
 ```bat
-docker compose exec -T app python -c "from simulation.prop_validation import PropValidationReport, write_reliability_curve_to_calibration_report as w; r = PropValidationReport.from_json(open('/data/prop_validation.json').read()); print(w(r, '/data/calibration.json'))"
+docker compose exec -T app python -c "from validation.props.prop_validation import PropValidationReport, write_reliability_curve_to_calibration_report as w; r = PropValidationReport.from_json(open('/data/prop_validation.json').read()); print(w(r, '/data/calibration.json'))"
 :: Expected: True
 docker compose restart app
 ```
@@ -468,7 +468,7 @@ Two owner rulings govern a change: every change lands ON at its best-known
 default (owner ruling 2026-09-16), and every similarity power stays at 1 until
 the sweep fits the weights together (owner ruling 2026-09-16). A change is gated
 by the unit and regression lanes and a ten-game smoke of the affected channels
-(`scripts/sim_stats.py`).
+(`validation/sim_stats.py`).
 
 ---
 

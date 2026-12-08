@@ -105,6 +105,7 @@ dmypy.json
 *.orig
 # sim_stats.py / harness measurement dumps (SIM-429) — run artifacts, not source
 scripts/sim_stats*.json
+validation/sim_stats*.json
 # Excel lock files (the ~$ shadow file Excel opens alongside any .xlsx)
 ~$*
 # backlog.xlsx was RETIRED 2026-06-04 (comprehensive audit): hand-maintained, drifted

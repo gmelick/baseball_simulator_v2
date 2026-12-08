@@ -49,9 +49,8 @@ The package docstring, `simulation/__init__.py`, lists the steps. Each subfolder
 | | [`vocabulary.py`](#simulationvocabularypy) | The outcome names and the defensive run values. |
 | The game page's what-if | [`what_if.py`](#simulationwhat_ifpy) | A user's managerial changes on a start state. |
 
-Two files have not moved yet; a later part of the code layout moves them:
-[`prop_validation.py`](#simulationprop_validationpy) and
-[`validation/replay_chi_squared.py`](#simulationvalidationreplay_chi_squaredpy). The
+The tools that measure the simulator live in `validation/`
+([Measuring the model](validation.md)). The
 in-memory bundle of the no-database tests is
 [`bundle/synthetic_bundle.py`](../../bundle/synthetic_bundle.py). The
 [bundle page](bundle.md#bundlesynthetic_bundlepy) describes it.
@@ -215,7 +214,7 @@ one-line meaning. Code reads a flag only through these readers.
 | `read_bool` | On: `1`, `true`, `yes`, `on`. Off: empty, `0`, `false`, `no`, `off`. Unset reads the default; any other value raises `FlagValueError`. | `make_workers`, `game/play_game.py`, `api/` |
 | `read_float` / `read_int` / `read_str` | A number keeps its default when unset or unparsable, with a warning. A text flag reads as set. | `make_workers`, `run_batch`, `setup/resolve_lineup.py`, `simulate_matchup`, `api/` |
 | `actor_power_overrides` | The `SIM_ACTOR_POWER_<ACTOR>` family as `{actor: power}`. A per-position fielder power keeps its position. | `make_workers.apply_actor_matrix_env` |
-| `is_registered` | Whether a name is a registered flag or an actor power. | the registry tests, `scripts/accuracy/selection.py` |
+| `is_registered` | Whether a name is a registered flag or an actor power. | the registry tests, `validation/accuracy/selection.py` |
 
 **Watch out:** the code defaults are not production's. The production values live in the
 `app` service of `docker-compose.yml`; `tests/conftest.py` pins the unit lane's. The registry
@@ -263,7 +262,7 @@ sits apart from the database reads, so a unit test drives it with canned rows.
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `resolve_game_state` | `resolve_lineup`, then `build_game_state`: a game id to a starting state. | `simulate_matchup.resolve_matchup_state`, `scripts/sim_stats.py`, `scripts/behaviour_fingerprint.py`, `scripts/trace_game.py` |
+| `resolve_game_state` | `resolve_lineup`, then `build_game_state`: a game id to a starting state. | `simulate_matchup.resolve_matchup_state`, `validation/sim_stats.py`, `scripts/behaviour_fingerprint.py`, `scripts/trace_game.py` |
 | `resolve_lineup` | Reads the game, every lineup row, the box score's starters and the players' hands, then assembles them. `fallback_rows` stand in when the table holds no row for the game. Last it attaches the real pens. | `resolve_game_state`; `_resolve_lineup_best_effort` in `api/routes/game.py` |
 | `resolve_lineup_from_rows` | The pure assembly. Each batting slot's occupant is the highest-sequence row that has taken effect (`as_of_at_bat` rewinds the substitutions). The box score's starter wins over the lineup's pitcher row; a recorded pitching change wins over both. | `resolve_lineup` |
 | `build_game_state` | A fresh top-of-the-1st `GameState`: the lineups, the leadoff batter, both pitchers, the hands, both defenses and catchers, the managers and the pen. It refuses a game with no batting order or no pitcher on either side. | `resolve_game_state` |
@@ -316,13 +315,13 @@ the file.
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `build_sim_kwargs` | Resolves the park factor and both managers' profiles onto the state, then calls `sim_kwargs_from_state`. Last it adds the backtest cutoff as `_asof_ymd`. With no park-factor source it builds anyway with a warning (`"proceed"`), or refuses (`"raise"`). It is async, because the venue and the game date come from Postgres. | `simulate_matchup.build_matchup_inputs`, `scripts/validate_props.py`, `scripts/behaviour_fingerprint.py` |
-| `sim_kwargs_from_state` | The kwargs dict, with the keys of `SIM_KWARG_KEYS`. They hold the lineups, the hands, the pitchers, the defenses, the park, the managers, the pen and the profiles; `max_innings` is 12. It adds `_asof_ymd` when the state carries a cutoff. It refuses an unresolved park factor unless the caller allows it. It is sync. | `build_sim_kwargs`, `scripts/accuracy/replay.py`, `scripts/validate_props.py`, `scripts/sim_stats.py`, `scripts/offline_draw_fit.py`, `scripts/running_game_replay.py` |
+| `build_sim_kwargs` | Resolves the park factor and both managers' profiles onto the state, then calls `sim_kwargs_from_state`. Last it adds the backtest cutoff as `_asof_ymd`. With no park-factor source it builds anyway with a warning (`"proceed"`), or refuses (`"raise"`). It is async, because the venue and the game date come from Postgres. | `simulate_matchup.build_matchup_inputs`, `validation/props/validate_props.py`, `scripts/behaviour_fingerprint.py` |
+| `sim_kwargs_from_state` | The kwargs dict, with the keys of `SIM_KWARG_KEYS`. They hold the lineups, the hands, the pitchers, the defenses, the park, the managers, the pen and the profiles; `max_innings` is 12. It adds `_asof_ymd` when the state carries a cutoff. It refuses an unresolved park factor unless the caller allows it. It is sync. | `build_sim_kwargs`, `validation/accuracy/replay.py`, `validation/props/validate_props.py`, `validation/sim_stats.py`, `validation/weight_fit/offline_draw_fit.py`, `validation/running_game_replay.py` |
 | `UNRESOLVED_PARK_FACTOR` / `mark_park_factor_unresolved` | A float equal to 1.0 that `isinstance` tells apart from a looked-up 1.0, so "nobody looked" never reads as "a neutral park". | `simulate_matchup.resolve_matchup_state` stamps it |
 | `resolve_park_run_factor` / `resolve_park_factor_onto_state` | The venue from `raw.games`, then its regressed run factor from `derived.park_factors`, through a connection or the snapshot. A real row in the 0.5-2.0 range comes back a plain float; every other outcome is the mark, with a reason and a warning. | `build_sim_kwargs`; scripts |
-| `resolve_asof_ymd` | The backtest cutoff: the day before the game, so the simulator never copies the plays it predicts. | `build_sim_kwargs`; `scripts/accuracy/` |
+| `resolve_asof_ymd` | The backtest cutoff: the day before the game, so the simulator never copies the plays it predicts. | `build_sim_kwargs`; `validation/accuracy/` |
 | `prime_park_factor_source` / `refresh_park_factor_snapshot` | Read the run factors, the manager-seasons and the manager league means into memory in one open, then close the DuckDB file. The lookup re-reads all three when the file changes, at most once a minute. A failed re-read keeps the old snapshots. | `api/app/main.py` (the prime); `resolve_park_run_factor` (the refresh) |
-| `resolve_manager_profiles_onto_state` | Each side's manager tendencies (this season, then the last) and the season's league means. It reads a connection, or the primed snapshot when the caller passes None. With nothing primed it leaves both sides `{}`, so the unit lane never reads a file. | `build_sim_kwargs`, `scripts/accuracy/replay.py`, `scripts/sim_stats.py` |
+| `resolve_manager_profiles_onto_state` | Each side's manager tendencies (this season, then the last) and the season's league means. It reads a connection, or the primed snapshot when the caller passes None. With nothing primed it leaves both sides `{}`, so the unit lane never reads a file. | `build_sim_kwargs`, `validation/accuracy/replay.py`, `validation/sim_stats.py` |
 | `ManagerProfileSnapshot` | The manager half of the boot snapshot: profiles by (manager, season), and league means by season. | `prime_park_factor_source`, `resolve_manager_profiles_onto_state` |
 | `open_sim_duckdb` | Opens the analytics file read-only (`BASEBALL_DUCKDB_PATH`), or returns None. | `make_workers`, `api/app/bundle_watch.py`, scripts |
 | `park_factor_source_status` / `close_park_factor_source` | What the prime found (the `X-Park-Factor-Source` header); drop the snapshots at shutdown. | `api/app/middleware.py`; `api/app/main.py` |
@@ -362,8 +361,8 @@ process. It sets every `SIM_*` switch on the sampler and attaches the manager wh
 |---|---|---|
 | `production_machine_factory` | Builds or reuses the cached sampler and sets the backtest cutoff (or clears the last game's). With `SIM_MANAGER` on it attaches the manager marker (`_MANAGER_ON`), the intentional-walk rates and the placeholder pen, and sets `manager_draw` from `SIM_MANAGER_DRAW`. Returns the `StateMachine`. | `run_batch._run_one`, `record_plays.record_game` (the API names it by `PRODUCTION_FACTORY_REF`) |
 | `_build_full_pool_sampler` | Loads the bundle, with the parent's shared arrays spliced in, and builds the sampler. It applies every flag: inline for the batting side, park, fatigue, pitch-similarity, situation and cell-index settings, then the five `apply_*_env` functions. | `production_machine_factory`, `warm_worker_cache` |
-| `apply_actor_matrix_env`, `apply_result_split_env`, `apply_fielding_env`, `apply_manager_env`, `apply_running_game_env`, `apply_sit_sigma_env` | Each reads one group of flags onto the sampler. | `_build_full_pool_sampler`, `scripts/accuracy/selection.py`, the acceptance lane, tests |
-| `warm_worker_cache` / `_warm_sampler` | Builds the sampler and runs its lazy one-time indexes, so a worker's first game runs at full speed. Never raises. | `run_batch._prewarm_worker`, `scripts/accuracy/replay.py` |
+| `apply_actor_matrix_env`, `apply_result_split_env`, `apply_fielding_env`, `apply_manager_env`, `apply_running_game_env`, `apply_sit_sigma_env` | Each reads one group of flags onto the sampler. | `_build_full_pool_sampler`, `validation/accuracy/selection.py`, the acceptance lane, tests |
+| `warm_worker_cache` / `_warm_sampler` | Builds the sampler and runs its lazy one-time indexes, so a worker's first game runs at full speed. Never raises. | `run_batch._prewarm_worker`, `validation/accuracy/replay.py` |
 | `_artifact_dir` | The bundle folder: a `_pool_dir` key, else the version the app pinned (`BASEBALL_ENGINE_ARTIFACT_DIR`), else `BASEBALL_PLAY_POOL_DIR/engine_artifacts`. | `_build_full_pool_sampler` |
 | `_load_ibb_rates` / `_load_venue_run_factors` | The intentional-walk rates and the park run factors: from the bundle's reference data, else from DuckDB read-only. None on any failure. | `production_machine_factory`; `_build_full_pool_sampler` |
 | `_default_bullpen_for_spec` / `set_bullpen_builder` | Six placeholder arms per side with negative ids; the second swaps the builder for a test. | `production_machine_factory`; `api/routes/game.py`; tests |
@@ -550,7 +549,7 @@ steal credits (the running game).
 
 | Function | What it does | Called by |
 |---|---|---|
-| `simulate_game` | Spawns two independent random streams from one seed: the game loop's (the intentional walk) and the sampler's (every pool draw). It builds the starting state and seeds the pen, the managers and their profiles. It applies a start state when given. Then it steps pitches until the game ends. It refuses a game with no batting order on a side, or with one side's starter and not the other's. It builds the inning grid and returns a `GameSimResult`. | `run_batch._run_one`, `record_plays.record_game`, `validation.replay_chi_squared`, `scripts/sim_stats.py`, `scripts/trace_game.py`, the probes |
+| `simulate_game` | Spawns two independent random streams from one seed: the game loop's (the intentional walk) and the sampler's (every pool draw). It builds the starting state and seeds the pen, the managers and their profiles. It applies a start state when given. Then it steps pitches until the game ends. It refuses a game with no batting order on a side, or with one side's starter and not the other's. It builds the inning grid and returns a `GameSimResult`. | `run_batch._run_one`, `record_plays.record_game`, `validation.replay_chi_squared`, `validation/sim_stats.py`, `scripts/trace_game.py`, the probes |
 | `_game_over_after_half` / `_is_walkoff_live` / `_place_ghost_runner` | The game rules. The bottom of the ninth is skipped when the home team leads. A run that puts the home team ahead in the bottom of the ninth or later ends the game at once. Every extra half-inning starts with the previous batter on second. | `simulate_game` |
 
 **Flags:** `SIM_GOT_AWAY` and `SIM_BB_PLATOON`, read once per machine in the constructor (code
@@ -687,7 +686,7 @@ The pools are keyed by the target base. Tests: [test_steal_draw.py](../../tests/
 | `_pick_row` | One random number picks one row by its weight; None, with no random number used, when every weight is zero. | `steal_draw`, `pickoff_draw` |
 | `steal_draw` | With `pitch_class`: one row among the real pitches of the same target base, outs, balls, strikes and class; an empty group stages no steal. Without it: one row of the count group, which may carry a pickoff. Returns (attempted, success, pickoff out, pickoff advancing, pickoff error). | `StateMachine._steal_opportunity_draw` |
 | `pickoff_draw` | One row of the count group, the pitch rows and the pickoff rows together, with no manager weight. It skips a group that holds no pickoff outcome, with no random number used. | `StateMachine._pickoff_before_the_pitch` |
-| `steal_weights` | The one weight path of both draws. It uses recency, a Gaussian on the score margin (`steal_score_sigma`, 2 runs), and the runner, pitcher and catcher-throwing factors. The manager's aggression weighs the attempted rows. It uses no random number. | `steal_draw`, `pickoff_draw`, `scripts/running_game_replay.py` |
+| `steal_weights` | The one weight path of both draws. It uses recency, a Gaussian on the score margin (`steal_score_sigma`, 2 runs), and the runner, pitcher and catcher-throwing factors. The manager's aggression weighs the attempted rows. It uses no random number. | `steal_draw`, `pickoff_draw`, `validation/running_game_replay.py` |
 
 **Flags:** `SIM_STEAL_PITCH_CLASS` (code default on; production on).
 `SIM_ACTOR_POWER_RUNNER_STEAL`, `SIM_ACTOR_POWER_PITCHER_STEAL` and
@@ -730,7 +729,7 @@ among the same candidate rows, weighted toward rows whose pitch resembles the dr
 
 | Method | What it does | Called by |
 |---|---|---|
-| `result_weights` | The result draw's weight. It starts from the plate appearance's raw weight. It multiplies in a Gaussian on the pitch engine's distance to the drawn pitch (`result_pitch_sigma`) and a density correction (`result_density_power`). Then it raises the pitcher and batter factors to their result powers and applies the receiving ratio. | `_result_draw`, `scripts/offline_draw_fit.py`, `scripts/running_game_replay.py` |
+| `result_weights` | The result draw's weight. It starts from the plate appearance's raw weight. It multiplies in a Gaussian on the pitch engine's distance to the drawn pitch (`result_pitch_sigma`) and a density correction (`result_density_power`). Then it raises the pitcher and batter factors to their result powers and applies the receiving ratio. | `_result_draw`, `validation/weight_fit/offline_draw_fit.py`, `validation/running_game_replay.py` |
 | `_pp_geom_z_stats` / `_f_result_pitch` / `_result_inv_density` | The pitch geometry's ruler, the pitch-to-pitch Gaussian, and the density correction (so crowded pitch regions are not over-drawn). | `result_weights` |
 | `_result_draw` | Draws the result row; falls back to the pitch row when nothing can condition the draw. | `draw` |
 | `last_result_row` / `last_pitch_got_away` / `last_born_batted_ball` / `last_pitch_geom` | The last result row, and its got-away fact (a wild pitch, a passed ball or an uncaught third strike). Its own batted ball, through the bundle's pitch-to-batted-ball join. The geometry of the pitch thrown. | `StateMachine._full_pool_outcome`, `StateMachine._full_pool_fielding` |
@@ -826,10 +825,10 @@ cell widens.
 | Function / class | What it does | Called by |
 |---|---|---|
 | `score_band` / `score_band_array` | A margin to its band. | the sampler's cell index |
-| `cell_key` / `decode_cell` / `count_bucket` | Encode a situation to its cell id, and back. | `scripts/measure_filter_cells.py` |
+| `cell_key` / `decode_cell` / `count_bucket` | Encode a situation to its cell id, and back. | `validation/measure_filter_cells.py` |
 
 **Watch out:** a cell id computed under other band edges does not compare with an earlier census
-(`scripts/measure_filter_cells.py`). An import-time check holds the band edges in order.
+(`validation/measure_filter_cells.py`). An import-time check holds the band edges in order.
 
 ## Step 11: summarize the runs
 
@@ -841,7 +840,7 @@ The summary of N games of one matchup. The per-game types live in `game/box_scor
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `GameSimSummary.from_results` | Folds N results into the home, away and tie shares, and the score means and medians. It keeps the raw per-game score arrays, not a histogram. It adds normal-approximation (Wald) intervals. It keeps each game's inning grid (`inning_grids`), or None when any result lacks one. | `BatchRunner.run` / `run_job`, `win_probability`, `scripts/accuracy/replay.py` |
+| `GameSimSummary.from_results` | Folds N results into the home, away and tie shares, and the score means and medians. It keeps the raw per-game score arrays, not a histogram. It adds normal-approximation (Wald) intervals. It keeps each game's inning grid (`inning_grids`), or None when any result lacks one. | `BatchRunner.run` / `run_job`, `win_probability`, `validation/accuracy/replay.py` |
 | `GameSimSummary.to_json` / `from_json` | The JSON form the Redis cache stores. | `cache_codec` |
 | `ConfidenceInterval` | A point estimate with its low and high ends, its level and its method. | `prop_distributions`, `win_probability` |
 
@@ -855,7 +854,7 @@ TB, 1B, 2B, 3B, R, SB, HRR.
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `PropDistributionSet.from_boxscores` / `from_results` | Every player's PMFs. A game the player missed counts as zero, so the denominator is always N. A player gets the pitcher props if he ever pitched, and the batter props if he ever batted or ran. HRR is summed per game, never convolved: one home run is a hit, a run and an RBI at once. `from_results` reads the box scores off a list of results. | `BatchRunner.run_prop_set` / `run_job`, `scripts/validate_props.py`, `scripts/accuracy/replay.py` |
+| `PropDistributionSet.from_boxscores` / `from_results` | Every player's PMFs. A game the player missed counts as zero, so the denominator is always N. A player gets the pitcher props if he ever pitched, and the batter props if he ever batted or ran. HRR is summed per game, never convolved: one home run is a hit, a run and an RBI at once. `from_results` reads the box scores off a list of results. | `BatchRunner.run_prop_set` / `run_job`, `validation/props/validate_props.py`, `validation/accuracy/replay.py` |
 | `PropDistribution.p_over` / `p_under` / `p_push` | The sportsbook convention: a half-point line cannot push; a whole-number line pushes on an exact match. | `betting/pricing.py`, `api/routes/game.py`, `prop_validation` |
 | `PITCHER_PROPS` / `BATTER_PROPS` / `ALL_PROPS` | The prop names, core props first; the frontend shows the chips in this order. | `api/routes/game.py` (`_VALID_PROP_NAMES`), `api/schemas/props.py` |
 | `PropDistributionSet.to_json` / `from_json` | The JSON form the cache and a stored run hold. | `cache_codec`; `api/app/sim_jobs.py` (the write) and `api/routes/game_runs.py` (the read) |
@@ -871,8 +870,8 @@ The calibrated home and away win probability of a run.
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `win_probability` | Folds the ties in, half a win each by default. It smooths with a Beta prior (Jeffreys, α 0.5), so 0 of N never reads 0.0. Then it applies the calibration map and adds a Wald interval. Returns a `WinProbability`. | `api/routes/betting.py`, `scripts/validate_props.py`, `scripts/accuracy/replay.py` |
-| `CalibrationMap.from_report` | A monotone piecewise-linear map from the calibration report's reliability curve; the identity map without one. | `api/app/startup.py`, `scripts/accuracy/replay.py` |
+| `win_probability` | Folds the ties in, half a win each by default. It smooths with a Beta prior (Jeffreys, α 0.5), so 0 of N never reads 0.0. Then it applies the calibration map and adds a Wald interval. Returns a `WinProbability`. | `api/routes/betting.py`, `validation/props/validate_props.py`, `validation/accuracy/replay.py` |
+| `CalibrationMap.from_report` | A monotone piecewise-linear map from the calibration report's reliability curve; the identity map without one. | `api/app/startup.py`, `validation/accuracy/replay.py` |
 
 ### `simulation/outputs/game_market_prices.py`
 
@@ -885,9 +884,9 @@ unplayed half counts as zero runs.
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `SegmentRuns` | Per game: each team's full-game, first-inning and first-five runs, and who scored first. `from_inning_grids` builds it from a summary's grids; `from_official_grid` from one real game. | `segment_runs_from_summary`, `api/routes/betting.py`, `api/routes/betting_pricing.py`, `scripts/accuracy/` |
-| `market_probability` | The probability of the market's fixed reference side (home, or over) at a line. A run line also takes the away bet at its own spread. | `scripts/accuracy/grading.py` |
-| `market_outcome` | The 0/1 result of the reference side on one real game, or None on a push. A tied segment loses for home on a three-way market. | `api/routes/betting.py`, `scripts/accuracy/grading.py` |
+| `SegmentRuns` | Per game: each team's full-game, first-inning and first-five runs, and who scored first. `from_inning_grids` builds it from a summary's grids; `from_official_grid` from one real game. | `segment_runs_from_summary`, `api/routes/betting.py`, `api/routes/betting_pricing.py`, `validation/accuracy/` |
+| `market_probability` | The probability of the market's fixed reference side (home, or over) at a line. A run line also takes the away bet at its own spread. | `validation/accuracy/grading.py` |
+| `market_outcome` | The 0/1 result of the reference side on one real game, or None on a push. A tied segment loses for home on a three-way market. | `api/routes/betting.py`, `validation/accuracy/grading.py` |
 | `total_probabilities` / `side_probabilities` / `cover_probabilities` | (over, under, push), (home, away, draw) and (home covers, away covers, push). | `market_probability`, `api/routes/betting_pricing.py` |
 | `segment_runs_from_summary` | The `SegmentRuns` of a summary, or None when it has no grids. | `api/routes/betting_pricing.py` |
 
@@ -902,7 +901,7 @@ The linescore (runs per inning, plus each team's runs, hits and errors) of one r
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `linescore_from_plays` | Credits each play to the half it happened in; a play that ended a half moves back to it. It charges each error to the fielding side. It marks an unplayed half as None. | `_build_replay_artifacts` in `api/routes/game.py`, `scripts/accuracy/replay.py` |
+| `linescore_from_plays` | Credits each play to the half it happened in; a play that ended a half moves back to it. It charges each error to the fielding side. It marks an unplayed half as None. | `_build_replay_artifacts` in `api/routes/game.py`, `validation/accuracy/replay.py` |
 
 ### `simulation/outputs/pitcher_decisions.py`
 
@@ -926,7 +925,7 @@ it.
 
 | Function / class | What it does | Called by |
 |---|---|---|
-| `record_game` / `record_game_plays` | Builds the game loop through a dotted factory; the default is the no-database factory. It wraps the loop and plays one game. It returns a `RecordedGame`: the result, the plays and the state before each play. `record_game_plays` returns the first two. | `record_spec`, `scripts/behaviour_fingerprint.py`; `record_game_plays`: `scripts/validate_props.py`, `scripts/accuracy/replay.py`, `scripts/accuracy_comparison.py` |
+| `record_game` / `record_game_plays` | Builds the game loop through a dotted factory; the default is the no-database factory. It wraps the loop and plays one game. It returns a `RecordedGame`: the result, the plays and the state before each play. `record_game_plays` returns the first two. | `record_spec`, `scripts/behaviour_fingerprint.py`; `record_game_plays`: `validation/props/validate_props.py`, `validation/accuracy/replay.py`, `validation/accuracy/accuracy_comparison.py` |
 | `record_spec` | `record_game` for a `GameSpec`: the worker pool's unit of work. | `BatchRunner.record_game` |
 | `RecordingMachine.step_pitch` | Calls the inner machine, deep-copies the result's next state and keeps it. Every other attribute read and write goes to the inner machine. | `simulate_game` |
 | `RecordingStateMachine` | A `StateMachine` subclass that records, for a factory that returns None. | `record_game` |
@@ -960,41 +959,6 @@ one (the security hardening, SIM-443f).
 |---|---|---|
 | `encode` | Writes the envelope. It raises `TypeError` on a value JSON cannot hold, and the cache skips the write. | `run_batch.RedisCache.set` |
 | `decode` | Reads it back. Any text it cannot read is a cache miss. | `run_batch.RedisCache.get` |
-
-## The files a later part moves
-
-### `simulation/prop_validation.py`
-
-[Source](../../simulation/prop_validation.py) · 818 lines · Tests: [test_validate_props.py](../../tests/unit/test_validate_props.py), [test_boxscore_reader.py](../../tests/unit/test_boxscore_reader.py)
-
-Checks the simulator's probabilities against real outcomes. It also fits the win-probability
-reliability curve: the map from each predicted probability to the rate at which the event really
-happened.
-
-| Function / class | What it does | Called by |
-|---|---|---|
-| `binary_reliability_curve` / `binary_ece` / `binary_brier` / `binary_log_loss` | The metrics of a yes/no forecast: the expected calibration error (ECE, the average gap between the forecast and the outcome rate), the Brier score and the log loss. | `scripts/accuracy/report.py`, `scripts/accuracy_comparison.py`, `validate_prop_over_under` |
-| `fit_reliability_curve` | Bins the predicted home-win probabilities and returns the `[[predicted, observed], ...]` anchors that the calibration map reads. | `build_validation_report` |
-| `real_props_from_boxscore_rows` | Real prop totals from the official box score (`raw.game_player_stats`), for every priced market. A player who did not play is absent. | `scripts/validate_props.py`, `scripts/accuracy/grading.py`, `scripts/boxscore_audit.py` |
-| `real_props_from_pa_events` | Real H, HR, TB, K and BB from the `raw.pitches` event labels: the fallback for a game with no box score. | `scripts/validate_props.py`, `scripts/accuracy/grading.py` |
-| `pair_props_for_validation` / `validate_prop_over_under` / `pit_values` / `pmf_coverage` | Pair the PMFs with the real totals and score them. | `build_validation_report` |
-| `write_reliability_curve_to_calibration_report` | Writes the fitted curve into the calibration report file the API loads at boot. | `scripts/validate_props.py` |
-
-### `simulation/validation/replay_chi_squared.py`
-
-[Source](../../simulation/validation/replay_chi_squared.py) · 489 lines · Tests: [test_replay_chi_squared.py](../../tests/unit/test_replay_chi_squared.py)
-
-The historical-replay harness. It replays games through `simulate_game` and compares the
-simulated runs per team-game with a real or reference distribution, by a chi-squared
-goodness-of-fit test. It pools the sparse high-run tail until every expected count is large
-enough. The gate is p > 0.05. `simulation/validation/__init__.py` (36 lines) re-exports its
-public names.
-
-| Function / class | What it does | Called by |
-|---|---|---|
-| `replay_and_test` | Replays `HistoricalGame` rows and tests them against their real runs. | tests |
-| `chi_squared_gof` | Bins, pools and runs `scipy.stats.chisquare`; returns a `ChiSquaredResult`. | `replay_and_test`, tests |
-| `simulate_run_distribution` / `replay_historical_games` | One game per row at a fixed seed, through a machine factory that a test can replace. The default is the production game loop over the synthetic league bundle. | `replay_and_test`, tests |
 
 ## The package files
 

@@ -67,7 +67,7 @@ log = logging.getLogger("engine_artifacts")
 # distance into the LIVE park's air with ``offset[venue_live] - offset[venue_row]`` before the
 # fence check and the fielding draw. The candidate rows keep their own distances.
 #
-# The pieces are pure functions over numpy arrays, so ``scripts/fence_check.py`` can rebuild a
+# The pieces are pure functions over numpy arrays, so ``validation/fence_check.py`` can rebuild a
 # line from any subset of the balls: ``load_air_balls`` → ``sector_of`` (in
 # ``bundle.read_documents``) → ``sector_line`` / ``detect_moves`` / ``published_at`` /
 # ``prior_lines`` / ``carry_offsets`` → ``build_geometry_document``. ``build_park_geometry``

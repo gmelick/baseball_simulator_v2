@@ -450,7 +450,7 @@ route's module.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `resolve_factory_ref(request)` | The machine factory's dotted name: `app.state.sim_factory_ref`, else `SIM_MACHINE_FACTORY_REF`, else `PRODUCTION_FACTORY_REF` (`simulation.make_workers:production_machine_factory`). | Every simulation route; `betting._summary_and_winprob` |
-| `_resolve_state_or_error(pool, game_pk, fallback_rows)` | Resolves the lineup into a `GameState` and marks its park factor unresolved. An unpublished or incomplete lineup is 503 with `Retry-After: 900`; an unknown game is 404. | Every simulation route; `betting._summary_and_winprob`; `scripts/accuracy/` |
+| `_resolve_state_or_error(pool, game_pk, fallback_rows)` | Resolves the lineup into a `GameState` and marks its park factor unresolved. An unpublished or incomplete lineup is 503 with `Retry-After: 900`; an unknown game is 404. | Every simulation route; `betting._summary_and_winprob`; `validation/accuracy/` |
 | `_resolved_sim_kwargs(request, pool, state, game_pk)` | Looks the venue's park factor and both managers' profiles up, then builds the sim kwargs (`simulation.setup.build_game_inputs.build_sim_kwargs`). With no `app.state.sim_duckdb` (production) both lookups read the boot snapshot. The one way a route gets kwargs. | Every simulation route; `betting._summary_and_winprob` |
 | `_build_runner(request)` / `_run_batch(...)` | The shared `app.state.sim_runner` (else a one-process runner for a test app), and the sync batch call a route runs in a thread. | Every simulation route; `betting._summary_and_winprob` |
 | `simulate_game_endpoint` | `GET /simulate`: a batch now, the latency gauge, one stored game and a history row. | Clients, scripts |

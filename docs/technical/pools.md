@@ -84,8 +84,8 @@ Each builder runs the shared steps its own way:
 |---|---|---|---|
 | `sim.pitch_pool` | `pitch_pool/{L,R}.*`, one set per batter hand | the pitch draw (`draw`, `simulation/draws/sampler.py`) and the pitch-result draw (`_result_draw`, `simulation/draws/sampler.py`) | the batted-ball pool and the two steal pools; the pitching-change and catcher-receiving exports; the pitch-to-pitch engine; the actor score tables; the label check |
 | `sim.outcome_pool` | `battedball_pool/{L,R}.*` | the fielding draw (`battedball_draw`, `simulation/draws/sampler.py`). The pitch-result draw's batted ball is a row of this pool, found through `pitch_pool/{L,R}.bb_row.npy`. | the advancement pool; the park-geometry export; the batted-ball engine; the actor score tables |
-| `sim.steal_opportunity_pool` | `steal_pool/{2,3}.*`, one set per target base | the pickoff draw (`pickoff_draw`) and the steal draw (`steal_draw`), in `simulation/draws/sampler.py` | the steal-pool rebuild's checks; `scripts/pool_window_census.py`; `scripts/running_game_replay.py` |
-| `sim.advancement_opportunity_pool` | `advancement_pool/{key}.*`, one set per decision | the advancement draw (`advancement_draw`, `simulation/draws/sampler.py`) | the outfield arm block (`fill_outfield_arm_block`, `profiles/fill_late_columns.py`); `scripts/pool_window_census.py` |
+| `sim.steal_opportunity_pool` | `steal_pool/{2,3}.*`, one set per target base | the pickoff draw (`pickoff_draw`) and the steal draw (`steal_draw`), in `simulation/draws/sampler.py` | the steal-pool rebuild's checks; `validation/pool_window_census.py`; `validation/running_game_replay.py` |
+| `sim.advancement_opportunity_pool` | `advancement_pool/{key}.*`, one set per decision | the advancement draw (`advancement_draw`, `simulation/draws/sampler.py`) | the outfield arm block (`fill_outfield_arm_block`, `profiles/fill_late_columns.py`); `validation/pool_window_census.py` |
 | `sim.ibb_rates` | `ibb_rates.json` | the intentional walk (`_should_issue_ibb`, `simulation/game/play_game.py`) | none |
 | `sim.stolen_base_pool` | none | none | none |
 
@@ -267,8 +267,8 @@ against.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `RECENCY_FLOOR_SEASONS` | The size of the pool window: 4 seasons. `POOL_WINDOW` in `tests/acceptance/bands.py` must name as many. | `last_n_seasons`; `scripts/pitch_pool_rebuild/preflight.py`, `scripts/steal_pool_rebuild/preflight.py`, `scripts/measure_filter_cells.py`; the acceptance label check |
-| `last_n_seasons` | The `n` newest seasons in `sim.pitch_pool`, oldest first. With the default `n`, the pool window. | `bundle/build_bundle.py`, `build_ibb_rates`, `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py`, `scripts/measure_filter_cells.py`, the acceptance label check |
+| `RECENCY_FLOOR_SEASONS` | The size of the pool window: 4 seasons. `POOL_WINDOW` in `tests/acceptance/bands.py` must name as many. | `last_n_seasons`; `scripts/pitch_pool_rebuild/preflight.py`, `scripts/steal_pool_rebuild/preflight.py`, `validation/measure_filter_cells.py`; the acceptance label check |
+| `last_n_seasons` | The `n` newest seasons in `sim.pitch_pool`, oldest first. With the default `n`, the pool window. | `bundle/build_bundle.py`, `build_ibb_rates`, `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py`, `validation/measure_filter_cells.py`, the acceptance label check |
 | `canonical_ref_season` | The reference season: the newest season asked for, or a newer `recency_ref_season` of any build record. With no build-record table, the newest season asked for. | `seasons_to_build` |
 | `seasons_to_build` | Returns the seasons to write and the reference season, or None when every season is fresh. The reference reads the full season list, before the gate narrows it. The function re-weights the other seasons first (`reweight_to_reference`). `season_expr` is the SQL season the build's weight reads. | the five season builders |
 | `seasons_needing_rebuild` | The incremental gate: the stale seasons of one pool. | `seasons_to_build` |
@@ -533,15 +533,15 @@ the chain with `pa_only=True`: only the pool rows of such groups. The band centr
 
 | Function | What it does | Called by |
 |---|---|---|
-| `solve_chain` | Solves the count chain from 0-0 in closed form. It returns how the plate appearances end: the walk, strikeout, in-play and hit-by-pitch shares. It also returns the expected pitches. A two-strike count of fouls only raises `ValueError`. | `chain_rates`; `scripts/pool_window_census.py` |
-| `pool_count_matrix` | The pool's class volume at each count: 12 rows by 6 classes, in rows or in summed recency weight. `pa_only` keeps the rows of real plate appearances. It raises on an unknown or NULL class, a count outside the twelve, or a count with no volume. | `chain_rates`; `scripts/pool_window_census.py` |
+| `solve_chain` | Solves the count chain from 0-0 in closed form. It returns how the plate appearances end: the walk, strikeout, in-play and hit-by-pitch shares. It also returns the expected pitches. A two-strike count of fouls only raises `ValueError`. | `chain_rates`; `validation/pool_window_census.py` |
+| `pool_count_matrix` | The pool's class volume at each count: 12 rows by 6 classes, in rows or in summed recency weight. `pa_only` keeps the rows of real plate appearances. It raises on an unknown or NULL class, a count outside the twelve, or a count with no volume. | `chain_rates`; `validation/pool_window_census.py` |
 | `chain_rates` | `solve_chain` over `pool_count_matrix`. | `run_label_check`; `scripts/pitch_pool_rebuild/checks.py`; the acceptance test |
 | `real_pa_rates` | The strikeouts, walks, hit by pitch and pitches per plate appearance in `pg.raw.pitches`, and `n_pa`. It needs `db.dsn.attach_pg` first. | `run_label_check` |
 | `pa_group_count` | The plate appearances the `pa_only` chain reads. It must equal `n_pa`. | `run_label_check` |
-| `label_check` | One row per channel: the chain value, the real value, the relative gap and the verdict against the tolerance. | `run_label_check`; `scripts/pool_window_census.py`; the acceptance test |
-| `run_label_check` / `LabelCheckRun` | One run of the check. `ok` holds when the two counts are equal and every channel is inside the tolerance. | `scripts/pitch_pool_rebuild/checks.py` (`_check_label`), `scripts/pool_window_census.py`, the acceptance test |
+| `label_check` | One row per channel: the chain value, the real value, the relative gap and the verdict against the tolerance. | `run_label_check`; `validation/pool_window_census.py`; the acceptance test |
+| `run_label_check` / `LabelCheckRun` | One run of the check. `ok` holds when the two counts are equal and every channel is inside the tolerance. | `scripts/pitch_pool_rebuild/checks.py` (`_check_label`), `validation/pool_window_census.py`, the acceptance test |
 | `format_label_check` / `format_pa_count` / `format_gaps` | The printed lines: one per channel, the count line, and the gaps on one line. | the same three callers; `format_gaps` only the census and the acceptance test |
-| `LABEL_CHECK_TOLERANCE` / `LABEL_CHANNELS` | The tolerance, 0.005; the channels `k`, `walk`, `hbp` and `pitches`. | `label_check`; the tolerance also `scripts/pitch_pool_rebuild/checks.py`, `scripts/pool_window_census.py` and the acceptance test |
+| `LABEL_CHECK_TOLERANCE` / `LABEL_CHANNELS` | The tolerance, 0.005; the channels `k`, `walk`, `hbp` and `pitches`. | `label_check`; the tolerance also `scripts/pitch_pool_rebuild/checks.py`, `validation/pool_window_census.py` and the acceptance test |
 | `_sql_pa_flag` / `_sql_pa_keys` | The one group test of a plate appearance, and the SQL of the groups it keeps. Both sides use it, so they cannot disagree on what a plate appearance is. | `real_pa_rates`, `pool_count_matrix`, `pa_group_count` |
 
 **Watch out:** the nightly build does not run the check. The pitch-pool rebuild script, the

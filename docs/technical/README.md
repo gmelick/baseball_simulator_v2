@@ -23,17 +23,18 @@ codebase.
 | Page | Covers |
 |---|---|
 | [Simulation](simulation.md) | The pitch-by-pitch state machine, the sampler that makes every draw, the runner that plays 100 games, and the outputs: win odds, prop distributions, market prices. |
-| [Similarity engines](similarity.md) | The eleven engines that score how alike two players or situations are, how a score becomes a draw weight, calibration and backtesting. |
+| [Similarity engines](similarity.md) | The eleven engines that score how alike two players or situations are, how a score becomes a draw weight, the score matrices and the fit of their constants. |
 | [Player profiles](profiles.md) | The nightly profile build and the player profiles in DuckDB `derived.*`. |
 | [Play pools](pools.md) | The pools of real plays in DuckDB `sim.*`, their recency weights and the label check. |
 | [The bundle](bundle.md) | The engine-artifact bundle the sampler reads, its nightly build, its versioned link and its loader. |
 | [Data ingestion](ingest.md) | The `ingest/` folder, one file per step of each load: the MLB Stats API client, the game loader with the box score, the bullpen availability, the parks and the Savant loaders. |
-| [Live service](live.md) | The game-day service in `live/`: the schedule poll, the game state, the published lineups, the odds hooks and the Redis bridge. |
+| [Live service](live.md) | The game-day service's watch loop in `live/`: the schedule poll, the triggers, its small web app and the Redis bridge; the steps it calls live in `ingest/` and `betting/`. |
 | [Database](database.md) | Every Postgres and DuckDB table, the migrations, the database roles and the database address reader. |
 | [Betting](betting.md) | The `betting/` folder: the BettingPros odds, the load guard, the odds load and the nightly pass, and the pricing math (implied probability, margin removal, edge, expected value, the bet signal). |
 | [API](api.md) | The FastAPI app: its boot, the login, every route, the run jobs. |
 | [Frontend](frontend.md) | The React app: its pages, components, API client, login and design tokens. |
-| [Scripts](scripts.md) | The loaders, the pool rebuilds, the measurement tools, the repository tools and the probes. |
+| [Measuring the model](validation.md) | The `validation/` folder: the accuracy comparison, the prop and win-probability validation, the run statistics, the fence check, the backtests and the weight fit. |
+| [Scripts](scripts.md) | The pool rebuilds, the repository tools, the trace and the probes. |
 | [Operations](operations.md) | The `operations/` folder: the nightly shell jobs and their wrappers, the backups, the off-site copy, the restore drill and the secrets generator. |
 | [Tests and CI](tests.md) | The test lanes, what each proves, how to run it, and what CI runs. |
 

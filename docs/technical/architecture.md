@@ -76,7 +76,7 @@ Three owner rulings govern the simulator. The code follows each one today.
    the dropped third strike and the scoring of a play.
 3. **Every change lands ON at its best-known default (owner ruling 2026-09-16).** No change
    waits on its own accuracy run. The weights are fitted together, once, by one designed
-   experiment ([`scripts/designed_experiment.py`](../../scripts/designed_experiment.py))
+   experiment ([`validation/weight_fit/designed_experiment.py`](../../validation/weight_fit/designed_experiment.py))
    when the owner calls the model final. Until that fit, every similarity power is 1 (the
    `SIM_ACTOR_POWER_*` and pitch-draw powers in `docker-compose.yml`). Three factors stay
    off in production because no default exists for them yet: the catcher receiving ratio
