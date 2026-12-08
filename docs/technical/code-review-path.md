@@ -270,8 +270,10 @@ booted with and restarts itself when the link moves.
    `export_batted_ball_pool.py`, `export_steal_pool.py`, ...).
 4. [similarity/build_score_tables.py](../../similarity/build_score_tables.py): the
    actor score tables the bundle carries, and the concentration check.
-5. [bundle/versions.py](../../bundle/versions.py): the
-   versioned link, the publish step and the pruning.
+5. [bundle/find_version.py](../../bundle/find_version.py),
+   [bundle/publish_version.py](../../bundle/publish_version.py) and
+   [bundle/prune_versions.py](../../bundle/prune_versions.py): the versioned link, the publish step
+   and the pruning.
 6. [pools/check_pool_labels.py](../../pools/check_pool_labels.py): the check that
    the pool's labels agree with real plate appearances.
 

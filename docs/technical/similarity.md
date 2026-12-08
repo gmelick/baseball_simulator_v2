@@ -38,7 +38,7 @@ disk:
    ([build_bundle.py](../../bundle/build_bundle.py); `make engine-artifacts`).
    It builds each engine fresh from DuckDB over the bundle's seasons: the four newest
    seasons of `sim.pitch_pool` (`RECENCY_FLOOR_SEASONS`).
-2. `build_pitcher_sim_matrix` ([export_pitcher_scores.py](../../bundle/export_pitcher_scores.py))
+2. `build_pitcher_sim_matrix` ([export_pitcher_scores.py](../../similarity/build_pitcher_scores.py))
    queries the pitcher engine once per profile. It writes the dense float32
    `pitcher_sim_matrix` into `pitcher_sim.npz`; a pair the engine did not score holds 0.0.
 3. `build_actor_sim_matrices` ([build_score_tables.py](../../similarity/build_score_tables.py)) queries seven engines the same way and
