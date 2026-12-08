@@ -25,7 +25,7 @@ def _make_engine(
 ):
     import faiss
 
-    from similarity.engines.batted_ball_similarity import (
+    from similarity.engines.batted_ball import (
         FEATURE_DIM,
         BattedBallNormalizer,
         BattedBallSimilarityEngine,
@@ -104,7 +104,7 @@ class TestBattedBallEngineBasic(unittest.TestCase):
     def test_query_returns_k_results_sorted(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.batted_ball_similarity import BattedBallVector
+        from similarity.engines.batted_ball import BattedBallVector
 
         results = engine.query(
             BattedBallVector(exit_velo=104.0, launch_angle=22.0, spray_angle=8.0),
@@ -117,7 +117,7 @@ class TestBattedBallEngineBasic(unittest.TestCase):
     def test_self_query_top_result_is_zero_distance(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.batted_ball_similarity import BattedBallVector
+        from similarity.engines.batted_ball import BattedBallVector
 
         v = m[42]
         results = engine.query(BattedBallVector(*v.tolist()), k=3)
@@ -127,7 +127,7 @@ class TestBattedBallEngineBasic(unittest.TestCase):
     def test_outcome_distribution_sums_to_one(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.batted_ball_similarity import BattedBallVector
+        from similarity.engines.batted_ball import BattedBallVector
 
         dist = engine.outcome_distribution(
             BattedBallVector(exit_velo=104.0, launch_angle=27.0, spray_angle=10.0),
@@ -145,7 +145,7 @@ class TestBattedBallEngineBasic(unittest.TestCase):
         its nearest neighbors from the HR-rich part of the pool."""
         m, meta = _synthetic_pool(n=2000)
         engine = _make_engine(m, meta)
-        from similarity.engines.batted_ball_similarity import BattedBallVector
+        from similarity.engines.batted_ball import BattedBallVector
 
         barreled = engine.outcome_distribution(
             BattedBallVector(exit_velo=110.0, launch_angle=27.0, spray_angle=0.0),
@@ -164,10 +164,7 @@ class TestBattedBallEngineBasic(unittest.TestCase):
         )
 
     def test_empty_engine_returns_empty(self):
-        from similarity.engines.batted_ball_similarity import (
-            BattedBallSimilarityEngine,
-            BattedBallVector,
-        )
+        from similarity.engines.batted_ball import BattedBallSimilarityEngine, BattedBallVector
 
         engine = BattedBallSimilarityEngine.__new__(BattedBallSimilarityEngine)
         engine._index = None
@@ -180,7 +177,7 @@ class TestBattedBallEngineBasic(unittest.TestCase):
     def test_query_batch_matches_individual(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.batted_ball_similarity import BattedBallVector
+        from similarity.engines.batted_ball import BattedBallVector
 
         queries = [
             BattedBallVector(*m[0].tolist()),
@@ -244,9 +241,7 @@ class TestBattedBallSprayColumnChoice(unittest.TestCase):
             conn.execute(f"INSERT INTO sim.outcome_pool VALUES ({placeholders})", row)
 
     def test_falls_back_to_raw_spray_angle_without_the_pull_relative_column(self):
-        from similarity.engines.batted_ball_similarity import (
-            BattedBallSimilarityEngine,
-        )
+        from similarity.engines.batted_ball import BattedBallSimilarityEngine
 
         conn = duckdb.connect(":memory:")
         self._build_outcome_pool(conn, with_pull_relative=False)
@@ -255,9 +250,7 @@ class TestBattedBallSprayColumnChoice(unittest.TestCase):
         conn.close()
 
     def test_uses_pull_relative_spray_angle_when_the_column_exists(self):
-        from similarity.engines.batted_ball_similarity import (
-            BattedBallSimilarityEngine,
-        )
+        from similarity.engines.batted_ball import BattedBallSimilarityEngine
 
         conn = duckdb.connect(":memory:")
         self._build_outcome_pool(conn, with_pull_relative=True)
@@ -268,16 +261,13 @@ class TestBattedBallSprayColumnChoice(unittest.TestCase):
 
 class TestBattedBallFeatureContract(unittest.TestCase):
     def test_feature_dim_is_3(self):
-        from similarity.engines.batted_ball_similarity import (
-            FEATURE_DIM,
-            FEATURE_NAMES,
-        )
+        from similarity.engines.batted_ball import FEATURE_DIM, FEATURE_NAMES
 
         self.assertEqual(FEATURE_DIM, 3)
         self.assertEqual(FEATURE_NAMES, ["exit_velo", "launch_angle", "spray_angle"])
 
     def test_default_k_is_50(self):
-        from similarity.engines.batted_ball_similarity import DEFAULT_K
+        from similarity.engines.batted_ball import DEFAULT_K
 
         self.assertEqual(DEFAULT_K, 50)
 

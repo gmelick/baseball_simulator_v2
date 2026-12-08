@@ -17,7 +17,7 @@ class TestBaserunnerStealEngine(unittest.TestCase):
     """The baserunner steal engine's query results and sub-scores."""
 
     def _make_engine(self, n_runners: int = 40, n_seasons: int = 2) -> object:
-        from similarity.engines.baserunner_steal_similarity import (
+        from similarity.engines.baserunner_steal import (
             RBF_SIGMA_SUCCESS,
             RBF_SIGMA_TENDENCY,
             SUCCESS_FEATURES,
@@ -159,7 +159,7 @@ class TestRunGenericDiagnostics(unittest.TestCase):
         return TestBaserunnerStealEngine()._make_engine(n_runners=n, n_seasons=2)
 
     def test_returns_diagnostic_report(self):
-        from similarity.similarity_diagnostics import DiagnosticReport, run_generic_diagnostics
+        from similarity.check_scores import DiagnosticReport, run_generic_diagnostics
 
         engine = self._make_steal_engine()
         report = run_generic_diagnostics(
@@ -171,7 +171,7 @@ class TestRunGenericDiagnostics(unittest.TestCase):
         self.assertIsInstance(report, DiagnosticReport)
 
     def test_report_has_composite_distribution(self):
-        from similarity.similarity_diagnostics import run_generic_diagnostics
+        from similarity.check_scores import run_generic_diagnostics
 
         engine = self._make_steal_engine()
         report = run_generic_diagnostics(
@@ -183,7 +183,7 @@ class TestRunGenericDiagnostics(unittest.TestCase):
         self.assertIn("composite", names)
 
     def test_report_has_all_sub_score_distributions(self):
-        from similarity.similarity_diagnostics import run_generic_diagnostics
+        from similarity.check_scores import run_generic_diagnostics
 
         engine = self._make_steal_engine()
         sub_scores = ["tendency_score", "success_score"]
@@ -193,7 +193,7 @@ class TestRunGenericDiagnostics(unittest.TestCase):
             self.assertIn(s, names)
 
     def test_n_profiles_correct(self):
-        from similarity.similarity_diagnostics import run_generic_diagnostics
+        from similarity.check_scores import run_generic_diagnostics
 
         engine = self._make_steal_engine(n=20)
         report = run_generic_diagnostics(
@@ -204,7 +204,7 @@ class TestRunGenericDiagnostics(unittest.TestCase):
         self.assertEqual(report.n_profiles, 40)  # 20 runners × 2 seasons
 
     def test_composite_scores_are_finite(self):
-        from similarity.similarity_diagnostics import run_generic_diagnostics
+        from similarity.check_scores import run_generic_diagnostics
 
         engine = self._make_steal_engine()
         report = run_generic_diagnostics(
@@ -217,7 +217,8 @@ class TestRunGenericDiagnostics(unittest.TestCase):
         self.assertEqual(comp.n_inf, 0, "No Inf in composite scores")
 
     def test_empty_engine_returns_empty_report(self):
-        from similarity.engines.baserunner_steal_similarity import (
+        from similarity.check_scores import run_generic_diagnostics
+        from similarity.engines.baserunner_steal import (
             RBF_SIGMA_SUCCESS,
             RBF_SIGMA_TENDENCY,
             SUCCESS_FEATURES,
@@ -227,7 +228,6 @@ class TestRunGenericDiagnostics(unittest.TestCase):
             StealPartition,
             WeightedRBFSimilarity,
         )
-        from similarity.similarity_diagnostics import run_generic_diagnostics
 
         engine = BaserunnerStealSimilarityEngine.__new__(BaserunnerStealSimilarityEngine)
         engine._duckdb_path = ""

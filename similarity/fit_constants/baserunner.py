@@ -8,9 +8,12 @@ from typing import Any
 
 import numpy as np
 
-from similarity.calibration.base import CalibratorBase
-from similarity.calibration.fitting import calibrate_eb_prior, calibrate_reliability_weights
-from similarity.calibration.report import CalibrationReport
+from similarity.fit_constants.fit_shared import (
+    CalibratorBase,
+    calibrate_eb_prior,
+    calibrate_reliability_weights,
+)
+from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("similarity_calibration")
 
@@ -32,7 +35,7 @@ class BaserunnerCalibratorMixin(CalibratorBase):
         unmeasured runner. The aggression sigma and weights fit over the rows
         that carry it.
         """
-        from similarity.engines.baserunner_similarity import (
+        from similarity.engines.baserunner import (
             AGGRESSION_FEATURES,
             SPEED_FEATURES,
             SUCCESS_FEATURES,

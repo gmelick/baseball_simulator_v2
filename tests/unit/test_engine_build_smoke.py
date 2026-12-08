@@ -55,17 +55,17 @@ def _patch_catalog_error(module_path: str):
 
 class TestFielderEngineBuild:
     def test_build_with_empty_data_completes(self):
-        from similarity.engines import fielder_similarity as mod
+        from similarity.engines import fielder as mod
 
-        with _patch_empty_duckdb("similarity.engines.fielder_similarity"):
+        with _patch_empty_duckdb("similarity.engines.fielder"):
             engine = mod.FielderSimilarityEngine(duckdb_path="/tmp/x.duckdb")
             engine.build()
         assert engine.profile_count == 0
 
     def test_build_with_seasons_filter(self):
-        from similarity.engines import fielder_similarity as mod
+        from similarity.engines import fielder as mod
 
-        with _patch_empty_duckdb("similarity.engines.fielder_similarity"):
+        with _patch_empty_duckdb("similarity.engines.fielder"):
             engine = mod.FielderSimilarityEngine(duckdb_path="/tmp/x.duckdb")
             engine.build(seasons=[2024, 2025])
         assert engine.profile_count == 0
@@ -73,9 +73,9 @@ class TestFielderEngineBuild:
     def test_build_handles_missing_catalog(self):
         import duckdb as ddb_mod
 
-        from similarity.engines import fielder_similarity as mod
+        from similarity.engines import fielder as mod
 
-        with _patch_catalog_error("similarity.engines.fielder_similarity"):
+        with _patch_catalog_error("similarity.engines.fielder"):
             engine = mod.FielderSimilarityEngine(duckdb_path="/tmp/x.duckdb")
             try:
                 engine.build()
@@ -94,7 +94,7 @@ class TestPitcherEngineBuild:
     def _import_or_skip():
         """Lazy-import the pitcher engine; skip when POT is missing."""
         try:
-            from similarity.engines import pitcher_similarity as mod
+            from similarity.engines import pitcher as mod
         except ImportError as e:
             if "ot" in str(e):
                 pytest.skip(f"POT not installed: {e}")
@@ -105,14 +105,14 @@ class TestPitcherEngineBuild:
 
     def test_build_with_empty_data(self):
         mod = self._import_or_skip()
-        with _patch_empty_duckdb("similarity.engines.pitcher_similarity"):
+        with _patch_empty_duckdb("similarity.engines.pitcher"):
             engine = mod.PitcherSimilarityEngine(duckdb_path="/tmp/x.duckdb")
             engine.build()
         assert engine.profile_count == 0
 
     def test_build_seasons_filter(self):
         mod = self._import_or_skip()
-        with _patch_empty_duckdb("similarity.engines.pitcher_similarity"):
+        with _patch_empty_duckdb("similarity.engines.pitcher"):
             engine = mod.PitcherSimilarityEngine(duckdb_path="/tmp/x.duckdb")
             engine.build(seasons=[2024])
         assert engine.profile_count == 0
@@ -125,9 +125,9 @@ class TestPitcherEngineBuild:
 
 class TestBatterEngineBuild:
     def test_build_with_empty_data(self):
-        from similarity.engines import batter_similarity as mod
+        from similarity.engines import batter as mod
 
-        with _patch_empty_duckdb("similarity.engines.batter_similarity"):
+        with _patch_empty_duckdb("similarity.engines.batter"):
             try:
                 engine = mod.BatterSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()
@@ -142,9 +142,9 @@ class TestBatterEngineBuild:
 
 class TestCatcherEngineBuild:
     def test_build_with_empty_data(self):
-        from similarity.engines import catcher_similarity as mod
+        from similarity.engines import catcher as mod
 
-        with _patch_empty_duckdb("similarity.engines.catcher_similarity"):
+        with _patch_empty_duckdb("similarity.engines.catcher"):
             try:
                 engine = mod.CatcherSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()
@@ -159,9 +159,9 @@ class TestCatcherEngineBuild:
 
 class TestManagerEngineBuild:
     def test_build_with_empty_data(self):
-        from similarity.engines import manager_similarity as mod
+        from similarity.engines import manager as mod
 
-        with _patch_empty_duckdb("similarity.engines.manager_similarity"):
+        with _patch_empty_duckdb("similarity.engines.manager"):
             try:
                 engine = mod.ManagerSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()
@@ -176,9 +176,9 @@ class TestManagerEngineBuild:
 
 class TestBaserunnerEngineBuild:
     def test_baserunner_build(self):
-        from similarity.engines import baserunner_similarity as mod
+        from similarity.engines import baserunner as mod
 
-        with _patch_empty_duckdb("similarity.engines.baserunner_similarity"):
+        with _patch_empty_duckdb("similarity.engines.baserunner"):
             try:
                 engine = mod.BaserunnerSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()
@@ -186,9 +186,9 @@ class TestBaserunnerEngineBuild:
                 pytest.skip("engine.build() requires a non-empty data shape")
 
     def test_baserunner_steal_build(self):
-        from similarity.engines import baserunner_steal_similarity as mod
+        from similarity.engines import baserunner_steal as mod
 
-        with _patch_empty_duckdb("similarity.engines.baserunner_steal_similarity"):
+        with _patch_empty_duckdb("similarity.engines.baserunner_steal"):
             try:
                 engine = mod.BaserunnerStealSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()
@@ -196,9 +196,9 @@ class TestBaserunnerEngineBuild:
                 pytest.skip("engine.build() requires a non-empty data shape")
 
     def test_pitcher_steal_build(self):
-        from similarity.engines import pitcher_steal_similarity as mod
+        from similarity.engines import pitcher_steal as mod
 
-        with _patch_empty_duckdb("similarity.engines.pitcher_steal_similarity"):
+        with _patch_empty_duckdb("similarity.engines.pitcher_steal"):
             try:
                 engine = mod.PitcherStealSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()
@@ -218,11 +218,11 @@ def _faiss_or_skip(mod):
 
 class TestPitchPitchEngineBuild:
     def test_build_with_empty_data(self):
-        from similarity.engines import pitch_pitch_similarity as mod
+        from similarity.engines import pitch_pitch as mod
 
         _faiss_or_skip(mod)
 
-        with _patch_empty_duckdb("similarity.engines.pitch_pitch_similarity"):
+        with _patch_empty_duckdb("similarity.engines.pitch_pitch"):
             try:
                 engine = mod.PitchPitchSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()
@@ -236,11 +236,11 @@ class TestPitchPitchEngineBuild:
 
 class TestBattedBallEngineBuild:
     def test_build_with_empty_data(self):
-        from similarity.engines import batted_ball_similarity as mod
+        from similarity.engines import batted_ball as mod
 
         _faiss_or_skip(mod)
 
-        with _patch_empty_duckdb("similarity.engines.batted_ball_similarity"):
+        with _patch_empty_duckdb("similarity.engines.batted_ball"):
             try:
                 engine = mod.BattedBallSimilarityEngine(duckdb_path="/tmp/x.duckdb")
                 engine.build()

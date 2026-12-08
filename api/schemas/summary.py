@@ -12,7 +12,7 @@ from api.schemas._base import _ApiModel
 
 
 class ConfidenceIntervalModel(_ApiModel):
-    """Response model for :class:`simulation.results.ConfidenceInterval`.
+    """Response model for :class:`simulation.outputs.summarize_runs.ConfidenceInterval`.
 
     A two-sided interval around ``point`` (``low <= point <= high``).  ``level``
     is the nominal confidence (e.g. 0.95); ``method`` names how it was computed.
@@ -29,7 +29,7 @@ class ConfidenceIntervalModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, ci: Any) -> ConfidenceIntervalModel:
-        """Build from a :class:`simulation.results.ConfidenceInterval`."""
+        """Build from a :class:`simulation.outputs.summarize_runs.ConfidenceInterval`."""
         return cls(
             point=float(ci.point),
             low=float(ci.low),
@@ -41,7 +41,7 @@ class ConfidenceIntervalModel(_ApiModel):
 
 
 class GameSimSummaryModel(_ApiModel):
-    """Response model for :class:`simulation.results.GameSimSummary` (SIM-327).
+    """Response model for :class:`simulation.outputs.summarize_runs.GameSimSummary` (SIM-327).
 
     The RAW per-iteration arrays (``home_scores`` / ``away_scores`` /
     ``total_scores``) are exposed as ``list[int]`` and are OPTIONAL on the wire:
@@ -89,7 +89,7 @@ class GameSimSummaryModel(_ApiModel):
         *,
         include_raw_arrays: bool = True,
     ) -> GameSimSummaryModel:
-        """Build from a :class:`simulation.results.GameSimSummary`.
+        """Build from a :class:`simulation.outputs.summarize_runs.GameSimSummary`.
 
         ``include_raw_arrays`` (default ``True``): when ``False`` the three RAW
         per-iteration score arrays are omitted (left ``None``) -- a deliberate
@@ -129,7 +129,7 @@ class GameSimSummaryModel(_ApiModel):
 
 
 class GameSimSummaryLite(_ApiModel):
-    """A raw-array-FREE projection of :class:`simulation.results.GameSimSummary`.
+    """A raw-array-FREE projection of :class:`simulation.outputs.summarize_runs.GameSimSummary`.
 
     Identical to :class:`GameSimSummaryModel` minus the three large
     per-iteration score arrays -- the right shape for a list / index endpoint

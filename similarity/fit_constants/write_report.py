@@ -18,51 +18,51 @@ from numpy.typing import NDArray
 
 # This top-level import also runs the fielder engine's import-time
 # ``logging.basicConfig``, so importing the report configures the root logger.
-from similarity.engines.fielder_similarity import IF_PIVOT_FEATURES  # noqa: F401
+from similarity.engines.fielder import IF_PIVOT_FEATURES  # noqa: F401
 
 #: The reliability-weight blocks the summary prints, in order: (the label, the
 #: report field, the engine module under ``similarity.engines``, the feature
 #: list the weights follow). A module is imported only when its field is set.
 _RELIABILITY_BLOCKS: tuple[tuple[str, str, str, str], ...] = (
-    ("discipline", "reliability_weights_discipline", "batter_similarity", "DISCIPLINE_FEATURES"),
+    ("discipline", "reliability_weights_discipline", "batter", "DISCIPLINE_FEATURES"),
     (
         "batted ball",
         "reliability_weights_batted_ball",
-        "batter_similarity",
+        "batter",
         "BATTED_BALL_FEATURES",
     ),
-    ("power", "reliability_weights_power", "batter_similarity", "POWER_FEATURES"),
-    ("platoon", "reliability_weights_platoon", "batter_similarity", "PLATOON_FEATURES"),
-    ("IF Range", "reliability_weights_if_range", "fielder_similarity", "IF_RANGE_FEATURES"),
-    ("IF DP", "reliability_weights_if_dp", "fielder_similarity", "IF_DP_FEATURES"),
-    ("IF Pivot", "reliability_weights_if_pivot", "fielder_similarity", "IF_PIVOT_FEATURES"),
-    ("IF Error", "reliability_weights_if_error", "fielder_similarity", "IF_ERROR_FEATURES"),
+    ("power", "reliability_weights_power", "batter", "POWER_FEATURES"),
+    ("platoon", "reliability_weights_platoon", "batter", "PLATOON_FEATURES"),
+    ("IF Range", "reliability_weights_if_range", "fielder", "IF_RANGE_FEATURES"),
+    ("IF DP", "reliability_weights_if_dp", "fielder", "IF_DP_FEATURES"),
+    ("IF Pivot", "reliability_weights_if_pivot", "fielder", "IF_PIVOT_FEATURES"),
+    ("IF Error", "reliability_weights_if_error", "fielder", "IF_ERROR_FEATURES"),
     (
         "IF Specialty",
         "reliability_weights_if_specialty",
-        "fielder_similarity",
+        "fielder",
         "IF_SPECIALTY_FEATURES",
     ),
-    ("OF Range", "reliability_weights_of_range", "fielder_similarity", "OF_RANGE_FEATURES"),
-    ("OF Arm", "reliability_weights_of_arm", "fielder_similarity", "OF_ARM_FEATURES"),
-    ("OF Star", "reliability_weights_of_star", "fielder_similarity", "OF_STAR_FEATURES"),
-    ("OF Error", "reliability_weights_of_error", "fielder_similarity", "OF_ERROR_FEATURES"),
+    ("OF Range", "reliability_weights_of_range", "fielder", "OF_RANGE_FEATURES"),
+    ("OF Arm", "reliability_weights_of_arm", "fielder", "OF_ARM_FEATURES"),
+    ("OF Star", "reliability_weights_of_star", "fielder", "OF_STAR_FEATURES"),
+    ("OF Error", "reliability_weights_of_error", "fielder", "OF_ERROR_FEATURES"),
     (
         "Baserunner Speed",
         "reliability_weights_baserunner_speed",
-        "baserunner_similarity",
+        "baserunner",
         "SPEED_FEATURES",
     ),
     (
         "Baserunner Aggression",
         "reliability_weights_baserunner_aggression",
-        "baserunner_similarity",
+        "baserunner",
         "AGGRESSION_FEATURES",
     ),
     (
         "Baserunner Success",
         "reliability_weights_baserunner_success",
-        "baserunner_similarity",
+        "baserunner",
         "SUCCESS_FEATURES",
     ),
 )
@@ -144,7 +144,7 @@ class CalibrationReport:
 
     # The win-probability reliability curve: ``(predicted_p, observed_p)``
     # anchor points, sorted by predicted_p, each in [0, 1].
-    # ``simulation.win_probability.CalibrationMap.from_report`` turns them into
+    # ``simulation.outputs.win_probability.CalibrationMap.from_report`` turns them into
     # a monotone piecewise-linear map. None or empty keeps the identity map.
     # ``simulation.prop_validation.write_reliability_curve_to_calibration_report``
     # writes it (``scripts/validate_props.py --write-calibration``).

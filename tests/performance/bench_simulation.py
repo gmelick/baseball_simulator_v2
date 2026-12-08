@@ -46,7 +46,7 @@ import warnings
 import numpy as np
 import pytest
 
-from similarity.engines.pitcher_similarity import (
+from similarity.engines.pitcher import (
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
     ArsenalCache,

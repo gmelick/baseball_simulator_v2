@@ -14,7 +14,7 @@ class TestWeightedRBFProperties(unittest.TestCase):
     """The kernel's mathematical properties."""
 
     def _make_rbf(self, sigma: float = 1.0, n_features: int = 4):
-        from similarity.engines.baserunner_steal_similarity import WeightedRBFSimilarity
+        from similarity.engines.baserunner_steal import WeightedRBFSimilarity
 
         weights = np.ones(n_features, dtype=np.float64)
         return WeightedRBFSimilarity(sigma, weights)
@@ -62,7 +62,7 @@ class TestWeightedRBFProperties(unittest.TestCase):
 
     def test_weights_normalized(self):
         """Weights should be normalized to sum to 1.0."""
-        from similarity.engines.baserunner_steal_similarity import WeightedRBFSimilarity
+        from similarity.engines.baserunner_steal import WeightedRBFSimilarity
 
         weights = np.array([2.0, 3.0, 1.0, 4.0])
         rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=weights)

@@ -1,5 +1,5 @@
 """
-The fielder-to-fielder similarity engine, similarity/engines/fielder_similarity.py.
+The fielder-to-fielder similarity engine, similarity/engines/fielder.py.
 
 The engine scores fielders only against fielders at the same position. Each
 sub-score is an RBF kernel (a Gaussian kernel: score = exp(-distance² / 2σ²))
@@ -9,7 +9,7 @@ position's league mean) pulls a thin sample toward that mean.
 The test groups:
   1. Configuration and constants — weight sums, feature lists, position groups
   2. WeightedRBFSimilarity — the kernel the engine imports from
-     similarity/engines/rbf_kernel.py: its math, NaN handling, batch against scalar
+     similarity/engines/kernel.py: its math, NaN handling, batch against scalar
   3. The thin-sample rule (profiles/shrink_to_league.py) at the fielder's prior —
      the share, the blend, the NaN fill
   4. FeatureNormalizer — the z-score, each position on its own, an unknown position
@@ -43,7 +43,7 @@ import pytest
 from numpy.typing import NDArray
 
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.engines.fielder_similarity import (
+from similarity.engines.fielder import (
     ALL_POSITIONS,
     EB_N_PRIOR,
     IF_DP_FEATURES,
@@ -51,7 +51,6 @@ from similarity.engines.fielder_similarity import (
     IF_PIVOT_FEATURES,
     IF_RANGE_FEATURES,
     IF_SPECIALTY_FEATURES,
-    # Config constants
     INFIELD_POSITIONS,
     MIN_FIELDER_BATTED_BALLS,
     OF_ARM_FEATURES,
@@ -76,7 +75,6 @@ from similarity.engines.fielder_similarity import (
     WEIGHT_OF_RANGE,
     WEIGHT_OF_STARS,
     FeatureNormalizer,
-    # Classes
     FielderProfile,
     FielderSimilarityEngine,
     PositionPartition,
@@ -359,7 +357,7 @@ class TestConfig:
 
 
 class TestWeightedRBFSimilarity:
-    """The weighted RBF kernel (similarity/engines/rbf_kernel.py)."""
+    """The weighted RBF kernel (similarity/engines/kernel.py)."""
 
     def test_identical_vectors_score_one(self):
         weights = np.array([0.5, 0.5])

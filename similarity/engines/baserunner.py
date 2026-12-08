@@ -34,7 +34,7 @@ by speed tier. The kernel already puts a 31 ft/s runner far from a 25 ft/s one.
 
 This engine keeps its own masked kernel (``WeightedRBFSimilarity`` below): a
 feature missing on either side drops out of the pair's distance. The shared
-kernel in ``similarity/engines/rbf_kernel.py`` reads a missing difference as
+kernel in ``similarity/engines/kernel.py`` reads a missing difference as
 zero instead.
 
 Usage
@@ -58,10 +58,10 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.similarity_diagnostics import run_baserunner_diagnostics
+from similarity.check_scores import run_baserunner_diagnostics
 
 if TYPE_CHECKING:
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # ---------------------------------------------------------------------------
 # Logging

@@ -1,4 +1,4 @@
-"""Tests of the pitcher engine (``similarity/engines/pitcher_similarity.py``)
+"""Tests of the pitcher engine (``similarity/engines/pitcher.py``)
 and its arsenal cache (``similarity/engines/arsenal_cache.py``).
 
 A pitcher's arsenal is a GMM (a Gaussian mixture model, here his pitch mix:
@@ -29,7 +29,7 @@ import numpy as np
 
 from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.arsenal_cache import ArsenalCache
-from similarity.engines.pitcher_similarity import (
+from similarity.engines.pitcher import (
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
     MIN_CLUSTER_SIZE,
@@ -864,7 +864,7 @@ class TestGMMSerialization(unittest.TestCase):
 
 
 class TestPitcherSimilarityDoctests(unittest.TestCase):
-    """Runs every doctest in ``similarity/engines/pitcher_similarity.py``, so
+    """Runs every doctest in ``similarity/engines/pitcher.py``, so
     a docstring example that drifts from the code fails.
 
     The unittest wrapper runs them without pytest's global
@@ -874,7 +874,7 @@ class TestPitcherSimilarityDoctests(unittest.TestCase):
     def test_doctests_in_pitcher_similarity_module(self):
         import doctest
 
-        import similarity.engines.pitcher_similarity as mod
+        import similarity.engines.pitcher as mod
 
         results = doctest.testmod(mod, verbose=False)
         self.assertEqual(
@@ -882,7 +882,7 @@ class TestPitcherSimilarityDoctests(unittest.TestCase):
             0,
             f"SIM-148: {results.failed} doctest(s) failed in pitcher_similarity.py "
             f"(of {results.attempted} attempted). Run "
-            "`python -m doctest similarity/engines/pitcher_similarity.py -v` to debug.",
+            "`python -m doctest similarity/engines/pitcher.py -v` to debug.",
         )
 
 

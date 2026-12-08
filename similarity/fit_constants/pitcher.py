@@ -9,9 +9,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from db.introspect import duck_columns
-from similarity.calibration.base import CalibratorBase
-from similarity.calibration.fitting import calibrate_arsenal_gamma, calibrate_eb_prior
-from similarity.calibration.report import CalibrationReport
+from similarity.fit_constants.fit_shared import (
+    CalibratorBase,
+    calibrate_arsenal_gamma,
+    calibrate_eb_prior,
+)
+from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("similarity_calibration")
 
@@ -33,7 +36,7 @@ class PitcherCalibratorMixin(CalibratorBase):
         ``COMMAND_FEATURES``). ``sigma_results`` stays 0.0: the engine has no
         results sub-score.
         """
-        from similarity.engines.pitcher_similarity import COMMAND_FEATURES
+        from similarity.engines.pitcher import COMMAND_FEATURES
 
         sl = ", ".join(str(s) for s in seasons)
         # A command column absent from the table is selected as NULL (then

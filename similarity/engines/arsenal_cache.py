@@ -25,7 +25,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 if TYPE_CHECKING:
-    from similarity.engines.pitcher_similarity import GMMModel, PitcherProfile
+    from similarity.engines.pitcher import GMMModel, PitcherProfile
 
 # The engine's logger: the cache's lines read as the engine's.
 log = logging.getLogger("pitcher_similarity")
@@ -33,7 +33,7 @@ log = logging.getLogger("pitcher_similarity")
 
 def _arsenal_distance(gmm_a: GMMModel, gmm_b: GMMModel) -> float:
     """``ArsenalSimilarity.distance``, looked up at call time (see the module docstring)."""
-    from similarity.engines.pitcher_similarity import ArsenalSimilarity
+    from similarity.engines.pitcher import ArsenalSimilarity
 
     return ArsenalSimilarity.distance(gmm_a, gmm_b)
 
@@ -331,8 +331,8 @@ class ArsenalCache:
         turns the fitted gamma of the squared form into its linear
         ARSENAL_SCALE with arsenal_scale_from_gamma():
 
-            from similarity.calibration.fitting import calibrate_arsenal_gamma
-            from similarity.engines.pitcher_similarity import arsenal_scale_from_gamma
+            from similarity.fit_constants.fit_shared import calibrate_arsenal_gamma
+            from similarity.engines.pitcher import arsenal_scale_from_gamma
 
             import numpy as np
 
@@ -389,7 +389,7 @@ def _serialize_gmm(gmm: GMMModel) -> dict:
 def _deserialize_gmm(data: dict) -> GMMModel:
     """Rebuild a minimal GMMModel (the weights, means and covariances only)
     from ``_serialize_gmm``'s dict."""
-    from similarity.engines.pitcher_similarity import (
+    from similarity.engines.pitcher import (
         GMM_FEATURE_DIM,
         GMM_FEATURE_NAMES,
         GMMComponent,

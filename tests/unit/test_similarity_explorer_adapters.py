@@ -21,14 +21,14 @@ from api.routes.similarity_explorer import (
 
 # (engine name, "module:ClassName") — the real result dataclass per engine.
 _RESULT_CLASSES = {
-    "pitcher": "similarity.engines.pitcher_similarity:SimilarityResult",
-    "batter": "similarity.engines.batter_similarity:SimilarityResult",
-    "fielder": "similarity.engines.fielder_similarity:SimilarityResult",
-    "catcher": "similarity.engines.catcher_similarity:SimilarityResult",
-    "baserunner": "similarity.engines.baserunner_similarity:SimilarityResult",
-    "baserunner_steal": "similarity.engines.baserunner_steal_similarity:SimilarityResult",
-    "pitcher_steal": "similarity.engines.pitcher_steal_similarity:SimilarityResult",
-    "manager": "similarity.engines.manager_similarity:SimilarityResult",
+    "pitcher": "similarity.engines.pitcher:SimilarityResult",
+    "batter": "similarity.engines.batter:SimilarityResult",
+    "fielder": "similarity.engines.fielder:SimilarityResult",
+    "catcher": "similarity.engines.catcher:SimilarityResult",
+    "baserunner": "similarity.engines.baserunner:SimilarityResult",
+    "baserunner_steal": "similarity.engines.baserunner_steal:SimilarityResult",
+    "pitcher_steal": "similarity.engines.pitcher_steal:SimilarityResult",
+    "manager": "similarity.engines.manager:SimilarityResult",
 }
 
 

@@ -1,6 +1,6 @@
 """The calibration report's JSON form, the win-probability map and the engine build.
 
-The subjects are ``CalibrationReport`` (``similarity/calibration/report.py``),
+The subjects are ``CalibrationReport`` (``similarity/fit_constants/write_report.py``),
 ``CalibrationMap.from_report`` and ``api.state.build_all_engines``. The tests
 check three things, all without a live DuckDB:
 
@@ -35,7 +35,7 @@ from api.state import (
     build_all_engines,
     load_calibration_report,
 )
-from similarity.calibration.report import CalibrationReport
+from similarity.fit_constants.write_report import CalibrationReport
 from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
 
 # ---------------------------------------------------------------------------

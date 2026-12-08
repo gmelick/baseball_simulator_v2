@@ -36,9 +36,9 @@ import numpy as np
 import pytest
 from tests.script_loader import load_script
 
-from similarity.calibration.fitting import calibrate_sigma
-from similarity.calibration.report import CalibrationReport
-from similarity.similarity_calibration import SimilarityCalibrator
+from similarity.fit_constants.fit_shared import calibrate_sigma
+from similarity.fit_constants.run_fit import SimilarityCalibrator
+from similarity.fit_constants.write_report import CalibrationReport
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +115,7 @@ class TestFitSigmaSentinel:
 # ===========================================================================
 class TestPitcherCalibratorReconciliation:
     def test_engine_dropped_result_features(self):
-        import similarity.engines.pitcher_similarity as ps
+        import similarity.engines.pitcher as ps
 
         assert hasattr(ps, "COMMAND_FEATURES")
         assert not hasattr(ps, "RESULT_FEATURES"), (
@@ -124,7 +124,7 @@ class TestPitcherCalibratorReconciliation:
         )
 
     def test_fits_command_only(self):
-        from similarity.engines.pitcher_similarity import COMMAND_FEATURES
+        from similarity.engines.pitcher import COMMAND_FEATURES
 
         rng = np.random.default_rng(11)
         n_cmd = len(COMMAND_FEATURES)
@@ -143,7 +143,7 @@ class TestPitcherCalibratorReconciliation:
     def test_absent_command_column_is_guarded(self):
         # Drop one command column from the live schema; its value comes back NULL.
         # The fit must still succeed off the remaining varied columns.
-        from similarity.engines.pitcher_similarity import COMMAND_FEATURES
+        from similarity.engines.pitcher import COMMAND_FEATURES
 
         rng = np.random.default_rng(13)
         n_cmd = len(COMMAND_FEATURES)
@@ -187,10 +187,7 @@ class TestBaserunnerKeepsDefaultOnDegenerate:
 
     def test_keep_default_field_preserves_engine_sigma_on_apply(self):
         # End-to-end: a 0.0 speed sigma must leave RBF_SIGMA_SPEED untouched.
-        from similarity.engines.baserunner_similarity import (
-            RBF_SIGMA_SPEED,
-            BaserunnerSimilarityEngine,
-        )
+        from similarity.engines.baserunner import RBF_SIGMA_SPEED, BaserunnerSimilarityEngine
 
         eng = BaserunnerSimilarityEngine(duckdb_path=":memory:")
         eng.apply_calibration(CalibrationReport(sigma_baserunner_speed=0.0))

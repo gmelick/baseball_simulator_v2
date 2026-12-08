@@ -184,7 +184,7 @@ engine-artifacts: _require_env_file
 ## seasons incl. the arsenal W2 anchor; pass FLAGS="--no-arsenal" to skip the slow
 ## pitcher-engine W2 sample, or FLAGS="--seasons 2024 --validate" to subset/verify.
 calibrate: _require_env_file
-	docker compose run --rm app python scripts/fit_calibration.py $(FLAGS)
+	docker compose run --rm app python -m similarity.fit_constants.run_fit $(FLAGS)
 
 ## Offline (SIM-407): validate win-prob + prop PMFs against real completed games and
 ## (with --write-calibration) fit the win-prob reliability curve back into the

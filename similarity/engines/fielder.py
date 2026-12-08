@@ -3,7 +3,7 @@
 The engine scores two fielder-position-season profiles from 0 to 1 (1 = the
 same). The score is a weighted sum of four sub-scores. Each sub-score is an
 RBF (a Gaussian kernel, score = exp(-distance² / 2σ²)) over z-scored features
-with a reliability weight per feature (``similarity/engines/rbf_kernel.py``).
+with a reliability weight per feature (``similarity/engines/kernel.py``).
 A z-score is the value minus the position's mean, over its standard deviation.
 
 Infielders (1B, 2B, 3B, SS):
@@ -67,11 +67,11 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.engines.rbf_kernel import WeightedRBFSimilarity
-from similarity.similarity_diagnostics import run_fielder_diagnostics
+from similarity.check_scores import run_fielder_diagnostics
+from similarity.engines.kernel import WeightedRBFSimilarity
 
 if TYPE_CHECKING:
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # ---------------------------------------------------------------------------
 # Logging

@@ -1,6 +1,6 @@
 """The batter-to-batter similarity engine.
 
-The subject is ``similarity/engines/batter_similarity.py``: its weighted RBF
+The subject is ``similarity/engines/batter.py``: its weighted RBF
 kernel (a Gaussian kernel, score = exp(-distance² / 2σ²)), the bats penalty,
 the EB (empirical-Bayes) shrinkage, the normalizer, and the queries over a
 small synthetic population. No DuckDB is needed.
@@ -16,7 +16,7 @@ import unittest
 import numpy as np
 
 from profiles.shrink_to_league import own_share
-from similarity.engines.batter_similarity import (
+from similarity.engines.batter import (
     BATS_PENALTY_OPPOSITE,
     BATS_PENALTY_SAME,
     BATS_PENALTY_SWITCH,

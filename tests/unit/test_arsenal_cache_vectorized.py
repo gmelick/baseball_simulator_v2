@@ -32,7 +32,7 @@ import unittest
 import numpy as np
 
 from similarity.engines.arsenal_cache import ArsenalCache
-from similarity.engines.pitcher_similarity import (
+from similarity.engines.pitcher import (
     ARSENAL_SCALE,
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,

@@ -8,13 +8,13 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from similarity.calibration.base import CalibratorBase
-from similarity.calibration.fitting import (
+from similarity.engines.fielder import IF_PIVOT_FEATURES
+from similarity.fit_constants.fit_shared import (
+    CalibratorBase,
     calibrate_reliability_weights,
     keep_defaults_on_thin_entries,
 )
-from similarity.calibration.report import CalibrationReport
-from similarity.engines.fielder_similarity import IF_PIVOT_FEATURES
+from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("similarity_calibration")
 
@@ -69,7 +69,7 @@ class FielderCalibratorMixin(CalibratorBase):
         one sigma and one weight vector per sub-score. A reliability pair is two
         consecutive seasons of one player at one position.
         """
-        from similarity.engines.fielder_similarity import (
+        from similarity.engines.fielder import (
             ARM_ALPHA_PRIOR_CHANCES,
             IF_DP_FEATURES,
             IF_ERROR_FEATURES,

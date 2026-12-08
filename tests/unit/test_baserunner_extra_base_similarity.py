@@ -13,7 +13,7 @@ class TestBaserunnerExtraBaseEngine(unittest.TestCase):
     """The core scoring properties of ``baserunner_similarity.py``."""
 
     def _make_engine(self, n_runners: int = 50, n_seasons: int = 2):
-        from similarity.engines.baserunner_similarity import (
+        from similarity.engines.baserunner import (
             AGGRESSION_FEATURES,
             RBF_SIGMA_AGGRESSION,
             RBF_SIGMA_SPEED,
@@ -112,10 +112,6 @@ class TestBaserunnerExtraBaseEngine(unittest.TestCase):
         self.assertIsNotNone(r.success_score)
 
     def test_weight_sum_equals_one(self):
-        from similarity.engines.baserunner_similarity import (
-            WEIGHT_AGGRESSION,
-            WEIGHT_SPEED,
-            WEIGHT_SUCCESS,
-        )
+        from similarity.engines.baserunner import WEIGHT_AGGRESSION, WEIGHT_SPEED, WEIGHT_SUCCESS
 
         self.assertAlmostEqual(WEIGHT_SPEED + WEIGHT_AGGRESSION + WEIGHT_SUCCESS, 1.0)

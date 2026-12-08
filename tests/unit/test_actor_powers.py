@@ -24,7 +24,7 @@ import pytest
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import HandPool
-from similarity.build_score_tables import concentration_share
+from similarity.check_concentration import concentration_share
 from simulation.draws.sampler import FullPoolSampler
 from simulation.make_workers import apply_result_split_env
 
@@ -342,7 +342,7 @@ class TestBatterMatrixOnBothPaths:
 # ---------------------------------------------------------------------------
 
 from bundle.worker_pools import BattedBallPool  # noqa: E402
-from similarity import build_score_tables as _ea  # noqa: E402
+from similarity import build_actor_scores as _ea  # noqa: E402
 
 
 def _bb_pool_three_batters() -> BattedBallPool:

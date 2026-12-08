@@ -47,10 +47,7 @@ from api.state import (
 # the heavy similarity engine deps (numpy, scipy, duckdb) are not present
 # (e.g. lightweight CI lint jobs).
 try:  # pragma: no cover — import path varies in test contexts
-    from similarity.engines.pitcher_similarity import (
-        PitcherSimilarityEngine,
-        SimilarityResult,
-    )
+    from similarity.engines.pitcher import PitcherSimilarityEngine, SimilarityResult
 except Exception:  # pragma: no cover — fallback for partial test setups
     PitcherSimilarityEngine = object  # type: ignore[assignment,misc]
     SimilarityResult = object  # type: ignore[assignment,misc]

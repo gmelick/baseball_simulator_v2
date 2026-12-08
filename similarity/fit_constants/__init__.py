@@ -8,6 +8,6 @@
   ``catcher.py``, ``baserunner_steal.py``, ``pitcher_steal.py``,
   ``manager.py``: one mixin per engine, each reading that engine's profiles.
 
-``similarity.similarity_calibration.SimilarityCalibrator`` combines the mixins
+``similarity.fit_constants.run_fit.SimilarityCalibrator`` combines the mixins
 and runs the whole fit.
 """

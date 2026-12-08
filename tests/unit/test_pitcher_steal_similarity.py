@@ -12,7 +12,7 @@ class TestPitcherStealEngine(unittest.TestCase):
     """The pitcher steal-prevention engine's query results and group weights."""
 
     def _make_engine(self, n_pitchers: int = 40, n_seasons: int = 2) -> object:
-        from similarity.engines.pitcher_steal_similarity import (
+        from similarity.engines.pitcher_steal import (
             OUTCOME_FEATURES,
             RBF_SIGMA_OUTCOME,
             FeatureNormalizer,
@@ -83,7 +83,7 @@ class TestPitcherStealEngine(unittest.TestCase):
         """A pitcher who allows steals freely and one who shuts them down are
         dissimilar on the outcome group."""
         engine = self._make_engine()
-        from similarity.engines.pitcher_steal_similarity import (
+        from similarity.engines.pitcher_steal import (
             FeatureNormalizer,
             PitcherStealPartition,
             PitcherStealProfile,
@@ -128,7 +128,7 @@ class TestPitcherStealEngine(unittest.TestCase):
         """The outcome group carries 0.35 and the hold group (the lead and the
         jump the pitcher allows) 0.65: each group's share of its year-to-year
         repeat (the lead-distance work, SIM-531, owner decision 2026-09-16)."""
-        from similarity.engines.pitcher_steal_similarity import WEIGHT_HOLD, WEIGHT_OUTCOME
+        from similarity.engines.pitcher_steal import WEIGHT_HOLD, WEIGHT_OUTCOME
 
         self.assertAlmostEqual(WEIGHT_OUTCOME, 0.35, places=9)
         self.assertAlmostEqual(WEIGHT_HOLD, 0.65, places=9)

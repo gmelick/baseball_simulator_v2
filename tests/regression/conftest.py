@@ -29,7 +29,7 @@ import pytest
 @pytest.fixture(scope="module")
 def steal_engine():
     """BaserunnerStealSimilarityEngine — 12 synthetic profiles, seed=2026."""
-    from similarity.engines.baserunner_steal_similarity import (
+    from similarity.engines.baserunner_steal import (
         RBF_SIGMA_SUCCESS,
         RBF_SIGMA_TENDENCY,
         SUCCESS_FEATURES,
@@ -82,7 +82,7 @@ def steal_engine():
 @pytest.fixture(scope="module")
 def catcher_engine():
     """CatcherSimilarityEngine — 12 synthetic profiles, seed=2026."""
-    from similarity.engines.catcher_similarity import (
+    from similarity.engines.catcher import (
         BLOCKING_FEATURES,
         DETERRENCE_FEATURES,
         FRAMING_FEATURES,
@@ -149,7 +149,7 @@ def catcher_engine():
 @pytest.fixture(scope="module")
 def pitcher_steal_engine():
     """PitcherStealSimilarityEngine — 12 synthetic profiles, seed=2026."""
-    from similarity.engines.pitcher_steal_similarity import (
+    from similarity.engines.pitcher_steal import (
         OUTCOME_FEATURES,
         RBF_SIGMA_OUTCOME,
         FeatureNormalizer,
@@ -196,7 +196,7 @@ def pitcher_steal_engine():
 @pytest.fixture(scope="module")
 def manager_engine():
     """ManagerSimilarityEngine — 12 synthetic profiles, seed=2026."""
-    from similarity.engines.manager_similarity import (
+    from similarity.engines.manager import (
         AGGRESSION_FEATURES,
         PLATOON_FEATURES,
         RBF_SIGMA_AGGRESSION,
@@ -257,7 +257,7 @@ def situation_engine():
     """SituationSimilarityEngine — 50 synthetic situations, seed=2026."""
     from scipy.spatial import KDTree
 
-    from similarity.engines.situation_similarity import (
+    from similarity.engines.situation import (
         FEATURE_WEIGHTS,
         SCORE_DIFF_CLIP,
         NearestSituation,

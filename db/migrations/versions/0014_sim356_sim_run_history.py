@@ -10,7 +10,7 @@ the DuckDB half — migration 0008).
 
 Problem
 -------
-Today a /simulate run's :class:`simulation.results.GameSimSummary` is only ever
+Today a /simulate run's :class:`simulation.outputs.summarize_runs.GameSimSummary` is only ever
 held in an ephemeral Redis / ``sim.lineup_state.simulation_results`` JSONB blob
 that expires (24h) and is overwritten on the next run for the same matchup.
 There is no durable history a consumer can query for "the last N sims of game X"

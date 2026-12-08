@@ -57,10 +57,7 @@ def test_available_reliever_usage_rate_capstone():
 def test_available_reliever_usage_rate_wired_as_seventh_usage_feature():
     # The opportunity-normalised rate is the manager engine's seventh USAGE
     # FEATURE, not only a column the profile writes.
-    from similarity.engines.manager_similarity import (
-        USAGE_FEATURES,
-        ManagerSimilarityEngine,
-    )
+    from similarity.engines.manager import USAGE_FEATURES, ManagerSimilarityEngine
 
     names = [f for f, _ in USAGE_FEATURES]
     assert len(USAGE_FEATURES) == 7, names
@@ -71,10 +68,10 @@ def test_available_reliever_usage_rate_wired_as_seventh_usage_feature():
 
 
 def test_calibrator_fits_seven_usage_features():
-    # The manager calibrator (similarity/calibration/manager.py) slices 7 usage
+    # The manager calibrator (similarity/fit_constants/manager.py) slices 7 usage
     # columns (col(0, 7)) and starts the aggression and platoon slices after
     # them, so sigma_manager_usage fits over all seven features.
-    from similarity.similarity_calibration import SimilarityCalibrator
+    from similarity.fit_constants.run_fit import SimilarityCalibrator
 
     src = inspect.getsource(SimilarityCalibrator._calibrate_manager_params)
     assert "available_reliever_usage_rate" in src

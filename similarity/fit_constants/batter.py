@@ -8,9 +8,12 @@ from typing import Any
 import numpy as np
 
 from db.introspect import duck_columns
-from similarity.calibration.base import CalibratorBase
-from similarity.calibration.fitting import calibrate_eb_prior, calibrate_reliability_weights
-from similarity.calibration.report import CalibrationReport
+from similarity.fit_constants.fit_shared import (
+    CalibratorBase,
+    calibrate_eb_prior,
+    calibrate_reliability_weights,
+)
+from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("similarity_calibration")
 
@@ -34,7 +37,7 @@ class BatterCalibratorMixin(CalibratorBase):
         stance, SIM-529) fits over the rows that carry all ten features: Savant
         publishes no swing tracking before 2023.
         """
-        from similarity.engines.batter_similarity import (
+        from similarity.engines.batter import (
             BATTED_BALL_FEATURES,
             DISCIPLINE_FEATURES,
             PHYSICAL_FEATURES,

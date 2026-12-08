@@ -82,7 +82,7 @@ from similarity.engines.arsenal_cache import ArsenalCache
 if TYPE_CHECKING:
     # For annotations only: the engine does not load the calibration package
     # when it imports.
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # POT (Python Optimal Transport) solves the transport behind the W₂ distance.
 # requirements.txt installs it, but the import stays optional, so the module
@@ -183,7 +183,7 @@ RBF_SIGMA_COMMAND = 1.0453
 #
 # To refit from real data (the calibrator fits the arsenal only when it gets
 # the distances):
-#   from similarity.similarity_calibration import SimilarityCalibrator
+#   from similarity.fit_constants.run_fit import SimilarityCalibrator
 #   engine.precompute_arsenal_cache()
 #   dists = engine._arsenal_cache.finite_distances()
 #   report = SimilarityCalibrator(duckdb_path).calibrate_from_population(

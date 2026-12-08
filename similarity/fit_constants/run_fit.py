@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-scripts/fit_calibration.py
+similarity/fit_constants/run_fit.py
 ==========================
 Fit + persist a ``CalibrationReport`` over the real DuckDB profiles and
 (optionally) check that it lands every engine's median similarity near the
@@ -41,10 +41,10 @@ to keep the locked 4.10 default).
 USAGE
 -----
     # In the app container (DuckDB at /data/baseball_sim.duckdb):
-    python scripts/fit_calibration.py                       # all seasons, with arsenal
-    python scripts/fit_calibration.py --seasons 2023 2024   # subset
-    python scripts/fit_calibration.py --no-arsenal          # skip the slow W2 sample
-    python scripts/fit_calibration.py --validate            # + per-engine median check
+    python similarity/fit_constants/run_fit.py                       # all seasons, with arsenal
+    python similarity/fit_constants/run_fit.py --seasons 2023 2024   # subset
+    python similarity/fit_constants/run_fit.py --no-arsenal          # skip the slow W2 sample
+    python similarity/fit_constants/run_fit.py --validate            # + per-engine median check
 
     # Via the Makefile wrapper:
     make calibrate
@@ -55,27 +55,109 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import sys
+import time
 
-# Standalone script: ensure the repo root is importable when run as
-# ``python scripts/fit_calibration.py`` (Python puts scripts/ on sys.path[0],
-# not the repo root).  E402 on the subsequent imports is expected + ignored
-# (see pyproject ``[tool.ruff.lint.per-file-ignores]``).
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+import numpy as np
+from numpy.typing import NDArray
 
-import numpy as np  # noqa: E402
-
-from similarity.calibration.report import CalibrationReport  # noqa: E402
-from similarity.similarity_calibration import SimilarityCalibrator  # noqa: E402
+from similarity.fit_constants.baserunner import BaserunnerCalibratorMixin
+from similarity.fit_constants.baserunner_steal import BaserunnerStealCalibratorMixin
+from similarity.fit_constants.batter import BatterCalibratorMixin
+from similarity.fit_constants.catcher import CatcherCalibratorMixin
+from similarity.fit_constants.fielder import FielderCalibratorMixin
+from similarity.fit_constants.fit_shared import CalibratorBase
+from similarity.fit_constants.manager import ManagerCalibratorMixin
+from similarity.fit_constants.pitcher import PitcherCalibratorMixin
+from similarity.fit_constants.pitcher_steal import PitcherStealCalibratorMixin
+from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("fit_calibration")
 
+
 DEFAULT_DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")
+
+
 DEFAULT_OUTPUT = os.environ.get("CALIBRATION_REPORT_PATH", "/data/calibration.json")
+
+
 #: All Statcast seasons the platform ingests (matches the engine __main__ blocks).
 DEFAULT_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017]
+
+
+class SimilarityCalibrator(
+    BatterCalibratorMixin,
+    PitcherCalibratorMixin,
+    FielderCalibratorMixin,
+    BaserunnerCalibratorMixin,
+    CatcherCalibratorMixin,
+    BaserunnerStealCalibratorMixin,
+    PitcherStealCalibratorMixin,
+    ManagerCalibratorMixin,
+    CalibratorBase,
+):
+    """Fit every engine's constants from the profile population of a DuckDB file.
+
+    Each ``_calibrate_<engine>_params`` method comes from its mixin in
+    ``similarity/calibration/``. The engines read the report through their own
+    ``apply_calibration``.
+    """
+
+    def __init__(self, duckdb_path: str) -> None:
+        self._duckdb_path = duckdb_path
+
+    def calibrate_from_population(
+        self,
+        seasons: list[int],
+        target_median_score: float = 0.50,
+        arsenal_w2_distances: NDArray[np.float64] | None = None,
+    ) -> CalibrationReport:
+        """Fit every engine's constants from the profiles of ``seasons``.
+
+        The fit needs no outcome data: each value comes from the spread of the
+        profiles. A calibrator whose metrics table is absent (an older DuckDB
+        file) leaves its fields at 0.0, so its engine keeps its module
+        defaults, and the other engines still fit.
+
+        Parameters
+        ----------
+        arsenal_w2_distances : 1-D array, optional
+            Pairwise pitcher arsenal W₂ distances (e.g. from
+            ``engine._arsenal_cache.finite_distances()``). With them,
+            ``report.arsenal_gamma`` and ``report.arsenal_median_w2`` are fitted
+            to ``target_median_score`` for
+            ``PitcherSimilarityEngine.apply_calibration``. Without them the
+            two fields stay 0.0 and the engine keeps its default scale.
+        """
+        import duckdb
+
+        t0 = time.time()
+        report = CalibrationReport(
+            seasons_used=seasons,
+            target_median_score=target_median_score,
+        )
+
+        conn = duckdb.connect(self._duckdb_path, read_only=True)
+        try:
+            report = self._calibrate_batter_params(conn, seasons, target_median_score, report)
+            report = self._calibrate_pitcher_params(conn, seasons, target_median_score, report)
+            report = self._calibrate_arsenal_params(
+                arsenal_w2_distances, target_median_score, report
+            )
+            report = self._calibrate_fielder_params(conn, seasons, target_median_score, report)
+            report = self._calibrate_baserunner_params(conn, seasons, target_median_score, report)
+            report = self._calibrate_catcher_params(conn, seasons, target_median_score, report)
+            report = self._calibrate_baserunner_steal_params(
+                conn, seasons, target_median_score, report
+            )
+            report = self._calibrate_pitcher_steal_params(
+                conn, seasons, target_median_score, report
+            )
+            report = self._calibrate_manager_params(conn, seasons, target_median_score, report)
+        finally:
+            conn.close()
+
+        report.calibration_time_sec = time.time() - t0
+        return report
 
 
 def resolve_seasons(duckdb_path: str, requested: list[int] | None) -> list[int]:
@@ -120,10 +202,7 @@ def sample_arsenal_distances(
     not minutes.  Returns the finite distances (empty array if the engine has no
     GMM-bearing profiles).
     """
-    from similarity.engines.pitcher_similarity import (
-        ArsenalSimilarity,
-        PitcherSimilarityEngine,
-    )
+    from similarity.engines.pitcher import ArsenalSimilarity, PitcherSimilarityEngine
 
     log.info("Building pitcher engine for arsenal-W2 sampling ...")
     engine = PitcherSimilarityEngine(duckdb_path=duckdb_path)
@@ -173,7 +252,7 @@ def validate_engine_medians(
     median similarity over a small random query sample — a sanity check that the
     fit lands near 0.50.  Skipped silently on any build error (offline/no-DB)."""
     try:
-        from similarity.engines.batter_similarity import BatterSimilarityEngine
+        from similarity.engines.batter import BatterSimilarityEngine
 
         eng = BatterSimilarityEngine(duckdb_path=duckdb_path)
         eng.build(seasons=seasons)

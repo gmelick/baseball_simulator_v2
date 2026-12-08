@@ -48,7 +48,7 @@ duckdb = pytest.importorskip("duckdb")
 
 import profiles.constants as profile_constants
 from profiles.shrink_to_league import shrink_to_league
-from similarity.engines.fielder_similarity import (  # noqa: E402
+from similarity.engines.fielder import (
     ALL_POSITIONS,
     ARM_ALPHA_PRIOR_CHANCES,
     EB_N_PRIOR,
@@ -603,7 +603,7 @@ class TestScoring:
 
 class TestApplyCalibration:
     def test_a_stale_four_weight_arm_report_is_refused(self, caplog) -> None:
-        from similarity.calibration.report import CalibrationReport
+        from similarity.fit_constants.write_report import CalibrationReport
 
         engine = FielderSimilarityEngine(duckdb_path=":memory:")
         stale = CalibrationReport(
@@ -622,7 +622,7 @@ class TestApplyCalibration:
         assert engine.query_pair((1, "CF", 2024), (2, "CF", 2024)) is not None
 
     def test_a_three_weight_arm_report_applies(self) -> None:
-        from similarity.calibration.report import CalibrationReport
+        from similarity.fit_constants.write_report import CalibrationReport
 
         engine = FielderSimilarityEngine(duckdb_path=":memory:")
         fitted = np.array([0.9, 0.6, 0.3])
@@ -740,8 +740,8 @@ def _paired_of_rows(
 
 class TestCalibrator:
     def test_the_outfield_select_names_the_three_arm_columns_in_order(self) -> None:
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         conn = _RoutingConn([], _of_calibration_rows(120, seed=11))
         cal = SimilarityCalibrator(duckdb_path=":memory:")
@@ -758,8 +758,8 @@ class TestCalibrator:
             assert "ORDER BY player_id, position, season" in sql
 
     def test_the_arm_fit_uses_measured_rows_only(self) -> None:
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rows = _of_calibration_rows(120, seed=12)
         cal = SimilarityCalibrator(duckdb_path=":memory:")
@@ -783,8 +783,8 @@ class TestCalibrator:
         assert again.sigma_of_arm == pytest.approx(expected)
 
     def test_the_arm_fit_keeps_the_sentinel_under_twenty_measured_rows(self) -> None:
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rows = _of_calibration_rows(120, seed=13, measured_every=8)  # 105 measured
         thin = [r[:15] + (None, None, None) + r[18:] for r in rows[:101]] + rows[101:]
@@ -802,8 +802,8 @@ class TestCalibrator:
         lists' lengths, so a list one entry off shifts every later block. On
         a DuckDB file with the canonical schema, the error, star and arm sigmas
         must equal the fits over the columns read by NAME."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         path = str(tmp_path / "sim550_cal.duckdb")
         con = duckdb.connect(path)
@@ -909,7 +909,7 @@ class TestReliabilityPairing:
     repeat at 0.21, against 0.54 when paired properly."""
 
     def test_the_helper_pairs_every_consecutive_season_and_skips_a_gap(self) -> None:
-        from similarity.calibration.fitting import calibrate_reliability_weights
+        from similarity.fit_constants.fit_shared import calibrate_reliability_weights
 
         rng = np.random.default_rng(21)
         ids, seasons, values = [], [], []
@@ -939,7 +939,7 @@ class TestReliabilityPairing:
         assert without[0] < 0.5, "the pre-fix rule pairs the gapped rows too"
 
     def test_the_helper_pairs_both_consecutive_seasons_of_a_three_season_player(self) -> None:
-        from similarity.calibration.fitting import calibrate_reliability_weights
+        from similarity.fit_constants.fit_shared import calibrate_reliability_weights
 
         rng = np.random.default_rng(22)
         ids, seasons, values = [], [], []
@@ -966,8 +966,8 @@ class TestReliabilityPairing:
         the repeat is 1.0. Paired across positions (a player-only id's first
         two rows here: 2023 CF with 2023 LF) it is -1.0, clamped to the 0.1
         floor."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(23)
         prevention: dict[tuple[int, str, int], float] = {}
@@ -988,8 +988,8 @@ class TestReliabilityPairing:
         """A pair counts when the fielder has ARM_ALPHA_PRIOR_CHANCES or more
         chances in both seasons. The thin rows here flip sign season to
         season; the full rows repeat exactly."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(24)
         full: dict[tuple[int, str, int], float] = {}
@@ -1024,8 +1024,8 @@ class TestReliabilityPairing:
         assert report_none.reliability_weights_of_arm is None
 
     def test_under_twenty_full_rows_keep_the_default_arm_weights(self, caplog) -> None:
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(25)
         prevention = {
@@ -1045,8 +1045,8 @@ class TestReliabilityPairing:
     def test_the_range_pairs_stay_inside_one_position_too(self) -> None:
         """The same rule serves the range, error and star groups (and the
         infield groups): the pair id carries the position for every group."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(26)
         rows = []

@@ -15,7 +15,7 @@ from api.schemas._base import _ApiModel
 
 
 class PlayerRefModel(_ApiModel):
-    """Response model for :class:`simulation.snapshots.PlayerRef`.
+    """Response model for :class:`simulation.outputs.field_snapshots.PlayerRef`.
 
     A player reference: integer id + optional display label.
     """
@@ -25,7 +25,7 @@ class PlayerRefModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, ref: Any) -> PlayerRefModel:
-        """Build from a :class:`simulation.snapshots.PlayerRef`."""
+        """Build from a :class:`simulation.outputs.field_snapshots.PlayerRef`."""
         return cls(
             player_id=int(ref.player_id),
             label=None if ref.label is None else str(ref.label),
@@ -38,7 +38,7 @@ def _optional_player_ref(ref: Any) -> PlayerRefModel | None:
 
 
 class FieldSnapshotModel(_ApiModel):
-    """Response model for :class:`simulation.snapshots.FieldSnapshot` (SIM-331).
+    """Response model for :class:`simulation.outputs.field_snapshots.FieldSnapshot` (SIM-331).
 
     The BaseballFieldGraphic state: 9 defensive positions + batter + baserunners
     + count/outs/inning/half/score chrome.  ``positions`` and ``baserunners`` map
@@ -66,7 +66,7 @@ class FieldSnapshotModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, snap: Any) -> FieldSnapshotModel:
-        """Build from a :class:`simulation.snapshots.FieldSnapshot`."""
+        """Build from a :class:`simulation.outputs.field_snapshots.FieldSnapshot`."""
         return cls(
             positions={str(pos): _optional_player_ref(ref) for pos, ref in snap.positions.items()},
             batter=_optional_player_ref(snap.batter),
@@ -87,7 +87,7 @@ class FieldSnapshotModel(_ApiModel):
 
 
 class PlayByPlayEntryModel(_ApiModel):
-    """Response model for :class:`simulation.snapshots.PlayByPlayEntry` (SIM-331).
+    """Response model for :class:`simulation.outputs.field_snapshots.PlayByPlayEntry` (SIM-331).
 
     One pitch in the /plays scroll.  ``at_bat`` groups pitches into a PA, ``pitch``
     is the 1-based pitch within the PA, ``sequence`` is the global pitch index;
@@ -126,7 +126,7 @@ class PlayByPlayEntryModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, entry: Any) -> PlayByPlayEntryModel:
-        """Build from a :class:`simulation.snapshots.PlayByPlayEntry`."""
+        """Build from a :class:`simulation.outputs.field_snapshots.PlayByPlayEntry`."""
         return cls(
             sequence=int(entry.sequence),
             at_bat=int(entry.at_bat),
@@ -161,7 +161,7 @@ def _opt_str(value: Any) -> str | None:
 
 
 class PlayByPlayModel(_ApiModel):
-    """Response model for :class:`simulation.snapshots.PlayByPlay` (SIM-331).
+    """Response model for :class:`simulation.outputs.field_snapshots.PlayByPlay` (SIM-331).
 
     The GET /api/games/{game_pk}/plays collection -- pitch-level entries plus the
     source's derived counts (``n_pitches`` / ``n_plate_appearances``).
@@ -192,7 +192,7 @@ class PlayByPlayModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, pbp: Any) -> PlayByPlayModel:
-        """Build from a :class:`simulation.snapshots.PlayByPlay`."""
+        """Build from a :class:`simulation.outputs.field_snapshots.PlayByPlay`."""
         return cls(
             entries=[PlayByPlayEntryModel.from_dataclass(e) for e in pbp.entries],
             n_pitches=int(pbp.n_pitches),
@@ -201,7 +201,7 @@ class PlayByPlayModel(_ApiModel):
 
 
 class StateAtPitchModel(_ApiModel):
-    """Response model for :class:`simulation.snapshots.StateAtPitch` (SIM-331).
+    """Response model for :class:`simulation.outputs.field_snapshots.StateAtPitch` (SIM-331).
 
     A point-in-time :class:`FieldSnapshotModel` tagged with the at-bat / pitch
     indices (and global sequence, if known).
@@ -214,7 +214,7 @@ class StateAtPitchModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, sap: Any) -> StateAtPitchModel:
-        """Build from a :class:`simulation.snapshots.StateAtPitch`."""
+        """Build from a :class:`simulation.outputs.field_snapshots.StateAtPitch`."""
         return cls(
             at_bat=int(sap.at_bat),
             pitch=int(sap.pitch),
@@ -224,7 +224,7 @@ class StateAtPitchModel(_ApiModel):
 
 
 class MetricDeltaModel(_ApiModel):
-    """Response model for :class:`simulation.snapshots.MetricDelta` (SIM-331).
+    """Response model for :class:`simulation.outputs.field_snapshots.MetricDelta` (SIM-331).
 
     A single baseline-vs-override metric.  ``delta`` (override - baseline) mirrors
     the source dataclass's derived property.
@@ -237,7 +237,7 @@ class MetricDeltaModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, md: Any) -> MetricDeltaModel:
-        """Build from a :class:`simulation.snapshots.MetricDelta`."""
+        """Build from a :class:`simulation.outputs.field_snapshots.MetricDelta`."""
         return cls(
             metric=str(md.metric),
             baseline=float(md.baseline),
@@ -247,7 +247,7 @@ class MetricDeltaModel(_ApiModel):
 
 
 class OverrideDeltaModel(_ApiModel):
-    """Response model for :class:`simulation.snapshots.OverrideDelta` (SIM-331).
+    """Response model for :class:`simulation.outputs.field_snapshots.OverrideDelta` (SIM-331).
 
     The baseline-vs-override comparison: a ``{metric_name -> MetricDeltaModel}``
     map plus an optional free-text ``description`` of the roster change.
@@ -258,7 +258,7 @@ class OverrideDeltaModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, od: Any) -> OverrideDeltaModel:
-        """Build from a :class:`simulation.snapshots.OverrideDelta`."""
+        """Build from a :class:`simulation.outputs.field_snapshots.OverrideDelta`."""
         return cls(
             metrics={
                 str(name): MetricDeltaModel.from_dataclass(md) for name, md in od.metrics.items()

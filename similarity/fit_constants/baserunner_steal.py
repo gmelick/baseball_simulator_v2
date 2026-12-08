@@ -7,8 +7,8 @@ from typing import Any
 
 import numpy as np
 
-from similarity.calibration.base import CalibratorBase
-from similarity.calibration.report import CalibrationReport
+from similarity.fit_constants.fit_shared import CalibratorBase
+from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("similarity_calibration")
 

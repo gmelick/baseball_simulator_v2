@@ -19,7 +19,7 @@ nearest-neighbour lookup over a vector index.
 
 The tests run the real ``faiss`` library; the test environment installs it.
 
-What ``calibrate_sigma`` does (``similarity/calibration/fitting.py``):
+What ``calibrate_sigma`` does (``similarity/fit_constants/fit_shared.py``):
   * It solves ``target = exp(-gamma * median_dist_sq)`` for sigma. A collapsed
     population (every profile identical, so ``median_dist_sq <= 0``) cannot
     give a sigma: the function logs a warning and returns its degenerate value,
@@ -45,7 +45,7 @@ import numpy as np
 def _zscore(mat: np.ndarray) -> np.ndarray:
     """Z-score each column (subtract its mean, divide by its standard
     deviation); a column with no spread divides by 1. The calibrator's
-    ``CalibratorBase._zscore_matrix`` (similarity/calibration/base.py) uses
+    ``CalibratorBase._zscore_matrix`` (similarity/fit_constants/fit_shared.py) uses
     the same guard."""
     m = np.nanmean(mat, axis=0)
     s = np.nanstd(mat, axis=0)
@@ -89,7 +89,7 @@ class TestCatcherSigmaCalibration(unittest.TestCase):
         """A well-separated synthetic matrix with one column per feature of the
         catcher engine's four sub-score groups (framing, blocking, throwing,
         deterrence), z-scored as the calibrator expects."""
-        from similarity.engines.catcher_similarity import (
+        from similarity.engines.catcher import (
             BLOCKING_FEATURES,
             DETERRENCE_FEATURES,
             FRAMING_FEATURES,
@@ -111,7 +111,7 @@ class TestCatcherSigmaCalibration(unittest.TestCase):
         return _zscore(raw)
 
     def test_catcher_sigma_calibration_converges_to_target_band(self):
-        from similarity.calibration.fitting import calibrate_sigma
+        from similarity.fit_constants.fit_shared import calibrate_sigma
 
         X = self._synthetic_catcher_matrix()
         target = 0.50
@@ -155,7 +155,7 @@ class TestFaissPitchCalibrationRegression(unittest.TestCase):
     def _build(self, n: int = 800, seed: int = 41):
         import faiss
 
-        from similarity.engines.pitch_pitch_similarity import (
+        from similarity.engines.pitch_pitch import (
             FEATURE_DIM,
             NearestPitch,
             PitchNormalizer,
@@ -203,7 +203,7 @@ class TestFaissPitchCalibrationRegression(unittest.TestCase):
         return engine, matrix, scaled
 
     def test_self_is_nearest_neighbour_zero_distance(self):
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         engine, matrix, _ = self._build()
         idx = 123
@@ -217,7 +217,7 @@ class TestFaissPitchCalibrationRegression(unittest.TestCase):
             self.assertLessEqual(results[i].distance, results[i + 1].distance + 1e-9)
 
     def test_pitch_sigma_calibration_hits_target_band(self):
-        from similarity.calibration.fitting import calibrate_sigma
+        from similarity.fit_constants.fit_shared import calibrate_sigma
 
         _engine, _matrix, scaled = self._build()
         X = scaled.astype(np.float64)  # z-scored and weighted by the engine's normalizer
@@ -247,7 +247,7 @@ class TestFaissBattedBallCalibrationRegression(unittest.TestCase):
     def _build(self, n: int = 800, seed: int = 42):
         import faiss
 
-        from similarity.engines.batted_ball_similarity import (
+        from similarity.engines.batted_ball import (
             FEATURE_DIM,
             BattedBallNormalizer,
             BattedBallSimilarityEngine,
@@ -290,7 +290,7 @@ class TestFaissBattedBallCalibrationRegression(unittest.TestCase):
         return engine, matrix, scaled
 
     def test_self_is_nearest_neighbour_zero_distance(self):
-        from similarity.engines.batted_ball_similarity import BattedBallVector
+        from similarity.engines.batted_ball import BattedBallVector
 
         engine, matrix, _ = self._build()
         idx = 256
@@ -303,7 +303,7 @@ class TestFaissBattedBallCalibrationRegression(unittest.TestCase):
             self.assertLessEqual(results[i].distance, results[i + 1].distance + 1e-9)
 
     def test_batted_ball_sigma_calibration_hits_target_band(self):
-        from similarity.calibration.fitting import calibrate_sigma
+        from similarity.fit_constants.fit_shared import calibrate_sigma
 
         _engine, _matrix, scaled = self._build()
         X = scaled.astype(np.float64)

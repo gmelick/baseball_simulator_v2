@@ -65,11 +65,11 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.engines.rbf_kernel import WeightedRBFSimilarity
-from similarity.similarity_diagnostics import run_generic_diagnostics
+from similarity.check_scores import run_generic_diagnostics
+from similarity.engines.kernel import WeightedRBFSimilarity
 
 if TYPE_CHECKING:
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # ---------------------------------------------------------------------------
 # Logging

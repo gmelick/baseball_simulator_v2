@@ -35,11 +35,9 @@ import unittest
 
 import numpy as np
 
-import similarity.engines.pitcher_similarity as ps
-from similarity.calibration.fitting import calibrate_arsenal_gamma
-from similarity.calibration.report import CalibrationReport
+import similarity.engines.pitcher as ps
 from similarity.engines.arsenal_cache import ArsenalCache
-from similarity.engines.pitcher_similarity import (
+from similarity.engines.pitcher import (
     DEFAULT_ARSENAL_SCALE,
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
@@ -55,6 +53,8 @@ from similarity.engines.pitcher_similarity import (
     RBFSimilarity,
     arsenal_scale_from_gamma,
 )
+from similarity.fit_constants.fit_shared import calibrate_arsenal_gamma
+from similarity.fit_constants.write_report import CalibrationReport
 
 _TOTAL_WEIGHT = WEIGHT_ARSENAL + WEIGHT_COMMAND
 

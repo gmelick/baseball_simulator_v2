@@ -280,7 +280,7 @@ def run_short(shape: str, n_profiles: int, n_results: int) -> int:
 def run_engine(shape: str, duckdb_path: str) -> int:
     """The original reproduction: the live steal engine's query results, every
     profile against every other, through ``shape``."""
-    from similarity.engines.baserunner_steal_similarity import BaserunnerStealSimilarityEngine
+    from similarity.engines.baserunner_steal import BaserunnerStealSimilarityEngine
 
     if shape not in ENGINE_SHAPES:
         raise SystemExit(f"the engine mode drives {ENGINE_SHAPES}, not {shape!r}")

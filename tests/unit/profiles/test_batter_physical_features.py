@@ -26,8 +26,7 @@ import pytest
 
 from profiles.aggregate_fielder_seasons import aggregate_fielder_season_metrics
 from profiles.fill_late_columns import fill_outfield_arm_block
-from similarity.calibration.report import CalibrationReport
-from similarity.engines.batter_similarity import (
+from similarity.engines.batter import (
     PHYSICAL_FEATURES,
     WEIGHT_BATTED_BALL,
     WEIGHT_BATTED_BALL_PLATOON,
@@ -41,6 +40,7 @@ from similarity.engines.batter_similarity import (
     WEIGHT_POWER_PLATOON,
     BatterProfile,
 )
+from similarity.fit_constants.write_report import CalibrationReport
 
 REPO = Path(__file__).resolve().parents[3]
 MIGRATION = REPO / "db" / "migrations" / "duckdb" / "0025_sim529_batter_physical_features.sql"
@@ -217,7 +217,7 @@ def test_a_profile_with_no_savant_row_defaults_to_neutral_not_zero() -> None:
 
 def test_two_profiles_with_no_physical_data_score_a_perfect_physical_match() -> None:
     """NaN is zero distance in this kernel, which is what makes it neutral."""
-    from similarity.engines.batter_similarity import WeightedRBFSimilarity
+    from similarity.engines.batter import WeightedRBFSimilarity
 
     rbf = WeightedRBFSimilarity(
         sigma=1.0, reliability_weights=np.array([w for _, w in PHYSICAL_FEATURES])
@@ -378,7 +378,7 @@ def test_with_no_physical_data_the_weights_give_physical_no_share() -> None:
     compresses the spread of a number used as a DRAW WEIGHT and quietly weakens
     the batter factor.
     """
-    from similarity.engines.batter_similarity import sub_score_weights
+    from similarity.engines.batter import sub_score_weights
 
     assert sub_score_weights(platoon_context=False, physical_available=False) == (
         0.40,
@@ -397,7 +397,7 @@ def test_with_no_physical_data_the_weights_give_physical_no_share() -> None:
 
 
 def test_with_physical_data_the_weights_give_physical_its_share() -> None:
-    from similarity.engines.batter_similarity import sub_score_weights
+    from similarity.engines.batter import sub_score_weights
 
     w = sub_score_weights(platoon_context=False, physical_available=True)
     assert w == (
@@ -418,7 +418,7 @@ def test_every_weight_set_sums_to_one(platoon_context: bool) -> None:
 
 
 def sub_score_weights_for(platoon_context: bool, available: bool):
-    from similarity.engines.batter_similarity import sub_score_weights
+    from similarity.engines.batter import sub_score_weights
 
     return sub_score_weights(platoon_context=platoon_context, physical_available=available)
 
@@ -439,7 +439,7 @@ def test_a_population_with_no_physical_data_scores_exactly_as_before() -> None:
         + 0.15 * result.platoon_score
         + 0.10 * result.power_score
     )
-    from similarity.engines.batter_similarity import bats_penalty
+    from similarity.engines.batter import bats_penalty
 
     pa, pb = engine._profiles[keys[0]], engine._profiles[keys[1]]
     expected *= bats_penalty(pa.bats, pb.bats)

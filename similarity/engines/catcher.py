@@ -31,7 +31,7 @@ one. Framing leads because it is the largest and best-measured skill. The
 catcher's own batting is not a feature: it does not belong in a defensive
 score.
 
-Each sub-score is a Gaussian kernel (RBF, ``similarity/engines/rbf_kernel.py``):
+Each sub-score is a Gaussian kernel (RBF, ``similarity/engines/kernel.py``):
 score = exp(-d² / 2σ²) over the group's z-scored features (a z-score is the
 value minus the population mean, over the population standard deviation).
 The reliability weights follow how fast each measure stabilizes: framing by
@@ -68,11 +68,11 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.engines.rbf_kernel import WeightedRBFSimilarity
-from similarity.similarity_diagnostics import run_generic_diagnostics
+from similarity.check_scores import run_generic_diagnostics
+from similarity.engines.kernel import WeightedRBFSimilarity
 
 if TYPE_CHECKING:
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # ---------------------------------------------------------------------------
 # Logging

@@ -1,7 +1,7 @@
 """The scoring contract of the steal-runner similarity engine.
 
 The subject is ``BaserunnerStealSimilarityEngine``
-(``similarity/engines/baserunner_steal_similarity.py``). The tests build the
+(``similarity/engines/baserunner_steal.py``). The tests build the
 engine without DuckDB: ``__new__`` bypasses the constructor, and the profiles
 live in memory (the pattern in ``agent_team.md``).
 
@@ -55,7 +55,7 @@ def _make_engine(
         confidence multiplier becomes a no-op (useful for the
         self/identical max-score invariant).
     """
-    from similarity.engines.baserunner_steal_similarity import (
+    from similarity.engines.baserunner_steal import (
         RBF_SIGMA_SUCCESS,
         RBF_SIGMA_TENDENCY,
         SUCCESS_FEATURES,
@@ -121,9 +121,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
     def test_zero_distance_to_self_scores_max(self):
         """A profile compared against an identical copy (and full EB
         confidence) must reach the documented maximum composite of 1.0."""
-        from similarity.engines.baserunner_steal_similarity import (
-            BaserunnerStealProfile,
-        )
+        from similarity.engines.baserunner_steal import BaserunnerStealProfile
 
         engine = _make_engine(eb_alpha_full=True)
 
@@ -150,7 +148,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
 
     # (2) Monotonic ordering — a more-similar candidate scores higher.
     def test_monotonic_ordering_more_similar_scores_higher(self):
-        from similarity.engines.baserunner_steal_similarity import (
+        from similarity.engines.baserunner_steal import (
             BaserunnerStealProfile,
             FeatureNormalizer,
             StealPartition,
@@ -223,7 +221,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
         sample size: the low-sample one (low eb_alpha) must score lower
         because the composite is scaled by sqrt(min eb_alpha)."""
         from profiles.shrink_to_league import own_share
-        from similarity.engines.baserunner_steal_similarity import (
+        from similarity.engines.baserunner_steal import (
             EB_N_PRIOR,
             BaserunnerStealProfile,
             FeatureNormalizer,
@@ -301,7 +299,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
         """`below_minimum` defaults to False and is a plain, settable flag
         on the profile dataclass (the loader sets it from the DB column;
         the engine itself does not filter on it at query time)."""
-        from similarity.engines.baserunner_steal_similarity import BaserunnerStealProfile
+        from similarity.engines.baserunner_steal import BaserunnerStealProfile
 
         engine = _make_engine()
         # Default flag is False on the in-memory profiles.
@@ -334,7 +332,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
     def test_normalizer_handles_constant_column_without_nan(self):
         """A feature column with zero variance across the population must
         not produce NaN scores (std==0 is replaced by 1.0 in fit)."""
-        from similarity.engines.baserunner_steal_similarity import (
+        from similarity.engines.baserunner_steal import (
             SUCCESS_FEATURES,
             TENDENCY_FEATURES,
             BaserunnerStealProfile,

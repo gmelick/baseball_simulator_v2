@@ -13,7 +13,7 @@ class TestManagerEngine(unittest.TestCase):
     """The manager engine's query results, sub-scores, weights and prior."""
 
     def _make_engine(self, n_managers: int = 30, n_seasons: int = 3) -> object:
-        from similarity.engines.manager_similarity import (
+        from similarity.engines.manager import (
             AGGRESSION_FEATURES,
             PLATOON_FEATURES,
             RBF_SIGMA_AGGRESSION,
@@ -110,18 +110,14 @@ class TestManagerEngine(unittest.TestCase):
         self.assertIsNotNone(r.platoon_score)
 
     def test_usage_weight_dominant(self):
-        from similarity.engines.manager_similarity import (
-            WEIGHT_AGGRESSION,
-            WEIGHT_PLATOON,
-            WEIGHT_USAGE,
-        )
+        from similarity.engines.manager import WEIGHT_AGGRESSION, WEIGHT_PLATOON, WEIGHT_USAGE
 
         self.assertGreater(WEIGHT_USAGE, WEIGHT_AGGRESSION)
         self.assertGreater(WEIGHT_USAGE, WEIGHT_PLATOON)
 
     def test_eb_prior_is_30(self):
         """Manager EB prior should be 30 — larger than player engines due to opportunity gating."""
-        from similarity.engines.manager_similarity import EB_N_PRIOR
+        from similarity.engines.manager import EB_N_PRIOR
 
         self.assertEqual(EB_N_PRIOR, 30)
 

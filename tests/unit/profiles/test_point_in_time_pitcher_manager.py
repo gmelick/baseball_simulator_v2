@@ -38,8 +38,8 @@ REPO = Path(__file__).resolve().parents[3]
 MIGRATION = REPO / "db" / "migrations" / "duckdb" / "0027_sim537_pitcher_manager_asof.sql"
 VERSION_FILE = REPO / "db" / "schemas" / "duckdb_schema_version.txt"
 
-PITCHER_ENGINE = REPO / "similarity" / "engines" / "pitcher_similarity.py"
-MANAGER_ENGINE = REPO / "similarity" / "engines" / "manager_similarity.py"
+PITCHER_ENGINE = REPO / "similarity" / "engines" / "pitcher.py"
+MANAGER_ENGINE = REPO / "similarity" / "engines" / "manager.py"
 
 #: The line that renders a builder's cutoff filter through the shared helper.
 CUTOFF_FROM_THE_HELPER = "date_cutoff = sql_date_cutoff(asof)"
