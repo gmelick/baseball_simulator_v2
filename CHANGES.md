@@ -53,9 +53,14 @@ pytest on a file this change does not touch). The slow tests then passed on thei
 and tests pages and `CLAUDE.md` section 5 name it; the file index is regenerated (763
 files); the plan's section 10.4 describes what was built.
 
-**Not done.** The branch `sim665-shrink-to-league` is not merged, not deployed and not
-pushed. A deploy needs no recompute, because no value changes: merge, then restart the app
-in the deploy window. The nightly build runs the new code from its next start.
+**Merged and deployed, 2026-12-08 (QA / DevOps).** The owner approved the merge and the
+deploy for the window. The branch merged into master as 3e593e2 at 02:17 UTC, with no job
+mark running. The app was recreated and reported healthy 67 seconds later. Its start log
+shows all eleven engines built on the new code and no error. The app, the live service and
+the jobs container import the changed modules. The deploy needed no recompute, because no
+value changes. The nightly build of 2026-12-08 (08:00 UTC) is the first profile build and
+bundle build on the new code. The backlog row is deleted, and the branch and its worktree
+are deleted. Not pushed.
 
 # CLEAN-UP — 23 of the 27 one-off probes deleted from `scripts/probes/`; the odds-hash backfill probe is retired (SIM-615 closed) — 2026-12-05
 

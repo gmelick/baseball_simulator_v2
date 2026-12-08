@@ -537,7 +537,7 @@ of the DuckDB file, and a script compares every table and every bundle file by c
 engines: the score matrices are equal. The simulator: each class keeps the same methods with
 the same bodies (the AST comparison), and the behaviour fingerprint reads the same.
 
-### 10.4 One function for the thin-sample rule (built, SIM-665)
+### 10.4 One function for the thin-sample rule (deployed 2026-12-08, SIM-665)
 
 A thin sample is a player-season with few plays. The rule pulls its numbers toward the league
 average: `share = n / (n + prior)`, `result = share * own + (1 - share) * league`. The code
@@ -545,7 +545,8 @@ wrote the rule in 12 places: eight `EmpiricalBayesShrinkage` classes in `similar
 two formulas in `bundle/catcher_receiving.py`, and two SQL statements (`profiles/park_factors.py`,
 `profiles/catcher.py`). An earlier version of this section said 11; the count was wrong.
 
-`profiles/shrink_to_league.py` replaces them (SIM-665, built 2026-12-06). It holds the rule
+`profiles/shrink_to_league.py` replaces them (SIM-665, built 2026-12-06, deployed 2026-12-08
+on master 3e593e2). It holds the rule
 in two forms that give the same number:
 
 - **The rate form**, `shrink_to_league(own, league, n, prior)`, with `own_share(n, prior)`.
@@ -573,7 +574,8 @@ present; the one function keeps the own value. The profiles hold no such cell.
 
 ### 10.5 The parts and their order
 
-1. **The thin-sample function**, on its own ticket (SIM-665; built 2026-12-06, section 10.4).
+1. **The thin-sample function**, on its own ticket (SIM-665; deployed 2026-12-08, section 10.4).
+   Done.
 2. **Part 2b, `ingest/` by step, as functions.** This amends the approved part: the game
    loader and the bullpen loader become functions, not mixins.
 3. **The schedule for the hand-run Savant and bullpen loads**, in the new files.
