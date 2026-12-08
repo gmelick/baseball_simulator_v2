@@ -88,7 +88,10 @@ The eight player and manager engines share one design:
   `asof_date`.
 - **Empirical-Bayes shrinkage** (a pull toward the season's league mean by sample size). The
   player keeps the share α = n / (n + N_PRIOR) of his own value. The league row comes from
-  `derived.league_averages`.
+  `derived.league_averages`. Every engine calls the one copy of the rule,
+  [`profiles/shrink_to_league.py`](../../profiles/shrink_to_league.py), with its own prior
+  (SIM-665). A missing own value takes the league value; a missing league value leaves the
+  own value alone.
 - **Z-scored features** (each value minus the population mean, over its standard deviation).
 - **Sub-scores as weighted RBF kernels**: exp(−Σ wᵢ·dᵢ² / 2σ²), with the reliability weights
   wᵢ normalized to sum to 1 ([rbf_kernel.py](../../similarity/engines/rbf_kernel.py)).

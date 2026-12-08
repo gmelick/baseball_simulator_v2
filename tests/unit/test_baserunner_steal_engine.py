@@ -62,7 +62,6 @@ def _make_engine(
         TENDENCY_FEATURES,
         BaserunnerStealProfile,
         BaserunnerStealSimilarityEngine,
-        EmpiricalBayesShrinkage,
         FeatureNormalizer,
         StealPartition,
         WeightedRBFSimilarity,
@@ -98,7 +97,6 @@ def _make_engine(
     engine._profiles = {(p.player_id, p.season): p for p in profiles}
     engine._league_avg = {"tendency": {}, "success": {}}
     engine._normalizer = FeatureNormalizer()
-    engine._shrinkage = EmpiricalBayesShrinkage()
     engine._partition = StealPartition()
     engine._tend_rbf = WeightedRBFSimilarity(
         RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
@@ -224,9 +222,10 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
         """Two candidates identical in feature space but differing in
         sample size: the low-sample one (low eb_alpha) must score lower
         because the composite is scaled by sqrt(min eb_alpha)."""
+        from profiles.shrink_to_league import own_share
         from similarity.engines.baserunner_steal_similarity import (
+            EB_N_PRIOR,
             BaserunnerStealProfile,
-            EmpiricalBayesShrinkage,
             FeatureNormalizer,
             StealPartition,
         )
@@ -245,7 +244,6 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
             success_vec=succ.copy(),
             eb_alpha=1.0,
         )
-        shrink = EmpiricalBayesShrinkage()
         high_n, low_n = 100, 5
         high_sample = BaserunnerStealProfile(
             player_id=7001,
@@ -254,7 +252,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
             sample_first_base_opps=high_n * 10,
             tendency_vec=tend.copy(),
             success_vec=succ.copy(),
-            eb_alpha=shrink.alpha(high_n),
+            eb_alpha=own_share(high_n, EB_N_PRIOR),
         )
         low_sample = BaserunnerStealProfile(
             player_id=7002,
@@ -263,7 +261,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
             sample_first_base_opps=low_n * 10,
             tendency_vec=tend.copy(),
             success_vec=succ.copy(),
-            eb_alpha=shrink.alpha(low_n),
+            eb_alpha=own_share(low_n, EB_N_PRIOR),
         )
         for p in (query, high_sample, low_sample):
             engine._profiles[(p.player_id, p.season)] = p

@@ -537,29 +537,43 @@ of the DuckDB file, and a script compares every table and every bundle file by c
 engines: the score matrices are equal. The simulator: each class keeps the same methods with
 the same bodies (the AST comparison), and the behaviour fingerprint reads the same.
 
-### 10.4 One function for the thin-sample rule
+### 10.4 One function for the thin-sample rule (built, SIM-665)
 
 A thin sample is a player-season with few plays. The rule pulls its numbers toward the league
-average: `share = n / (n + prior)`, `result = share * own + (1 - share) * league`. The rule is
-written in 11 places today: eight `EmpiricalBayesShrinkage` classes in `similarity/engines/`,
+average: `share = n / (n + prior)`, `result = share * own + (1 - share) * league`. The code
+wrote the rule in 12 places: eight `EmpiricalBayesShrinkage` classes in `similarity/engines/`,
 two formulas in `bundle/catcher_receiving.py`, and two SQL statements (`profiles/park_factors.py`,
-`profiles/catcher.py`).
+`profiles/catcher.py`). An earlier version of this section said 11; the count was wrong.
 
-`profiles/shrink_to_league.py` replaces them: `own_share(n, prior)`,
-`shrink_to_league(own, league, n, prior)`, and the same rule as a SQL expression for the two
-statements. A missing own value takes the league value. A missing league value leaves the own
-value alone. Each profile type passes its own prior, as today. Two blends stay outside,
-because they do not pull toward a league average: the fence line toward a park's published
-distance, and the win probability toward 0.5.
+`profiles/shrink_to_league.py` replaces them (SIM-665, built 2026-12-06). It holds the rule
+in two forms that give the same number:
 
-The check ran on 2026-12-04 (`results/sim647_layout_v2/shrink_census.py`, read-only on the
-live profiles): the eight engines hold 319,992 shrunk values, and the one function changes
-none of them. The last digits of the catcher receiving file can move, because the function
-does the same arithmetic in another order; that factor is off in production.
+- **The rate form**, `shrink_to_league(own, league, n, prior)`, with `own_share(n, prior)`.
+  The eight engines call it. A missing own value takes the league value. A missing league
+  value leaves the own value alone.
+- **The count form**, `shrink_counts_to_league(own_total, n, league, prior)`, and the same
+  form as SQL text, `shrink_counts_to_league_sql`. The receiving file and the two SQL
+  statements call it.
+
+The count form exists because the last digit of a float depends on the order of the
+arithmetic. The receiving file and the two statements held counts, so they keep the count
+form, and no stored value moves. The first design had one form and let the last digits of
+the receiving file move.
+
+Each profile type passes its own prior, as before. Two blends stay outside, because they do
+not pull toward a league average: the fence line toward a park's published distance, and the
+win probability toward 0.5.
+
+The proof ran on 2026-12-06 on a frozen copy of the profiles
+(`docs/audit/records/2026-12-06-sim665-thin-sample-proof.md`): 24,776 profiles, 68,854 calls
+and 319,708 shrunk values, with no difference between the eight classes and the one function.
+The receiving file and the park factors' column are the same too. One rule changed: four
+engines returned a missing value when the league value was missing and the own value was
+present; the one function keeps the own value. The profiles hold no such cell.
 
 ### 10.5 The parts and their order
 
-1. **The thin-sample function**, on its own ticket.
+1. **The thin-sample function**, on its own ticket (SIM-665; built 2026-12-06, section 10.4).
 2. **Part 2b, `ingest/` by step, as functions.** This amends the approved part: the game
    loader and the bullpen loader become functions, not mixins.
 3. **The schedule for the hand-run Savant and bullpen loads**, in the new files.

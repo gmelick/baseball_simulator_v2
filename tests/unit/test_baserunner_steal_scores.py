@@ -24,7 +24,6 @@ class TestBaserunnerStealEngine(unittest.TestCase):
             TENDENCY_FEATURES,
             BaserunnerStealProfile,
             BaserunnerStealSimilarityEngine,
-            EmpiricalBayesShrinkage,
             FeatureNormalizer,
             StealPartition,
             WeightedRBFSimilarity,
@@ -60,7 +59,6 @@ class TestBaserunnerStealEngine(unittest.TestCase):
         engine._profiles = {(p.player_id, p.season): p for p in profiles}
         engine._league_avg = {"tendency": {}, "success": {}}
         engine._normalizer = FeatureNormalizer()
-        engine._shrinkage = EmpiricalBayesShrinkage()
         engine._partition = StealPartition()
         engine._tend_rbf = WeightedRBFSimilarity(
             RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
@@ -225,7 +223,6 @@ class TestRunGenericDiagnostics(unittest.TestCase):
             SUCCESS_FEATURES,
             TENDENCY_FEATURES,
             BaserunnerStealSimilarityEngine,
-            EmpiricalBayesShrinkage,
             FeatureNormalizer,
             StealPartition,
             WeightedRBFSimilarity,
@@ -237,7 +234,6 @@ class TestRunGenericDiagnostics(unittest.TestCase):
         engine._profiles = {}
         engine._league_avg = {"tendency": {}, "success": {}}
         engine._normalizer = FeatureNormalizer()
-        engine._shrinkage = EmpiricalBayesShrinkage()
         engine._partition = StealPartition()
         engine._tend_rbf = WeightedRBFSimilarity(
             RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])

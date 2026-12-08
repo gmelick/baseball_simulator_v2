@@ -391,7 +391,7 @@ in the same commit as the change.
 
 ## Unit tests by code area
 
-The tables group the 277 modules by the code they cover. "slow" marks a module with
+The tables group the 278 modules by the code they cover. "slow" marks a module with
 `@pytest.mark.slow` tests.
 
 ### The simulation loop (`simulation/sim_loop.py`, `simulation/loop/`)
@@ -476,6 +476,7 @@ The tables group the 277 modules by the code they cover. "slow" marks a module w
 | File | What it pins |
 |---|---|
 | [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_league_average_profiles.py](../../tests/unit/profiles/test_league_average_profiles.py) | The profile computor's helpers; the league-average rows |
+| [test_shrink_to_league.py](../../tests/unit/profiles/test_shrink_to_league.py) | The one copy of the thin-sample rule (SIM-665): the share, the blend and the missing-value cases; bit-for-bit equality with each of the twelve old formulas; no engine file defines its own copy again. |
 | [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py), [test_delete_seasons_coverage.py](../../tests/unit/profiles/test_delete_seasons_coverage.py), [test_profile_index_recreate.py](../../tests/unit/profiles/test_profile_index_recreate.py) | One `asof_date` per profile table (SIM-551); a full rebuild deletes every season-keyed table; the index recreate |
 | [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py) | No profile reads data dated after its cutoff |
 | [test_gmm_batch_pipeline.py](../../tests/unit/profiles/test_gmm_batch_pipeline.py), [test_arsenal_fit_reproducible.py](../../tests/unit/profiles/test_arsenal_fit_reproducible.py) (slow), [test_barrel_definition.py](../../tests/unit/profiles/test_barrel_definition.py) | The pitch-mix model (GMM) batch; the same pitches in any stored order give the same arsenal (SIM-580); the barrel definition |

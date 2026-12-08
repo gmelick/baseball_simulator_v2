@@ -22,6 +22,7 @@ bundle build then reads both ([The bundle](bundle.md)). The table layouts are on
 | The fielder profile: the per-play metrics, then the season aggregate | [`profiles/fielder_plays.py`](../../profiles/fielder_plays.py), [`profiles/fielder.py`](../../profiles/fielder.py) |
 | The field geometry and the defensive run values | [`profiles/defense.py`](../../profiles/defense.py) |
 | The league-average rows | [`profiles/league_averages.py`](../../profiles/league_averages.py) |
+| The thin-sample rule | [`profiles/shrink_to_league.py`](../../profiles/shrink_to_league.py) |
 | The shared SQL and the constants | [`profiles/sql.py`](../../profiles/sql.py), [`profiles/constants.py`](../../profiles/constants.py) |
 | The six pool builders the class mixes in | [`pools/`](../../pools/) ([Play pools](pools.md)) |
 
@@ -36,7 +37,7 @@ bundle build then reads both ([The bundle](bundle.md)). The table layouts are on
 | **The one-cutoff rule** | Every engine refuses a profile table stamped at two dates. Eight tables carry the stamp (`ComputorBase.STAMPED_TABLES`). |
 | **Survivor** | A row of a season that the run does not rebuild. The one-cutoff guard decides whether a survivor may take the new stamp. |
 | **The Savant season shift** | A Savant board with no date joins by season. On a cutoff build, the cutoff's own season joins the prior season's row, because its own row holds later games. |
-| **Empirical-Bayes shrinkage** | A blend of a player's own rate with the league's rate, by sample size: `(own × n + league × prior) / (n + prior)`. The prior is the sample at which the two weigh the same. "Empirical" means the league rate comes from the same data. |
+| **Empirical-Bayes shrinkage** (the thin-sample rule) | A blend of a player's own rate with the league's rate, by sample size: `(own × n + league × prior) / (n + prior)`. The prior is the sample at which the two weigh the same. "Empirical" means the league rate comes from the same data. The rule has one copy, [`profiles/shrink_to_league.py`](../../profiles/shrink_to_league.py). |
 | **League-average row** | One JSON profile per entity type and season in `derived.league_averages`. An engine shrinks a thin profile toward it. |
 | **Sample floor** (`below_minimum_sample`) | TRUE when a profile's sample is under its floor in `constants.py`. The engines then fall back to the league-average row. |
 | **Work table** | A `_tmp_*` table that one defence step writes. A season aggregate reads it, then drops it. |
@@ -540,6 +541,29 @@ previous build's rows.
 ---
 
 ## The shared parts
+
+### `profiles/shrink_to_league.py`
+
+[Source](../../profiles/shrink_to_league.py) · Tests: [test_shrink_to_league.py](../../tests/unit/profiles/test_shrink_to_league.py)
+
+The one copy of the thin-sample rule (SIM-665). A thin sample is a player-season with few
+plays. The rule pulls its numbers toward the league average: the player's own value keeps
+the share `n / (n + prior)`, and the league average takes the rest. Each caller passes its
+own prior. The module has no state and reads no database.
+
+The rule has two forms. Both give the same number, and each keeps its own order of
+arithmetic, because the last digit of a float depends on that order. A caller that holds
+counts uses the count form, so no stored value moved when the one copy replaced the twelve.
+
+| Function / class | What it does | Called from |
+|---|---|---|
+| `own_share(n, prior)` | The share of the result that the player's own value keeps: `n / (n + prior)`. | the eight profile engines of `similarity/engines/` (each profile's `eb_alpha`) |
+| `shrink_to_league(own, league, n, prior)` | The rate form: `share × own + (1 − share) × league`, on one value or on arrays. A missing own value (NaN) takes the league value. A missing league value leaves the own value alone. When both are missing, the result is missing. | the eight profile engines' `_apply_shrinkage` |
+| `shrink_counts_to_league(own_total, n, league, prior)` | The count form: `(own_total + prior × league) / (n + prior)`, where `own_total` is the own rate times `n`. | `bundle/catcher_receiving.py` (the called-strike rate and the got-away ratio) |
+| `shrink_counts_to_league_sql(own_total, n, league, prior)` | The count form as a SQL expression, for a statement that shrinks inside DuckDB. The three expressions come from our own code, never from a request. | `park_factors.py` (`regressed_factor`), `catcher.py` (`uncaught_k3_rate_eb`) |
+
+Two blends in the code are not this rule, because they do not pull toward a league average:
+the fence line toward a park's published distance, and the win probability toward 0.5.
 
 ### `profiles/sql.py`
 

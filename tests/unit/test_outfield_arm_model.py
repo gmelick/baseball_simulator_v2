@@ -47,6 +47,7 @@ import pytest
 duckdb = pytest.importorskip("duckdb")
 
 import profiles.constants as profile_constants
+from profiles.shrink_to_league import shrink_to_league
 from similarity.engines.fielder_similarity import (  # noqa: E402
     ALL_POSITIONS,
     ARM_ALPHA_PRIOR_CHANCES,
@@ -55,7 +56,6 @@ from similarity.engines.fielder_similarity import (  # noqa: E402
     OF_ERROR_FEATURES,
     OF_RANGE_FEATURES,
     OF_STAR_FEATURES,
-    EmpiricalBayesShrinkage,
     FielderProfile,
     FielderSimilarityEngine,
 )
@@ -201,16 +201,14 @@ class TestArmFeatureList:
 
 
 class TestArmShrinkage:
-    def test_shrink_takes_a_one_call_prior_and_keeps_the_instance_prior_otherwise(self) -> None:
-        eb = EmpiricalBayesShrinkage(n_prior=15)
+    def test_the_arm_rates_shrink_on_their_own_prior(self) -> None:
         raw = np.array([10.0])
         avg = np.array([0.0])
-        assert eb.shrink(raw, avg, 15)[0] == pytest.approx(5.0)
-        assert eb.shrink(raw, avg, 15, n_prior=None)[0] == pytest.approx(5.0)
-        assert eb.shrink(raw, avg, 15, n_prior=ARM_ALPHA_PRIOR_CHANCES)[0] == pytest.approx(
+        assert EB_N_PRIOR == 15
+        assert shrink_to_league(raw, avg, 15, EB_N_PRIOR)[0] == pytest.approx(5.0)
+        assert shrink_to_league(raw, avg, 15, ARM_ALPHA_PRIOR_CHANCES)[0] == pytest.approx(
             10.0 * 15 / 65
         )
-        assert eb.n_prior == 15, "the instance's prior is unchanged"
 
     def test_twenty_five_chances_shrink_two_thirds_of_the_way(self) -> None:
         p = _of_profile(1, [90.0, 0.06, 0.11], chances=25)

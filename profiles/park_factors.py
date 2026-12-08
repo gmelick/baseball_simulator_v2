@@ -6,6 +6,7 @@ import logging
 
 from profiles.base import ComputorBase
 from profiles.constants import PARK_PRIOR_PA
+from profiles.shrink_to_league import shrink_counts_to_league_sql
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
@@ -40,6 +41,15 @@ class ParkFactorsMixin(ComputorBase):
         """
         log.info("Computing park factors …")
         season_list = sql_seasons(seasons)
+
+        # The overall factor shrinks toward 1.0, the league's factor, on the
+        # venue's plate appearances: the thin-sample rule in its count form.
+        regressed_factor = shrink_counts_to_league_sql(
+            own_total="COALESCE(factor_overall, 1.0) * sample_pa",
+            n="sample_pa",
+            league="1.0",
+            prior=PARK_PRIOR_PA,
+        )
 
         # One DuckDB query builds every (venue, season, factor) row. Each plate
         # appearance counts once, at its venue, so the home and away halves
@@ -226,12 +236,11 @@ class ParkFactorsMixin(ComputorBase):
                 factor_vs_l,
                 factor_vs_r,
                 sample_pa,
-                -- Bayesian shrinkage: posterior = (observed * N + 1.0 * prior_weight) / (N + prior_weight)
-                -- where prior_weight = PARK_PRIOR_PA. Applied to the overall factor;
-                -- the L/R splits are stored raw (callers shrink with their own
-                -- vs-hand sample if desired).
-                (COALESCE(factor_overall, 1.0) * sample_pa + 1.0 * {PARK_PRIOR_PA})
-                    / (sample_pa + {PARK_PRIOR_PA}) AS regressed_factor
+                -- The thin-sample rule (profiles/shrink_to_league.py), with the
+                -- prior PARK_PRIOR_PA: (observed * N + prior * 1.0) / (N + prior).
+                -- Applied to the overall factor; the L/R splits are stored raw
+                -- (callers shrink with their own vs-hand sample if desired).
+                {regressed_factor} AS regressed_factor
             FROM melted
         """)
         log.info("  Park factors done.")
