@@ -109,7 +109,7 @@ So:
     so the clamp is a verified no-op on pool data. The function applies it
     anyway so it is correct standalone.
   * The recent-season set comes from ``last_n_seasons()`` in
-    ``bundle/common.py`` — the same call the artifact builder
+    ``pools/choose_seasons.py`` — the same call the artifact builder
     makes — never from a re-derivation.
   * The outcome-pool row filter copies the three NOT NULL predicates from
     ``build_battedball_pool_artifact``, so the measurement counts the rows the
@@ -148,7 +148,7 @@ all.
 ``duckdb`` really is absent from a bare import of this module, and the unit
 suite proves it in a clean subprocess. That needs TWO lazy imports, not one:
 :func:`open_connection` imports ``duckdb`` itself, and :func:`_artifact_common`
-imports ``bundle.common``, which imports ``duckdb`` at module
+imports ``pools.choose_seasons``, which imports ``duckdb`` at module
 scope. A direct module-scope import of
 that module pulls ``duckdb`` in transitively and makes the claim false
 while every ``hasattr(module, "duckdb")`` check still passes.

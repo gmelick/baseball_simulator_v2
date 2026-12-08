@@ -6,7 +6,7 @@ The app picks up a nightly rebuild by restarting itself.
 The app loads the player profiles (the similarity engines, from DuckDB) and the
 engine-artifact bundle once, at boot. The nightly rebuild ends by PUBLISHING a
 new bundle version: the link ``engine_artifacts`` moves to a new folder
-(``bundle/versions.py``). This module:
+(``bundle/publish_version.py``). This module:
 
 * PINS the version the app loaded. :func:`pin_bundle_version` resolves the link
   and sets ``BASEBALL_ENGINE_ARTIFACT_DIR`` before the worker pool starts, so a

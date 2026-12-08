@@ -21,7 +21,7 @@ import numpy as np
 
 import pools.record_builds as pool_meta
 import profiles.sql as profile_sql
-from profiles import build_profiles as ppc
+from pools.build_pitch_pool import build_pitch_pool
 from simulation.game.play_game import StateMachine
 from simulation.game.values import EVENT_HIT_BY_PITCH, advance_count
 from simulation.game_state import PITCH_OUTCOMES, Bases, GameState, PlayResult
@@ -121,7 +121,7 @@ class TestTheBuilderMapping:
         assert got == ["hit_by_pitch", "hit_by_pitch", "ball", "ball"]
 
     def test_the_pool_build_renders_the_constant(self):
-        src = inspect.getsource(ppc.PlayerProfileComputor._build_pitch_pool)
+        src = inspect.getsource(build_pitch_pool)
         assert "{SQL_OUTCOME_TYPE}" in src
 
     def test_the_builder_version_is_current(self):

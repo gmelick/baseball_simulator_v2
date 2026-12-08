@@ -693,7 +693,7 @@ Step 3, parse. Each arm's rest and recent workload, from the pitches already loa
 | Function | What it does | Called by |
 |---|---|---|
 | `compute_bullpen_workload` | One row per game and pitcher who appeared. It gives the days of rest and the pitches in the 3 calendar days before the game. It also says whether he pitched the day before. It reads `raw.pitches` through DuckDB and leaves out the flagged pitches. | `_load_workload_records` |
-| `_load_workload_records` | Opens a `PlayerProfileComputor` for its DuckDB connection, runs the query and returns records. | `load_bullpen_availability.main` |
+| `_load_workload_records` | Opens a DuckDB connection through `profiles.connection.open_connection`, runs the query and returns records. | `load_bullpen_availability.main` |
 | `_rest_as_of`, `_as_date` | The rest of an arm who did not pitch in the game, from his timeline of appearances; a date value as a plain date. | `decide_availability.build_rows`; `load_bullpen_availability.py` |
 
 **Watch out:** the timeline covers only the seasons of the run. An arm's first game of

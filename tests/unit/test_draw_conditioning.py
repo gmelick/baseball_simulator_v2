@@ -47,7 +47,7 @@ from bundle.export_batted_ball_pool import build_battedball_pool_artifact
 from bundle.export_pitch_pool import build_pitch_pool_artifact
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import BattedBallPool, HandPool
-from profiles import build_profiles as ppc
+from pools.build_pitch_pool import build_pitch_pool
 from simulation.draws.sampler import FullPoolSampler
 from simulation.game.play_game import StateMachine
 from simulation.game.values import times_through_order
@@ -514,8 +514,8 @@ class TestBuilderWindowExpressions:
         # pool's pitch class and pickoff rows. The fatigue columns (sim518.1) stay
         # in the SELECT, in order.
         assert pool_meta.POOL_BUILDER_VERSION == "sim554.1"
-        # The pitch pool's SELECT lives in the pool builder's mixin.
-        src = inspect.getsource(ppc.PlayerProfileComputor._build_pitch_pool)
+        # The pitch pool's SELECT lives in the pool builder's function.
+        src = inspect.getsource(build_pitch_pool)
         i_got = src.index("AS got_away,")
         i_bh = src.index("AS bat_home,", i_got)
         i_pc = src.index("AS pitcher_pitch_count,", i_bh)

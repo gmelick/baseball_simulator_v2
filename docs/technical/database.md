@@ -437,7 +437,7 @@ applied to the analytics file by hand or by a rebuild script.
 [Source](../../db/schemas/02_duckdb_schema.sql) · 1,482 lines · Tests: [test_delete_seasons_coverage.py](../../tests/unit/profiles/test_delete_seasons_coverage.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py)
 
 The analytics file's full schema, applied on every connect by the profile computor
-(`PlayerProfileComputor._run_schema_ddl` reads it from `db/schemas/` under the working
+(`profiles/connection.py`'s `apply_schema` reads it from `db/schemas/` under the working
 directory). It is current: it carries every column of migrations 0002 to 0031.
 
 **Watch out:** the column order of each pool table is load-bearing, because the pool
