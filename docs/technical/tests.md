@@ -183,7 +183,7 @@ the loop and the in-play path are the production code; only the rows are synthet
 | `synthetic_sampler` | A `FullPoolSampler` over a bundle (the league bundle by default) |
 | `canonical_transition`, `inplay_rows`, `pitch_pool`, `battedball_pool`, `advancement_pools`, `steal_pools`, `change_pool` | The row builders |
 
-`simulation.batch_runner.rng_driven_machine_factory` is the picklable no-DB factory
+`simulation.run_batch.rng_driven_machine_factory` is the picklable no-DB factory
 over `league_artifacts`. A `GameSpec` names it by dotted path; the batch-runner, API
 and performance tests use it (24 files).
 
@@ -394,7 +394,7 @@ in the same commit as the change.
 The tables group the 279 modules by the code they cover. "slow" marks a module with
 `@pytest.mark.slow` tests.
 
-### The simulation loop (`simulation/sim_loop.py`, `simulation/loop/`)
+### The simulation loop (`simulation/game/play_game.py`, `simulation/loop/`)
 
 | File | What it pins |
 |---|---|
@@ -417,7 +417,7 @@ The tables group the 279 modules by the code they cover. "slow" marks a module w
 | [test_synthetic_bundle.py](../../tests/unit/bundle/test_synthetic_bundle.py) | The in-memory bundle's shape |
 | [test_baseball_sniff.py](../../tests/unit/test_baseball_sniff.py) (slow), [test_invalid_state_detection.py](../../tests/unit/test_invalid_state_detection.py) (slow) | Whole games produce sane baseball and never an invalid state |
 
-### The sampler (`simulation/full_pool_sampler.py`, `simulation/sampler/`)
+### The sampler (`simulation/draws/sampler.py`, `simulation/sampler/`)
 
 | File | What it pins |
 |---|---|
@@ -443,7 +443,7 @@ The tables group the 279 modules by the code they cover. "slow" marks a module w
 | [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py) | Workers read only the bundle; the app restarts on a new version and waits for a DuckDB writer at boot |
 | [test_cache_codec.py](../../tests/unit/test_cache_codec.py) | The Redis cache stores typed JSON, never a pickle |
 | [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_api_realism_wiring.py](../../tests/unit/test_api_realism_wiring.py), [test_park_factor_snapshot.py](../../tests/unit/test_park_factor_snapshot.py), [test_manager_profile_snapshot.py](../../tests/unit/test_manager_profile_snapshot.py) | The one `simulate_game` kwargs builder; the defense and park inputs; the app holds no DuckDB handle; the API's runs read each manager's profile from the boot snapshot (SIM-575) |
-| [test_lineup_resolver.py](../../tests/unit/test_lineup_resolver.py), [test_starter_resolution.py](../../tests/unit/test_starter_resolution.py), [test_fielder_map.py](../../tests/unit/test_fielder_map.py), [test_bullpen_usage.py](../../tests/unit/test_bullpen_usage.py) | The lineup resolver; the starter from the official box (SIM-558); the per-position fielder map; the pen from the box (`pipeline/bullpen_usage.py`) |
+| [test_lineup_resolver.py](../../tests/unit/test_lineup_resolver.py), [test_starter_resolution.py](../../tests/unit/test_starter_resolution.py), [test_fielder_map.py](../../tests/unit/test_fielder_map.py), [test_bullpen_usage.py](../../tests/unit/test_bullpen_usage.py) | The lineup resolver; the starter from the official box (SIM-558); the per-position fielder map; the pen from the box (`simulation/setup/resolve_pen.py`) |
 | [test_game_sim_summary.py](../../tests/unit/test_game_sim_summary.py), [test_win_probability.py](../../tests/unit/test_win_probability.py) | The multi-game summary; the calibrated win probability |
 | [test_prop_distributions.py](../../tests/unit/test_prop_distributions.py), [test_prop_wrappers.py](../../tests/unit/test_prop_wrappers.py) | The fifteen prop distributions |
 | [test_segment_markets.py](../../tests/unit/test_segment_markets.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py), [test_linescore.py](../../tests/unit/test_linescore.py) | Every game market from the inning grid; the grid; the linescore |

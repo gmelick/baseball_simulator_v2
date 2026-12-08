@@ -69,9 +69,9 @@ section below).
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
 | `raw.games` | One row per game: date, type, status, teams, venue, final score, the inning-by-inning line (`inning_scores`), weather, and the schedule fields (start time, doubleheader, detailed state, probable pitchers, first pitch). | the game loader; the live service (`pipeline/live/live_ingestion_pipeline.py`); the venue backfill | nearly every reader: the slate, the game page, the betting routes, the bullpen derivation, the scripts |
-| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/lineup_resolver.py`), the game routes, the manager profile, the scripts |
+| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/setup/resolve_lineup.py`), the game routes, the manager profile, the scripts |
 | `raw.game_player_stats` | The official per-player box score: one row per player who APPEARED (no row means the player did not play and a book voids the bet). Batting and pitching lines, `p_started`. No foreign key on `player_id`, on purpose. | the box-score parser; `python -m ingest.games.backfill_box_scores` | the prop grading (`simulation/prop_validation.py`, `scripts/accuracy/`), the lineup resolver (each side's starter), the bullpen derivation |
-| `raw.game_bullpen` | The arms the MLB box lists for a game per side: `started`, `pitched` or `bullpen`. The simulator's pen. | the box-score parser; `python -m ingest.games.backfill_box_scores --bullpen-only` | `pipeline/bullpen_usage.py`, the lineup resolver, the game routes |
+| `raw.game_bullpen` | The arms the MLB box lists for a game per side: `started`, `pitched` or `bullpen`. The simulator's pen. | the box-score parser; `python -m ingest.games.backfill_box_scores --bullpen-only` | `simulation/setup/resolve_pen.py`, the lineup resolver, the game routes |
 | `raw.game_bullpen_availability` | Who was AVAILABLE per game (active roster and injured list), with rest fields. | `ingest/bullpens/load_bullpen_availability.py` | the manager profile (`profiles/build_manager_profiles.py`) |
 
 ### Pitch and event data
@@ -175,11 +175,11 @@ SIM-551).
 | `derived.baserunner_steal_metrics` | Steal attempts and success, with the Savant lead and jump. | `profiles/build_running_game_profiles.py` | the steal-runner engine |
 | `derived.pitcher_steal_metrics` | The steal results a pitcher allows, his pickoff rates, the lead he allows. | `profiles/build_running_game_profiles.py` | the pitcher-steal engine |
 | `derived.catcher_season_metrics` | Framing, blocking, throwing and the dropped-third-strike columns. | `profiles/aggregate_catcher_seasons.py` | the catcher engine |
-| `derived.manager_season_metrics` | The manager's usage, aggression and platoon tendencies. | `profiles/build_manager_profiles.py` | the manager engine; `simulation/sim_kwargs.py` |
-| `derived.league_averages` | One JSON profile per entity type and season: the target a thin profile shrinks toward. Created by its builder, not by the DDL file. | `profiles/compute_league_averages.py` | every actor engine; `simulation/sim_kwargs.py` (the manager steal weight) |
-| `derived.park_factors` | Per venue, season and factor type, with left and right splits and a regressed factor. | `profiles/build_park_factors.py` | the park-factor lookup (`simulation/sim_kwargs.py`), the bundle's reference file, the situation engine, the scripts |
+| `derived.manager_season_metrics` | The manager's usage, aggression and platoon tendencies. | `profiles/build_manager_profiles.py` | the manager engine; `simulation/setup/build_game_inputs.py` |
+| `derived.league_averages` | One JSON profile per entity type and season: the target a thin profile shrinks toward. Created by its builder, not by the DDL file. | `profiles/compute_league_averages.py` | every actor engine; `simulation/setup/build_game_inputs.py` (the manager steal weight) |
+| `derived.park_factors` | Per venue, season and factor type, with left and right splits and a regressed factor. | `profiles/build_park_factors.py` | the park-factor lookup (`simulation/setup/build_game_inputs.py`), the bundle's reference file, the situation engine, the scripts |
 | `derived.at_bat_situations` | One row per plate appearance: the game state the batter came up to. | `profiles/build_at_bat_situations.py` | the situation engine, the change-pool builder |
-| `derived.run_expectancy_matrix` | The expected runs of each of the 24 base-out states. | `profiles/build_run_expectancy.py` | the computor's run values; `simulation/run_resolution.py` has a row loader for it |
+| `derived.run_expectancy_matrix` | The expected runs of each of the 24 base-out states. | `profiles/build_run_expectancy.py` | the computor's run values; `simulation/game/run_value.py` has a row loader for it |
 | `derived.outfield_play_detail`, `derived.infield_play_detail`, `derived.dp_play_detail` | Declared per-play fielding detail. No code writes them; a full rebuild clears them. | — | — |
 
 ### Play pools (`sim`)

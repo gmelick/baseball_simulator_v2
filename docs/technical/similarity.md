@@ -26,7 +26,7 @@ values live in the `app` service of [docker-compose.yml](../../docker-compose.ym
 | Pitcher against the run ([pitcher_steal_similarity.py](../../similarity/engines/pitcher_steal_similarity.py)) | Two pitcher-seasons on holding runners, RBF kernels. | Outcome 0.35, hold 0.65 | The pickoff draw and the steal draw (`SIM_ACTOR_POWER_PITCHER_STEAL`, default 1). Matrix: `pitcher_steal`. |
 | Manager ([manager_similarity.py](../../similarity/engines/manager_similarity.py)) | Two manager-seasons, RBF kernels. | Pitcher usage 0.40, offensive aggressiveness 0.35, platoon 0.25 | The usage sub-score alone weights the pitching-change draw (`SIM_ACTOR_POWER_MANAGER_USAGE`, default 0 = off; production 1). Matrix: `manager_usage`. |
 | Situation ([situation_similarity.py](../../similarity/engines/situation_similarity.py)) | Game states before a plate appearance, by a KD-tree (a search tree that splits the space one feature at a time). It returns a distance, not a 0–1 score. | Eleven state features (inning, half, outs, three runner flags, score difference, leverage, pitch count, plate appearances, park run factor) | No draw. The Situation Finder page reads it. |
-| Pitch-to-pitch ([pitch_pitch_similarity.py](../../similarity/engines/pitch_pitch_similarity.py)) | Single pitches by their physics, in a FAISS index (a library for fast nearest-neighbour search). It returns a distance. | Ten physics features (the eight arsenal dimensions plus plate x and plate z) | No draw calls the engine. The pitch-result draw scores pitch likeness with a copy of this engine's feature weights (`_PITCH_FEATURE_WEIGHTS` in [kernels.py](../../simulation/sampler/kernels.py); a unit test pins the copy). |
+| Pitch-to-pitch ([pitch_pitch_similarity.py](../../similarity/engines/pitch_pitch_similarity.py)) | Single pitches by their physics, in a FAISS index (a library for fast nearest-neighbour search). It returns a distance. | Ten physics features (the eight arsenal dimensions plus plate x and plate z) | No draw calls the engine. The pitch-result draw scores pitch likeness with a copy of this engine's feature weights (`_PITCH_FEATURE_WEIGHTS` in [kernels.py](../../simulation/draws/kernels.py); a unit test pins the copy). |
 | Batted ball ([batted_ball_similarity.py](../../similarity/engines/batted_ball_similarity.py)) | Batted balls by their launch, in a FAISS index. It returns a distance. | Exit velocity, launch angle, pull-relative spray angle | No draw. The fielding draw scores the batted-ball pool itself. |
 
 ## How it fits together
@@ -54,8 +54,8 @@ disk:
    `--strict-concentration`; otherwise it logs a warning.
 5. Each simulation worker loads the bundle. The sampler gathers the live player's matrix
    row onto the player of each candidate pool row (`_matrix_gather` and `_actor_factor` in
-   [sampler/base.py](../../simulation/sampler/base.py); `_f_pitcher` in
-   [sampler/pitch.py](../../simulation/sampler/pitch.py)). It raises the scores to the
+   [sampler/base.py](../../simulation/draws/sampler.py); `_f_pitcher` in
+   [sampler/pitch.py](../../simulation/draws/sampler.py)). It raises the scores to the
    factor's power and multiplies them into the row weights.
 6. The power rules: at power 1 the sampler uses the raw score and skips the power step. A
    power of 0 turns the factor off. At power 1 an unscored row weighs 1.0; at any other
@@ -140,7 +140,7 @@ win-probability reliability curve, which the prop validation writes.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.win_probability.CalibrationMap.from_report`, `simulation.prop_validation.write_reliability_curve_to_calibration_report` |
+| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.outputs.win_probability.CalibrationMap.from_report`, `simulation.prop_validation.write_reliability_curve_to_calibration_report` |
 | `summary()` | The report as text, with the reliability blocks of `_RELIABILITY_BLOCKS`. | `scripts/fit_calibration.py` |
 | `to_json` / `from_json` / `equals` | A lossless JSON form; numpy arrays are tagged. An unknown key is ignored and a missing key takes its default. | `scripts/fit_calibration.py`, `api.state.load_calibration_report` |
 

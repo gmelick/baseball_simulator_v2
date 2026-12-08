@@ -320,12 +320,15 @@ and the three paths (a simulation request, game day, the nightly builds).
 
 ## 5. Repository map
 
-- `simulation/` — the simulator. `sim_loop.py` holds `StateMachine`'s core and `simulate_game`;
-  its mixins live in `loop/`. `full_pool_sampler.py` holds `FullPoolSampler`'s constructor; its
-  draws live in `sampler/`, one module per draw. Then the runner (`batch_runner.py`,
-  `production_factory.py`, `lineup_resolver.py`, `sim_kwargs.py`), the outputs (`results.py`,
-  `prop_distributions.py`, `game_market_distributions.py`, `win_probability.py`) and the "what
-  if" (`start_state.py`, `whatif.py`). `flags.py` registers every `SIM_*` flag.
+- `simulation/` — the simulator, in three steps. `simulate_matchup.py` is the one way in (a
+  game to a finished batch) and `what_if.py` the "what if". 1 set up (`setup/`):
+  `resolve_lineup.py`, `resolve_pen.py`, `build_game_inputs.py`, `start_from_play.py`. 2 play:
+  `make_workers.py` (what each worker builds once), `run_batch.py` (the 100 games on the
+  worker processes), `game/play_game.py` (`StateMachine`, the game loop, one class whole in
+  one file, with `simulate_game`) and `draws/sampler.py` (`FullPoolSampler`, every draw in
+  loop order, one class whole in one file). 3 summarize (`outputs/`): `summarize_runs.py`,
+  `prop_distributions.py`, `game_market_prices.py`, `win_probability.py` and the rest.
+  `flags.py` registers every `SIM_*` flag; `game_state.py` and `vocabulary.py` are shared.
 - `similarity/` — `engines/` (the 11 engines), `calibration/` and `similarity_calibration.py`
   (`make calibrate`'s fit), `backtesting/`. `api/state.py`'s `ENGINE_REGISTRY` builds the engines.
 - `ingest/` — the loaders of the raw data, as plain functions, one file per step (find,
@@ -434,10 +437,10 @@ consolidates; QA cross-validates and never self-certifies its own work.
   meanings; read the tag's own words to tell them apart. (a) A realism-work batch (2026-05) was
   tagged `SIM-421` before the full-pool epic was filed. Its tags talk about per-batter hands,
   the starters carried onto the state, the outcome-type fix and the replay proportions; they
-  live in the simulation loop, `game_state.py`, `lineup_resolver.py`, `sim_kwargs.py`,
+  live in the simulation loop, `game_state.py`, `setup/resolve_lineup.py`, `setup/build_game_inputs.py`,
   `validation/replay_chi_squared.py`, the bundle builder and the profile computor. (b) `SIM-421`
   the ticket is the prop-market work. Its tags talk about prop markets, odds, the box score and
-  the per-player prop lines; they live in `simulation/prop_distributions.py`, the odds
+  the per-player prop lines; they live in `simulation/outputs/prop_distributions.py`, the odds
   providers, the live odds cycles, `betting/historical_loader.py` (the historical odds loader),
   the accuracy comparison, the props route and schema,
   migration 0022, and any `SIM-421 fix` on a box-line credit in the loop. Reconcile a realism
@@ -641,7 +644,7 @@ ticket description, docstring, and inline comment.
 - Run `make test-unit` + `make lint` + `make type-check` before committing; run
   `make test-regression` after any engine/model change. Target Python 3.13 to match CI.
 - Don't commit credentials; honor the migration and regression conventions above.
-- Prefer surgical edits to the loop (`simulation/sim_loop.py` and `simulation/loop/`): the run
+- Prefer surgical edits to the loop (`simulation/game/play_game.py`): the run
   ledger and the outs writer have tests that read their source.
 - Follow the branch lifecycle in §7: one branch per ticket, commit before the session ends, and
   delete the branch on the day it merges.
