@@ -19,9 +19,9 @@ from operations.backup.common import (
     OFFSITE_DEFAULTS,
     Clock,
     Sleep,
-    _unlink_quiet,
     log_data,
     log_offsite,
+    unlink_quiet,
 )
 
 # --- Both jobs ---------------------------------------------------------------------------------
@@ -246,7 +246,7 @@ def take_lock(mark_dir: Path, *, lock_stale_s: float, now: float) -> tuple[Path 
             if holder is not None:
                 return None, f"another off-site copy run holds {lock} ({holder})"
             log_offsite(f"removing a stale copy lock {lock}")
-            _unlink_quiet(lock)
+            unlink_quiet(lock)
             continue
         except OSError as exc:
             log_offsite(f"cannot create the copy lock {lock} ({exc}); the copy runs unlocked")
@@ -266,4 +266,4 @@ def release_lock(lock: Path) -> None:
     except OSError:
         return
     if fields and fields[0] == str(os.getpid()):
-        _unlink_quiet(lock)
+        unlink_quiet(lock)

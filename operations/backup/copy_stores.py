@@ -19,6 +19,7 @@ from bundle.versions import (
 from operations.backup.common import (
     DATA_DEFAULTS,
     DUCKDB_COPY,
+    PARTIAL_SUFFIX,
     WAL_SUFFIX,
     BackupError,
     Clock,
@@ -27,8 +28,8 @@ from operations.backup.common import (
     fsync_path,
     log_data,
 )
-from operations.backup.seal_set import _files_under, _finish_set, _start_set
-from operations.backup.verify_set import _count_diff, count_copy, table_counts
+from operations.backup.seal_set import files_under, seal_set
+from operations.backup.verify_set import count_copy, count_diff, table_counts
 
 #: The folder of the small files inside a DuckDB set.
 DATA_FILES_DIR = "data_files"
@@ -70,6 +71,16 @@ def open_read_only(
                 return None
             log_data(f"a writer holds {path} ({exc}); retrying in {lock_poll_s:.0f} s")
             sleep(lock_poll_s)
+
+
+def start_set(root: Path, store: str, set_id: str) -> Path:
+    """Create an empty ``<set_id>.partial`` folder. Return its path."""
+    if (root / store / set_id).exists():
+        raise BackupError(f"the {store} set {set_id} already exists")
+    partial = root / store / f"{set_id}{PARTIAL_SUFFIX}"
+    shutil.rmtree(partial, ignore_errors=True)
+    partial.mkdir(parents=True)
+    return partial
 
 
 def backup_small_files(
@@ -132,7 +143,7 @@ def backup_duckdb(
         raise BackupError("a writer held the DuckDB file for the whole lock wait")
     wal = Path(str(duckdb_path) + WAL_SUFFIX)
     try:
-        partial = _start_set(root, "duckdb", set_id)
+        partial = start_set(root, "duckdb", set_id)
         counts = table_counts(con)
         version = str(con.execute("SELECT version()").fetchone()[0])
         copy_file_synced(duckdb_path, partial / DUCKDB_COPY)
@@ -144,12 +155,12 @@ def backup_duckdb(
     copy_counts = count_copy(partial / DUCKDB_COPY)
     if copy_counts != counts:
         raise BackupError(
-            f"the copy's table counts differ from the source's: {_count_diff(counts, copy_counts)}"
+            f"the copy's table counts differ from the source's: {count_diff(counts, copy_counts)}"
         )
     data_files = backup_small_files(
         partial, calibration=calibration, prop_validation=prop_validation, mark_dir=mark_dir
     )
-    final, total, seconds = _finish_set(
+    final, total, seconds = seal_set(
         root,
         "duckdb",
         set_id,
@@ -180,13 +191,13 @@ def backup_bundle(root: Path, set_id: str, *, play_pool_dir: Path) -> Path:
         raise BackupError(f"no published bundle at {link}")
     source = Path(resolve_bundle_dir(str(link)))
     build_id = source.name
-    partial = _start_set(root, "bundle", set_id)
+    partial = start_set(root, "bundle", set_id)
     shutil.copytree(source, partial / build_id, ignore=_ignore_in_use)
-    for path in _files_under(partial):
+    for path in files_under(partial):
         fsync_path(path)
     marker = source / PUBLISHED_MARKER
     published_at = marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
-    final, total, seconds = _finish_set(
+    final, total, seconds = seal_set(
         root,
         "bundle",
         set_id,

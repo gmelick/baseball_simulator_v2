@@ -18,7 +18,7 @@ from operations.backup.common import (
 )
 from operations.backup.find_sets import SetInfo, read_manifest_bytes
 from operations.backup.seal_set import write_manifest
-from operations.backup.verify_set import _file_matches, check_source
+from operations.backup.verify_set import check_source, file_matches
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ def copy_set(
     for entry in entries:
         name = f"{info.store}/{info.set_id}/{entry.rel}"
         target = dest / entry.rel
-        if _file_matches(target, entry, use_hash):
+        if file_matches(target, entry, use_hash):
             kept += 1
             continue
         digest = copy_and_hash(info.path / entry.rel, target)

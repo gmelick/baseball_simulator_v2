@@ -82,12 +82,6 @@ def drill_reports(root: Path) -> list[DrillInfo]:
     return [DrillInfo(path.stem, started, _verdict(path)) for started, path in dated]
 
 
-def newest_drill(root: Path) -> DrillInfo | None:
-    """Return the newest drill report in ``root/drills``, or None when there is none."""
-    reports = drill_reports(root)
-    return reports[-1] if reports else None
-
-
 def drill_line(root: Path, now: datetime) -> str:
     """Return the status line of the newest drill under ``root``.
 

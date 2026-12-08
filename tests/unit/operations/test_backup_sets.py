@@ -113,7 +113,7 @@ def _drill(root: Path, drill_id: str, body: object) -> None:
 
 
 def test_no_drill_folder_reads_none(tmp_path):
-    assert report_status.newest_drill(tmp_path) is None
+    assert report_status.drill_reports(tmp_path) == []
     assert (
         report_status.drill_line(tmp_path, datetime(2026, 11, 25, tzinfo=UTC)) == "  drill    none"
     )
@@ -123,7 +123,7 @@ def test_the_newest_report_by_name_gives_the_verdict(tmp_path):
     _drill(tmp_path, "20261015T051919Z", {"ok": False})
     _drill(tmp_path, "20261117T154450Z", {"ok": True})
     (tmp_path / "drills" / "notes.json").write_text("{}", encoding="utf-8")
-    info = report_status.newest_drill(tmp_path)
+    info = report_status.drill_reports(tmp_path)[-1]
     assert info is not None
     assert info.drill_id == "20261117T154450Z"
     assert info.started_at == datetime(2026, 11, 17, 15, 44, 50, tzinfo=UTC)
@@ -143,7 +143,7 @@ def test_each_verdict(tmp_path):
     for i, (body, verdict) in enumerate(cases):
         root = tmp_path / str(i)
         _drill(root, "20261101T140000Z", body)
-        info = report_status.newest_drill(root)
+        info = report_status.drill_reports(root)[-1]
         assert info is not None and info.verdict == verdict, body
 
 

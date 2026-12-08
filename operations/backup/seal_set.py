@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import socket
 import time
 from datetime import UTC, datetime
@@ -14,40 +13,28 @@ from typing import Any
 from operations.backup.common import (
     MANIFEST,
     MANIFEST_TMP,
-    PARTIAL_SUFFIX,
-    BackupError,
     OffsiteError,
     Sleep,
-    _unlink_quiet,
     fsync_fd,
     fsync_path,
     iso_utc,
     log_offsite,
     sha256_file,
+    unlink_quiet,
 )
 
 # --- The data backup (10:00 UTC) --------------------------------------------------------------
 
 
-TOOL = "operations.backup.duckdb_bundle_backup"
+DATA_TOOL = "operations.backup.duckdb_bundle_backup"
 
 
-def _files_under(base: Path) -> list[Path]:
+def files_under(base: Path) -> list[Path]:
     """Return every file under ``base`` except its manifest, sorted."""
     return sorted(p for p in base.rglob("*") if p.is_file() and p != base / MANIFEST)
 
 
-def _start_set(root: Path, store: str, set_id: str) -> Path:
-    """Create an empty ``<set_id>.partial`` folder. Return its path."""
-    if (root / store / set_id).exists():
-        raise BackupError(f"the {store} set {set_id} already exists")
-    partial = root / store / f"{set_id}{PARTIAL_SUFFIX}"
-    shutil.rmtree(partial, ignore_errors=True)
-    partial.mkdir(parents=True)
-    return partial
-
-
-def _finish_set(
+def seal_set(
     root: Path,
     store: str,
     set_id: str,
@@ -61,7 +48,7 @@ def _finish_set(
     """
     files = []
     total = 0
-    paths = _files_under(partial)
+    paths = files_under(partial)
     for path in paths:
         size = path.stat().st_size
         total += size
@@ -80,7 +67,7 @@ def _finish_set(
         "seconds": seconds,
         "bytes": total,
         "host": socket.gethostname(),
-        "tool": TOOL,
+        "tool": DATA_TOOL,
         "files": files,
     }
     manifest.update(extra)
@@ -143,5 +130,5 @@ def write_manifest(
             fsync_path(dest)
             return
     except BaseException:
-        _unlink_quiet(tmp)
+        unlink_quiet(tmp)
         raise

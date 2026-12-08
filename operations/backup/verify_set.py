@@ -45,7 +45,7 @@ def count_copy(path: Path) -> dict[str, int]:
         con.close()
 
 
-def _count_diff(want: dict[str, int], got: dict[str, int]) -> str:
+def count_diff(want: dict[str, int], got: dict[str, int]) -> str:
     """Return the tables whose counts differ, as one line of text."""
     parts = []
     for key in sorted(set(want) | set(got)):
@@ -104,7 +104,7 @@ def verify_duckdb_set(info: SetInfo) -> list[str]:
         return [*problems, f"the copy does not open: {exc}"]
     want = {str(k): int(v) for k, v in manifest.get("counts", {}).items()}
     if got != want:
-        problems.append(f"table counts differ: {_count_diff(want, got)}")
+        problems.append(f"table counts differ: {count_diff(want, got)}")
     return problems
 
 
@@ -154,7 +154,7 @@ def verify_set(root: Path, set_id: str) -> bool:
 # --- The off-site copy (10:30 UTC) ------------------------------------------------------------
 
 
-def _file_matches(path: Path, entry: FileEntry, use_hash: bool) -> bool:
+def file_matches(path: Path, entry: FileEntry, use_hash: bool) -> bool:
     """Return True when ``path`` has the entry's size and, with ``use_hash``, its sha256."""
     try:
         st = path.stat()

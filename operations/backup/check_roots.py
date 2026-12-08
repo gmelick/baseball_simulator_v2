@@ -12,7 +12,7 @@ import os
 import shutil
 from pathlib import Path
 
-from operations.backup.common import GIB, _unlink_quiet, human_bytes, log_data, log_offsite
+from operations.backup.common import GIB, human_bytes, log_data, log_offsite, unlink_quiet
 from operations.backup.find_sets import complete_sets
 
 # --- The data backup (10:00 UTC) --------------------------------------------------------------
@@ -69,7 +69,9 @@ def _same_by_realpath(a: Path, b: Path) -> bool:
     return os.path.realpath(a) == os.path.realpath(b)
 
 
-def check_roots(backups_root: Path, offsite_root: Path, *, dry_run: bool = False) -> str | None:
+def check_offsite_roots(
+    backups_root: Path, offsite_root: Path, *, dry_run: bool = False
+) -> str | None:
     """Return None when the run may go on, else the reason it refuses.
 
     Two mounts of one folder have different paths, so the check writes a probe
@@ -97,7 +99,7 @@ def check_roots(backups_root: Path, offsite_root: Path, *, dry_run: bool = False
                 f"the two roots are one folder (the probe {probe.name} shows under {backups_root})"
             )
     finally:
-        _unlink_quiet(probe)
+        unlink_quiet(probe)
     return None
 
 

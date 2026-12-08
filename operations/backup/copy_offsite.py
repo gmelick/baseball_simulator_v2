@@ -46,7 +46,7 @@ import sys
 import time
 from pathlib import Path
 
-from operations.backup.check_roots import check_roots, free_space_for_copies
+from operations.backup.check_roots import check_offsite_roots, free_space_for_copies
 from operations.backup.common import (
     OFFSITE_DEFAULTS,
     STORES,
@@ -178,7 +178,7 @@ def run_copy(
     sleep: Sleep = time.sleep,
 ) -> int:
     """Copy the stores off-site. Return the exit code (0, 1 or 2)."""
-    reason = check_roots(backups_root, offsite_root, dry_run=args.dry_run)
+    reason = check_offsite_roots(backups_root, offsite_root, dry_run=args.dry_run)
     if reason is not None:
         log_offsite(f"refused: {reason}")
         return 2

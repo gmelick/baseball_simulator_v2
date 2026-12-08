@@ -156,7 +156,7 @@ def copy_file_synced(src: Path, dest: Path) -> None:
     fsync_path(dest)
 
 
-def _unlink_quiet(path: Path) -> None:
+def unlink_quiet(path: Path) -> None:
     """Delete a file; ignore an error."""
     try:
         path.unlink(missing_ok=True)
