@@ -67,12 +67,11 @@ done = set()
 if progress.exists():
     done = {{int(x) for x in progress.read_text().split() if x.strip()}}
 
-from ingest.games.load_games import HistoricalDataLoader
+from ingest.games import load_games
 
-loader = HistoricalDataLoader()
-original = loader._dispatch_game
+original = load_games._dispatch_game
 
-def dispatch(game_pk, season_, cache, *, reload, summary):
+def dispatch(db, streak, game_pk, season_, cache, *, reload, summary, given_up=frozenset()):
     if game_pk in done:
         summary["skipped"] = summary.get("skipped", 0) + 1
         return
@@ -87,7 +86,7 @@ def dispatch(game_pk, season_, cache, *, reload, summary):
     # That cost 4 games across the 2018-2025 sweep, found only by diffing the
     # ledger against raw.pitches. Gate on the loaded counter instead.
     before = summary.get("loaded", 0)
-    original(game_pk, season_, cache, reload=reload, summary=summary)
+    original(db, streak, game_pk, season_, cache, reload=reload, summary=summary, given_up=given_up)
     if summary.get("loaded", 0) <= before:
         return  # failed or skipped -- leave it out so the next attempt retries it
     with progress.open("a") as fh:
@@ -95,9 +94,11 @@ def dispatch(game_pk, season_, cache, *, reload, summary):
         fh.flush()
         os.fsync(fh.fileno())
 
-loader._dispatch_game = dispatch
+# The sweep's loop calls the module's _dispatch_game, so it now calls the wrapper.
+load_games._dispatch_game = dispatch
+db = load_games.open_connections()
 try:
-    s = loader.refresh_seasons(season, season, reload=True)
+    s = load_games.refresh_seasons(db, season, season, reload=True)
     print("CHILD_SUMMARY:", s, flush=True)
     # Machine-readable, so the driver never has to parse a dict repr. A season
     # can finish with per-game failures -- those games are NOT in the progress
@@ -105,7 +106,7 @@ try:
     print("CHILD_FAILED:", int(s.get("failed", 0)), flush=True)
     print("CHILD_COMPLETE", flush=True)
 finally:
-    loader.close()
+    load_games.close_connections(db)
 """
 
 

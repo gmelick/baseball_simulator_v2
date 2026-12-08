@@ -249,20 +249,20 @@ class TestCallersPassTheirPolicy:
         assert kw["headers"] == {"User-Agent": fetch_game._USER_AGENT}
 
     def test_the_box_score_load(self) -> None:
-        from ingest.games.backfill_box_scores import BoxscoreIngest
+        from ingest.games import backfill_box_scores
 
         with patch("ingest.mlb.client.get_json", return_value={"teams": {}}) as get_json:
-            BoxscoreIngest(max_attempts=4, backoff=1.5, timeout=9)._mlb_get("game/1/boxscore")
+            backfill_box_scores._mlb_get("game/1/boxscore", max_attempts=4, backoff=1.5, timeout=9)
         assert get_json.call_args.args[0] == f"{client.API_V1}/game/1/boxscore"
         kw = get_json.call_args.kwargs
         assert kw["policy"] == RetryPolicy(retries=3, first_wait_s=1.5)
         assert kw["timeout_s"] == 9
 
     def test_the_bullpen_load(self) -> None:
-        from ingest.bullpens.load_bullpen_availability import BullpenAvailabilityIngest
+        from ingest.bullpens import fetch_rosters
 
         with patch("ingest.mlb.client.get_json", return_value={}) as get_json:
-            BullpenAvailabilityIngest(timeout=4)._mlb_get("schedule", {"gamePk": 1})
+            fetch_rosters._mlb_get("schedule", {"gamePk": 1}, timeout=4)
         assert get_json.call_args.args[:2] == (f"{client.API_V1}/schedule", {"gamePk": 1})
         assert get_json.call_args.kwargs["policy"] == client.DEFAULT_POLICY
 

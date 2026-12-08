@@ -1,6 +1,8 @@
-"""Fetch step: read a Baseball Savant board as CSV, or the JSON a Savant page embeds.
+"""Fetch step: read a Baseball Savant CSV, or the JSON a Savant page embeds.
 
-One copy for every Savant loader, and for the game loader's park lookup.
+One copy for the three Savant loaders, and for the game loader's park lookup.
+The three loaders differ in the URL they ask for. They share the GET, the CSV
+reader and the pause between two requests.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from urllib.parse import urlencode
 from ingest.mlb import client as mlb_client
 from ingest.mlb.client import RetryPolicy
 from ingest.savant.board_registry import (
+    BASE,
     PROBE_SEASON,
     SavantBoard,
 )
@@ -38,6 +41,18 @@ FETCH_TIMEOUT_S = 180
 FETCH_POLICY = RetryPolicy(retries=2, first_wait_s=2.0)
 
 
+#: The pause between two fetches, so a whole run does not look like a hammering client.
+PAUSE_BETWEEN_FETCHES_S = 1.5
+
+
+#: The pitch-level search export, the source of the per-pitch tracking.
+PITCH_SEARCH_URL = f"{BASE}/statcast_search/csv"
+
+
+#: The sprint-speed board. It has its own loader, so the registry does not hold it.
+SPRINT_SPEED_URL = f"{BASE}/leaderboard/sprint_speed"
+
+
 class SeasonParamError(RuntimeError):
     """The board ignored the season parameter, so its rows are the wrong year."""
 
@@ -47,11 +62,11 @@ class SavantFetchError(RuntimeError):
 
 
 # ---------------------------------------------------------------------------
-# Fetch
+# The URL of each loader
 # ---------------------------------------------------------------------------
 
 
-def build_url(
+def build_board_url(
     board: SavantBoard, season: int, split_value: str = "", asof: date | None = None
 ) -> str:
     """Return the URL of one pull of ``board`` for ``season``.
@@ -78,6 +93,44 @@ def build_url(
     return f"{board.url}?{urlencode(params)}"
 
 
+def build_pitch_search_url(day: date) -> str:
+    """Return the search-export URL for the regular-season pitches of ``day``."""
+    params = {
+        "all": "true",
+        "hfSea": f"{day.year}|",
+        "player_type": "batter",
+        "game_date_gt": day.isoformat(),
+        "game_date_lt": day.isoformat(),
+        # Regular season only, as the leaderboards' ``gameType=Regular``. Without
+        # it, a March request returns spring-training pitches no pool row joins to.
+        "hfGT": "R|",
+        "type": "details",
+    }
+    return f"{PITCH_SEARCH_URL}?{urlencode(params)}"
+
+
+def build_sprint_speed_url(season: int) -> str:
+    """Return the URL of the sprint-speed board for ``season``.
+
+    ``min=0`` asks for every runner; Savant still applies its own floor of
+    5 runs. The table keeps ``competitive_runs``, so a reader can set its own
+    minimum.
+    """
+    params = {
+        "year": str(season),
+        "position": "",
+        "team": "",
+        "min": "0",
+        "csv": "true",
+    }
+    return f"{SPRINT_SPEED_URL}?{urlencode(params)}"
+
+
+# ---------------------------------------------------------------------------
+# The GET
+# ---------------------------------------------------------------------------
+
+
 def fetch_csv(url: str) -> str:
     """GET ``url`` and return its body without a leading byte-order mark.
 
@@ -97,6 +150,28 @@ def fetch_csv(url: str) -> str:
     return resp.text.removeprefix("﻿")
 
 
+def fetch_sprint_speed_csv(season: int) -> str:
+    """Return the sprint-speed CSV of ``season``. Raise ``ValueError`` on an empty body."""
+    body = fetch_csv(build_sprint_speed_url(season))
+    if not body.strip():
+        raise ValueError("Empty response from Savant")
+    return body
+
+
+# ---------------------------------------------------------------------------
+# The CSV reader
+# ---------------------------------------------------------------------------
+
+
+def open_csv(body: str) -> csv.DictReader[str]:
+    """Return the reader of a CSV body.
+
+    ``fieldnames`` holds the header. The reader then gives one dict per row,
+    and reads each row only when the caller asks for it.
+    """
+    return csv.DictReader(io.StringIO(body))
+
+
 def parse_rows(body: str) -> list[dict[str, str]]:
     """Parse a CSV body into rows. Raise ``SavantFetchError`` on an HTML page.
 
@@ -107,11 +182,11 @@ def parse_rows(body: str) -> list[dict[str, str]]:
     """
     if body.lstrip()[:1] == "<":
         raise SavantFetchError("HTML, not CSV — the board rejected a parameter")
-    return list(csv.DictReader(io.StringIO(body)))
+    return list(open_csv(body))
 
 
 # ---------------------------------------------------------------------------
-# The season guards
+# The season probe
 # ---------------------------------------------------------------------------
 
 
@@ -122,7 +197,7 @@ def probe_season_param(board: SavantBoard, fetcher=fetch_csv) -> None:
     returns no rows. Any row means the board ignores the parameter, and every
     pull would carry the current season.
     """
-    body = fetcher(build_url(board, PROBE_SEASON))
+    body = fetcher(build_board_url(board, PROBE_SEASON))
     rows = parse_rows(body)
     if rows:
         raise SeasonParamError(
@@ -131,6 +206,11 @@ def probe_season_param(board: SavantBoard, fetcher=fetch_csv) -> None:
             f"every pull would write the current season under the wrong year."
         )
     log.info("%s: season parameter honoured (style %s).", board.name, board.season_style)
+
+
+# ---------------------------------------------------------------------------
+# The JSON a Savant page embeds
+# ---------------------------------------------------------------------------
 
 
 class SavantScrapeError(RuntimeError):

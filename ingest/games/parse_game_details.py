@@ -24,9 +24,9 @@ def _manager_from_coaches(game_pk: int, side: str, coaches: list[dict]) -> tuple
 
     There is no fallback to ``coaches[0]``: the first coach listed is usually a
     pitching coach. A wrong id reaches every pitch row, ``raw.games`` and
-    ``raw.managers``, where ``_ensure_managers`` then marks the real manager
-    departed. An empty id is safe: ``_ensure_managers`` skips it, and
-    ``_ensure_game`` writes NULL.
+    ``raw.managers``, where ``ensure_managers`` then marks the real manager
+    departed. An empty id is safe: ``ensure_managers`` skips it, and
+    ``ensure_game`` writes NULL.
     """
     manager_id: Any = ""
     manager_name = ""

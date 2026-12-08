@@ -105,13 +105,13 @@ class TestLoaderRegistry:
 
     def test_the_boards_send_n_one_and_the_snake_season_pair(self) -> None:
         from ingest.savant.board_registry import BOARDS
-        from ingest.savant.fetch_savant import build_url
+        from ingest.savant.fetch_savant import build_board_url
 
-        url = build_url(BOARDS["basestealing"], 2024)
+        url = build_board_url(BOARDS["basestealing"], 2024)
         assert url.startswith("https://baseballsavant.mlb.com/leaderboard/basestealing-run-value?")
         assert "n=1" in url and "season_start=2024" in url and "season_end=2024" in url
         assert "csv=true" in url
-        url = build_url(BOARDS["pitcher_running_game"], 2024)
+        url = build_board_url(BOARDS["pitcher_running_game"], 2024)
         assert url.startswith("https://baseballsavant.mlb.com/leaderboard/pitcher-running-game?")
         assert "n=1" in url
 
@@ -143,7 +143,7 @@ class TestLoaderRegistry:
 
     def test_counts_coerce_to_int_and_leads_to_float(self) -> None:
         from ingest.savant.board_registry import BOARDS
-        from ingest.savant.check_savant_rows import coerce_row
+        from ingest.savant.check_savant_rows import coerce_board_row
         from ingest.savant.fetch_savant import parse_rows
 
         header = (
@@ -154,7 +154,7 @@ class TestLoaderRegistry:
         body = header + chr(10) + line + chr(10)
         rows = parse_rows(body)
         assert len(rows) == 1
-        out = coerce_row(BOARDS["basestealing"], rows[0], 2024, None)
+        out = coerce_board_row(BOARDS["basestealing"], rows[0], 2024, None)
         assert out is not None
         assert out["player_id"] == 691026 and out["season"] == 2024
         for k in ("n_init", "n_sb", "n_cs", "n_pk", "n_bk"):

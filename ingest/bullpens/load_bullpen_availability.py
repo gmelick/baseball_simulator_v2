@@ -1,32 +1,29 @@
-"""Record which pitchers each team can use in each game, in ``raw.game_bullpen_availability``.
+"""Run: record which pitchers each team can use in each game, in ``raw.game_bullpen_availability``.
 
 ``raw.game_lineups`` records who played, not who could play. The manager usage
 profile needs both: a reliever the manager held back differs from one who
-could not pitch.
+could not pitch. The run writes one row for every pitcher on each team's
+roster, used or not.
 
-The module writes one row for every pitcher on each team's roster, used or not.
-Two sources feed a row:
+The steps, in the order the run calls them:
 
-* the rest and the recent workload (``days_rest``, ``pitches_last_3d``,
-  ``back_to_back``). :func:`compute_bullpen_workload` derives them from
-  ``raw.pitches``. An arm
-  that did not pitch in the game takes his rest from his appearance timeline
-  (:func:`_rest_as_of`), so an unused arm who threw yesterday still reads
-  unavailable.
-* the active roster and the injured list (IL) of each team on the game date,
-  from the MLB Stats API roster endpoint.
+1. Parse (``compute_workload.py``): each pitcher's rest and recent pitches in
+   each game he pitched, from ``raw.pitches``.
+2. Find (:func:`_group_by_game`): the games of those workload records, and
+   each pitcher's appearance timeline. An arm who did not pitch in a game
+   takes his rest from the timeline, so an unused arm who threw yesterday
+   still reads unavailable.
+3. Fetch (``fetch_rosters.py``): each game's date and teams, then each team's
+   active roster and injured list (IL) on that date.
+4. Check (``decide_availability.py``): one row per pitcher, available or not,
+   with the reason.
+5. Write (:func:`_persist`): upsert the rows. A second run refreshes them.
+6. Record: log the rows stored and the games. A failed game logs a warning,
+   and the run goes on. The command exits 0.
 
-:meth:`BullpenAvailabilityIngest.decide` takes the first rule that holds:
-
-* off the active roster, or on the IL: unavailable, reason ``IL``;
-* pitched the day before: unavailable, reason ``rest``;
-* threw :data:`REST_PITCHES_3D` or more pitches in the last 3 days: unavailable,
-  reason ``recent_use``;
-* else: available, reason ``active``.
-
-``_mlb_get`` is the one network seam and ``_persist`` the one database seam;
-the tests stub both. Run it (``--dsn`` defaults to ``BASEBALL_DB_DSN``; a
-season reads the network for every game, so it is slow)::
+The tests stub the network read (``fetch_rosters._mlb_get``) and the write
+(:func:`_persist`). Run it (``--dsn`` defaults to ``BASEBALL_DB_DSN``; a season
+reads the network for every game, so it is slow)::
 
     python -m ingest.bullpens.load_bullpen_availability --seasons 2024 --duckdb /data/baseball_sim.duckdb
 """
@@ -36,416 +33,138 @@ from __future__ import annotations
 import argparse
 import logging
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
 from db.dsn import require_dsn
-from ingest.bullpens.compute_workload import _as_date, _load_workload_records, _rest_as_of
-from ingest.mlb import client as mlb_client
-from ingest.mlb.schedule import played_index, schedule_entries
+from ingest.bullpens.compute_workload import _as_date, _load_workload_records
+from ingest.bullpens.decide_availability import REST_PITCHES_3D, AvailabilityRow, build_rows
+from ingest.bullpens.fetch_rosters import (
+    MLB_TIMEOUT_S,
+    PitcherStatus,
+    _fetch_team_pitchers,
+    _GameMeta,
+    _resolve_game_meta,
+)
 
 log = logging.getLogger(__name__)
 
 
-#: The pitches in the last 3 calendar days that make a reliever unavailable
-#: ('recent_use'). A conservative guess, not a fit.
-REST_PITCHES_3D = 45
+def _group_by_game(
+    workload_records: Iterable[Mapping[str, Any]],
+) -> tuple[dict[int, list[Mapping[str, Any]]], dict[int, list[tuple[date, int]]]]:
+    """Find step: the workload records of each game, and each pitcher's appearance timeline.
 
-
-#: The roster ``status.code`` values of an arm on the active roster. Every other
-#: code (the IL codes, 'RM' removed, 'DES' designated, 'SU' suspended) reads
-#: unavailable.
-_ACTIVE_STATUS_CODES = frozenset({"A"})
-
-
-#: The IL code prefix of the newer feeds ('IL10', 'IL60'); :meth:`_is_il_status`
-#: reads the older 'D' codes apart.
-_IL_STATUS_PREFIXES = ("IL",)
-
-
-#: The MLB ``position.code`` of a pitcher. The table holds pitchers only.
-_PITCHER_POSITION_CODES = frozenset({"1"})
-
-
-@dataclass
-class PitcherStatus:
-    """One pitcher's MLB roster status for a team on a date."""
-
-    pitcher_id: int
-    on_active_roster: bool
-    on_il: bool
-
-
-@dataclass
-class AvailabilityRow:
-    """One pitcher's availability for one game: one ``raw.game_bullpen_availability`` row."""
-
-    game_pk: int
-    team_id: int
-    pitcher_id: int
-    available: bool
-    reason: str  # 'active' | 'IL' | 'rest' | 'recent_use'
-    days_rest: int | None
-    pitches_last_3d: int
-    back_to_back: bool
-    # Reserved: no code sets it, so every stored row reads False. Do not read it
-    # as a signal.
-    is_starter: bool = False
-    source: str = "mlb_api"  # 'mlb_api' | 'workload' (a pitched arm the roster read missed)
-
-    def as_tuple(self) -> tuple[Any, ...]:
-        """The row's values in the INSERT column order of ``_persist``."""
-        return (
-            self.game_pk,
-            self.team_id,
-            self.pitcher_id,
-            self.available,
-            self.reason,
-            self.days_rest,
-            self.pitches_last_3d,
-            self.back_to_back,
-            self.is_starter,
-            self.source,
-        )
-
-
-@dataclass
-class _GameMeta:
-    """The date and the two team ids of one game."""
-
-    date: str  # 'YYYY-MM-DD'
-    home_team_id: int
-    away_team_id: int
-
-
-@dataclass
-class BullpenAvailabilityIngest:
-    """Read the rosters, decide each pitcher's availability and store the rows.
-
-    ``pg_dsn`` is the Postgres DSN the default :meth:`_persist` writes with; a
-    test that overrides ``_persist`` omits it. ``rest_pitches_3d`` is the
-    ``recent_use`` threshold. ``timeout`` is the HTTP time-out in seconds per
-    MLB call.
+    The timeline maps a pitcher id to his ``(date, pitches)`` appearances over
+    all the records.
     """
+    by_game: dict[int, list[Mapping[str, Any]]] = {}
+    timeline: dict[int, list[tuple[date, int]]] = {}
+    for rec in workload_records:
+        pid = int(rec["pitcher_id"])
+        d = _as_date(rec.get("game_date"))
+        if d is not None:
+            timeline.setdefault(pid, []).append((d, int(rec.get("pitches_in_game") or 0)))
+        by_game.setdefault(int(rec["game_pk"]), []).append(rec)
+    return by_game, timeline
 
-    pg_dsn: str | None = None
-    rest_pitches_3d: int = REST_PITCHES_3D
-    timeout: float = 15.0
-    _meta_cache: dict[int, _GameMeta | None] = field(default_factory=dict, repr=False)
 
-    # ----------------------------------------------------------------- network
-    def _mlb_get(self, path: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        """GET an MLB Stats API endpoint (the network seam the tests stub)."""
-        return mlb_client.get_json(
-            f"{mlb_client.API_V1}/{path}",
-            params,
-            timeout_s=self.timeout,
-            policy=mlb_client.DEFAULT_POLICY,
-            logger=log,
-            label="The bullpen load",
+def load_game_availability(
+    game_pk: int,
+    workload: Iterable[Mapping[str, Any]],
+    timeline: Mapping[int, Iterable[tuple[date, int]]] | None = None,
+    *,
+    meta_cache: dict[int, _GameMeta | None] | None = None,
+    pg_dsn: str | None = None,
+    rest_pitches_3d: int = REST_PITCHES_3D,
+    timeout: float = MLB_TIMEOUT_S,
+) -> list[AvailabilityRow]:
+    """Build and store the availability rows of one game. Returns the rows.
+
+    The function reads the rosters of both teams of the schedule, not only of
+    the teams that pitched. ``timeline`` maps a pitcher id to his
+    ``(date, pitches)`` appearances. ``meta_cache`` holds the schedule answers
+    of the run. A game with no workload rows, or whose schedule entry does not
+    resolve, writes nothing.
+    """
+    records = list(workload)
+    if not records:
+        return []
+    if meta_cache is None:
+        meta_cache = {}
+    meta = _resolve_game_meta(game_pk, meta_cache, timeout)
+    if meta is None:
+        log.warning("SIM-433: skipping game_pk %s — unresolved meta.", game_pk)
+        return []
+    # Both teams of the schedule, plus any workload team as a guard.
+    team_ids = {meta.home_team_id, meta.away_team_id} | {int(r["team_id"]) for r in records}
+    roster_by_team: dict[int, dict[int, PitcherStatus]] = {}
+    for team_id in team_ids:
+        roster_by_team[team_id] = _fetch_team_pitchers(team_id, meta.date, timeout)
+    rows = build_rows(
+        game_pk,
+        records,
+        roster_by_team,
+        timeline=timeline,
+        game_date=_as_date(meta.date),
+        rest_pitches_3d=rest_pitches_3d,
+    )
+    _persist(rows, pg_dsn)
+    return rows
+
+
+def load_availability(
+    workload_records: Iterable[Mapping[str, Any]],
+    *,
+    pg_dsn: str | None = None,
+    rest_pitches_3d: int = REST_PITCHES_3D,
+    timeout: float = MLB_TIMEOUT_S,
+) -> int:
+    """Build and store the availability of every game in ``workload_records``.
+
+    ``workload_records`` is the whole :func:`compute_bullpen_workload` output,
+    as records. ``pg_dsn`` is the Postgres DSN of the write, ``rest_pitches_3d``
+    the ``recent_use`` threshold and ``timeout`` the HTTP time-out in seconds
+    per MLB read. A failed game logs a warning, and the run goes on. Returns
+    the rows stored.
+    """
+    by_game, timeline = _group_by_game(workload_records)
+    meta_cache: dict[int, _GameMeta | None] = {}
+    total = 0
+    for game_pk, recs in by_game.items():
+        try:
+            rows = load_game_availability(
+                game_pk,
+                recs,
+                timeline,
+                meta_cache=meta_cache,
+                pg_dsn=pg_dsn,
+                rest_pitches_3d=rest_pitches_3d,
+                timeout=timeout,
+            )
+            total += len(rows)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("SIM-433: ingest failed for game_pk %s: %s", game_pk, exc)
+    log.info("SIM-433: persisted %d availability rows across %d games.", total, len(by_game))
+    return total
+
+
+def _persist(rows: list[AvailabilityRow], pg_dsn: str | None) -> None:
+    """Write step: upsert the rows into ``raw.game_bullpen_availability``.
+
+    The tests stub this database seam. A second run refreshes a row.
+    Raises ``RuntimeError`` when ``pg_dsn`` is unset.
+    """
+    if not rows:
+        return
+    if not pg_dsn:
+        raise RuntimeError(
+            "_persist needs a pg_dsn — set BASEBALL_DB_DSN or override _persist (tests do)."
         )
+    import psycopg2
+    from psycopg2.extras import execute_values
 
-    # ----------------------------------------------------- the game's date and teams
-    def _resolve_game_meta(self, game_pk: int) -> _GameMeta | None:
-        """The date and the two team ids of ``game_pk``, from the MLB schedule; None on failure.
-
-        The date is the schedule's ``officialDate``: the local date of play.
-        Never cut it from ``gameDate``, a UTC time. A western night game's UTC
-        date is the next day, and the roster read would then take the wrong
-        day's roster. A made-up game takes its played entry (``played_index``).
-        """
-        if game_pk in self._meta_cache:
-            return self._meta_cache[game_pk]
-        meta: _GameMeta | None = None
-        try:
-            data = self._mlb_get("schedule", {"sportId": 1, "gamePk": game_pk})
-            entries = schedule_entries(data)
-            game = entries[played_index(entries)][1]  # IndexError when none: caught below
-            meta = _GameMeta(
-                date=str(game["officialDate"]),
-                home_team_id=int(game["teams"]["home"]["team"]["id"]),
-                away_team_id=int(game["teams"]["away"]["team"]["id"]),
-            )
-        except Exception as exc:  # noqa: BLE001
-            log.warning("SIM-433: could not resolve game_pk %s: %s", game_pk, exc)
-        self._meta_cache[game_pk] = meta
-        return meta
-
-    # ----------------------------------------------------------------- parsing
-    @staticmethod
-    def _is_il_status(code: str) -> bool:
-        """True when a roster ``status.code`` means the injured list.
-
-        The older codes are 'D' and the days ('D10', 'D15', 'D60'); the newer
-        feeds use an 'IL' prefix ('IL10'). 'DES' (designated for assignment)
-        also starts with 'D' and is not the IL, so the 'D' match needs a digit
-        after the 'D'.
-        """
-        c = (code or "").upper()
-        if c.startswith("D") and c[1:2].isdigit():
-            return True
-        return any(c.startswith(p) for p in _IL_STATUS_PREFIXES)
-
-    @classmethod
-    def parse_roster(cls, payload: Mapping[str, Any]) -> dict[int, PitcherStatus]:
-        """The pitchers of a roster payload, as ``{pitcher_id: PitcherStatus}``.
-
-        A pitcher has ``position.code`` '1' or ``position.type`` 'Pitcher'.
-        Status 'A' is the active roster; an IL code is the injured list. An
-        entry with no position or no status block reads as not a pitcher or not
-        active, so an odd entry never passes as an available arm.
-        """
-        out: dict[int, PitcherStatus] = {}
-        for entry in payload.get("roster", []) or []:
-            person = entry.get("person") or {}
-            pid = person.get("id")
-            if pid is None:
-                continue
-            position = entry.get("position") or {}
-            pos_code = str(position.get("code", ""))
-            pos_type = str(position.get("type", ""))
-            is_pitcher = pos_code in _PITCHER_POSITION_CODES or pos_type == "Pitcher"
-            if not is_pitcher:
-                continue
-            status = entry.get("status") or {}
-            status_code = str(status.get("code", ""))
-            on_il = cls._is_il_status(status_code)
-            on_active = status_code in _ACTIVE_STATUS_CODES and not on_il
-            out[int(pid)] = PitcherStatus(
-                pitcher_id=int(pid),
-                on_active_roster=on_active,
-                on_il=on_il,
-            )
-        return out
-
-    def _fetch_team_pitchers(self, team_id: int, date_str: str) -> dict[int, PitcherStatus]:
-        """A team's pitching staff on a date, with each arm's roster status.
-
-        The ``active`` roster gives the active staff. An injured arm drops off
-        that roster, so the ``fullSeason`` roster adds the IL arms. A failed
-        read logs and the method returns what it has.
-        """
-        statuses: dict[int, PitcherStatus] = {}
-        try:
-            active = self._mlb_get(
-                f"teams/{team_id}/roster",
-                {"rosterType": "active", "date": date_str},
-            )
-            statuses.update(self.parse_roster(active))
-        except Exception as exc:  # noqa: BLE001
-            log.warning(
-                "SIM-433: active roster fetch failed (team %s, %s): %s",
-                team_id,
-                date_str,
-                exc,
-            )
-        try:
-            full = self._mlb_get(
-                f"teams/{team_id}/roster",
-                {"rosterType": "fullSeason", "date": date_str},
-            )
-            for pid, st in self.parse_roster(full).items():
-                # Add only an IL arm the active read lacks. Never override an
-                # arm the active read already holds.
-                if st.on_il and pid not in statuses:
-                    statuses[pid] = st
-        except Exception as exc:  # noqa: BLE001
-            log.debug("SIM-433: full-season roster fetch skipped (team %s): %s", team_id, exc)
-        return statuses
-
-    # --------------------------------------------------------- decision logic
-    def decide(
-        self,
-        *,
-        status: PitcherStatus | None,
-        pitches_last_3d: int,
-        back_to_back: bool,
-    ) -> tuple[bool, str]:
-        """Return ``(available, reason)`` for one pitcher.
-
-        The first rule that holds wins: off the active roster or on the IL
-        (``IL``), pitched the day before (``rest``), a heavy 3-day workload
-        (``recent_use``), else ``active``.
-        """
-        if status is None or not status.on_active_roster or status.on_il:
-            return False, "IL"
-        if back_to_back:
-            return False, "rest"
-        if pitches_last_3d >= self.rest_pitches_3d:
-            return False, "recent_use"
-        return True, "active"
-
-    def build_rows(
-        self,
-        game_pk: int,
-        workload: Iterable[Mapping[str, Any]],
-        roster_by_team: Mapping[int, Mapping[int, PitcherStatus]],
-        timeline: Mapping[int, Iterable[tuple[date, int]]] | None = None,
-        game_date: date | None = None,
-    ) -> list[AvailabilityRow]:
-        """One availability row per pitcher on each team's roster, used or not.
-
-        ``workload`` holds the :func:`compute_bullpen_workload` rows of the arms that
-        pitched in this game. ``roster_by_team`` maps a team id to its staff from
-        :meth:`_fetch_team_pitchers`. ``timeline`` maps a pitcher id to his
-        ``(date, pitches)`` appearances.
-
-        An arm's rest comes from his workload row when he pitched in the game;
-        else from ``timeline`` as of ``game_date`` (:func:`_rest_as_of`); else
-        he reads fully rested. An arm who pitched but is missing from the roster
-        read still gets a row (``source='workload'``): a gap in the roster read
-        must not erase a real arm.
-        """
-        wl: dict[tuple[int, int], Mapping[str, Any]] = {
-            (int(r["team_id"]), int(r["pitcher_id"])): r for r in workload
-        }
-        rows: list[AvailabilityRow] = []
-        emitted: set[tuple[int, int]] = set()
-
-        def _rest_for(team_id: int, pid: int) -> tuple[int | None, int, bool]:
-            rec = wl.get((team_id, pid))
-            if rec is not None:  # he pitched: his workload row is the truth
-                return (
-                    _opt_int(rec.get("days_rest")),
-                    int(rec.get("pitches_last_3d") or 0),
-                    bool(rec.get("back_to_back")),
-                )
-            if timeline is not None:
-                return _rest_as_of(timeline.get(pid, ()), game_date)
-            return None, 0, False
-
-        # 1) Every arm on each team's roster.
-        for team_id, roster in roster_by_team.items():
-            tid = int(team_id)
-            for pid, status in roster.items():
-                pid = int(pid)
-                emitted.add((tid, pid))
-                days_rest, pitches_last_3d, back_to_back = _rest_for(tid, pid)
-                available, reason = self.decide(
-                    status=status,
-                    pitches_last_3d=pitches_last_3d,
-                    back_to_back=back_to_back,
-                )
-                rows.append(
-                    AvailabilityRow(
-                        game_pk=game_pk,
-                        team_id=tid,
-                        pitcher_id=pid,
-                        available=available,
-                        reason=reason,
-                        days_rest=days_rest,
-                        pitches_last_3d=pitches_last_3d,
-                        back_to_back=back_to_back,
-                        source="mlb_api",
-                    )
-                )
-
-        # 2) The arms who pitched but are missing from the roster read. They did
-        #    pitch, so they count as on the active roster; their rest still applies.
-        for (tid, pid), rec in wl.items():
-            if (tid, pid) in emitted:
-                continue
-            days_rest = _opt_int(rec.get("days_rest"))
-            pitches_last_3d = int(rec.get("pitches_last_3d") or 0)
-            back_to_back = bool(rec.get("back_to_back"))
-            status = PitcherStatus(pitcher_id=pid, on_active_roster=True, on_il=False)
-            available, reason = self.decide(
-                status=status,
-                pitches_last_3d=pitches_last_3d,
-                back_to_back=back_to_back,
-            )
-            rows.append(
-                AvailabilityRow(
-                    game_pk=game_pk,
-                    team_id=tid,
-                    pitcher_id=pid,
-                    available=available,
-                    reason=reason,
-                    days_rest=days_rest,
-                    pitches_last_3d=pitches_last_3d,
-                    back_to_back=back_to_back,
-                    source="workload",
-                )
-            )
-        return rows
-
-    def ingest_game(
-        self,
-        game_pk: int,
-        workload: Iterable[Mapping[str, Any]],
-        timeline: Mapping[int, Iterable[tuple[date, int]]] | None = None,
-    ) -> list[AvailabilityRow]:
-        """Build and store the availability rows of one game. Returns the rows.
-
-        The method reads the rosters of both teams of the schedule, not only of
-        the teams that pitched. ``timeline`` maps a pitcher id to his
-        ``(date, pitches)`` appearances. A game with no workload rows, or whose
-        schedule entry does not resolve, writes nothing.
-        """
-        records = list(workload)
-        if not records:
-            return []
-        meta = self._resolve_game_meta(game_pk)
-        if meta is None:
-            log.warning("SIM-433: skipping game_pk %s — unresolved meta.", game_pk)
-            return []
-        # Both teams of the schedule, plus any workload team as a guard.
-        team_ids = {meta.home_team_id, meta.away_team_id} | {int(r["team_id"]) for r in records}
-        roster_by_team: dict[int, dict[int, PitcherStatus]] = {}
-        for team_id in team_ids:
-            roster_by_team[team_id] = self._fetch_team_pitchers(team_id, meta.date)
-        rows = self.build_rows(
-            game_pk, records, roster_by_team, timeline=timeline, game_date=_as_date(meta.date)
-        )
-        self._persist(rows)
-        return rows
-
-    def ingest(self, workload_records: Iterable[Mapping[str, Any]]) -> int:
-        """Build and store the availability of every game in ``workload_records``.
-
-        ``workload_records`` is the whole :func:`compute_bullpen_workload` output,
-        as records. The method builds each pitcher's appearance timeline once
-        from them, so each game can derive the rest of the arms that did not
-        pitch. A failed game logs a warning, and the run goes on. Returns the
-        rows stored.
-        """
-        records = list(workload_records)
-        timeline: dict[int, list[tuple[date, int]]] = {}
-        by_game: dict[int, list[Mapping[str, Any]]] = {}
-        for rec in records:
-            pid = int(rec["pitcher_id"])
-            d = _as_date(rec.get("game_date"))
-            if d is not None:
-                timeline.setdefault(pid, []).append((d, int(rec.get("pitches_in_game") or 0)))
-            by_game.setdefault(int(rec["game_pk"]), []).append(rec)
-        total = 0
-        for game_pk, recs in by_game.items():
-            try:
-                total += len(self.ingest_game(game_pk, recs, timeline=timeline))
-            except Exception as exc:  # noqa: BLE001
-                log.warning("SIM-433: ingest failed for game_pk %s: %s", game_pk, exc)
-        log.info("SIM-433: persisted %d availability rows across %d games.", total, len(by_game))
-        return total
-
-    # -------------------------------------------------------------- persistence
-    def _persist(self, rows: list[AvailabilityRow]) -> None:
-        """Upsert the rows into ``raw.game_bullpen_availability``.
-
-        The tests override this database seam. A re-run refreshes a row.
-        Raises ``RuntimeError`` when ``pg_dsn`` is unset.
-        """
-        if not rows:
-            return
-        if not self.pg_dsn:
-            raise RuntimeError(
-                "BullpenAvailabilityIngest._persist needs a pg_dsn — set BASEBALL_DB_DSN "
-                "or override _persist (tests do)."
-            )
-        import psycopg2
-        from psycopg2.extras import execute_values
-
-        sql = """
+    sql = """
             INSERT INTO raw.game_bullpen_availability (
                 game_pk, team_id, pitcher_id, available, reason,
                 days_rest, pitches_last_3d, back_to_back, is_starter, source
@@ -460,24 +179,12 @@ class BullpenAvailabilityIngest:
                 source          = EXCLUDED.source,
                 updated_at      = NOW()
         """
-        conn = psycopg2.connect(self.pg_dsn)
-        try:
-            with conn, conn.cursor() as cur:
-                execute_values(cur, sql, [r.as_tuple() for r in rows])
-        finally:
-            conn.close()
-
-
-def _opt_int(value: Any) -> int | None:
-    """``value`` as an int; None when it is None, a pandas NaN or not a number."""
-    if value is None:
-        return None
+    conn = psycopg2.connect(pg_dsn)
     try:
-        if isinstance(value, float) and value != value:  # noqa: PLR0124 — NaN check
-            return None
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+        with conn, conn.cursor() as cur:
+            execute_values(cur, sql, [r.as_tuple() for r in rows])
+    finally:
+        conn.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -492,17 +199,8 @@ def main(argv: list[str] | None = None) -> int:
     args.dsn = args.dsn or require_dsn()
 
     records = _load_workload_records(args.duckdb, args.dsn, args.seasons)
-    ingest = BullpenAvailabilityIngest(pg_dsn=args.dsn, rest_pitches_3d=args.rest_pitches_3d)
-    ingest.ingest(records)
+    load_availability(records, pg_dsn=args.dsn, rest_pitches_3d=args.rest_pitches_3d)
     return 0
-
-
-__all__ = [
-    "AvailabilityRow",
-    "BullpenAvailabilityIngest",
-    "PitcherStatus",
-    "REST_PITCHES_3D",
-]
 
 
 if __name__ == "__main__":  # pragma: no cover — CLI

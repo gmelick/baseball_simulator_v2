@@ -154,9 +154,9 @@ class TestVenueNameKeyTypo:
         ``venue_name_short``; the statcast-venue fallback uses ``name``."""
         import inspect
 
-        from ingest.games.load_games import HistoricalDataLoader
+        from ingest.games.write_parent_rows import ensure_venue
 
-        src = inspect.getsource(HistoricalDataLoader._ensure_venue)
+        src = inspect.getsource(ensure_venue)
         code = "\n".join(ln for ln in src.splitlines() if not ln.strip().startswith("#"))
         assert 'dimensions.get("venue_name_short")' in code
         assert "venu_name_short" not in code, "the typo is back"

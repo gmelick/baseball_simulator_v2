@@ -7,11 +7,11 @@ Covers the fixes that are NOT about the reload path (those live in
 
   1  per-game exception isolation on the incremental path + circuit breaker
   2  ``load_date_range`` window chunking and the Final gate
-  3  ``_ensure_players`` — never fabricate handedness
+  3  ``ensure_players`` — never fabricate handedness
   4  manager fallback + closeout probe + ``season_end`` semantics
   5  ``raw.etl_errors`` idempotency, the transactional ledger, DB-CHECK mirroring,
      and the game-level ingest outcome
-  6  ``_ensure_venue`` retry/parse hardening
+  6  ``ensure_venue`` retry/parse hardening
   7  wind-string parsing
   8  spray angle behind home plate, comma stripping, fielding-credit overflow,
      ``GAME_TYPES``, HTTP hygiene
@@ -22,19 +22,42 @@ Mocking style mirrors tests/unit/ingest/test_etl_historical_loader.py.
 from __future__ import annotations
 
 import inspect
+import re
 from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ingest.games.find_missing_games import _MAX_SCHEDULE_WINDOW_DAYS, GAME_TYPES, _date_chunks
-from ingest.games.load_games import HistoricalDataLoader
-from ingest.games.parse_game_details import _parse_wind
-from ingest.games.parse_pitches import _fetch_game_pitches
+from ingest.games import fetch_game
+from ingest.games.connection import Connections, ensure_pool
+from ingest.games.find_missing_games import (
+    _MAX_SCHEDULE_WINDOW_DAYS,
+    GAME_TYPES,
+    _date_chunks,
+    game_already_loaded,
+)
+from ingest.games.load_games import fetch_and_parse_game, load_date_range
+from ingest.games.parse_game_details import _manager_from_coaches, _parse_wind
+from ingest.games.parse_pitches import parse_pitches
+from ingest.games.record_outcome import write_ingest_outcome
+from ingest.games.write_game_rows import INSERT_SQL, batch_insert, process_and_insert
+from ingest.games.write_parent_rows import ensure_managers, ensure_venue
 from ingest.savant.fetch_savant import SavantScrapeError, _parse_savant_embedded_json
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _db_with_cursor() -> tuple[Connections, MagicMock, MagicMock]:
+    """The connections of a run whose pool hands out one recording cursor."""
+    cur = MagicMock()
+    cur.__enter__.return_value = cur
+    cur.__exit__.return_value = False
+    conn = MagicMock()
+    conn.cursor.return_value = cur
+    pool = MagicMock()
+    pool.getconn.return_value = conn
+    return Connections(dsn="postgresql://test/db", pool=pool), conn, cur
 
 
 def _feed_with_one_pitch() -> dict:
@@ -115,7 +138,7 @@ def _parse_feed(feed: dict) -> list[dict]:
         "ingest.games.fetch_game._connect",
         side_effect=[feed, coaches, coaches],
     ):
-        rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+        rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
     return rows
 
 
@@ -199,17 +222,19 @@ class TestDateChunks:
         assert _date_chunks(d, d) == [(d, d)]
 
     def test_backwards_range_is_rejected(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
+        db = Connections(dsn="postgresql://test/db")
         with pytest.raises(ValueError, match="precedes"):
-            loader.load_date_range(date(2024, 9, 1), date(2024, 8, 1))
+            load_date_range(db, date(2024, 9, 1), date(2024, 8, 1))
 
 
 class TestLoadDateRangeChunking:
     def test_a_multi_year_window_issues_multiple_schedule_calls(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._dispatch_game = MagicMock()
-        with patch("ingest.games.fetch_game._connect", return_value={"dates": []}) as conn:
-            loader.load_date_range(date(2017, 1, 1), date(2026, 12, 31))
+        db = Connections(dsn="postgresql://test/db")
+        with (
+            patch("ingest.games.load_games._dispatch_game"),
+            patch("ingest.games.fetch_game._connect", return_value={"dates": []}) as conn,
+        ):
+            load_date_range(db, date(2017, 1, 1), date(2026, 12, 31))
         assert conn.call_count > 1, (
             "a 10-year window must be sliced; one call would be silently clamped "
             "to startDate + 365 with no error"
@@ -219,10 +244,9 @@ class TestLoadDateRangeChunking:
         """load_date_range lacked the Final gate refresh_seasons has.
 
         An in-progress game ingested half-played was then skipped forever by
-        _game_already_loaded.
+        game_already_loaded.
         """
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._dispatch_game = MagicMock()
+        db = Connections(dsn="postgresql://test/db")
         schedule = {
             "dates": [
                 {
@@ -235,10 +259,14 @@ class TestLoadDateRangeChunking:
                 }
             ]
         }
-        with patch("ingest.games.fetch_game._connect", return_value=schedule):
-            loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
-        assert loader._dispatch_game.call_count == 1
-        assert loader._dispatch_game.call_args.args[0] == 3
+        with (
+            patch("ingest.games.load_games._dispatch_game") as dispatch,
+            patch("ingest.games.fetch_game._connect", return_value=schedule),
+        ):
+            load_date_range(db, date(2024, 8, 15), date(2024, 8, 15))
+        assert dispatch.call_count == 1
+        # _dispatch_game(db, streak, game_pk, ...): the game is the third argument.
+        assert dispatch.call_args.args[2] == 3
 
 
 # ---------------------------------------------------------------------------
@@ -272,12 +300,14 @@ class TestSavantParsing:
             _parse_savant_embedded_json("var data = [not json}];", "var data = [", "}];", 2)
 
     def test_ensure_venue_no_longer_loops_without_breaking(self):
-        src = inspect.getsource(HistoricalDataLoader._ensure_venue)
+        # fetch_venue reads the park and ensure_venue writes its row.
+        src = inspect.getsource(fetch_game.fetch_venue) + inspect.getsource(ensure_venue)
         assert "for attempt in range(1, MAX_API_RETRIES" not in src, (
             "the hand-rolled retry loops (which never broke on success, and "
             "discarded a good response if a later attempt failed) must be gone"
         )
-        assert "if resp is None:\n            raise" not in src, (
+        # The pattern takes any indentation: the code is a function now, not a method.
+        assert not re.search(r"if resp is None:\n\s+raise", src), (
             "the bare `raise` outside any except block must be gone"
         )
 
@@ -312,7 +342,7 @@ def _valid_row(**over):
 
 
 class TestIngestOutcome:
-    """`_game_already_loaded` keyed only on pitch rows existing.
+    """`game_already_loaded` keyed only on pitch rows existing.
 
     That cannot distinguish "never loaded" from "loaded and legitimately produced
     zero pitch rows" — so a game whose every row hard-errors was re-fetched and
@@ -321,39 +351,26 @@ class TestIngestOutcome:
 
     def test_zero_pitch_game_is_recorded_as_empty(self):
         cur = MagicMock()
-        HistoricalDataLoader._write_ingest_outcome(
-            cur, 745001, 2024, pitch_rows=0, skipped_rows=290
-        )
+        write_ingest_outcome(cur, 745001, 2024, pitch_rows=0, skipped_rows=290)
         params = cur.execute.call_args.args[1]
         assert params[2] == "empty"
 
     def test_loaded_game_is_recorded_as_loaded(self):
         cur = MagicMock()
-        HistoricalDataLoader._write_ingest_outcome(
-            cur, 745001, 2024, pitch_rows=290, skipped_rows=0
-        )
+        write_ingest_outcome(cur, 745001, 2024, pitch_rows=290, skipped_rows=0)
         assert cur.execute.call_args.args[1][2] == "loaded"
 
     def test_outcome_upsert_counts_attempts(self):
         cur = MagicMock()
-        HistoricalDataLoader._write_ingest_outcome(cur, 1, 2024, pitch_rows=1, skipped_rows=0)
+        write_ingest_outcome(cur, 1, 2024, pitch_rows=1, skipped_rows=0)
         sql = cur.execute.call_args.args[0]
         assert "attempts     = raw.etl_game_ingest.attempts + 1" in sql
 
     def test_game_already_loaded_consults_the_outcome_table(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        cur = MagicMock()
+        db, _conn, cur = _db_with_cursor()
         cur.fetchone.side_effect = [None, (1,)]  # no pitch rows, but an 'empty' record
-        cur.__enter__.return_value = cur
-        cur.__exit__.return_value = False
-        conn = MagicMock()
-        conn.cursor.return_value = cur
-        ctx = MagicMock()
-        ctx.__enter__.return_value = conn
-        ctx.__exit__.return_value = False
-        loader._get_conn = MagicMock(return_value=ctx)
 
-        assert loader._game_already_loaded(745001) is True
+        assert game_already_loaded(db, 745001) is True
         assert "etl_game_ingest" in cur.execute.call_args.args[0]
 
 
@@ -382,11 +399,7 @@ class TestParserHygiene:
         is not the fix either — the true angle is outside +/-90 deg and the
         pull/oppo thresholds cannot represent it.
         """
-        src = inspect.getsource(
-            __import__(
-                "ingest.games.load_games", fromlist=["_fetch_game_pitches"]
-            )._fetch_game_pitches
-        )
+        src = inspect.getsource(parse_pitches)
         assert "if coord_y > 198.27:" in src
         idx = src.index("if coord_y > 198.27:")
         assert 'spray_angle = ""' in src[idx : idx + 200]
@@ -430,9 +443,7 @@ class TestParserHygiene:
         assert rows[0]["field_assist_6_plus"] is expected
 
     def test_overflow_flag_reaches_the_pitch_insert(self):
-        assert "%(field_assist_6_plus)s" in HistoricalDataLoader.INSERT_SQL, (
-            "must be bound into the pitch INSERT"
-        )
+        assert "%(field_assist_6_plus)s" in INSERT_SQL, "must be bound into the pitch INSERT"
 
     def test_overflow_column_exists_in_schema_and_migration(self):
         schema = (_REPO_ROOT / "db" / "schemas" / "01_postgres_schema.sql").read_text(
@@ -466,11 +477,8 @@ class TestManagerHandling:
     def test_no_coach_match_does_not_fabricate_a_manager(self):
         """It used to install coaches[0] — typically a pitching coach — with no
         log line, and the closeout branch then marked the REAL manager departed."""
-        src = inspect.getsource(
-            __import__(
-                "ingest.games.load_games", fromlist=["_fetch_game_pitches"]
-            )._fetch_game_pitches
-        )
+        # parse_pitches takes each side's manager from _manager_from_coaches.
+        src = inspect.getsource(parse_pitches) + inspect.getsource(_manager_from_coaches)
         assert "temp_manager_id" not in src
         assert "temp_manager_name" not in src
 
@@ -481,10 +489,10 @@ class TestManagerHandling:
         Stripping comments is load-bearing: the block above this query explains
         the old bug and therefore CONTAINS the strings "season_end IS NULL",
         "ORDER BY" and "LIMIT". An earlier version of this test sliced from the
-        first `SELECT manager_id` (the existence check at the top of the method)
+        first `SELECT manager_id` (the existence check at the top of the function)
         and was satisfied by that prose — it passed with the predicate deleted.
         """
-        src = inspect.getsource(HistoricalDataLoader._ensure_managers)
+        src = inspect.getsource(ensure_managers)
         code = "\n".join(ln for ln in src.splitlines() if not ln.strip().startswith("#"))
         # The closeout probe is the query immediately before `m = cur.fetchone()`.
         head = code[: code.index("m = cur.fetchone()")]
@@ -510,17 +518,15 @@ class TestManagerHandling:
         Seeing him in the dugout again is the evidence he is active — that is how
         a return from suspension or missed time is recorded.
         """
-        import re as _re
-
-        src = inspect.getsource(HistoricalDataLoader._ensure_managers)
+        src = inspect.getsource(ensure_managers)
         # Each ON CONFLICT clause ends at the closing triple-quote of its SQL.
         clauses = [c.split('"""')[0] for c in src.split("DO UPDATE SET")[1:]]
         assert len(clauses) == 2, f"expected both manager upserts, got {len(clauses)}"
         for clause in clauses:
-            assert _re.search(r"season_end\s*=\s*NULL", clause), (
+            assert re.search(r"season_end\s*=\s*NULL", clause), (
                 f"every manager upsert must reactivate on conflict; got: {clause}"
             )
-        # Scope to the SQL clauses — the method docstring quotes the old broken
+        # Scope to the SQL clauses — the function's docstring quotes the old broken
         # expression to explain it, and must not satisfy this assertion.
         for clause in clauses:
             assert "EXCLUDED.season_end" not in clause, (
@@ -538,7 +544,7 @@ class TestManagerHandling:
 class TestAuditTrailSurvivesATotallyFailingGame:
     """The audit trail must exist for the games that most need it.
 
-    `_batch_insert` derived the game pk ONLY by inferring it from `rows`. When
+    `batch_insert` derived the game pk ONLY by inferring it from `rows`. When
     every row of a game hard-errors, `rows` is empty, the inference yields None,
     and BOTH the error-ledger and ingest-outcome writes were gated off — so the
     one game you would actually want to investigate produced no record at all.
@@ -548,53 +554,49 @@ class TestAuditTrailSurvivesATotallyFailingGame:
     """
 
     @staticmethod
-    def _loader():
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        cur = MagicMock()
+    def _db():
+        db, _conn, cur = _db_with_cursor()
         cur.fetchone.return_value = (0,)
         cur.rowcount = 0
-        cur.__enter__.return_value = cur
-        cur.__exit__.return_value = False
-        conn = MagicMock()
-        conn.cursor.return_value = cur
-        ctx = MagicMock()
-        ctx.__enter__.return_value = conn
-        ctx.__exit__.return_value = False
-        loader._get_conn = MagicMock(return_value=ctx)
-        return loader, cur
+        return db, cur
 
     def test_zero_insertable_rows_still_writes_the_ledger_and_outcome(self):
-        loader, cur = self._loader()
-        loader._write_error_ledger = MagicMock()
-        loader._write_ingest_outcome = MagicMock()
+        db, _cur = self._db()
 
-        with patch("psycopg2.extras.execute_batch"):
-            loader._batch_insert(
+        with (
+            patch("ingest.games.write_game_rows.write_error_ledger") as ledger,
+            patch("ingest.games.write_game_rows.write_ingest_outcome") as outcome,
+            patch("psycopg2.extras.execute_batch"),
+        ):
+            batch_insert(
+                db,
                 [],
                 error_rows=[(1, 1, ["NULL primary key column: pitch_number"])],
                 season=2024,
                 game_pk=745001,
             )
 
-        loader._write_error_ledger.assert_called_once()
-        assert loader._write_error_ledger.call_args.args[1] == 745001
-        loader._write_ingest_outcome.assert_called_once()
-        assert loader._write_ingest_outcome.call_args.args[1] == 745001
-        assert loader._write_ingest_outcome.call_args.kwargs["pitch_rows"] == 0
+        ledger.assert_called_once()
+        assert ledger.call_args.args[1] == 745001
+        outcome.assert_called_once()
+        assert outcome.call_args.args[1] == 745001
+        assert outcome.call_args.kwargs["pitch_rows"] == 0
 
     def test_process_and_insert_states_the_game_pk_outright(self):
         """It must not rely on inferring the pk from a possibly-empty row list."""
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._batch_insert = MagicMock(return_value=0)
-        loader._log_freshness = MagicMock()
+        db = Connections(dsn="postgresql://test/db")
         bad = {"game_pk": 745001, "at_bat_number": 1}  # no pitch_number -> hard error
-        loader._process_and_insert(745001, 2024, [bad])
-        assert loader._batch_insert.call_args.kwargs["game_pk"] == 745001
+        with (
+            patch("ingest.games.write_game_rows.batch_insert", return_value=0) as insert,
+            patch("ingest.games.write_game_rows.log_freshness"),
+        ):
+            process_and_insert(db, 745001, 2024, [bad])
+        assert insert.call_args.kwargs["game_pk"] == 745001
 
     def test_an_empty_game_is_recorded_so_it_stops_re_running_nightly(self):
-        loader, cur = self._loader()
+        db, cur = self._db()
         with patch("psycopg2.extras.execute_batch"):
-            loader._batch_insert([], error_rows=[(1, 1, ["boom"])], season=2024, game_pk=745001)
+            batch_insert(db, [], error_rows=[(1, 1, ["boom"])], season=2024, game_pk=745001)
         outcomes = [
             c.args[1][2]
             for c in cur.execute.call_args_list
@@ -703,8 +705,8 @@ class TestHttpHygiene:
                 assert not line.strip().startswith(("import requests", "from requests"))
 
     def test_pool_construction_is_locked(self):
-        src = inspect.getsource(HistoricalDataLoader._ensure_pool)
-        assert "self._pool_lock" in src, (
-            "the lazy `if self._pool is None` was a check-then-set race; two "
+        src = inspect.getsource(ensure_pool)
+        assert "with db.lock:" in src, (
+            "the lazy `if db.pool is None` was a check-then-set race; two "
             "threads could each build a pool and the loser's connections would leak"
         )

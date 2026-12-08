@@ -16,10 +16,13 @@ import json
 import os
 import urllib.error
 from datetime import date
+from unittest.mock import MagicMock
 
 import pytest
 
-from ingest.games.backfill_box_scores import BoxscoreIngest
+from ingest.games import backfill_box_scores, write_parent_rows
+from ingest.games.backfill_box_scores import fetch_boxscore
+from ingest.games.connection import Connections
 from ingest.games.parse_box_score import COLUMNS, PlayerGameStats, parse_boxscore
 from ingest.games.write_box_score import (
     UPSERT_SQL_ASYNCPG,
@@ -360,24 +363,24 @@ def _serve(monkeypatch, handler):
 
 
 class TestFetch:
-    def test_fetch_boxscore_goes_through_the_one_seam(self, teams):
+    def test_fetch_boxscore_goes_through_the_one_seam(self, teams, monkeypatch):
         seen: list[tuple[str, dict]] = []
 
-        class Stub(BoxscoreIngest):
-            def _mlb_get(self, path, params=None):
-                seen.append((path, dict(params or {})))
-                return {"teams": teams}
+        def fake_get(path, params=None, **kwargs):
+            seen.append((path, dict(params or {})))
+            return {"teams": teams}
 
-        assert Stub().fetch_boxscore(GAME_PK) == teams
+        monkeypatch.setattr(backfill_box_scores, "_mlb_get", fake_get)
+        assert fetch_boxscore(GAME_PK) == teams
         assert seen == [(f"game/{GAME_PK}/boxscore", {})]
 
-    def test_fetch_boxscore_rejects_a_payload_without_teams(self):
-        class Stub(BoxscoreIngest):
-            def _mlb_get(self, path, params=None):
-                return {"message": "not found"}
+    def test_fetch_boxscore_rejects_a_payload_without_teams(self, monkeypatch):
+        def fake_get(path, params=None, **kwargs):
+            return {"message": "not found"}
 
+        monkeypatch.setattr(backfill_box_scores, "_mlb_get", fake_get)
         with pytest.raises(ValueError):
-            Stub().fetch_boxscore(1)
+            fetch_boxscore(1)
 
     def test_retry_on_503_then_success(self, monkeypatch):
         attempts: list[str] = []
@@ -390,8 +393,8 @@ class TestFetch:
 
         _serve(monkeypatch, flaky)
         monkeypatch.setattr("ingest.mlb.client.time.sleep", lambda s: None)
-        ing = BoxscoreIngest(max_attempts=4, backoff=0.0)
-        assert ing._mlb_get("game/1/boxscore") == {"teams": {}}
+        answer = backfill_box_scores._mlb_get("game/1/boxscore", max_attempts=4, backoff=0.0)
+        assert answer == {"teams": {}}
         assert len(attempts) == 3
 
     def test_no_retry_on_404(self, monkeypatch):
@@ -403,7 +406,7 @@ class TestFetch:
 
         _serve(monkeypatch, gone)
         with pytest.raises(urllib.error.HTTPError):
-            BoxscoreIngest(max_attempts=4, backoff=0.0)._mlb_get("game/1/boxscore")
+            backfill_box_scores._mlb_get("game/1/boxscore", max_attempts=4, backoff=0.0)
         assert len(attempts) == 1
 
     def test_attempts_exhausted_reraises_last(self, monkeypatch):
@@ -413,7 +416,7 @@ class TestFetch:
         _serve(monkeypatch, timeout)
         monkeypatch.setattr("ingest.mlb.client.time.sleep", lambda s: None)
         with pytest.raises(TimeoutError):
-            BoxscoreIngest(max_attempts=2, backoff=0.0)._mlb_get("game/1/boxscore")
+            backfill_box_scores._mlb_get("game/1/boxscore", max_attempts=2, backoff=0.0)
 
     @staticmethod
     def _sleeps_for(monkeypatch, *, code: int, retry_after: str | None) -> list[float]:
@@ -431,7 +434,7 @@ class TestFetch:
         _serve(monkeypatch, limited)
         monkeypatch.setattr("ingest.mlb.client.time.sleep", slept.append)
         with pytest.raises(urllib.error.HTTPError):
-            BoxscoreIngest(max_attempts=3, backoff=1.0)._mlb_get("game/1/boxscore")
+            backfill_box_scores._mlb_get("game/1/boxscore", max_attempts=3, backoff=1.0)
         return slept
 
     def test_429_honours_a_numeric_retry_after(self, monkeypatch):
@@ -450,40 +453,37 @@ class TestFetch:
 
 
 # ===========================================================================
-# The historical loader's hook (one non-fatal call per game load)
+# The game loader's hook (one non-fatal call per game load)
 # ===========================================================================
 
 
 class TestLoaderHook:
-    """``HistoricalDataLoader._ensure_game_player_stats`` over a mocked connection."""
+    """``write_parent_rows.ensure_game_player_stats`` over a mocked connection."""
 
     @staticmethod
-    def _loader(*, table_exists: bool = True):
-        from unittest.mock import MagicMock
-
-        from ingest.games.load_games import HistoricalDataLoader
-
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
+    def _db(*, table_exists: bool = True):
+        """The connections of a run whose pool hands out one mocked connection."""
         cur = MagicMock()
         cur.fetchone.return_value = ("raw.game_player_stats",) if table_exists else (None,)
         cur.__enter__.return_value = cur
         cur.__exit__.return_value = False
         conn = MagicMock()
         conn.cursor.return_value = cur
-        ctx = MagicMock()
-        ctx.__enter__.return_value = conn
-        ctx.__exit__.return_value = False
-        loader._get_conn = MagicMock(return_value=ctx)
-        return loader, conn, cur
+        pool = MagicMock()
+        pool.getconn.return_value = conn
+        return Connections(dsn="postgresql://test/db", pool=pool), conn, cur
 
     @staticmethod
     def _game_dict(teams) -> dict:
         return {"liveData": {"boxscore": {"teams": teams}}}
 
     def test_no_box_block_touches_no_db(self):
-        loader, conn, _ = self._loader()
-        loader._ensure_game_player_stats(1, 2024, "2024-08-15", {"gameData": {}}, 1, 2)
-        assert not loader._get_conn.called
+        db, conn, _ = self._db()
+        write_parent_rows.ensure_game_player_stats(
+            db, 1, 2024, "2024-08-15", {"gameData": {}}, 1, 2
+        )
+        # No connection left the pool.
+        assert not db.pool.getconn.called
         assert not conn.commit.called
 
     def test_writes_the_rows_and_commits(self, teams, monkeypatch):
@@ -494,15 +494,15 @@ class TestLoaderHook:
             return len(captured["rows"])
 
         monkeypatch.setattr("ingest.games.write_parent_rows.persist_sync", fake_persist)
-        loader, conn, _ = self._loader()
-        loader._ensure_game_player_stats(
-            GAME_PK, SEASON, "2024-08-15", self._game_dict(teams), HOME_TEAM, AWAY_TEAM
+        db, conn, _ = self._db()
+        write_parent_rows.ensure_game_player_stats(
+            db, GAME_PK, SEASON, "2024-08-15", self._game_dict(teams), HOME_TEAM, AWAY_TEAM
         )
         assert len(captured["rows"]) == 27
         assert captured["rows"][0].game_date == GAME_DATE
         assert conn.commit.called
         assert not conn.rollback.called
-        assert loader._game_player_stats_table_exists is True
+        assert db.exists["raw.game_player_stats"] is True
 
     def test_table_absent_warns_and_writes_nothing(self, teams, monkeypatch, caplog):
         called = []
@@ -510,14 +510,14 @@ class TestLoaderHook:
             "ingest.games.write_parent_rows.persist_sync",
             lambda cur, rows: called.append(1),
         )
-        loader, conn, _ = self._loader(table_exists=False)
+        db, conn, _ = self._db(table_exists=False)
         with caplog.at_level("WARNING"):
-            loader._ensure_game_player_stats(
-                GAME_PK, SEASON, "2024-08-15", self._game_dict(teams), HOME_TEAM, AWAY_TEAM
+            write_parent_rows.ensure_game_player_stats(
+                db, GAME_PK, SEASON, "2024-08-15", self._game_dict(teams), HOME_TEAM, AWAY_TEAM
             )
         assert called == []
         assert not conn.commit.called
-        assert loader._game_player_stats_table_exists is False
+        assert db.exists["raw.game_player_stats"] is False
         assert any("Alembic 0023" in r.message for r in caplog.records)
 
     def test_a_failure_never_raises(self, teams, monkeypatch, caplog):
@@ -525,32 +525,32 @@ class TestLoaderHook:
             raise RuntimeError("db down")
 
         monkeypatch.setattr("ingest.games.write_parent_rows.persist_sync", boom)
-        loader, conn, _ = self._loader()
+        db, conn, _ = self._db()
         with caplog.at_level("WARNING"):
-            loader._ensure_game_player_stats(
-                GAME_PK, SEASON, "2024-08-15", self._game_dict(teams), HOME_TEAM, AWAY_TEAM
+            write_parent_rows.ensure_game_player_stats(
+                db, GAME_PK, SEASON, "2024-08-15", self._game_dict(teams), HOME_TEAM, AWAY_TEAM
             )
         assert conn.rollback.called
         assert not conn.commit.called
         assert any("SIM-545" in r.message and "db down" in r.message for r in caplog.records)
 
-    def test_prerequisites_call_the_hook(self, teams):
+    def test_prerequisites_call_the_hook(self, teams, monkeypatch):
         """The hook runs once per game load, after the lineups."""
-        from unittest.mock import MagicMock
-
-        from ingest.games.load_games import HistoricalDataLoader
-
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        for name in (
-            "_ensure_venue",
-            "_ensure_teams",
-            "_ensure_players",
-            "_ensure_managers",
-            "_ensure_game",
-            "_ensure_game_lineups",
-            "_ensure_game_player_stats",
-        ):
-            setattr(loader, name, MagicMock())
+        db = Connections(dsn="postgresql://test/db")
+        steps = {
+            name: MagicMock()
+            for name in (
+                "ensure_venue",
+                "ensure_teams",
+                "ensure_players",
+                "ensure_managers",
+                "ensure_game",
+                "ensure_game_lineups",
+                "ensure_game_player_stats",
+            )
+        }
+        for name, step in steps.items():
+            monkeypatch.setattr(write_parent_rows, name, step)
         game_dict = {
             "gameData": {
                 "datetime": {"officialDate": "2024-08-15"},
@@ -560,9 +560,9 @@ class TestLoaderHook:
             "liveData": {"boxscore": {"teams": teams}},
             "_managers": {},
         }
-        loader._ensure_prerequisites(GAME_PK, game_dict)
-        loader._ensure_game_player_stats.assert_called_once_with(
-            GAME_PK, SEASON, "2024-08-15", game_dict, HOME_TEAM, AWAY_TEAM
+        write_parent_rows.ensure_prerequisites(db, GAME_PK, game_dict)
+        steps["ensure_game_player_stats"].assert_called_once_with(
+            db, GAME_PK, SEASON, "2024-08-15", game_dict, HOME_TEAM, AWAY_TEAM
         )
 
 
@@ -628,14 +628,14 @@ class TestBackfillCli:
         assert args.only_missing is False
         assert args.game_pks == [1, 2]
 
-    def test_load_game_writes_the_parsed_rows(self, teams):
-        class Stub(BoxscoreIngest):
-            def _mlb_get(self, path, params=None):
-                return {"teams": teams}
+    def test_load_game_writes_the_parsed_rows(self, teams, monkeypatch):
+        def fake_get(path, params=None, **kwargs):
+            return {"teams": teams}
 
+        monkeypatch.setattr(cli, "_mlb_get", fake_get)
         conn = _FakePgConn([])
         ref = cli.GameRef(GAME_PK, SEASON, GAME_DATE, HOME_TEAM, AWAY_TEAM)
-        written = asyncio.run(cli.load_game(Stub(), conn, ref))
+        written = asyncio.run(cli.load_game(conn, ref))
         assert written == 27
         (sql, batch) = conn.writes[0]
         assert sql == UPSERT_SQL_ASYNCPG
@@ -644,7 +644,7 @@ class TestBackfillCli:
     def test_run_counts_and_never_dies_on_one_failure(self, teams, monkeypatch, caplog):
         calls: list[int] = []
 
-        def fake_get(self, path, params=None):
+        def fake_get(path, params=None, **kwargs):
             game_pk = int(path.split("/")[1])
             calls.append(game_pk)
             if game_pk == 2:
@@ -653,7 +653,7 @@ class TestBackfillCli:
                 return {"teams": {}}  # an empty box: skipped, not a failure
             return {"teams": teams}
 
-        monkeypatch.setattr(BoxscoreIngest, "_mlb_get", fake_get)
+        monkeypatch.setattr(cli, "_mlb_get", fake_get)
         conn = _FakePgConn([_game_row(1), _game_row(2), _game_row(3), _game_row(4)])
 
         async def fake_connect(dsn):
@@ -678,7 +678,7 @@ class TestBackfillCli:
     @staticmethod
     def _run_with(monkeypatch, fake_get, game_pks: list[int], *extra: str):
         """Run the CLI over ``game_pks`` with ``fake_get`` as the network; return (rc, conn)."""
-        monkeypatch.setattr(BoxscoreIngest, "_mlb_get", fake_get)
+        monkeypatch.setattr(cli, "_mlb_get", fake_get)
         conn = _FakePgConn([_game_row(pk) for pk in game_pks])
 
         async def fake_connect(dsn):
@@ -692,7 +692,7 @@ class TestBackfillCli:
         """Every game failing is an outage, not one bad game: stop at the limit, exit 1."""
         calls: list[int] = []
 
-        def always_fails(self, path, params=None):
+        def always_fails(path, params=None, **kwargs):
             calls.append(int(path.split("/")[1]))
             raise RuntimeError("HTTP 429")
 
@@ -708,7 +708,7 @@ class TestBackfillCli:
     def test_consecutive_limit_zero_never_stops(self, monkeypatch):
         calls: list[int] = []
 
-        def always_fails(self, path, params=None):
+        def always_fails(path, params=None, **kwargs):
             calls.append(int(path.split("/")[1]))
             raise RuntimeError("HTTP 429")
 
@@ -722,7 +722,7 @@ class TestBackfillCli:
         """Failures split by a good game never reach the limit; rows written → exit 0."""
         calls: list[int] = []
 
-        def flaky(self, path, params=None):
+        def flaky(path, params=None, **kwargs):
             game_pk = int(path.split("/")[1])
             calls.append(game_pk)
             if game_pk % 3 == 0:
@@ -741,7 +741,7 @@ class TestBackfillCli:
     def test_nothing_written_and_one_failure_exits_one(self, monkeypatch, caplog):
         """A run below the consecutive limit still fails when it loaded nothing."""
 
-        def one_bad_one_empty(self, path, params=None):
+        def one_bad_one_empty(path, params=None, **kwargs):
             if path.startswith("game/1/"):
                 raise RuntimeError("boom")
             return {"teams": {}}  # an empty box: skipped, not a failure
@@ -753,7 +753,7 @@ class TestBackfillCli:
         assert any("nothing was written" in r.message for r in caplog.records)
 
     def test_only_empty_boxes_and_no_failures_exits_zero(self, monkeypatch):
-        def empty(self, path, params=None):
+        def empty(path, params=None, **kwargs):
             return {"teams": {}}
 
         rc, conn = self._run_with(monkeypatch, empty, [1, 2])

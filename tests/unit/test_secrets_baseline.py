@@ -60,19 +60,19 @@ class TestSecretsBaseline:
         )
 
     def test_loader_falls_back_to_env_dsn(self) -> None:
-        """HistoricalDataLoader reads BASEBALL_DB_DSN from the environment when
+        """The game loader reads BASEBALL_DB_DSN from the environment when
         no explicit dsn parameter is passed."""
-        from ingest.games.load_games import HistoricalDataLoader
+        from ingest.games.connection import open_connections
 
         saved = os.environ.pop("BASEBALL_DB_DSN", None)
         try:
             with pytest.raises(RuntimeError, match="BASEBALL_DB_DSN"):
-                HistoricalDataLoader()
+                open_connections()
             os.environ["BASEBALL_DB_DSN"] = "postgresql://from:env@localhost/db"
-            loader = HistoricalDataLoader()
-            assert loader.dsn == "postgresql://from:env@localhost/db"
-            loader2 = HistoricalDataLoader(dsn="postgresql://explicit:pwd@localhost/db")
-            assert loader2.dsn == "postgresql://explicit:pwd@localhost/db"
+            db = open_connections()
+            assert db.dsn == "postgresql://from:env@localhost/db"
+            db2 = open_connections("postgresql://explicit:pwd@localhost/db")
+            assert db2.dsn == "postgresql://explicit:pwd@localhost/db"
         finally:
             os.environ.pop("BASEBALL_DB_DSN", None)
             if saved is not None:

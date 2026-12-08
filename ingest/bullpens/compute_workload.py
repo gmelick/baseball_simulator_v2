@@ -86,8 +86,9 @@ def compute_bullpen_workload(conn: duckdb.DuckDBPyConnection, seasons: list[int]
 
     This is the raw.pitches half of the bullpen availability. It does NOT
     persist: ``conn`` attaches PostgreSQL READ_ONLY (as ``pg``), so it returns
-    the workload rows as a DataFrame for :class:`BullpenAvailabilityIngest`
-    to merge with the MLB-API active-roster / IL fetch and persist to
+    the workload rows as a DataFrame for the run
+    (``load_bullpen_availability.py``) to merge with the MLB-API
+    active-roster / IL fetch and persist to
     ``raw.game_bullpen_availability``. Returns an EMPTY DataFrame (with the
     documented columns) when there are no qualifying rows.
     """

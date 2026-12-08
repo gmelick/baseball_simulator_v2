@@ -3,13 +3,13 @@ SIM-440 — corrective re-ingest path + the parser/validator fixes that need it.
 =============================================================================
 
 Covers:
-  * ``HistoricalDataLoader.reload_game`` — DELETE + re-INSERT in ONE transaction,
+  * ``reload_game`` — DELETE + re-INSERT in ONE transaction,
     the only way to repair already-loaded ``raw.pitches`` rows (the INSERT
     carries ``ON CONFLICT … DO NOTHING``, so plain ``load_game`` writes nothing).
-  * ``_batch_insert`` returning the MEASURED row count instead of the attempted
+  * ``batch_insert`` returning the MEASURED row count instead of the attempted
     one — a silent no-op re-ingest used to report full success.
   * ``refresh_seasons(reload=True)`` / ``load_date_range(reload=True)`` bypassing
-    the ``_game_already_loaded`` skip, and containing per-game failures so one
+    the ``game_already_loaded`` skip, and containing per-game failures so one
     malformed feed cannot abort a 21.6k-game sweep.
   * Removal of ``backfill_lineups_and_scores`` (superseded by ``reload_game``).
   * The substitution scan landing on the event where the substitution actually
@@ -18,43 +18,61 @@ Covers:
   * ``pull_relative_spray_angle`` keyed on ``stand`` (never 'S') rather than
     ``bat_hand`` (10.4-13.3% 'S' in every season).
 
-Mocking style mirrors tests/unit/ingest/test_etl_historical_loader.py.
+The tests open no database and read nothing from the network. The run's pool is a
+mock that lends a mock connection. Each replaced function is patched in the
+module that calls it.
 """
 
 from __future__ import annotations
 
 import inspect
 import re
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from ingest.games import (
+    connection,
+    find_missing_games,
+    load_games,
+    record_outcome,
+    write_game_rows,
+    write_parent_rows,
+)
 from ingest.games.check_pitch_rows import _validate_row
-from ingest.games.find_missing_games import _CONSECUTIVE_FAILURE_LIMIT
-from ingest.games.load_games import HistoricalDataLoader
-from ingest.games.parse_pitches import _fetch_game_pitches
-from ingest.games.write_game_rows import ReloadShrinkError
+from ingest.games.connection import Connections
+from ingest.games.load_games import (
+    fetch_and_parse_game,
+    load_date_range,
+    load_game,
+    refresh_seasons,
+    reload_game,
+)
+from ingest.games.record_outcome import CONSECUTIVE_FAILURE_LIMIT
+from ingest.games.write_game_rows import ReloadShrinkError, batch_insert, process_and_insert
+from ingest.games.write_parent_rows import ensure_game
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 
-def _make_loader_with_mock_conn(fetchone_side_effect=None):
-    """Loader whose ``_get_conn`` yields a mocked psycopg2 connection."""
-    loader = HistoricalDataLoader(dsn="postgresql://test/db")
+def _db() -> Connections:
+    """The connections of a run that has no pool: the test must not reach the database."""
+    return Connections(dsn="postgresql://test/db")
 
+
+def _make_db_with_mock_conn(fetchone_side_effect=None):
+    """The connections of a run whose pool lends one mocked psycopg2 connection.
+
+    Returns ``(db, mock_conn, mock_cur)``. Each ``get_conn(db)`` borrows from the
+    pool once, so ``db.pool.getconn`` counts the connections a function used.
+    """
     mock_cur = MagicMock()
     mock_cur.fetchall.return_value = []
-    # SIM-502: pin the play-events table as ABSENT. These tests assert the PITCH
-    # delete/insert interaction against a fixed `fetchone` side_effect list, and an
-    # unprimed loader would spend the first entry on its one-time
-    # `to_regclass('raw.play_events')` probe — leaving `_count()` to exhaust the
-    # list and raise StopIteration. There is no database here, so absent is also
-    # the truthful answer.
-    loader._play_events_table_exists = False
     if fetchone_side_effect is not None:
         mock_cur.fetchone.side_effect = fetchone_side_effect
     else:
@@ -68,12 +86,17 @@ def _make_loader_with_mock_conn(fetchone_side_effect=None):
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = False
 
-    ctx = MagicMock()
-    ctx.__enter__.return_value = mock_conn
-    ctx.__exit__.return_value = False
-    loader._get_conn = MagicMock(return_value=ctx)
+    pool = MagicMock()
+    pool.getconn.return_value = mock_conn
+    db = Connections(dsn="postgresql://test/db", pool=pool)
+    # SIM-502: pin the play-events table as ABSENT. These tests assert the PITCH
+    # delete/insert interaction against a fixed `fetchone` side_effect list. A run
+    # with no stored answer spends the first entry on its one-time probe of
+    # `raw.play_events`, so `_count()` exhausts the list and raises StopIteration.
+    # There is no database here, so absent is also the truthful answer.
+    db.exists["raw.play_events"] = False
 
-    return loader, mock_conn, mock_cur
+    return db, mock_conn, mock_cur
 
 
 _MINIMAL_ROW = {"game_pk": 745001, "at_bat_number": 1, "pitch_number": 1}
@@ -85,20 +108,20 @@ def _executed_sql(cur) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# _batch_insert — replace + truthful count
+# batch_insert — replace + truthful count
 # ---------------------------------------------------------------------------
 
 
 class TestBatchInsertReplace:
     def test_replace_issues_delete_before_insert(self):
         """reload must DELETE the game's rows before re-inserting."""
-        loader, conn, cur = _make_loader_with_mock_conn(
+        db, conn, cur = _make_db_with_mock_conn(
             fetchone_side_effect=[(0,), (2,)]  # count before, count after
         )
         rows = [dict(_MINIMAL_ROW), dict(_MINIMAL_ROW, pitch_number=2)]
 
         with patch("psycopg2.extras.execute_batch") as eb:
-            loader._batch_insert(rows, replace_game_pk=745001)
+            batch_insert(db, rows, replace_game_pk=745001)
 
         sql = _executed_sql(cur)
         assert any("DELETE FROM raw.pitches" in s for s in sql), (
@@ -111,32 +134,32 @@ class TestBatchInsertReplace:
 
     def test_replace_delete_and_insert_share_one_transaction(self):
         """Atomicity: one connection, one commit — never a half-deleted game."""
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (1,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(0,), (1,)])
         with patch("psycopg2.extras.execute_batch"):
-            loader._batch_insert([dict(_MINIMAL_ROW)], replace_game_pk=745001)
+            batch_insert(db, [dict(_MINIMAL_ROW)], replace_game_pk=745001)
 
-        assert loader._get_conn.call_count == 1, "delete + insert must share one connection"
+        assert db.pool.getconn.call_count == 1, "delete + insert must share one connection"
         conn.commit.assert_called_once()
         conn.rollback.assert_not_called()
 
     def test_failed_insert_rolls_back_the_delete(self):
         """If the re-insert explodes, the DELETE must not be committed."""
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
         with patch(
             "psycopg2.extras.execute_batch",
             side_effect=RuntimeError("insert blew up"),
         ):
             with pytest.raises(RuntimeError, match="insert blew up"):
-                loader._batch_insert([dict(_MINIMAL_ROW)], replace_game_pk=745001)
+                batch_insert(db, [dict(_MINIMAL_ROW)], replace_game_pk=745001)
 
         conn.rollback.assert_called_once()
         conn.commit.assert_not_called()
 
     def test_without_replace_no_delete_is_issued(self):
         """The ordinary incremental path must never delete."""
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (1,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(0,), (1,)])
         with patch("psycopg2.extras.execute_batch"):
-            loader._batch_insert([dict(_MINIMAL_ROW)])
+            batch_insert(db, [dict(_MINIMAL_ROW)])
 
         assert not any("DELETE" in s.upper() for s in _executed_sql(cur))
 
@@ -147,75 +170,75 @@ class TestBatchInsertReplace:
         implementation returned ``len(rows)`` regardless of what the database
         actually accepted.
         """
-        loader, conn, cur = _make_loader_with_mock_conn(
+        db, conn, cur = _make_db_with_mock_conn(
             fetchone_side_effect=[(290,), (290,)]  # unchanged → everything discarded
         )
         rows = [dict(_MINIMAL_ROW, pitch_number=n) for n in range(1, 291)]
 
         with patch("psycopg2.extras.execute_batch"):
-            written = loader._batch_insert(rows)
+            written = batch_insert(db, rows)
 
         assert written == 0, (
-            "ON CONFLICT DO NOTHING discarded every row; _batch_insert must report 0"
+            "ON CONFLICT DO NOTHING discarded every row; batch_insert must report 0"
         )
 
     def test_returns_measured_count_on_a_real_write(self):
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (3,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(0,), (3,)])
         rows = [dict(_MINIMAL_ROW, pitch_number=n) for n in (1, 2, 3)]
         with patch("psycopg2.extras.execute_batch"):
-            assert loader._batch_insert(rows) == 3
+            assert batch_insert(db, rows) == 3
 
     def test_reload_refuses_to_shrink_a_game(self):
         """A reload that writes back FEWER rows than it deleted is data loss.
 
-        Reachable with no exception at all: _fetch_game_pitches returns
+        Reachable with no exception at all: fetch_and_parse_game returns
         ([], game_dict) for an HTTP-200 feed whose allPlays is empty or
         pitch-less — a postponed/suspended game, a feed blip, or (via
         load_date_range, which has no Final gate) a game that has not been
         played yet.  Unguarded, the sweep would delete a complete game and
         commit nothing in its place.
         """
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
         cur.rowcount = 290  # the DELETE removed a full game
 
         with patch("psycopg2.extras.execute_batch"):
             with pytest.raises(ReloadShrinkError, match="745001"):
-                loader._batch_insert([], replace_game_pk=745001)
+                batch_insert(db, [], replace_game_pk=745001)
 
         conn.rollback.assert_called_once()
         conn.commit.assert_not_called()
 
     def test_shrink_guard_can_be_overridden_explicitly(self):
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
         cur.rowcount = 290
         with patch("psycopg2.extras.execute_batch"):
-            assert loader._batch_insert([], replace_game_pk=745001, allow_shrink=True) == 0
+            assert batch_insert(db, [], replace_game_pk=745001, allow_shrink=True) == 0
         conn.commit.assert_called_once()
         conn.rollback.assert_not_called()
 
     def test_equal_row_count_reload_commits(self):
         """The ordinary reload — same pitch count in, same out — must commit."""
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (2,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(0,), (2,)])
         cur.rowcount = 2
         rows = [dict(_MINIMAL_ROW), dict(_MINIMAL_ROW, pitch_number=2)]
         with patch("psycopg2.extras.execute_batch"):
-            assert loader._batch_insert(rows, replace_game_pk=745001) == 2
+            assert batch_insert(db, rows, replace_game_pk=745001) == 2
         conn.commit.assert_called_once()
         conn.rollback.assert_not_called()
 
     def test_shrink_guard_does_not_fire_on_the_non_replace_path(self):
         """A plain incremental insert has deleted nothing, so it can never shrink."""
-        loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(290,), (290,)])
+        db, conn, cur = _make_db_with_mock_conn(fetchone_side_effect=[(290,), (290,)])
         cur.rowcount = 290
         rows = [dict(_MINIMAL_ROW, pitch_number=n) for n in range(1, 291)]
         with patch("psycopg2.extras.execute_batch"):
-            assert loader._batch_insert(rows) == 0
+            assert batch_insert(db, rows) == 0
         conn.commit.assert_called_once()
 
     def test_empty_rows_without_replace_is_a_noop(self):
-        loader, conn, _ = _make_loader_with_mock_conn()
-        assert loader._batch_insert([]) == 0
-        assert not loader._get_conn.called
+        db, conn, _ = _make_db_with_mock_conn()
+        assert batch_insert(db, []) == 0
+        assert not db.pool.getconn.called
 
 
 # ---------------------------------------------------------------------------
@@ -225,34 +248,39 @@ class TestBatchInsertReplace:
 
 class TestReloadGame:
     @staticmethod
-    def _loader():
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._ensure_prerequisites = MagicMock()
-        loader._process_and_insert = MagicMock(
-            return_value={"inserted": 290, "skipped": 0, "flagged": 0}
-        )
-        return loader
+    @contextmanager
+    def _steps():
+        """Replace the three steps of one game's recipe; yield the two write steps.
+
+        ``_load_game`` calls the fetch-and-parse step, ``ensure_prerequisites`` and
+        ``process_and_insert`` by the names in ``load_games``. The block yields
+        ``(ensure_prerequisites, process_and_insert)``, each a mock.
+        """
+        with (
+            patch(
+                "ingest.games.load_games.fetch_and_parse_game",
+                return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
+            ),
+            patch("ingest.games.load_games.ensure_prerequisites") as ensure,
+            patch(
+                "ingest.games.load_games.process_and_insert",
+                return_value={"inserted": 290, "skipped": 0, "flagged": 0},
+            ) as insert,
+        ):
+            yield ensure, insert
 
     def test_reload_game_requests_replacement(self):
-        loader = self._loader()
-        with patch(
-            "ingest.games.parse_pitches._fetch_game_pitches",
-            return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
-        ):
-            result = loader.reload_game(745001, 2024)
+        with self._steps() as (_ensure, insert):
+            result = reload_game(_db(), 745001, 2024)
 
         assert result["inserted"] == 290
-        assert loader._process_and_insert.call_args.kwargs["replace"] is True
+        assert insert.call_args.kwargs["replace"] is True
 
     def test_load_game_does_not_request_replacement(self):
-        loader = self._loader()
-        with patch(
-            "ingest.games.parse_pitches._fetch_game_pitches",
-            return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
-        ):
-            loader.load_game(745001, 2024)
+        with self._steps() as (_ensure, insert):
+            load_game(_db(), 745001, 2024)
 
-        assert loader._process_and_insert.call_args.kwargs["replace"] is False
+        assert insert.call_args.kwargs["replace"] is False
 
     def test_reload_game_reruns_prerequisites(self):
         """reload_game must re-upsert venues/teams/players/games/lineups.
@@ -260,19 +288,13 @@ class TestReloadGame:
         This is what makes it a strict superset of the removed
         ``backfill_lineups_and_scores`` helper.
         """
-        loader = self._loader()
-        with patch(
-            "ingest.games.parse_pitches._fetch_game_pitches",
-            return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
-        ):
-            loader.reload_game(745001, 2024)
+        with self._steps() as (ensure, _insert):
+            reload_game(_db(), 745001, 2024)
 
-        loader._ensure_prerequisites.assert_called_once()
+        ensure.assert_called_once()
 
     def test_process_and_insert_threads_replace_to_batch_insert(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._batch_insert = MagicMock(return_value=1)
-        loader._log_freshness = MagicMock()
+        db = _db()
 
         good = {
             "game_pk": 745001,
@@ -293,16 +315,30 @@ class TestReloadGame:
             "home_score": 0,
             "away_score": 0,
         }
-        loader._process_and_insert(745001, 2024, [good], replace=True)
-        assert loader._batch_insert.call_args.kwargs["replace_game_pk"] == 745001
+        with (
+            patch("ingest.games.write_game_rows.batch_insert", return_value=1) as insert,
+            patch("ingest.games.write_game_rows.log_freshness"),
+        ):
+            process_and_insert(db, 745001, 2024, [good], replace=True)
+            assert insert.call_args.kwargs["replace_game_pk"] == 745001
 
-        loader._batch_insert.reset_mock()
-        loader._process_and_insert(745001, 2024, [good], replace=False)
-        assert loader._batch_insert.call_args.kwargs["replace_game_pk"] is None
+            insert.reset_mock()
+            process_and_insert(db, 745001, 2024, [good], replace=False)
+            assert insert.call_args.kwargs["replace_game_pk"] is None
 
     def test_backfill_lineups_and_scores_is_removed(self):
         """Superseded by reload_game; must not linger as a second, weaker path."""
-        assert not hasattr(HistoricalDataLoader, "backfill_lineups_and_scores")
+        # The loader's class is gone. These six modules hold the functions that
+        # were its methods, so the helper must be in none of them.
+        for module in (
+            connection,
+            find_missing_games,
+            load_games,
+            record_outcome,
+            write_game_rows,
+            write_parent_rows,
+        ):
+            assert not hasattr(module, "backfill_lineups_and_scores"), module.__name__
 
 
 # ---------------------------------------------------------------------------
@@ -323,63 +359,68 @@ def _schedule_one_final_game(game_pk: int = 745001) -> dict:
 
 class TestReloadSweeps:
     def test_refresh_seasons_reload_bypasses_already_loaded_gate(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._game_already_loaded = MagicMock(return_value=True)
-        loader.load_game = MagicMock()
-        loader.reload_game = MagicMock(return_value={"inserted": 1, "skipped": 0, "flagged": 0})
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=_schedule_one_final_game(),
+        with (
+            patch(
+                "ingest.games.load_games.game_already_loaded", return_value=True
+            ) as already_loaded,
+            patch("ingest.games.load_games.load_game") as load,
+            patch(
+                "ingest.games.load_games.reload_game",
+                return_value={"inserted": 1, "skipped": 0, "flagged": 0},
+            ) as reload,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=_schedule_one_final_game(),
+            ),
         ):
-            summary = loader.refresh_seasons(2024, 2024, reload=True)
+            summary = refresh_seasons(_db(), 2024, 2024, reload=True)
 
-        loader.reload_game.assert_called_once()
-        loader.load_game.assert_not_called()
-        loader._game_already_loaded.assert_not_called()
+        reload.assert_called_once()
+        load.assert_not_called()
+        already_loaded.assert_not_called()
         assert summary["loaded"] == 1
         assert summary["failed"] == 0
 
     def test_refresh_seasons_default_keeps_the_skip(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._given_up_games = MagicMock(return_value=frozenset())
-        loader._game_already_loaded = MagicMock(return_value=True)
-        loader.load_game = MagicMock()
-        loader.reload_game = MagicMock()
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=_schedule_one_final_game(),
+        with (
+            patch("ingest.games.load_games.given_up_games", return_value=frozenset()),
+            patch("ingest.games.load_games.game_already_loaded", return_value=True),
+            patch("ingest.games.load_games.load_game") as load,
+            patch("ingest.games.load_games.reload_game") as reload,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=_schedule_one_final_game(),
+            ),
         ):
-            summary = loader.refresh_seasons(2024, 2024)
+            summary = refresh_seasons(_db(), 2024, 2024)
 
-        loader.load_game.assert_not_called()
-        loader.reload_game.assert_not_called()
+        load.assert_not_called()
+        reload.assert_not_called()
         assert summary["skipped"] == 1
 
     def test_load_date_range_reload_bypasses_already_loaded_gate(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._game_already_loaded = MagicMock(return_value=True)
-        loader.load_game = MagicMock()
-        loader.reload_game = MagicMock(return_value={"inserted": 1, "skipped": 0, "flagged": 0})
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=_schedule_one_final_game(),
+        with (
+            patch(
+                "ingest.games.load_games.game_already_loaded", return_value=True
+            ) as already_loaded,
+            patch("ingest.games.load_games.load_game"),
+            patch(
+                "ingest.games.load_games.reload_game",
+                return_value={"inserted": 1, "skipped": 0, "flagged": 0},
+            ) as reload,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=_schedule_one_final_game(),
+            ),
         ):
-            summary = loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15), reload=True)
+            summary = load_date_range(_db(), date(2024, 8, 15), date(2024, 8, 15), reload=True)
 
-        loader.reload_game.assert_called_once()
-        loader._game_already_loaded.assert_not_called()
+        reload.assert_called_once()
+        already_loaded.assert_not_called()
         assert summary["loaded"] == 1
 
     def test_reload_sweep_contains_a_bad_game_and_continues(self):
         """One malformed feed must not abort a 21.6k-game re-ingest."""
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._game_already_loaded = MagicMock(return_value=True)
-        loader.reload_game = MagicMock(
-            side_effect=[
-                KeyError("strikeZoneTop"),
-                {"inserted": 1, "skipped": 0, "flagged": 0},
-            ]
-        )
         schedule = {
             "dates": [
                 {
@@ -391,10 +432,20 @@ class TestReloadSweeps:
                 }
             ]
         }
-        with patch("ingest.games.fetch_game._connect", return_value=schedule):
-            summary = loader.refresh_seasons(2024, 2024, reload=True)
+        with (
+            patch("ingest.games.load_games.game_already_loaded", return_value=True),
+            patch(
+                "ingest.games.load_games.reload_game",
+                side_effect=[
+                    KeyError("strikeZoneTop"),
+                    {"inserted": 1, "skipped": 0, "flagged": 0},
+                ],
+            ) as reload,
+            patch("ingest.games.fetch_game._connect", return_value=schedule),
+        ):
+            summary = refresh_seasons(_db(), 2024, 2024, reload=True)
 
-        assert loader.reload_game.call_count == 2, "sweep must continue past the bad game"
+        assert reload.call_count == 2, "sweep must continue past the bad game"
         assert summary["failed"] == 1
         assert summary["loaded"] == 1
         assert summary["attempted"] == 2
@@ -420,30 +471,35 @@ class TestReloadSweeps:
         the nightly chain ran under `set -eu` with this as step 1 of 3, a single
         KeyError meant the profile rebuild and the FAISS tile build never ran —
         and since the poison game genuinely has no pitch rows,
-        `_game_already_loaded` reported it unloaded, so the chain re-wedged on
+        `game_already_loaded` reported it unloaded, so the chain re-wedged on
         the same game every night with nothing alerting.
         """
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._given_up_games = MagicMock(return_value=frozenset())
-        loader._record_failed_load = MagicMock()
-        loader._game_already_loaded = MagicMock(return_value=False)
-        loader.load_game = MagicMock(
-            side_effect=[
-                KeyError("strikeZoneTop"),
-                {"inserted": 290, "skipped": 0, "flagged": 0},
-                {"inserted": 275, "skipped": 0, "flagged": 0},
-            ]
-        )
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=self._schedule_n_final_games(3),
+        db = _db()
+        with (
+            patch("ingest.games.load_games.given_up_games", return_value=frozenset()),
+            patch("ingest.games.record_outcome.record_failed_load") as record_failed,
+            patch("ingest.games.load_games.game_already_loaded", return_value=False),
+            patch(
+                "ingest.games.load_games.load_game",
+                side_effect=[
+                    KeyError("strikeZoneTop"),
+                    {"inserted": 290, "skipped": 0, "flagged": 0},
+                    {"inserted": 275, "skipped": 0, "flagged": 0},
+                ],
+            ) as load,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=self._schedule_n_final_games(3),
+            ),
         ):
-            summary = loader.refresh_seasons(2024, 2024)
+            summary = refresh_seasons(db, 2024, 2024)
 
-        assert loader.load_game.call_count == 3, "the run must continue past the bad game"
+        assert load.call_count == 3, "the run must continue past the bad game"
         assert summary["failed"] == 1
-        loader._record_failed_load.assert_called_once()
-        assert loader._record_failed_load.call_args.args[:2] == (745000, 2024)
+        record_failed.assert_called_once()
+        # The record function takes the run's connections first, then the game.
+        assert record_failed.call_args.args[0] is db
+        assert record_failed.call_args.args[1:3] == (745000, 2024)
         assert summary["loaded"] == 2
         assert summary["rows_written"] == 565
 
@@ -454,41 +510,44 @@ class TestReloadSweeps:
         down" or "the DB rejects every row" must not quietly produce a run that
         loaded almost nothing.
         """
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._given_up_games = MagicMock(return_value=frozenset())
-        loader._record_failed_load = MagicMock()
-        loader._game_already_loaded = MagicMock(return_value=False)
-        loader.load_game = MagicMock(side_effect=RuntimeError("MLB API down"))
         with (
+            patch("ingest.games.load_games.given_up_games", return_value=frozenset()),
+            patch("ingest.games.record_outcome.record_failed_load") as record_failed,
+            patch("ingest.games.load_games.game_already_loaded", return_value=False),
+            patch(
+                "ingest.games.load_games.load_game", side_effect=RuntimeError("MLB API down")
+            ) as load,
             patch(
                 "ingest.games.fetch_game._connect",
                 return_value=self._schedule_n_final_games(20),
             ),
             pytest.raises(RuntimeError, match="consecutive game failures"),
         ):
-            loader.refresh_seasons(2024, 2024)
+            refresh_seasons(_db(), 2024, 2024)
 
-        assert loader.load_game.call_count == _CONSECUTIVE_FAILURE_LIMIT, (
+        assert load.call_count == CONSECUTIVE_FAILURE_LIMIT, (
             "must abort at the threshold, not grind through all 20 games"
         )
         # A streak that stops the run is an outage, not five bad games: no record.
-        loader._record_failed_load.assert_not_called()
+        record_failed.assert_not_called()
 
     def test_a_success_resets_the_failure_counter(self):
         """Scattered bad games across a long sweep must not accumulate to an abort."""
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._given_up_games = MagicMock(return_value=frozenset())
-        loader._record_failed_load = MagicMock()
-        loader._game_already_loaded = MagicMock(return_value=False)
         ok = {"inserted": 1, "skipped": 0, "flagged": 0}
-        loader.load_game = MagicMock(
-            side_effect=[KeyError("a"), ok, KeyError("b"), ok, KeyError("c"), ok]
-        )
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=self._schedule_n_final_games(6),
+        with (
+            patch("ingest.games.load_games.given_up_games", return_value=frozenset()),
+            patch("ingest.games.record_outcome.record_failed_load"),
+            patch("ingest.games.load_games.game_already_loaded", return_value=False),
+            patch(
+                "ingest.games.load_games.load_game",
+                side_effect=[KeyError("a"), ok, KeyError("b"), ok, KeyError("c"), ok],
+            ),
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=self._schedule_n_final_games(6),
+            ),
         ):
-            summary = loader.refresh_seasons(2024, 2024)
+            summary = refresh_seasons(_db(), 2024, 2024)
         assert summary["failed"] == 3
         assert summary["loaded"] == 3
 
@@ -613,7 +672,7 @@ def _parse(feed: dict):
         "ingest.games.fetch_game._connect",
         side_effect=[feed, coaches, coaches],
     ):
-        rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+        rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
     return rows
 
 
@@ -973,7 +1032,7 @@ class TestInPlayValidation:
 
 
 # ---------------------------------------------------------------------------
-# _ensure_game — the conflict clause must cover every column
+# ensure_game — the conflict clause must cover every column
 # ---------------------------------------------------------------------------
 
 
@@ -1024,7 +1083,7 @@ class TestEnsureGameUpsertCoversEveryColumn:
     def _upsert_sql() -> str:
         import inspect
 
-        src = inspect.getsource(HistoricalDataLoader._ensure_game)
+        src = inspect.getsource(ensure_game)
         assert "ON CONFLICT (game_pk) DO UPDATE SET" in src, "conflict clause moved"
         clause = src[src.index("ON CONFLICT (game_pk) DO UPDATE SET") :]
         return clause[: clause.index('"""')]
@@ -1032,7 +1091,7 @@ class TestEnsureGameUpsertCoversEveryColumn:
     def test_insert_column_list_matches_the_expected_25(self):
         import inspect
 
-        src = inspect.getsource(HistoricalDataLoader._ensure_game)
+        src = inspect.getsource(ensure_game)
         header = src[src.index("INSERT INTO raw.games (") : src.index(") VALUES (")]
         named = [c.strip() for c in header.split("(", 1)[1].replace("\n", " ").split(",")]
         named = [c for c in named if c]
@@ -1041,7 +1100,7 @@ class TestEnsureGameUpsertCoversEveryColumn:
     def test_placeholder_count_matches_the_column_count(self):
         import inspect
 
-        src = inspect.getsource(HistoricalDataLoader._ensure_game)
+        src = inspect.getsource(ensure_game)
         values = src[src.index(") VALUES (") : src.index("-- SIM-440")]
         assert values.count("%s") == len(_GAME_COLUMNS), (
             f"{values.count('%s')} placeholders for {len(_GAME_COLUMNS)} columns"

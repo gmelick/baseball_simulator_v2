@@ -1,21 +1,23 @@
 """
-Unit tests for ingest/games/load_games.py
+Unit tests for the game loader (ingest/games/)
 =====================================================
 Targets:
   - Pure type-coercion helpers (to_float / to_int / to_bool / to_str, now shared in ingest/convert_values.py)
   - _build_row_dict column rename + coercion
   - _validate_row two-tier validation rules
   - _parse_height, _map_game_status helpers
-  - HistoricalDataLoader constructor DSN resolution (SIM-153)
-  - HistoricalDataLoader DB methods (psycopg2 mocked end-to-end)
-  - _process_and_insert orchestration including hard-error / warning paths
-  - _write_error_ledger, _batch_insert, _log_freshness
-  - _ensure_prerequisites short-circuit (the per-table _ensure_* writers are tested in
+  - open_connections DSN resolution (SIM-153)
+  - the loader's database functions (psycopg2 mocked end-to-end)
+  - process_and_insert orchestration including hard-error / warning paths
+  - write_error_ledger, batch_insert, log_freshness
+  - ensure_prerequisites short-circuit (the per-table ensure_* writers are tested in
     tests/unit/ingest/test_etl_ensure_rows.py)
-  - _fetch_game_pitches end-to-end with a minimal feed/live payload
+  - fetch_and_parse_game end-to-end with a minimal feed/live payload
 
 Mocking style mirrors tests/unit/ingest/test_etl_error_ledger.py — psycopg2
 connections are MagicMock objects that simulate context-manager semantics.
+A test that exercises a read patches ``ingest.games.fetch_game._connect`` or
+``._http_get``, so no test reaches the network.
 """
 
 from __future__ import annotations
@@ -35,11 +37,23 @@ from ingest.games.check_pitch_rows import (
     _build_row_dict,
     _validate_row,
 )
-from ingest.games.find_missing_games import GAME_TYPES
-from ingest.games.load_games import HistoricalDataLoader
+from ingest.games.connection import Connections, open_connections
+from ingest.games.find_missing_games import GAME_TYPES, game_already_loaded
+from ingest.games.load_games import (
+    fetch_and_parse_game,
+    load_date_range,
+    load_game,
+    refresh_seasons,
+)
 from ingest.games.parse_game_details import _map_game_status, _parse_height
-from ingest.games.parse_pitches import _fetch_game_pitches
-from ingest.games.write_game_rows import BATCH_SIZE
+from ingest.games.record_outcome import log_freshness
+from ingest.games.write_game_rows import (
+    BATCH_SIZE,
+    batch_insert,
+    process_and_insert,
+    write_error_ledger,
+)
+from ingest.games.write_parent_rows import ensure_prerequisites, ensure_venue
 
 # ===========================================================================
 # Module-level constants / sanity
@@ -511,7 +525,7 @@ class TestValidateRowWarnings:
     def test_launch_speed_above_the_db_check_is_a_hard_error(self):
         """SIM-441: >130 violates the raw.pitches CHECK.
 
-        Letting it through meant the row raised inside _batch_insert, which rolls
+        Letting it through meant the row raised inside batch_insert, which rolls
         back the ENTIRE game and reaches no etl_errors row. Skipping the single
         pitch here keeps the rest of the game.
         """
@@ -534,7 +548,7 @@ class TestValidateRowWarnings:
         """SIM-441: the validator must mirror every raw.pitches CHECK.
 
         It was a strict subset, so a violating row aborted the whole game inside
-        _batch_insert instead of being skipped with an audit trail.
+        batch_insert instead of being skipped with an audit trail.
         """
         vr = _validate_row(_valid_row(**{col: bad}))
         assert not vr.is_valid
@@ -561,35 +575,38 @@ class TestValidateRowWarnings:
 
 
 # ===========================================================================
-# HistoricalDataLoader — construction & DSN resolution (SIM-153)
+# open_connections — DSN resolution (SIM-153)
 # ===========================================================================
 
 
 class TestLoaderInit:
     def test_explicit_dsn_used(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        assert loader.dsn == "postgresql://test/db"
+        db = open_connections("postgresql://test/db")
+        assert db.dsn == "postgresql://test/db"
 
     def test_falls_back_to_env_dsn(self, monkeypatch):
         monkeypatch.setenv("BASEBALL_DB_DSN", "postgresql://env/db")
-        loader = HistoricalDataLoader()
-        assert loader.dsn == "postgresql://env/db"
+        db = open_connections()
+        assert db.dsn == "postgresql://env/db"
 
     def test_raises_when_no_dsn_available(self, monkeypatch):
         monkeypatch.delenv("BASEBALL_DB_DSN", raising=False)
         with pytest.raises(RuntimeError, match="BASEBALL_DB_DSN is not set"):
-            HistoricalDataLoader()
+            open_connections()
 
 
 # ===========================================================================
-# HistoricalDataLoader — DB methods (psycopg2 mocked)
+# The loader's database functions (psycopg2 mocked)
 # ===========================================================================
 
 
-def _make_loader_with_mock_conn(rows_returned=None, fetchone_returned=None):
-    """Build a loader whose _get_conn yields a heavily mocked psycopg2 conn."""
-    loader = HistoricalDataLoader(dsn="postgresql://test/db")
+def _make_db_with_mock_conn(rows_returned=None, fetchone_returned=None):
+    """Build the run's connections over a mock pool that lends one mocked psycopg2 conn.
 
+    ``get_conn(db)`` borrows from ``db.pool``, so every database function of the
+    loader gets ``mock_conn``. ``db.pool.getconn`` tells whether a function
+    took a connection.
+    """
     mock_cur = MagicMock()
     mock_cur.fetchall.return_value = rows_returned or []
     mock_cur.fetchone.return_value = fetchone_returned
@@ -601,28 +618,27 @@ def _make_loader_with_mock_conn(rows_returned=None, fetchone_returned=None):
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = False
 
-    ctx = MagicMock()
-    ctx.__enter__.return_value = mock_conn
-    ctx.__exit__.return_value = False
-    loader._get_conn = MagicMock(return_value=ctx)
+    mock_pool = MagicMock()
+    mock_pool.getconn.return_value = mock_conn
+    db = Connections(dsn="postgresql://test/db", pool=mock_pool)
 
-    return loader, mock_conn, mock_cur
+    return db, mock_conn, mock_cur
 
 
 class TestLoaderDBMethods:
     def test_game_already_loaded_true(self):
-        loader, _, cur = _make_loader_with_mock_conn(fetchone_returned=(1,))
-        assert loader._game_already_loaded(745001) is True
+        db, _, cur = _make_db_with_mock_conn(fetchone_returned=(1,))
+        assert game_already_loaded(db, 745001) is True
         cur.execute.assert_called_once()
 
     def test_game_already_loaded_false(self):
-        loader, _, cur = _make_loader_with_mock_conn(fetchone_returned=None)
-        assert loader._game_already_loaded(745001) is False
+        db, _, cur = _make_db_with_mock_conn(fetchone_returned=None)
+        assert game_already_loaded(db, 745001) is False
 
     def test_write_error_ledger_noop_on_empty(self):
         cur = MagicMock()
         with patch("psycopg2.extras.execute_batch") as eb:
-            HistoricalDataLoader._write_error_ledger(cur, 745001, [])
+            write_error_ledger(cur, 745001, [])
         eb.assert_not_called()
 
     def test_write_error_ledger_inserts_per_error(self):
@@ -632,7 +648,7 @@ class TestLoaderDBMethods:
             (1, 2, ["Inning out of range: 99"]),
         ]
         with patch("psycopg2.extras.execute_batch") as eb:
-            HistoricalDataLoader._write_error_ledger(cur, 745001, errors)
+            write_error_ledger(cur, 745001, errors)
         eb.assert_called_once()
         passed_rows = eb.call_args.args[2]
         assert len(passed_rows) == 2
@@ -642,41 +658,42 @@ class TestLoaderDBMethods:
         """SIM-441: a totally-failing game re-runs nightly; the ledger must not grow."""
         cur = MagicMock()
         with patch("psycopg2.extras.execute_batch") as eb:
-            HistoricalDataLoader._write_error_ledger(cur, 745001, [(1, 1, ["boom"])])
+            write_error_ledger(cur, 745001, [(1, 1, ["boom"])])
         sql = eb.call_args.args[1]
         assert "ON CONFLICT (game_pk, at_bat_number, pitch_number, error_type)" in sql
 
     def test_batch_insert_zero_rows_returns_zero(self):
-        loader, conn, _ = _make_loader_with_mock_conn()
-        assert loader._batch_insert([]) == 0
+        db, conn, _ = _make_db_with_mock_conn()
+        assert batch_insert(db, []) == 0
         assert not conn.commit.called
 
     def test_batch_insert_chunks_at_batch_size(self):
         """A row count just over BATCH_SIZE should produce 2 execute_batch calls."""
-        loader, conn, cur = _make_loader_with_mock_conn()
+        db, conn, cur = _make_db_with_mock_conn()
         rows = [
             {"game_pk": 745001, "at_bat_number": 1, "pitch_number": i}
             for i in range(BATCH_SIZE + 5)
         ]
         with patch("psycopg2.extras.execute_batch") as eb:
-            inserted = loader._batch_insert(rows)
+            inserted = batch_insert(db, rows)
         assert inserted == BATCH_SIZE + 5
         assert eb.call_count == 2
         conn.commit.assert_called_once()
 
     def test_log_freshness_noop_on_empty(self):
-        loader, _, _ = _make_loader_with_mock_conn()
-        loader._log_freshness(745001, [])
-        assert not loader._get_conn.called
+        db, _, _ = _make_db_with_mock_conn()
+        log_freshness(db, 745001, [])
+        # No connection leaves the pool: the function returns before any write.
+        assert not db.pool.getconn.called
 
     def test_log_freshness_upserts_per_entity(self):
-        loader, conn, cur = _make_loader_with_mock_conn()
+        db, conn, cur = _make_db_with_mock_conn()
         rows = [
             {"game_date": "2024-08-15", "pitcher": 100001, "batter": 200001},
             {"game_date": "2024-08-15", "pitcher": 100002, "batter": 200001},  # dup batter dedup'd
         ]
         with patch("psycopg2.extras.execute_batch") as eb:
-            loader._log_freshness(745001, rows)
+            log_freshness(db, 745001, rows)
         # 2 pitcher_ids + 1 batter_id (deduped) = 3 entries
         entries = eb.call_args.args[2]
         types = sorted({e[0] for e in entries})
@@ -685,16 +702,22 @@ class TestLoaderDBMethods:
 
 
 # ===========================================================================
-# _process_and_insert
+# process_and_insert
 # ===========================================================================
+
+# process_and_insert calls these two by the name in its own module, so the
+# tests patch them there.
+_BATCH_INSERT = "ingest.games.write_game_rows.batch_insert"
+_LOG_FRESHNESS = "ingest.games.write_game_rows.log_freshness"
+# The old self-committing ledger writer. It is gone (SIM-441), so the patch
+# creates the name: a function of the module that called it again would hit
+# the mock.
+_LOG_ETL_ERRORS = "ingest.games.write_game_rows._log_etl_errors"
 
 
 class TestProcessAndInsert:
     def test_all_rows_valid(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._batch_insert = MagicMock(return_value=2)
-        loader._log_freshness = MagicMock()
-        loader._log_etl_errors = MagicMock()
+        db = open_connections("postgresql://test/db")
 
         raw_rows = [
             # Two valid rows
@@ -719,16 +742,22 @@ class TestProcessAndInsert:
                 "pitch_code": "B",
             },
         ] * 2
-        result = loader._process_and_insert(745001, 2024, raw_rows)
+        with (
+            patch(_BATCH_INSERT, return_value=2) as batch_insert_mock,
+            patch(_LOG_FRESHNESS),
+            patch(_LOG_ETL_ERRORS, create=True) as log_etl_errors,
+        ):
+            result = process_and_insert(db, 745001, 2024, raw_rows)
         assert result["inserted"] == 2
         assert result["skipped"] == 0
         assert result["flagged"] == 0
-        loader._log_etl_errors.assert_not_called()
+        log_etl_errors.assert_not_called()
+        # The ledger rides in the pitch transaction (SIM-441), so "no error is
+        # logged" means that batch_insert receives no error row.
+        assert batch_insert_mock.call_args.kwargs["error_rows"] == []
 
     def test_hard_error_row_skipped_and_logged(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._batch_insert = MagicMock(return_value=0)
-        loader._log_freshness = MagicMock()
+        db = open_connections("postgresql://test/db")
 
         # Missing pitch_number (hard error)
         bad = {
@@ -751,19 +780,21 @@ class TestProcessAndInsert:
             "game_date": "2024-08-15",
             "pitch_code": "B",
         }
-        result = loader._process_and_insert(745001, 2024, [bad])
+        with (
+            patch(_BATCH_INSERT, return_value=0) as batch_insert_mock,
+            patch(_LOG_FRESHNESS),
+        ):
+            result = process_and_insert(db, 745001, 2024, [bad])
         assert result["inserted"] == 0
         assert result["skipped"] == 1
         # SIM-441: the ledger is written INSIDE the pitch transaction, so the
-        # error rows are handed to _batch_insert rather than committed separately
+        # error rows are handed to batch_insert rather than committed separately
         # on their own connection (which was blind to insert-path losses).
-        assert len(loader._batch_insert.call_args.kwargs["error_rows"]) == 1
-        assert loader._batch_insert.call_args.kwargs["season"] == 2024
+        assert len(batch_insert_mock.call_args.kwargs["error_rows"]) == 1
+        assert batch_insert_mock.call_args.kwargs["season"] == 2024
 
     def test_warning_row_inserted_and_flagged(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._batch_insert = MagicMock(return_value=1)
-        loader._log_freshness = MagicMock()
+        db = open_connections("postgresql://test/db")
 
         warn_row = {
             "game_pk": 745001,
@@ -786,17 +817,15 @@ class TestProcessAndInsert:
             "pitch_code": "B",
             "start_speed": 112.0,  # release_speed above the SIM-440 ceiling → warning
         }
-        result = loader._process_and_insert(745001, 2024, [warn_row])
+        with patch(_BATCH_INSERT, return_value=1), patch(_LOG_FRESHNESS):
+            result = process_and_insert(db, 745001, 2024, [warn_row])
         assert result["inserted"] == 1
         assert result["skipped"] == 0
         assert result["flagged"] == 1
 
     def test_etl_errors_write_failure_is_swallowed(self):
         """A failure in _log_etl_errors must NOT abort the rest of the ingest."""
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._batch_insert = MagicMock(return_value=0)
-        loader._log_freshness = MagicMock()
-        loader._log_etl_errors = MagicMock(side_effect=RuntimeError("DB down"))
+        db = open_connections("postgresql://test/db")
 
         bad = {
             "game_pk": 745001,
@@ -819,7 +848,12 @@ class TestProcessAndInsert:
             "pitch_code": "B",
         }
         # Must not raise
-        result = loader._process_and_insert(745001, 2024, [bad])
+        with (
+            patch(_BATCH_INSERT, return_value=0),
+            patch(_LOG_FRESHNESS),
+            patch(_LOG_ETL_ERRORS, create=True, side_effect=RuntimeError("DB down")),
+        ):
+            result = process_and_insert(db, 745001, 2024, [bad])
         assert result["skipped"] == 1
 
 
@@ -827,27 +861,37 @@ class TestProcessAndInsert:
 # load_game / load_date_range / refresh_seasons orchestration
 # ===========================================================================
 
+# The recipe and the two schedule loops call these by the name in
+# ingest.games.load_games, so the tests patch them there.
+_FETCH_AND_PARSE = "ingest.games.load_games.fetch_and_parse_game"
+_ENSURE_PREREQUISITES = "ingest.games.load_games.ensure_prerequisites"
+_PROCESS_AND_INSERT = "ingest.games.load_games.process_and_insert"
+_GAME_ALREADY_LOADED = "ingest.games.load_games.game_already_loaded"
+_GIVEN_UP_GAMES = "ingest.games.load_games.given_up_games"
+_LOAD_GAME = "ingest.games.load_games.load_game"
+
 
 class TestLoaderOrchestration:
     def test_load_game_happy_path(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._ensure_prerequisites = MagicMock()
-        loader._process_and_insert = MagicMock(
-            return_value={"inserted": 5, "skipped": 0, "flagged": 0}
-        )
-        with patch(
-            "ingest.games.parse_pitches._fetch_game_pitches",
-            return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
+        db = open_connections("postgresql://test/db")
+        with (
+            patch(
+                _FETCH_AND_PARSE,
+                return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
+            ),
+            patch(_ENSURE_PREREQUISITES) as ensure_prerequisites_mock,
+            patch(
+                _PROCESS_AND_INSERT,
+                return_value={"inserted": 5, "skipped": 0, "flagged": 0},
+            ) as process_and_insert_mock,
         ):
-            result = loader.load_game(745001, 2024)
+            result = load_game(db, 745001, 2024)
         assert result["inserted"] == 5
-        loader._ensure_prerequisites.assert_called_once()
-        loader._process_and_insert.assert_called_once()
+        ensure_prerequisites_mock.assert_called_once()
+        process_and_insert_mock.assert_called_once()
 
     def test_load_date_range_skips_already_loaded_games(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._game_already_loaded = MagicMock(return_value=True)
-        loader.load_game = MagicMock()
+        db = open_connections("postgresql://test/db")
         schedule = {
             "dates": [
                 {
@@ -861,25 +905,27 @@ class TestLoaderOrchestration:
                 }
             ]
         }
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=schedule,
+        with (
+            patch(_GAME_ALREADY_LOADED, return_value=True),
+            patch(_LOAD_GAME) as load_game_mock,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=schedule,
+            ),
         ):
-            loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
+            load_date_range(db, date(2024, 8, 15), date(2024, 8, 15))
         # Both games already loaded — load_game should never run
-        loader.load_game.assert_not_called()
+        load_game_mock.assert_not_called()
 
     def test_load_date_range_loads_missing_games(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._game_already_loaded = MagicMock(return_value=False)
-        loader.load_game = MagicMock()
+        db = open_connections("postgresql://test/db")
         schedule = {
             "dates": [
                 {
                     "date": "2024-08-15",
                     # SIM-441: load_date_range now applies the same Final gate
                     # refresh_seasons has — an in-progress game ingested here was
-                    # then skipped forever by _game_already_loaded.
+                    # then skipped forever by game_already_loaded.
                     "games": [
                         {"gamePk": 745001, "status": {"abstractGameState": "Final"}},
                         {"gamePk": 745002, "status": {"abstractGameState": "Final"}},
@@ -887,17 +933,19 @@ class TestLoaderOrchestration:
                 }
             ]
         }
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=schedule,
+        with (
+            patch(_GAME_ALREADY_LOADED, return_value=False),
+            patch(_LOAD_GAME) as load_game_mock,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=schedule,
+            ),
         ):
-            loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
-        assert loader.load_game.call_count == 2
+            load_date_range(db, date(2024, 8, 15), date(2024, 8, 15))
+        assert load_game_mock.call_count == 2
 
     def test_load_date_range_skips_rescheduled(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._game_already_loaded = MagicMock(return_value=False)
-        loader.load_game = MagicMock()
+        db = open_connections("postgresql://test/db")
         schedule = {
             "dates": [
                 {
@@ -910,48 +958,55 @@ class TestLoaderOrchestration:
                 }
             ]
         }
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=schedule,
+        with (
+            patch(_GAME_ALREADY_LOADED, return_value=False),
+            patch(_LOAD_GAME) as load_game_mock,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=schedule,
+            ),
         ):
-            loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
+            load_date_range(db, date(2024, 8, 15), date(2024, 8, 15))
         # Only the non-rescheduled game should be loaded
-        assert loader.load_game.call_count == 1
-        assert loader.load_game.call_args.args[0] == 745003
+        assert load_game_mock.call_count == 1
+        # load_game takes the run's connections first, then the game.
+        assert load_game_mock.call_args.args[0] is db
+        assert load_game_mock.call_args.args[1] == 745003
 
     def test_refresh_seasons_defaults_end_year_to_last_year(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._given_up_games = MagicMock(return_value=frozenset())
-        loader._game_already_loaded = MagicMock(return_value=True)
-        loader.load_game = MagicMock()
+        db = open_connections("postgresql://test/db")
         empty_schedule = {"dates": []}
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=empty_schedule,
-        ) as conn:
-            loader.refresh_seasons(start_year=2024, end_year=2024)
+        with (
+            patch(_GIVEN_UP_GAMES, return_value=frozenset()),
+            patch(_GAME_ALREADY_LOADED, return_value=True),
+            patch(_LOAD_GAME),
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=empty_schedule,
+            ) as conn,
+        ):
+            refresh_seasons(db, start_year=2024, end_year=2024)
         # _connect was called at least once (for the season-2024 schedule)
         assert conn.called
 
     def test_refresh_seasons_explicit_end_year(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._given_up_games = MagicMock(return_value=frozenset())
-        loader._game_already_loaded = MagicMock(return_value=True)
-        loader.load_game = MagicMock()
+        db = open_connections("postgresql://test/db")
         empty_schedule = {"dates": []}
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=empty_schedule,
-        ) as conn:
-            loader.refresh_seasons(start_year=2022, end_year=2023)
+        with (
+            patch(_GIVEN_UP_GAMES, return_value=frozenset()),
+            patch(_GAME_ALREADY_LOADED, return_value=True),
+            patch(_LOAD_GAME),
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=empty_schedule,
+            ) as conn,
+        ):
+            refresh_seasons(db, start_year=2022, end_year=2023)
         # Two season schedule pulls expected
         assert conn.call_count == 2
 
     def test_refresh_seasons_skips_rescheduled(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._given_up_games = MagicMock(return_value=frozenset())
-        loader._game_already_loaded = MagicMock(return_value=False)
-        loader.load_game = MagicMock()
+        db = open_connections("postgresql://test/db")
         schedule = {
             "dates": [
                 {
@@ -965,36 +1020,36 @@ class TestLoaderOrchestration:
                 }
             ]
         }
-        with patch(
-            "ingest.games.fetch_game._connect",
-            return_value=schedule,
+        with (
+            patch(_GIVEN_UP_GAMES, return_value=frozenset()),
+            patch(_GAME_ALREADY_LOADED, return_value=False),
+            patch(_LOAD_GAME) as load_game_mock,
+            patch(
+                "ingest.games.fetch_game._connect",
+                return_value=schedule,
+            ),
         ):
-            loader.refresh_seasons(start_year=2024, end_year=2024)
-        assert loader.load_game.call_count == 1
+            refresh_seasons(db, start_year=2024, end_year=2024)
+        assert load_game_mock.call_count == 1
 
 
 # ===========================================================================
-# _ensure_* methods — existence short-circuit branches only
+# ensure_* functions — existence short-circuit branches only
 # ===========================================================================
 
 
 class TestEnsurePrerequisitesShortCircuit:
-    """When the FK parent already exists in the DB, the method should return
+    """When the FK parent already exists in the DB, the function should return
     without firing any HTTP calls or INSERTs."""
 
     def test_ensure_venue_already_exists(self):
-        loader, _, cur = _make_loader_with_mock_conn(fetchone_returned=(1,))
+        db, _, cur = _make_db_with_mock_conn(fetchone_returned=(1,))
         with patch("ingest.games.fetch_game._http_get") as mock_req:
-            loader._ensure_venue(17, 2024)
+            ensure_venue(db, 17, 2024)
         mock_req.assert_not_called()  # No API call needed when venue exists
 
     def test_ensure_prerequisites_routes_to_all_subchecks(self):
-        loader = HistoricalDataLoader(dsn="postgresql://test/db")
-        loader._ensure_venue = MagicMock()
-        loader._ensure_teams = MagicMock()
-        loader._ensure_players = MagicMock()
-        loader._ensure_managers = MagicMock()
-        loader._ensure_game = MagicMock()
+        db = open_connections("postgresql://test/db")
 
         game_dict = {
             "gameData": {
@@ -1009,21 +1064,30 @@ class TestEnsurePrerequisitesShortCircuit:
                 "away_manager_name": "P M",
             },
         }
-        loader._ensure_prerequisites(745001, game_dict)
-        loader._ensure_venue.assert_called_once()
-        loader._ensure_teams.assert_called_once()
-        loader._ensure_players.assert_called_once()
-        loader._ensure_managers.assert_called_once()
-        loader._ensure_game.assert_called_once()
+        # ensure_prerequisites calls each writer by the name in its own module.
+        parents = "ingest.games.write_parent_rows"
+        with (
+            patch(f"{parents}.ensure_venue") as ensure_venue_mock,
+            patch(f"{parents}.ensure_teams") as ensure_teams_mock,
+            patch(f"{parents}.ensure_players") as ensure_players_mock,
+            patch(f"{parents}.ensure_managers") as ensure_managers_mock,
+            patch(f"{parents}.ensure_game") as ensure_game_mock,
+        ):
+            ensure_prerequisites(db, 745001, game_dict)
+        ensure_venue_mock.assert_called_once()
+        ensure_teams_mock.assert_called_once()
+        ensure_players_mock.assert_called_once()
+        ensure_managers_mock.assert_called_once()
+        ensure_game_mock.assert_called_once()
 
 
 # ===========================================================================
-# _fetch_game_pitches — minimal feed/live payload
+# fetch_and_parse_game — minimal feed/live payload
 # ===========================================================================
 
 
 def _minimal_feed_live() -> dict:
-    """Build the smallest feed/live response that exercises _fetch_game_pitches
+    """Build the smallest feed/live response that exercises fetch_and_parse_game
     without raising on any required nesting."""
     return {
         "gameData": {
@@ -1048,7 +1112,7 @@ class TestFetchGamePitches:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, returned = _fetch_game_pitches(745001, batter_hand_cache={})
+            rows, returned = fetch_and_parse_game(745001, batter_hand_cache={})
         assert rows == []
         assert "_managers" in returned
         assert returned["_managers"]["home_manager_id"] == 9999
@@ -1066,7 +1130,7 @@ class TestFetchGamePitches:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            _, returned = _fetch_game_pitches(745001, batter_hand_cache={})
+            _, returned = fetch_and_parse_game(745001, batter_hand_cache={})
         assert returned["_managers"]["home_manager_id"] == 8888
 
     def test_coab_used_when_no_mngr(self):
@@ -1077,12 +1141,12 @@ class TestFetchGamePitches:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            _, returned = _fetch_game_pitches(745001, batter_hand_cache={})
+            _, returned = fetch_and_parse_game(745001, batter_hand_cache={})
         assert returned["_managers"]["home_manager_id"] == 7777
 
 
 # ===========================================================================
-# _fetch_game_pitches — exercise pitch-parsing path with a realistic feed
+# fetch_and_parse_game — exercise pitch-parsing path with a realistic feed
 # ===========================================================================
 
 
@@ -1200,7 +1264,7 @@ class TestFetchGamePitchesPitchParsing:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, returned = _fetch_game_pitches(745001, batter_hand_cache=cache)
+            rows, returned = fetch_and_parse_game(745001, batter_hand_cache=cache)
         assert len(rows) == 1
         row = rows[0]
         assert row["pitcher"] == 100001
@@ -1217,7 +1281,7 @@ class TestFetchGamePitchesPitchParsing:
             side_effect=[feed, coaches, coaches, person],
         ):
             cache: dict[int, str] = {}
-            rows, _ = _fetch_game_pitches(745001, batter_hand_cache=cache)
+            rows, _ = fetch_and_parse_game(745001, batter_hand_cache=cache)
         assert cache[200001] == "L"
         assert rows[0]["bat_hand"] == "L"
 
@@ -1238,7 +1302,7 @@ class TestFetchGamePitchesPitchParsing:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+            rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
         # Spray angle should have been computed (non-empty)
         assert rows[0]["spray_angle"] != ""
 
@@ -1269,7 +1333,7 @@ class TestFetchGamePitchesPitchParsing:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+            rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
         assert rows[0]["runs"] >= 1
 
     def test_play_with_stolen_base_event(self):
@@ -1287,7 +1351,7 @@ class TestFetchGamePitchesPitchParsing:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+            rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
         assert rows[0]["sb_attempt_2b"] is True
         assert rows[0]["sb_success_2b"] is True
 
@@ -1309,7 +1373,7 @@ class TestFetchGamePitchesPitchParsing:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+            rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
         assert rows[0]["pinch_hitter"] is True
 
     def test_play_with_wild_pitch_event(self):
@@ -1321,7 +1385,7 @@ class TestFetchGamePitchesPitchParsing:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+            rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
         assert rows[0]["wild_pitch_passed_ball"] is True
 
     def test_play_with_caught_stealing(self):
@@ -1335,6 +1399,6 @@ class TestFetchGamePitchesPitchParsing:
             "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
-            rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+            rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
         assert rows[0]["sb_attempt_3b"] is True
         assert rows[0]["sb_success_3b"] is False

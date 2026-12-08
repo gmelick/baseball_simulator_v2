@@ -69,7 +69,7 @@ from betting.validate_odds import RefusalTally
 from db.introspect import pg_column_exists_async
 from ingest.mlb import client as mlb_client
 from ingest.mlb.client import LeagueFeed
-from ingest.mlb.schedule import schedule_params
+from ingest.mlb.schedule import schedule_params, was_moved
 from pipeline.live.ingestion.base import PipelineBase
 from pipeline.live.ingestion.constants import (
     _EASTERN,
@@ -350,7 +350,7 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
             for game in date_entry.get("games", []):
                 if _odds_facts_may_be_stale(game):
                     self._forget_odds_game(game.get("gamePk"))
-                if "rescheduleGameDate" in game or "resumeGameDate" in game:
+                if was_moved(game):
                     continue
 
                 game_pk = game["gamePk"]

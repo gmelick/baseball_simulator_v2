@@ -368,7 +368,8 @@ class TestTheScoreIsPrePlay:
 # Through the loader (SIM-502a). The extractor-level tests above hand state in
 # directly, so they CANNOT catch a caller that computes the state wrong — that
 # is exactly how the half-inning reset bug shipped three times. These drive
-# `_fetch_game_pitches` itself with a synthetic feed.
+# the loader's own fetch and parse (`fetch_and_parse_game`) with a synthetic
+# feed. The one network seam, `fetch_game._connect`, returns the feed.
 # ---------------------------------------------------------------------------
 
 
@@ -403,13 +404,13 @@ def _intent_walk_play(at_bat: int, inning: int, half: str, events: list) -> dict
 
 
 def _drive_loader(extra_plays: list) -> list[dict]:
-    """Run `_fetch_game_pitches` on the shared full feed plus `extra_plays`,
+    """Run `fetch_and_parse_game` on the shared full feed plus `extra_plays`,
     returning the play-event rows the LOADER produced."""
     from unittest.mock import patch
 
     from tests.unit.ingest.test_etl_historical_loader import _full_feed_with_one_play
 
-    from ingest.games.parse_pitches import _fetch_game_pitches
+    from ingest.games.load_games import fetch_and_parse_game
 
     feed = _full_feed_with_one_play()
     feed["liveData"]["plays"]["allPlays"].extend(extra_plays)
@@ -418,7 +419,7 @@ def _drive_loader(extra_plays: list) -> list[dict]:
         "ingest.games.fetch_game._connect",
         side_effect=[feed, coaches, coaches],
     ):
-        _, returned = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+        _, returned = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
     return returned["_play_events"]
 
 

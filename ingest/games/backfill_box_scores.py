@@ -2,7 +2,7 @@
 
 The game loader writes ``raw.game_player_stats`` and ``raw.game_bullpen`` for each
 game it loads. This backfill fills the same two tables for older games. It reads
-the box score (:class:`BoxscoreIngest`), parses it (``parse_box_score``) and
+the box score (:func:`fetch_boxscore`), parses it (``parse_box_score``) and
 writes it (``write_box_score``).
 
     python -m ingest.games.backfill_box_scores --seasons 2024 --max-games 200
@@ -16,7 +16,7 @@ counts a failed game; five failures in a row stop it
 (``--max-consecutive-failures``, 0 = never). The exit code is 1 when the run
 stops early, or when it writes nothing and a game fails.
 
-:meth:`BoxscoreIngest._mlb_get` is the one network seam the tests stub.
+:func:`_mlb_get` is the one network seam the tests stub.
 """
 
 from __future__ import annotations
@@ -40,53 +40,51 @@ log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# The fetch wrapper
+# The fetch
 # ---------------------------------------------------------------------------
 
+#: The HTTP time-out in seconds per call.
+FETCH_TIMEOUT_S = 15.0
+#: Every attempt of one read, the first included.
+FETCH_MAX_ATTEMPTS = 4
+#: The wait in seconds before the second attempt; it doubles on each later attempt.
+FETCH_BACKOFF_S = 1.0
 
-@dataclass
-class BoxscoreIngest:
-    """Fetch the official box score of one game.
 
-    ``timeout`` is the HTTP time-out in seconds per call. ``max_attempts``
-    counts every attempt, the first included. A transient failure (a time-out,
-    a 429 or a 5xx) retries by :class:`~ingest.mlb.client.RetryPolicy`; any
-    other 4xx is the final answer for that game. ``backoff`` is the wait in
-    seconds before the second attempt, and it doubles on each later attempt.
+def _mlb_get(
+    path: str,
+    params: Mapping[str, Any] | None = None,
+    *,
+    timeout: float = FETCH_TIMEOUT_S,
+    max_attempts: int = FETCH_MAX_ATTEMPTS,
+    backoff: float = FETCH_BACKOFF_S,
+) -> dict[str, Any]:
+    """GET an MLB Stats API endpoint (the network seam the tests stub).
+
+    A transient failure (a time-out, a 429 or a 5xx) retries by
+    :class:`~ingest.mlb.client.RetryPolicy`; any other 4xx is the final answer.
     """
-
-    timeout: float = 15.0
-    max_attempts: int = 4
-    backoff: float = 1.0
-
-    # ----------------------------------------------------------------- network
-    def _mlb_get(self, path: str, params: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        """GET an MLB Stats API endpoint (the network seam the tests stub)."""
-        return mlb_client.get_json(
-            f"{mlb_client.API_V1}/{path}",
-            params,
-            headers={"User-Agent": "baseball-sim/SIM-545"},
-            timeout_s=self.timeout,
-            policy=RetryPolicy(retries=self.max_attempts - 1, first_wait_s=self.backoff),
-            logger=log,
-            label="The box-score load",
-        )
-
-    def fetch_boxscore(self, game_pk: int) -> dict[str, Any]:
-        """Fetch ``/game/{game_pk}/boxscore`` and return its ``teams`` dict.
-
-        Raises ``ValueError`` when the response has no ``teams`` dict.
-        """
-        payload = self._mlb_get(f"game/{int(game_pk)}/boxscore")
-        teams = payload.get("teams")
-        if not isinstance(teams, dict):
-            raise ValueError(f"boxscore for game {game_pk} carries no 'teams' block")
-        return teams
+    return mlb_client.get_json(
+        f"{mlb_client.API_V1}/{path}",
+        params,
+        headers={"User-Agent": "baseball-sim/SIM-545"},
+        timeout_s=timeout,
+        policy=RetryPolicy(retries=max_attempts - 1, first_wait_s=backoff),
+        logger=log,
+        label="The box-score load",
+    )
 
 
-__all__ = [
-    "BoxscoreIngest",
-]
+def fetch_boxscore(game_pk: int, *, timeout: float = FETCH_TIMEOUT_S) -> dict[str, Any]:
+    """Fetch ``/game/{game_pk}/boxscore`` and return its ``teams`` dict.
+
+    Raises ``ValueError`` when the response has no ``teams`` dict.
+    """
+    payload = _mlb_get(f"game/{int(game_pk)}/boxscore", timeout=timeout)
+    teams = payload.get("teams")
+    if not isinstance(teams, dict):
+        raise ValueError(f"boxscore for game {game_pk} carries no 'teams' block")
+    return teams
 
 
 # ===========================================================================
@@ -193,7 +191,7 @@ async def _fetch_final_games(conn: Any, args: argparse.Namespace) -> list[GameRe
 
 
 async def load_game(
-    ingest: BoxscoreIngest, conn: Any, ref: GameRef, *, bullpen_only: bool = False
+    conn: Any, ref: GameRef, *, bullpen_only: bool = False, timeout: float = FETCH_TIMEOUT_S
 ) -> int:
     """Fetch one game's box score and upsert its rows. Returns the player rows written.
 
@@ -201,7 +199,7 @@ async def load_game(
     ``bullpen_only`` skips the player rows, for the games whose box rows are
     already loaded, and returns the listing rows written instead.
     """
-    teams = await asyncio.to_thread(ingest.fetch_boxscore, ref.game_pk)
+    teams = await asyncio.to_thread(fetch_boxscore, ref.game_pk, timeout=timeout)
     pen_rows = parse_bullpen_listing(
         teams,
         game_pk=ref.game_pk,
@@ -232,7 +230,6 @@ async def run(args: argparse.Namespace) -> int:
 
     import asyncpg
 
-    ingest = BoxscoreIngest(timeout=args.timeout)
     summary = RunSummary()
     conn = await asyncpg.connect(args.dsn)
     try:
@@ -249,7 +246,9 @@ async def run(args: argparse.Namespace) -> int:
         consecutive_failures = 0
         for i, ref in enumerate(games, start=1):
             try:
-                written = await load_game(ingest, conn, ref, bullpen_only=args.bullpen_only)
+                written = await load_game(
+                    conn, ref, bullpen_only=args.bullpen_only, timeout=args.timeout
+                )
             except Exception as exc:  # noqa: BLE001 — one game must never end the run
                 summary.failures += 1
                 consecutive_failures += 1

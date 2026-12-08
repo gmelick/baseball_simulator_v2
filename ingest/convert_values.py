@@ -1,16 +1,19 @@
-"""Convert feed values to typed values, with an empty or missing value as ``None``.
+"""Check step: turn a feed value into a typed value, with a missing value as ``None``.
 
 The MLB Stats API and the Baseball Savant files send a missing number as an
-empty string, ``None`` or (through pandas) a ``NaN`` float. These helpers map
-each one to ``None``, so the row builders need no special case:
+empty string, ``None`` or (through pandas) a ``NaN`` float. Each converter maps
+those to ``None``, so the row builders need no special case.
 
-  - ``""`` / ``None``  -> ``None``
-  - ``NaN`` float      -> ``None``
-  - any other value    -> the converted value, or ``None`` when the conversion fails
+Two integer converters exist, because two kinds of source exist:
 
-The ``_opt_int`` helper (``ingest/load_bullpen_availability.py``) and the
-``_opt_float`` helper (``betting/bettingpros/fetch_odds.py``) do NOT treat ``""``
-as missing. Do not fold them in here: that changes their behaviour.
+- :func:`to_int` goes through ``float``, so the text ``"3.0"`` reads 3. The
+  Savant CSV files and the pitch feed need it.
+- :func:`int_or_none` takes a whole number only: the text ``"3.0"`` reads
+  ``None``. The schedule, the box score and the bullpen load use it.
+  :func:`int_or_zero` is the same converter with 0 for a missing value.
+
+``_opt_float`` in ``betting/bettingpros/fetch_odds.py`` stays apart: it does not
+treat ``""`` as missing.
 """
 
 from __future__ import annotations
@@ -50,3 +53,16 @@ def to_str(v: Any) -> str | None:
         return None
     s = str(v).strip()
     return s if s else None
+
+
+def int_or_none(v: Any) -> int | None:
+    """``v`` as an int; None when it is missing, blank, a NaN or not a whole number."""
+    try:
+        return None if v is None or v == "" else int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def int_or_zero(v: Any) -> int:
+    """``v`` as an int; 0 when :func:`int_or_none` gives None."""
+    return int_or_none(v) or 0

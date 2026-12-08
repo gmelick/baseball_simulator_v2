@@ -88,7 +88,6 @@ omit = [
     "similarity/calibration/*",
     "similarity/similarity_diagnostics.py",
     "ingest/parks/fill_missing_venues.py",
-    "ingest/savant/load_sprint_speed.py",
     "*/migrations/*",
     # Live-infra wiring + integration/real-DB paths: exercised by the SIM-371
     # E2E suite + integration tests, not unit tests (same rationale as above).

@@ -1,4 +1,4 @@
-<!-- file-index-key: d97750512f50f28e -->
+<!-- file-index-key: b926f4e8b7342821 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -17,16 +17,16 @@ Every source and config file in the repository, in the order of the [code review
 | [4. The sampler's data: the bundle](#stage-4) | 18 | 4,502 |
 | [5. The similarity scores](#stage-5) | 30 | 14,161 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 60 | 11,394 |
-| [7. Getting data in: the raw tables](#stage-7) | 71 | 15,383 |
+| [7. Getting data in: the raw tables](#stage-7) | 78 | 15,627 |
 | [8. Running many games and reading the results](#stage-8) | 18 | 9,685 |
 | [9. Odds and betting](#stage-9) | 8 | 4,858 |
 | [10. The API](#stage-10) | 41 | 13,756 |
-| [11. Game day: the live service](#stage-11) | 11 | 2,945 |
+| [11. Game day: the live service](#stage-11) | 11 | 2,942 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
-| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 40 | 7,530 |
-| [14. Measurement and maintenance tools](#stage-14) | 52 | 24,483 |
-| [15. Tests and CI](#stage-15) | 310 | 121,037 |
-| **All** | **770** | **265,869** |
+| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 40 | 7,529 |
+| [14. Measurement and maintenance tools](#stage-14) | 52 | 24,485 |
+| [15. Tests and CI](#stage-15) | 311 | 122,029 |
+| **All** | **778** | **267,103** |
 
 <a id="stage-1"></a>
 
@@ -229,38 +229,45 @@ The loaders that pull MLB, Statcast and Savant data into the Postgres raw tables
 |---|--:|---|---|
 | [`db/schemas/01_postgres_schema.sql`](../../db/schemas/01_postgres_schema.sql) | 1,352 | BASEBALL SIMULATION SYSTEM — PostgreSQL Schema | — |
 | [`db/statcast_codes.py`](../../db/statcast_codes.py) | 474 | The Statcast code sets and their SQL: the outs, the pitch results, the runners and the steals. | 6: `test_out_label.py`, `test_steal_labels.py`, `test_transition_pool.py` +3 |
-| [`ingest/mlb/client.py`](../../ingest/mlb/client.py) | 261 | The one MLB Stats API client: the endpoint addresses, one GET with a retry, one async reader. | 4: `test_mlb_client.py`, `test_etl_hardening.py`, `test_savant_loader.py` +1 |
-| [`ingest/mlb/schedule.py`](../../ingest/mlb/schedule.py) | 335 | Parse the MLB schedule: which games exist on a date, when they start and their card state. | 2: `test_schedule_client.py`, `test_odds_matcher.py` |
-| [`ingest/mlb/game_feed.py`](../../ingest/mlb/game_feed.py) | 688 | Parse the MLB per-game live feed into the slate card's detail and the what-if's start state. | 3: `test_game_feed.py`, `test_game_page_whatif.py`, `test_starting_position.py` |
-| [`ingest/games/load_games.py`](../../ingest/games/load_games.py) | 353 | The historical loader: it loads MLB Stats API games into the Postgres `raw.*` tables. | 11: `test_load_games_sweep.py`, `test_etl_flow.py`, `test_etl_hardening.py` +8 |
-| [`ingest/games/connection.py`](../../ingest/games/connection.py) | 110 | The state every part of the historical loader shares: the DSN, the connection pool and the table probes. | 1: `test_etl_connection_pool.py` |
-| [`ingest/games/find_missing_games.py`](../../ingest/games/find_missing_games.py) | 283 | Find step: which games to load. | 5: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_load_games_sweep.py` +2 |
-| [`ingest/games/fetch_game.py`](../../ingest/games/fetch_game.py) | 41 | Fetch step: one GET to the MLB Stats API, with the game loader's retry policy. | 1: `test_mlb_client.py` |
-| [`ingest/games/parse_pitches.py`](../../ingest/games/parse_pitches.py) | 577 | Parse step: one game's feed into one row per pitch. | 4: `test_play_events.py`, `test_etl_hardening.py`, `test_etl_reload_game.py` +1 |
+| [`ingest/mlb/client.py`](../../ingest/mlb/client.py) | 261 | The one MLB Stats API client: the endpoint addresses, one GET with a retry, one async reader. | 5: `test_mlb_client.py`, `test_etl_hardening.py`, `test_savant_loader.py` +2 |
+| [`ingest/mlb/schedule.py`](../../ingest/mlb/schedule.py) | 341 | Parse the MLB schedule: which games exist on a date, when they start and their card state. | 3: `test_schedule_client.py`, `test_odds_matcher.py`, `test_game_loader_steps.py` |
+| [`ingest/mlb/game_feed.py`](../../ingest/mlb/game_feed.py) | 689 | Parse the MLB per-game live feed into the slate card's detail and the what-if's start state. | 3: `test_game_feed.py`, `test_game_page_whatif.py`, `test_starting_position.py` |
+| [`ingest/games/load_games.py`](../../ingest/games/load_games.py) | 466 | The game loader: it loads finished MLB games into the Postgres `raw.*` tables. | 5: `test_load_games_sweep.py`, `test_play_events.py`, `test_etl_hardening.py` +2 |
+| [`ingest/games/connection.py`](../../ingest/games/connection.py) | 126 | The Postgres connections of one load run, and what the run learned about the schema. | 10: `test_etl_connection_pool.py`, `test_etl_flow.py`, `test_etl_hardening.py` +7 |
+| [`ingest/games/find_missing_games.py`](../../ingest/games/find_missing_games.py) | 162 | Find step: which games to load. | 7: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_load_games_sweep.py` +4 |
+| [`ingest/games/fetch_game.py`](../../ingest/games/fetch_game.py) | 149 | Fetch step: every read of the game loader, each one GET with the loader's retry policy. | 3: `test_mlb_client.py`, `test_etl_hardening.py`, `test_game_loader_steps.py` |
+| [`ingest/games/parse_pitches.py`](../../ingest/games/parse_pitches.py) | 563 | Parse step: one game's feed into one row per pitch. | 1: `test_etl_hardening.py` |
 | [`ingest/games/parse_play_events.py`](../../ingest/games/parse_play_events.py) | 365 | Extract the non-pitch play events that `raw.pitches` cannot hold. | 1: `test_play_events.py` |
 | [`ingest/games/parse_game_details.py`](../../ingest/games/parse_game_details.py) | 240 | Parse step: the small values of a game's feed. | 5: `test_etl_hardening.py`, `test_venue_resolution.py`, `test_starting_position.py` +2 |
-| [`ingest/games/parse_box_score.py`](../../ingest/games/parse_box_score.py) | 297 | Parse step: the official box score into one row per player, and the pen listing. | 4: `test_boxscore_ingest.py`, `test_boxscore_reader.py`, `test_game_bullpen_listing.py` +1 |
-| [`ingest/convert_values.py`](../../ingest/convert_values.py) | 52 | Convert feed values to typed values, with an empty or missing value as `None`. | 1: `test_etl_historical_loader.py` |
+| [`ingest/games/parse_box_score.py`](../../ingest/games/parse_box_score.py) | 291 | Parse step: the official box score into one row per player, and the pen listing. | 4: `test_boxscore_ingest.py`, `test_boxscore_reader.py`, `test_game_bullpen_listing.py` +1 |
+| [`ingest/convert_values.py`](../../ingest/convert_values.py) | 68 | Check step: turn a feed value into a typed value, with a missing value as `None`. | 3: `test_game_loader_steps.py`, `test_bullpen_availability.py`, `test_etl_historical_loader.py` |
 | [`ingest/games/check_pitch_rows.py`](../../ingest/games/check_pitch_rows.py) | 404 | Build and validate a `raw.pitches` row: the required columns, the name map, the row builder and the two-tier check. | 4: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_release_speed_bounds.py` +1 |
-| [`ingest/games/write_parent_rows.py`](../../ingest/games/write_parent_rows.py) | 810 | Write step: the rows a game's pitches point at. | — |
+| [`ingest/games/write_parent_rows.py`](../../ingest/games/write_parent_rows.py) | 769 | Write step: the rows a game's pitches point at. | 6: `test_etl_hardening.py`, `test_boxscore_ingest.py`, `test_etl_ensure_rows.py` +3 |
 | [`ingest/games/write_box_score.py`](../../ingest/games/write_box_score.py) | 105 | Write step: upsert the box-score rows and the pen listing. | 2: `test_boxscore_ingest.py`, `test_game_bullpen_listing.py` |
-| [`ingest/games/write_game_rows.py`](../../ingest/games/write_game_rows.py) | 443 | Write step: a game's pitch rows, its play events and the error ledger. | 2: `test_etl_reload_game.py`, `test_etl_historical_loader.py` |
-| [`ingest/games/record_outcome.py`](../../ingest/games/record_outcome.py) | 193 | Record step: what happened to each game and to the run. | 1: `test_load_games_sweep.py` |
-| [`ingest/games/backfill_box_scores.py`](../../ingest/games/backfill_box_scores.py) | 359 | Run by hand: load the official box score of games already in `raw.games`. | 3: `test_mlb_client.py`, `test_boxscore_ingest.py`, `test_game_bullpen_listing.py` |
-| [`ingest/games/repair_games.py`](../../ingest/games/repair_games.py) | 379 | Reload specific games, or every gap the script finds in the loaded games. | 1: `test_load_games_sweep.py` |
-| [`ingest/games/reload_seasons.py`](../../ingest/games/reload_seasons.py) | 257 | Run the corrective reload sweep to its end, and restart it after an interpreter crash. | 1: `test_sweep_streaming.py` |
-| [`ingest/savant/board_registry.py`](../../ingest/savant/board_registry.py) | 517 | The registry of the Baseball Savant leaderboards the platform loads, with each board's traps. | 5: `test_savant_loader.py`, `test_lead_distance.py`, `test_arm_angle_decision.py` +2 |
-| [`ingest/savant/fetch_savant.py`](../../ingest/savant/fetch_savant.py) | 173 | Fetch step: read a Baseball Savant board as CSV, or the JSON a Savant page embeds. | 5: `test_etl_hardening.py`, `test_savant_loader.py`, `test_lead_distance.py` +2 |
-| [`ingest/savant/check_savant_rows.py`](../../ingest/savant/check_savant_rows.py) | 129 | Check step: a Savant row has the season asked for, typed values and a known player. | 4: `test_savant_loader.py`, `test_lead_distance.py`, `test_point_in_time_batter.py` +1 |
-| [`ingest/savant/write_savant_rows.py`](../../ingest/savant/write_savant_rows.py) | 40 | Write step: the upsert statement of a Savant table. | 3: `test_savant_loader.py`, `test_point_in_time_batter.py`, `test_savant_oaa_jump_boards.py` |
-| [`ingest/savant/load_leaderboards.py`](../../ingest/savant/load_leaderboards.py) | 202 | Load the Baseball Savant leaderboards of `ingest.savant.board_registry` into their raw tables. | 3: `test_savant_loader.py`, `test_lead_distance.py`, `test_savant_oaa_jump_boards.py` |
-| [`ingest/savant/load_pitch_tracking.py`](../../ingest/savant/load_pitch_tracking.py) | 265 | Load Savant's per-pitch tracking measurements, one day per request. | 1: `test_point_in_time_batter.py` |
-| [`ingest/savant/load_sprint_speed.py`](../../ingest/savant/load_sprint_speed.py) | 196 | Load Savant's sprint speed leaderboard into `raw.sprint_speed`, one row per player-season. | 1: `test_savant_loader.py` |
+| [`ingest/games/write_game_rows.py`](../../ingest/games/write_game_rows.py) | 432 | Write step: a game's pitch rows, its play events and the error ledger. | 4: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_etl_error_ledger.py` +1 |
+| [`ingest/games/record_outcome.py`](../../ingest/games/record_outcome.py) | 206 | Record step: what happened to each game and to the run. | 6: `test_etl_flow.py`, `test_etl_hardening.py`, `test_etl_reload_game.py` +3 |
+| [`ingest/games/backfill_box_scores.py`](../../ingest/games/backfill_box_scores.py) | 358 | Run by hand: load the official box score of games already in `raw.games`. | 3: `test_mlb_client.py`, `test_boxscore_ingest.py`, `test_game_bullpen_listing.py` |
+| [`ingest/games/repair_games.py`](../../ingest/games/repair_games.py) | 381 | Reload specific games, or every gap the script finds in the loaded games. | 1: `test_load_games_sweep.py` |
+| [`ingest/games/reload_seasons.py`](../../ingest/games/reload_seasons.py) | 258 | Run the corrective reload sweep to its end, and restart it after an interpreter crash. | 1: `test_sweep_streaming.py` |
+| [`ingest/savant/board_registry.py`](../../ingest/savant/board_registry.py) | 519 | Find step: the registry of the Baseball Savant leaderboards to load, with each board's traps. | 5: `test_savant_loader.py`, `test_lead_distance.py`, `test_arm_angle_decision.py` +2 |
+| [`ingest/savant/fetch_savant.py`](../../ingest/savant/fetch_savant.py) | 253 | Fetch step: read a Baseball Savant CSV, or the JSON a Savant page embeds. | 6: `test_etl_hardening.py`, `test_savant_loader.py`, `test_lead_distance.py` +3 |
+| [`ingest/savant/check_savant_rows.py`](../../ingest/savant/check_savant_rows.py) | 240 | Check step: a Savant row has typed values, the season or day asked for, and a known player. | 4: `test_savant_loader.py`, `test_lead_distance.py`, `test_point_in_time_batter.py` +1 |
+| [`ingest/savant/write_savant_rows.py`](../../ingest/savant/write_savant_rows.py) | 84 | Write step: the upsert statement of each Savant table, and the one batch write. | 3: `test_savant_loader.py`, `test_point_in_time_batter.py`, `test_savant_oaa_jump_boards.py` |
+| [`ingest/savant/load_leaderboards.py`](../../ingest/savant/load_leaderboards.py) | 203 | Run by hand: load the Baseball Savant leaderboards of the registry into their raw tables. | 3: `test_savant_loader.py`, `test_lead_distance.py`, `test_savant_oaa_jump_boards.py` |
+| [`ingest/savant/load_pitch_tracking.py`](../../ingest/savant/load_pitch_tracking.py) | 186 | Run by hand: load Savant's per-pitch tracking measurements, one day per request. | 1: `test_savant_loader.py` |
+| [`ingest/savant/load_sprint_speed.py`](../../ingest/savant/load_sprint_speed.py) | 120 | Run by hand: load Savant's sprint speed leaderboard into `raw.sprint_speed`. | 1: `test_savant_loader.py` |
 | [`ingest/parks/load_fence_distances.py`](../../ingest/parks/load_fence_distances.py) | 152 | Fetch each park's published fence distances from the MLB Stats API for the fence prior. | 2: `test_fence_stage.py`, `test_park_geometry_builder.py` |
-| [`ingest/parks/fill_missing_venues.py`](../../ingest/parks/fill_missing_venues.py) | 332 | Fill the NULL `venue_id` of `raw.games` rows from the MLB schedule. | 2: `test_etl_flow.py`, `test_venue_id_fallback.py` |
-| [`ingest/bullpens/load_bullpen_availability.py`](../../ingest/bullpens/load_bullpen_availability.py) | 509 | Record which pitchers each team can use in each game, in `raw.game_bullpen_availability`. | 2: `test_mlb_client.py`, `test_bullpen_availability.py` |
-| [`ingest/bullpens/compute_workload.py`](../../ingest/bullpens/compute_workload.py) | 178 | Parse step: each reliever's recent workload, from the pitches already loaded. | 1: `test_bullpen_availability.py` |
+| [`ingest/parks/fill_missing_venues.py`](../../ingest/parks/fill_missing_venues.py) | 280 | Run: fill the NULL `venue_id` of `raw.games` rows from the MLB schedule. | 2: `test_etl_flow.py`, `test_venue_id_fallback.py` |
+| [`ingest/bullpens/load_bullpen_availability.py`](../../ingest/bullpens/load_bullpen_availability.py) | 207 | Run: record which pitchers each team can use in each game, in `raw.game_bullpen_availability`. | 1: `test_bullpen_availability.py` |
+| [`ingest/bullpens/fetch_rosters.py`](../../ingest/bullpens/fetch_rosters.py) | 189 | Fetch step: a game's date and teams, and each team's pitchers, from the MLB Stats API. | 2: `test_mlb_client.py`, `test_bullpen_availability.py` |
+| [`ingest/bullpens/compute_workload.py`](../../ingest/bullpens/compute_workload.py) | 179 | Parse step: each reliever's recent workload, from the pitches already loaded. | 1: `test_bullpen_availability.py` |
+| [`ingest/bullpens/decide_availability.py`](../../ingest/bullpens/decide_availability.py) | 181 | Check step: decide which pitchers a team can use in a game. | 1: `test_bullpen_availability.py` |
 | [`ingest/__init__.py`](../../ingest/__init__.py) | 15 | Get the real data into the Postgres `raw.*` tables: the first step of the program. | — |
+| [`ingest/bullpens/__init__.py`](../../ingest/bullpens/__init__.py) | 11 | Record which pitchers each team can use in each game. | 2: `test_mlb_client.py`, `test_bullpen_availability.py` |
+| [`ingest/games/__init__.py`](../../ingest/games/__init__.py) | 21 | Load each finished game into the Postgres `raw.*` tables. | 9: `test_mlb_client.py`, `test_etl_hardening.py`, `test_boxscore_ingest.py` +6 |
+| [`ingest/mlb/__init__.py`](../../ingest/mlb/__init__.py) | 10 | The MLB Stats API: the one client, the schedule and one game's feed. | 6: `test_mlb_client.py`, `test_etl_hardening.py`, `test_savant_loader.py` +3 |
+| [`ingest/parks/__init__.py`](../../ingest/parks/__init__.py) | 7 | The parks. | 1: `test_park_geometry_builder.py` |
+| [`ingest/savant/__init__.py`](../../ingest/savant/__init__.py) | 13 | Load the Baseball Savant numbers that no pitch row holds. | 3: `test_savant_loader.py`, `test_point_in_time_batter.py`, `test_savant_oaa_jump_boards.py` |
 | [`pipeline/bullpen_usage.py`](../../pipeline/bullpen_usage.py) | 303 | The pen's facts from the official box score and the MLB API's per-game bullpen listing, for the pitching-change draw and the reliever draw. | 1: `test_bullpen_usage.py` |
 | [`db/dsn.py`](../../db/dsn.py) | 94 | db/dsn.py — the one reader of the Postgres connection string for scripts and jobs. | 2: `test_db_dsn.py`, `test_pool_label_check.py` |
 | [`db/introspect.py`](../../db/introspect.py) | 119 | Ask a database whether a table or a column exists. | 2: `test_db_introspect.py`, `test_outfield_arm_block.py` |
@@ -408,7 +415,7 @@ The service that follows today's games, writes the posted lineups and pushes upd
 | [`pipeline/live/ingestion/mlb_websocket.py`](../../pipeline/live/ingestion/mlb_websocket.py) | 166 | The WebSocket parts: the client of MLB's live game socket and the manager of the app's own subscribers. | 2: `test_odds_writers.py`, `test_live_pipeline.py` |
 | [`pipeline/live/ingestion/game_state_builder.py`](../../pipeline/live/ingestion/game_state_builder.py) | 499 | The game-state builder: one live game's feed turned into the state the simulator starts from. | 2: `test_live_pipeline.py`, `test_live_pipeline_bugs.py` |
 | [`pipeline/live/ingestion/game_odds.py`](../../pipeline/live/ingestion/game_odds.py) | 100 | The live cycle's game odds: the broadcast row, the cadence of the load, and the closing-line stamp at first pitch. | — |
-| [`pipeline/live/ingestion/odds_cycle.py`](../../pipeline/live/ingestion/odds_cycle.py) | 104 | The live odds cycle's timing and broadcast form: the cadence, the staleness test and the JSON form of an offer. | 1: `test_odds_writers.py` |
+| [`pipeline/live/ingestion/odds_cycle.py`](../../pipeline/live/ingestion/odds_cycle.py) | 101 | The live odds cycle's timing and broadcast form: the cadence, the staleness test and the JSON form of an offer. | 1: `test_odds_writers.py` |
 | [`pipeline/live/ingestion/prop_odds.py`](../../pipeline/live/ingestion/prop_odds.py) | 206 | The live cycle's player props: the players each game needs, the cadence of the load, and the closing-line stamp at first pitch. | — |
 | [`pipeline/live/lineup_writer.py`](../../pipeline/live/lineup_writer.py) | 362 | The published-lineup writer (the live slate, SIM-519). | 1: `test_published_lineup_writer.py` |
 | [`pipeline/live/broadcast.py`](../../pipeline/live/broadcast.py) | 160 | The bridge between the live service and the browsers (the live slate, SIM-519). | 1: `test_live_bridge.py` |
@@ -543,7 +550,7 @@ How the services run, what runs every night, and how the data is backed up. The 
 | [`deploy/monitoring/grafana/datasource.yml`](../../deploy/monitoring/grafana/datasource.yml) | 22 | Grafana datasource provisioning — MLB Baseball Simulation Platform (SIM-374) | — |
 | [`deploy/monitoring/prometheus.yml`](../../deploy/monitoring/prometheus.yml) | 64 | Prometheus scrape configuration — MLB Baseball Simulation Platform (SIM-374) | — |
 | [`deploy/monitoring/secrets/app_api_key.example`](../../deploy/monitoring/secrets/app_api_key.example) | 1 | An example of the API key file Prometheus reads to scrape the app. | — |
-| [`pyproject.toml`](../../pyproject.toml) | 126 | MLB Baseball Simulation Platform — pyproject.toml | — |
+| [`pyproject.toml`](../../pyproject.toml) | 125 | MLB Baseball Simulation Platform — pyproject.toml | — |
 | [`requirements.txt`](../../requirements.txt) | 111 | The Python packages the app image installs. | — |
 | [`requirements-dev.txt`](../../requirements-dev.txt) | 48 | The extra Python packages for tests, lint and type checks. | — |
 | [`requirements-docs.txt`](../../requirements-docs.txt) | 5 | The packages that build the technical reference website (MkDocs). | — |
@@ -603,7 +610,7 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/accuracy_split_arm.sh`](../../scripts/accuracy_split_arm.sh) | 24 | The pitch / pitch-result split as one paired accuracy arm (the accuracy fit, SIM-548). | — |
 | [`scripts/boxscore_audit.py`](../../scripts/boxscore_audit.py) | 475 | The validation study for the official box-score ground truth: how far each per-player total the platform derives from `raw.pitches` sits from the official box score. | 1: `test_boxscore_reader.py` |
 | [`scripts/check_file_integrity.py`](../../scripts/check_file_integrity.py) | 176 | The file-integrity guard: it catches a `.py` file that a file bridge truncated or filled with NUL bytes. | 1: `test_check_file_integrity.py` |
-| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 847 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
+| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 849 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
 | [`scripts/export_openapi.py`](../../scripts/export_openapi.py) | 45 | Export the FastAPI OpenAPI schema to `frontend/openapi.json`. | — |
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
 | [`scripts/measure_filter_cells.py`](../../scripts/measure_filter_cells.py) | 1,363 | Measure how full the 2,880 hard-filter cells are (the filter-cell occupancy measurement, SIM-451). | 2: `test_filter_cells.py`, `test_pitch_cell_index.py` |
@@ -644,28 +651,29 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/bundle/test_pitcher_sim_matrix.py`](../../tests/unit/bundle/test_pitcher_sim_matrix.py) | 259 | tests/unit/bundle/test_pitcher_sim_matrix.py — the dense pitcher similarity matrix. | — |
 | [`tests/unit/bundle/test_synthetic_bundle.py`](../../tests/unit/bundle/test_synthetic_bundle.py) | 229 | The in-memory bundle every no-DB path draws from (`bundle/synthetic_bundle.py`). | — |
 | [`tests/unit/ingest/test_boxscore_ingest.py`](../../tests/unit/ingest/test_boxscore_ingest.py) | 761 | The official box-score ground truth (SIM-545): the parser over a REAL captured payload, the persist seams over in-memory fakes, and the fetch seam's retry. | — |
-| [`tests/unit/ingest/test_bullpen_availability.py`](../../tests/unit/ingest/test_bullpen_availability.py) | 640 | SIM-433 — per-game bullpen availability + IL ingestion. | — |
-| [`tests/unit/ingest/test_etl_connection_pool.py`](../../tests/unit/ingest/test_etl_connection_pool.py) | 212 | Before SIM-090, `HistoricalDataLoader._get_conn()` opened a fresh `psycopg2.connect(self.dsn)` and `conn.close()`-d it on every single DB round-trip. | — |
-| [`tests/unit/ingest/test_etl_ensure_rows.py`](../../tests/unit/ingest/test_etl_ensure_rows.py) | 367 | The historical loader's per-table prerequisite writers: _ensure_teams, _ensure_players, _ensure_managers and _ensure_game. | — |
-| [`tests/unit/ingest/test_etl_error_ledger.py`](../../tests/unit/ingest/test_etl_error_ledger.py) | 146 | The ETL error ledger: `raw.etl_errors` holds one row per pitch the historical loader skips, and the loader writes it on the pitch insert's cursor. | — |
-| [`tests/unit/ingest/test_etl_hardening.py`](../../tests/unit/ingest/test_etl_hardening.py) | 710 | Covers the fixes that are NOT about the reload path (those live in `test_etl_reload_game.py`): | — |
-| [`tests/unit/ingest/test_etl_historical_loader.py`](../../tests/unit/ingest/test_etl_historical_loader.py) | 1,340 | Targets: - Pure type-coercion helpers (to_float / to_int / to_bool / to_str, now shared in ingest/convert_values.py) - _build_row_dict column rename + coercion - _validate_row two-tier validation rules - _parse_height... | 1: `test_play_events.py` |
-| [`tests/unit/ingest/test_etl_reload_game.py`](../../tests/unit/ingest/test_etl_reload_game.py) | 1,244 | Covers: * `HistoricalDataLoader.reload_game` — DELETE + re-INSERT in ONE transaction, the only way to repair already-loaded `raw.pitches` rows (the INSERT carries `ON CONFLICT … DO NOTHING`, so plain `load_game` write... | — |
+| [`tests/unit/ingest/test_bullpen_availability.py`](../../tests/unit/ingest/test_bullpen_availability.py) | 651 | SIM-433 — per-game bullpen availability + IL ingestion. | — |
+| [`tests/unit/ingest/test_etl_connection_pool.py`](../../tests/unit/ingest/test_etl_connection_pool.py) | 222 | Before SIM-090, the game loader's `get_conn()` opened a fresh `psycopg2.connect(dsn)` and `conn.close()`-d it on every single DB round-trip. | — |
+| [`tests/unit/ingest/test_etl_ensure_rows.py`](../../tests/unit/ingest/test_etl_ensure_rows.py) | 369 | The game loader's per-table prerequisite writers: ensure_teams, ensure_players, ensure_managers and ensure_game. | — |
+| [`tests/unit/ingest/test_etl_error_ledger.py`](../../tests/unit/ingest/test_etl_error_ledger.py) | 161 | The ETL error ledger: `raw.etl_errors` holds one row per pitch the game loader skips, and the loader writes it on the pitch insert's cursor. | — |
+| [`tests/unit/ingest/test_etl_hardening.py`](../../tests/unit/ingest/test_etl_hardening.py) | 712 | Covers the fixes that are NOT about the reload path (those live in `test_etl_reload_game.py`): | — |
+| [`tests/unit/ingest/test_etl_historical_loader.py`](../../tests/unit/ingest/test_etl_historical_loader.py) | 1,404 | Targets: - Pure type-coercion helpers (to_float / to_int / to_bool / to_str, now shared in ingest/convert_values.py) - _build_row_dict column rename + coercion - _validate_row two-tier validation rules - _parse_height... | 1: `test_play_events.py` |
+| [`tests/unit/ingest/test_etl_reload_game.py`](../../tests/unit/ingest/test_etl_reload_game.py) | 1,303 | Covers: * `reload_game` — DELETE + re-INSERT in ONE transaction, the only way to repair already-loaded `raw.pitches` rows (the INSERT carries `ON CONFLICT … DO NOTHING`, so plain `load_game` writes nothing). | — |
 | [`tests/unit/ingest/test_etl_schedule_final_filter.py`](../../tests/unit/ingest/test_etl_schedule_final_filter.py) | 33 | Unit tests for the historical loader's future/non-Final game guard (_schedule_game_is_final). | — |
 | [`tests/unit/ingest/test_etl_starting_lineups.py`](../../tests/unit/ingest/test_etl_starting_lineups.py) | 102 | Unit tests for SIM-409's starting-lineup builder (_build_starting_lineup_rows), which turns a feed/live boxscore into raw.game_lineups rows. | — |
-| [`tests/unit/ingest/test_game_bullpen_listing.py`](../../tests/unit/ingest/test_game_bullpen_listing.py) | 174 | The per-game bullpen listing (Alembic 0025, `raw.game_bullpen`). | — |
+| [`tests/unit/ingest/test_game_bullpen_listing.py`](../../tests/unit/ingest/test_game_bullpen_listing.py) | 172 | The per-game bullpen listing (Alembic 0025, `raw.game_bullpen`). | — |
 | [`tests/unit/ingest/test_game_feed.py`](../../tests/unit/ingest/test_game_feed.py) | 214 | The card detail from the league's per-game feed. | — |
-| [`tests/unit/ingest/test_load_games_sweep.py`](../../tests/unit/ingest/test_load_games_sweep.py) | 417 | The nightly sweep of the finished games (SIM-659). | — |
+| [`tests/unit/ingest/test_game_loader_steps.py`](../../tests/unit/ingest/test_game_loader_steps.py) | 372 | The steps of the game loader as plain functions (SIM-647 part 2b). | — |
+| [`tests/unit/ingest/test_load_games_sweep.py`](../../tests/unit/ingest/test_load_games_sweep.py) | 477 | The nightly sweep of the finished games (SIM-659). | — |
 | [`tests/unit/ingest/test_mlb_client.py`](../../tests/unit/ingest/test_mlb_client.py) | 290 | The one MLB Stats API client: the sync GET, its retry policy and the async reader. | — |
 | [`tests/unit/ingest/test_out_label.py`](../../tests/unit/ingest/test_out_label.py) | 278 | SIM-501a/c — the events-based out label, and the guard on `outs_on_pitch`. | — |
-| [`tests/unit/ingest/test_play_events.py`](../../tests/unit/ingest/test_play_events.py) | 456 | SIM-502: the non-pitch play events `raw.pitches` cannot represent. | — |
+| [`tests/unit/ingest/test_play_events.py`](../../tests/unit/ingest/test_play_events.py) | 457 | SIM-502: the non-pitch play events `raw.pitches` cannot represent. | — |
 | [`tests/unit/ingest/test_release_speed_bounds.py`](../../tests/unit/ingest/test_release_speed_bounds.py) | 154 | The release-speed bounds: the historical loader's validator and the database trigger both accept 50 to 110 mph (a slow curve, an eephus, the real high-velocity tail) and flag anything outside it. | — |
-| [`tests/unit/ingest/test_savant_loader.py`](../../tests/unit/ingest/test_savant_loader.py) | 396 | SIM-528 — the shared Baseball Savant loader. | — |
+| [`tests/unit/ingest/test_savant_loader.py`](../../tests/unit/ingest/test_savant_loader.py) | 789 | SIM-528 — the shared Baseball Savant loader. | — |
 | [`tests/unit/ingest/test_savant_oaa_jump_boards.py`](../../tests/unit/ingest/test_savant_oaa_jump_boards.py) | 430 | SIM-532 — the loader side of the fielder's hand split and the outfield jump. | — |
 | [`tests/unit/ingest/test_schedule_client.py`](../../tests/unit/ingest/test_schedule_client.py) | 199 | SIM-519 Part A — the schedule client over recorded league responses. | — |
 | [`tests/unit/ingest/test_starting_position.py`](../../tests/unit/ingest/test_starting_position.py) | 271 | SIM-559: the lineup loader stores each starter's STARTING position (`allPositions[0]`), not the last position he held (`position`). | — |
 | [`tests/unit/ingest/test_sweep_streaming.py`](../../tests/unit/ingest/test_sweep_streaming.py) | 197 | `ingest/games/reload_seasons.py` must STREAM its child's output. | — |
-| [`tests/unit/ingest/test_venue_id_fallback.py`](../../tests/unit/ingest/test_venue_id_fallback.py) | 139 | A game with no venue is stored with `venue_id` NULL, never a 0 sentinel: `raw.games.venue_id` is nullable (migration 0006), the live pipeline's `_upsert_game_record` binds None when the feed has no venue, and the venu... | — |
+| [`tests/unit/ingest/test_venue_id_fallback.py`](../../tests/unit/ingest/test_venue_id_fallback.py) | 148 | A game with no venue is stored with `venue_id` NULL, never a 0 sentinel: `raw.games.venue_id` is nullable (migration 0006), the live pipeline's `_upsert_game_record` binds None when the feed has no venue, and the venu... | — |
 | [`tests/unit/ingest/test_venue_resolution.py`](../../tests/unit/ingest/test_venue_resolution.py) | 162 | SIM-447: venue resolution for games whose feed omits `gameData.venue`. | — |
 | [`tests/unit/operations/test_backup_age_gauge.py`](../../tests/unit/operations/test_backup_age_gauge.py) | 570 | The backup-age gauge on /metrics (the scheduled backups, SIM-525). | — |
 | [`tests/unit/operations/test_backup_common.py`](../../tests/unit/operations/test_backup_common.py) | 149 | The helpers that the data-store backup and the off-site copy share. | — |
@@ -698,7 +706,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/profiles/test_outfield_arm_block.py`](../../tests/unit/profiles/test_outfield_arm_block.py) | 640 | SIM-550 — the outfield arm block, rebuilt from our own advancement pool. | — |
 | [`tests/unit/profiles/test_park_factors.py`](../../tests/unit/profiles/test_park_factors.py) | 483 | Unit tests for SIM-336 (park-factor UNPIVOT/factor_overall fix + real L/R splits + pool-neutralization policy) and SIM-345 (data-layer fixes: incremental watermark `>=` + row-count guard, canonical cross-pool recency_... | — |
 | [`tests/unit/profiles/test_player_profile_computor.py`](../../tests/unit/profiles/test_player_profile_computor.py) | 897 | Covers: - Module-level constants & dataclass-like config - Pure math/physics helpers (_hc_to_feet, _euclidean_hc, _throw_time, _estimate_hang_time, _estimate_gb_travel_time, _classify_direction_of) - Logistic helpers... | — |
-| [`tests/unit/profiles/test_point_in_time_batter.py`](../../tests/unit/profiles/test_point_in_time_batter.py) | 286 | SIM-534 — point-in-time batter profiles, and the guards against leakage. | — |
+| [`tests/unit/profiles/test_point_in_time_batter.py`](../../tests/unit/profiles/test_point_in_time_batter.py) | 290 | SIM-534 — point-in-time batter profiles, and the guards against leakage. | — |
 | [`tests/unit/profiles/test_point_in_time_pitcher_manager.py`](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py) | 307 | SIM-537 — point-in-time pitcher and manager profiles. | — |
 | [`tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py`](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py) | 644 | SIM-537 — point-in-time baserunner, catcher, and fielder profiles. | — |
 | [`tests/unit/profiles/test_profile_code_sets.py`](../../tests/unit/profiles/test_profile_code_sets.py) | 231 | SIM-501: the profile SQL's pitch-code sets must agree with the pool build. | 1: `test_out_label.py` |
@@ -917,7 +925,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/integration/conftest.py`](../../tests/integration/conftest.py) | 274 | Provides session-scoped testcontainers fixtures for PostgreSQL 15 and Redis 7. | 2: `test_etl_flow.py`, `test_schema_migrations.py` |
 | [`tests/integration/test_api_end_to_end.py`](../../tests/integration/test_api_end_to_end.py) | 629 | The API + WebSocket + historical-replay END-TO-END test suite. | — |
 | [`tests/integration/test_batch_runner_stress.py`](../../tests/integration/test_batch_runner_stress.py) | 460 | The stress / concurrency / leak suite for the persistent BatchRunner and the /simulate request path. | — |
-| [`tests/integration/test_etl_flow.py`](../../tests/integration/test_etl_flow.py) | 433 | Verifies the end-to-end write path for the ETL freshness tracking system against the *canonical* schema created by Alembic migration 0003: | — |
+| [`tests/integration/test_etl_flow.py`](../../tests/integration/test_etl_flow.py) | 425 | Verifies the end-to-end write path for the ETL freshness tracking system against the *canonical* schema created by Alembic migration 0003: | — |
 | [`tests/integration/test_live_game_upsert.py`](../../tests/integration/test_live_game_upsert.py) | 232 | Drives the real `LiveIngestionPipeline._upsert_game_record()` (pipeline/live/live_ingestion_pipeline.py) against the migrated schema. | — |
 | [`tests/integration/test_live_pipeline_upsert.py`](../../tests/integration/test_live_pipeline_upsert.py) | 265 | Drives the real `LiveIngestionPipeline._upsert_lineup_state()` (pipeline/live/live_ingestion_pipeline.py) against the migrated schema: | — |
 | [`tests/integration/test_schema_migrations.py`](../../tests/integration/test_schema_migrations.py) | 520 | Verifies that `alembic upgrade head` produces the complete production schema in a fresh PostgreSQL 15 database. | — |

@@ -1,11 +1,10 @@
-"""Parse step: one game's feed into one row per pitch."""
+"""Parse step: one game's feed into one row per pitch. It reads nothing from the network."""
 
 from __future__ import annotations
 
 import math
 from typing import Any
 
-from ingest.games import fetch_game
 from ingest.games.check_pitch_rows import (
     _MAX_ASSIST_SLOTS,
     _MAX_PUTOUT_SLOTS,
@@ -16,32 +15,31 @@ from ingest.games.parse_game_details import (
     _resolve_venue,
 )
 from ingest.games.parse_play_events import extract_play_events
-from ingest.mlb import client as mlb_client
 
 # ---------------------------------------------------------------------------
 # The feed parser
 # ---------------------------------------------------------------------------
 
 
-def _fetch_game_pitches(
+def parse_pitches(
     game_pk: int,
-    batter_hand_cache: dict[int, str],
+    game_dict: dict[str, Any],
+    home_coaches: list[dict[str, Any]],
+    away_coaches: list[dict[str, Any]],
+    batter_hands: dict[int, str],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Fetch one game's live feed and parse it into pitch rows.
+    """Parse one game's live feed into pitch rows.
+
+    ``game_dict`` is the feed, ``home_coaches`` and ``away_coaches`` are each
+    team's staff on the game's date, and ``batter_hands`` holds the batting hand
+    of every batter of the feed (``fetch_game.fetch_game`` reads all three).
 
     Returns ``(pitch_rows, game_dict)``:
       - ``pitch_rows``: one dict per pitch, ready for ``_build_row_dict``.
-      - ``game_dict``: the feed/live response. It also carries the managers under
-        ``_managers`` (for ``_ensure_prerequisites``) and the non-pitch events
-        under ``_play_events``.
-
-    ``batter_hand_cache`` is shared across games, so each batter's hand is
-    fetched once.
+      - ``game_dict``: the feed. It also carries the managers under ``_managers``
+        (for ``ensure_prerequisites``) and the non-pitch events under
+        ``_play_events``.
     """
-    game_dict = fetch_game._connect(
-        mlb_client.GAME_FEED_URL.format(game_pk=game_pk) + "?hydrate=alignment"
-    )
-
     game_date = game_dict["gameData"]["datetime"]["officialDate"]
     home_team_id = game_dict["gameData"]["teams"]["home"]["id"]
     home_team = game_dict["gameData"]["teams"]["home"]["abbreviation"]
@@ -50,14 +48,8 @@ def _fetch_game_pitches(
     # A neutral-site game can ship with no gameData.venue at all.
     venue_id, venue_name = _resolve_venue(game_pk, game_dict["gameData"])
 
-    home_coaches = fetch_game._connect(
-        mlb_client.COACHES_URL.format(team_id=home_team_id) + f"?date={game_date}"
-    ).get("roster", [])
     home_manager_id, home_manager_name = _manager_from_coaches(game_pk, "home", home_coaches)
 
-    away_coaches = fetch_game._connect(
-        mlb_client.COACHES_URL.format(team_id=away_team_id) + f"?date={game_date}"
-    ).get("roster", [])
     away_manager_id, away_manager_name = _manager_from_coaches(game_pk, "away", away_coaches)
 
     home_score_before, away_score_before = 0, 0
@@ -202,13 +194,7 @@ def _fetch_game_pitches(
             batter = play_event["offense"]["batter"]["id"]
             bat_side = play_event["offense"]["batter"]["batSide"]["code"]
 
-            if batter in batter_hand_cache:
-                bat_hand = batter_hand_cache[batter]
-            else:
-                bat_hand = fetch_game._connect(
-                    f"{mlb_client.MLB_BASE}{play_event['offense']['batter']['link']}"
-                )["people"][0]["batSide"]["code"]
-                batter_hand_cache[batter] = bat_hand
+            bat_hand = batter_hands[batter]
 
             defense = play_event["defense"]
             catcher = defense["catcher"]["id"]
@@ -563,7 +549,7 @@ def _fetch_game_pitches(
         home_score_before = play["result"].get("homeScore", home_score_after)
         away_score_before = play["result"].get("awayScore", away_score_after)
 
-    # Attach the managers, so _ensure_prerequisites() need not fetch them again.
+    # Attach the managers, so ensure_prerequisites() need not derive them again.
     # The key is private, so it cannot collide with a real feed field.
     game_dict["_managers"] = {
         "home_manager_id": home_manager_id,
@@ -572,6 +558,6 @@ def _fetch_game_pitches(
         "away_manager_name": away_manager_name,
     }
     # The play events ride on game_dict too, not in a wider return: the tests
-    # mock this function as a 2-tuple.
+    # mock the fetch and the parse together as a 2-tuple.
     game_dict["_play_events"] = play_event_rows
     return pitch_rows, game_dict

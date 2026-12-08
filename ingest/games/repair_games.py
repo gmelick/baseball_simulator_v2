@@ -260,17 +260,18 @@ def main() -> int:
         return 0
 
     os.environ["BASEBALL_DB_DSN"] = dsn
-    # Imported here, after the DSN is in the environment: the loader reads it when
-    # it is built, and --dry-run never touches the loader.
-    from ingest.games.load_games import HistoricalDataLoader  # noqa: PLC0415
+    # Imported here, after the DSN is in the environment: open_connections reads
+    # it, and --dry-run never touches the loader.
+    from ingest.games.connection import close_connections, open_connections  # noqa: PLC0415
+    from ingest.games.load_games import reload_game  # noqa: PLC0415
 
-    loader = HistoricalDataLoader()
+    db = open_connections()
     ok, failed = 0, []
     try:
         for season, pk, _why in targets:
             before = _row_count(dsn, pk)
             try:
-                loader.reload_game(pk, season, allow_shrink=args.allow_shrink)
+                reload_game(db, pk, season, allow_shrink=args.allow_shrink)
             except Exception as exc:  # noqa: BLE001 — report per game, keep going
                 failed.append((pk, f"{type(exc).__name__}: {exc}"))
                 print(f"   FAILED  game {pk}: {type(exc).__name__}: {exc}")
@@ -280,7 +281,7 @@ def main() -> int:
             delta = after - before
             print(f"   ok      game {pk}: {before} -> {after} rows ({delta:+d})")
     finally:
-        loader.close()
+        close_connections(db)
 
     print(f"\nreloaded {ok}/{len(targets)}")
     if failed:
@@ -297,7 +298,7 @@ def _refresh_venues(dsn: str, *, dry_run: bool) -> int:
 
     The front end shows ``venue_name`` (``api/routes/games.py``), so a blank name
     is visible to users. A venue row cannot be deleted and reloaded, because
-    ``raw.pitches`` references it, so ``_ensure_venue(..., force=True)`` re-fetches
+    ``raw.pitches`` references it, so ``ensure_venue(..., force=True)`` re-fetches
     it in place. Returns 1 while any name stays blank.
     """
     blank = _fetch(
@@ -319,19 +320,20 @@ def _refresh_venues(dsn: str, *, dry_run: bool) -> int:
         return 0
 
     os.environ["BASEBALL_DB_DSN"] = dsn
-    from ingest.games.load_games import HistoricalDataLoader  # noqa: PLC0415
+    from ingest.games.connection import close_connections, open_connections  # noqa: PLC0415
+    from ingest.games.write_parent_rows import ensure_venue  # noqa: PLC0415
 
-    loader = HistoricalDataLoader()
+    db = open_connections()
     ok, failed = 0, []
     try:
         for venue_id, season in blank:
             try:
-                loader._ensure_venue(venue_id, season, force=True)
+                ensure_venue(db, venue_id, season, force=True)
                 ok += 1
             except Exception as exc:  # noqa: BLE001 — report per venue, keep going
                 failed.append((venue_id, season, f"{type(exc).__name__}: {exc}"))
     finally:
-        loader.close()
+        close_connections(db)
 
     still = _fetch(
         dsn,

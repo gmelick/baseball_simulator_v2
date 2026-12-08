@@ -13,6 +13,8 @@ from dataclasses import dataclass, fields
 from datetime import date
 from typing import Any
 
+from ingest.convert_values import int_or_zero
+
 log = logging.getLogger(__name__)
 
 
@@ -115,14 +117,6 @@ COLUMNS: tuple[str, ...] = tuple(f.name for f in fields(PlayerGameStats))
 # ---------------------------------------------------------------------------
 
 
-def _int(value: Any) -> int:
-    """Coerce a box-score count to ``int``; a missing or odd value reads 0."""
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
 def _batting_order(value: Any) -> int | None:
     """The lineup slot of a ``battingOrder`` code: '100' is 1, '701' (a sub in slot 7) is 7.
 
@@ -199,16 +193,16 @@ def parse_boxscore(
                 "game_date": game_date,
                 "batting_order": _batting_order(pdata.get("battingOrder")),
                 "position_code": ((pdata.get("position") or {}).get("abbreviation") or None),
-                "played_bat": _int(batting.get("gamesPlayed")) >= 1,
-                "played_pitch": _int(pitching.get("gamesPlayed")) >= 1,
+                "played_bat": int_or_zero(batting.get("gamesPlayed")) >= 1,
+                "played_pitch": int_or_zero(pitching.get("gamesPlayed")) >= 1,
             }
             if values["position_code"] is not None:
                 values["position_code"] = str(values["position_code"])[:5]
             for mlb_name, col in BATTING_FIELDS.items():
-                values[col] = _int(batting.get(mlb_name))
+                values[col] = int_or_zero(batting.get(mlb_name))
             for mlb_name, col in PITCHING_FIELDS.items():
-                values[col] = _int(pitching.get(mlb_name))
-            values["p_started"] = _int(pitching.get("gamesStarted")) >= 1
+                values[col] = int_or_zero(pitching.get(mlb_name))
+            values["p_started"] = int_or_zero(pitching.get("gamesStarted")) >= 1
             rows.append(PlayerGameStats(**values))
     return rows
 

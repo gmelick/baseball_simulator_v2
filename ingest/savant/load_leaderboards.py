@@ -1,7 +1,9 @@
-"""Load the Baseball Savant leaderboards of ``ingest.savant.board_registry`` into their raw tables.
+"""Run by hand: load the Baseball Savant leaderboards of the registry into their raw tables.
 
-For each board and season, the loader fetches the CSV and coerces it. It drops
-the rows of players the database has never seen, and upserts the rest.
+For each board and season, this file calls the steps in order. The loader
+fetches the CSV (``fetch_savant.py``). It checks the season, types each row and
+drops the rows of players the database has never seen
+(``check_savant_rows.py``). It upserts the rest (``write_savant_rows.py``).
 
 THE SEASON GUARDS
 -----------------
@@ -34,7 +36,6 @@ import time
 from datetime import date
 
 import psycopg2
-from psycopg2.extras import execute_batch
 
 from db.dsn import require_dsn
 from ingest.savant.board_registry import (
@@ -44,20 +45,21 @@ from ingest.savant.board_registry import (
     RUNNING_BOARDS,
     SavantBoard,
 )
-from ingest.savant.check_savant_rows import check_row_seasons, coerce_row, filter_to_known_players
-from ingest.savant.fetch_savant import build_url, fetch_csv, parse_rows, probe_season_param
-from ingest.savant.write_savant_rows import upsert_sql
+from ingest.savant.check_savant_rows import (
+    check_row_seasons,
+    coerce_board_row,
+    filter_to_known_players,
+)
+from ingest.savant.fetch_savant import (
+    PAUSE_BETWEEN_FETCHES_S,
+    build_board_url,
+    fetch_csv,
+    parse_rows,
+    probe_season_param,
+)
+from ingest.savant.write_savant_rows import upsert_rows, upsert_sql
 
 log = logging.getLogger(__name__)
-
-
-#: The pause between two fetches, so a whole run does not look like a hammering client.
-PAUSE_BETWEEN_FETCHES_S = 1.5
-
-
-# ---------------------------------------------------------------------------
-# Orchestration
-# ---------------------------------------------------------------------------
 
 
 def load_board_season(
@@ -80,7 +82,7 @@ def load_board_season(
 
     payload: list[dict] = []
     for label, value in pulls:
-        body = fetcher(build_url(board, season, value, asof))
+        body = fetcher(build_board_url(board, season, value, asof))
         rows = parse_rows(body)
         check_row_seasons(board, rows, season)
         log.info(
@@ -91,7 +93,7 @@ def load_board_season(
             len(rows),
         )
         for row in rows:
-            coerced = coerce_row(board, row, season, label, asof)
+            coerced = coerce_board_row(board, row, season, label, asof)
             if coerced is not None:
                 payload.append(coerced)
         if len(pulls) > 1:
@@ -114,8 +116,7 @@ def load_board_season(
     if not valid:
         return 0
 
-    with conn.cursor() as cur:
-        execute_batch(cur, upsert_sql(board), valid, page_size=200)
+    upsert_rows(conn, upsert_sql(board), valid, page_size=200)
     log.info("%s %d: upserted %d rows.", board.name, season, len(valid))
     return len(valid)
 

@@ -121,7 +121,7 @@ HALF_INNING_MAP = {
 def _build_row_dict(raw: dict[str, Any], game_pk: int, season: int) -> dict[str, Any]:
     """Convert one parsed pitch to a dict keyed by the ``raw.pitches`` columns.
 
-    ``raw`` is one pitch dict from ``_fetch_game_pitches``. Each empty string
+    ``raw`` is one pitch dict from ``parse_pitches``. Each empty string
     becomes None (SQL NULL), and each value takes its column's type. The row
     keeps its own ``game_date``.
     """
@@ -341,7 +341,7 @@ def _validate_row(row: dict[str, Any]) -> ValidationResult:
             result.hard_errors.append(f"sb_success_{base}=TRUE but sb_attempt_{base}=FALSE")
 
     # Mirror the other raw.pitches CHECK constraints. A row that breaks one would
-    # fail inside _batch_insert, which rolls back the whole game, writes no
+    # fail inside batch_insert, which rolls back the whole game, writes no
     # raw.etl_errors row and stops the run. Caught here, it skips one pitch and
     # records why.
     for col, allowed in (

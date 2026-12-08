@@ -130,10 +130,19 @@ class TestVenueIdFallback:
         assert _games_insert_arg(pipeline._db.execute.call_args, "season") == 2026
 
     def test_venue_backfill_job_imports(self) -> None:
-        """The venue backfill job imports and constructs without a connection."""
-        from ingest.parks.fill_missing_venues import VenueBackfillJob, schedule_venue_backfill_job
+        """The venue backfill run imports, and its dry-run flag stops the log write."""
+        import asyncio
 
-        # __init__ opens no connection, so a placeholder DSN is enough.
-        job = VenueBackfillJob(dsn="postgresql://u:p@localhost/db", dry_run=True)
-        assert job._dry_run is True
+        from ingest.parks.fill_missing_venues import (
+            _start_log_row,
+            fill_missing_venues,
+            schedule_venue_backfill_job,
+        )
+
+        # A dry run opens no log row, so it never reads the connection.
+        db = MagicMock()
+        db.fetchrow = AsyncMock()
+        assert asyncio.run(_start_log_row(db, dry_run=True)) is None
+        db.fetchrow.assert_not_called()
+        assert callable(fill_missing_venues)
         assert callable(schedule_venue_backfill_job)

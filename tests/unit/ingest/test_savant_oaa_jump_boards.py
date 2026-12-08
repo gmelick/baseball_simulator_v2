@@ -59,7 +59,7 @@ def _oaa_csv_for(url: str) -> str:
 
 def test_the_startyear_style_sends_both_ends_of_the_range() -> None:
     assert OAA.season_params(2024) == {"startYear": "2024", "endYear": "2024"}
-    url = fetch_savant.build_url(OAA, 2024)
+    url = fetch_savant.build_board_url(OAA, 2024)
     assert "startYear=2024" in url
     assert "endYear=2024" in url
     assert "csv=true" in url
@@ -80,17 +80,17 @@ def test_the_probe_asks_the_oaa_board_for_the_impossible_season() -> None:
 def test_a_split_pull_varies_the_board_s_own_parameter() -> None:
     """The swing boards send pitchHand and never pos; the OAA board sends pos
     and never pitchHand."""
-    hand_url = fetch_savant.build_url(BOARDS["bat_tracking"], 2024, "L")
+    hand_url = fetch_savant.build_board_url(BOARDS["bat_tracking"], 2024, "L")
     assert "pitchHand=L" in hand_url
     assert "pos=" not in hand_url
 
-    pos_url = fetch_savant.build_url(OAA, 2024, "8")
+    pos_url = fetch_savant.build_board_url(OAA, 2024, "8")
     assert "pos=8" in pos_url
     assert "pitchHand" not in pos_url
 
 
 def test_an_empty_split_value_sends_no_split_parameter() -> None:
-    url = fetch_savant.build_url(OAA, 2024, "")
+    url = fetch_savant.build_board_url(OAA, 2024, "")
     assert "pos=" not in url
 
 
@@ -131,9 +131,9 @@ def test_the_oaa_row_carries_the_position_from_the_query_not_the_csv() -> None:
     position PULLED."""
     rows: list[dict] = []
     for label, value in OAA.splits:
-        body = _oaa_csv_for(fetch_savant.build_url(OAA, 2024, value))
+        body = _oaa_csv_for(fetch_savant.build_board_url(OAA, 2024, value))
         for raw in fetch_savant.parse_rows(body):
-            coerced = check_savant_rows.coerce_row(OAA, raw, 2024, label)
+            coerced = check_savant_rows.coerce_board_row(OAA, raw, 2024, label)
             assert coerced is not None
             rows.append(coerced)
     assert [r["position"] for r in rows] == list(POSITIONS)
@@ -203,7 +203,7 @@ def test_the_jump_board_is_pulled_once_with_the_year_style() -> None:
 
 def test_the_oaa_count_columns_coerce_to_integers() -> None:
     raw = next(iter(fetch_savant.parse_rows(_oaa_csv_for("x?pos=8"))))
-    out = check_savant_rows.coerce_row(OAA, raw, 2024, "CF")
+    out = check_savant_rows.coerce_board_row(OAA, raw, 2024, "CF")
     assert out == {
         "player_id": 545361,
         "season": 2024,
@@ -235,7 +235,7 @@ def test_the_jump_columns_coerce_by_target() -> None:
         "rel_league_bootup_distance": "1.3",
         "f_bootup_distance": "36.5",
     }
-    out = check_savant_rows.coerce_row(JUMP, row, 2024, None)
+    out = check_savant_rows.coerce_board_row(JUMP, row, 2024, None)
     assert out == {
         "player_id": 545361,
         "season": 2024,
@@ -260,7 +260,7 @@ def test_a_blank_count_becomes_none_not_zero() -> None:
         "outs_above_average_rhh": "",
         "outs_above_average_lhh": None,
     }
-    out = check_savant_rows.coerce_row(OAA, raw, 2024, "SS")
+    out = check_savant_rows.coerce_board_row(OAA, raw, 2024, "SS")
     assert out is not None
     assert out["primary_position"] is None
     assert out["outs_above_average"] is None
@@ -277,7 +277,7 @@ def test_the_integer_target_name_does_not_change_another_board_s_type() -> None:
     }
     assert owners == {"outs_above_average", "outfield_jump"}
     assert "total_oaa" not in check_savant_rows._INT_TARGETS
-    out = check_savant_rows.coerce_row(
+    out = check_savant_rows.coerce_board_row(
         BOARDS["first_base_receiving"], {"id": "1", "total_oaa": "2.5"}, 2024, None
     )
     assert out is not None and out["total_oaa"] == 2.5
