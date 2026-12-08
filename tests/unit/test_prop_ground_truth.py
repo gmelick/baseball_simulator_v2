@@ -124,3 +124,23 @@ def test_both_strikeout_labels_count_a_strikeout():
         [(1, 9, "strikeout"), (2, 9, "strikeout_double_play"), (3, 9, "field_out")]
     )
     assert pitchers[9]["K"] == 2
+
+
+def test_the_ground_truth_source_names_are_one_pair():
+    from validation.accuracy import records, replay
+
+    for module in (grading, replay, validate_props):
+        assert module.GROUND_TRUTH_OFFICIAL is ground_truth.GROUND_TRUTH_OFFICIAL
+        assert module.GROUND_TRUTH_EVENT_LABEL is ground_truth.GROUND_TRUTH_EVENT_LABEL
+    assert not hasattr(records, "GROUND_TRUTH_OFFICIAL")
+    assert (ground_truth.GROUND_TRUTH_OFFICIAL, ground_truth.GROUND_TRUTH_EVENT_LABEL) == (
+        "official_boxscore",
+        "event_label",
+    )
+
+
+def test_the_box_score_audit_reads_the_prop_validation_labels():
+    assert boxscore_audit._HIT_EVENTS is prop_validation._HIT_EVENTS
+    assert boxscore_audit._WALK_EVENTS is prop_validation._WALK_EVENTS
+    assert prop_validation._HIT_EVENTS == {"single": 1, "double": 2, "triple": 3, "home_run": 4}
+    assert {"walk", "intent_walk"} == prop_validation._WALK_EVENTS

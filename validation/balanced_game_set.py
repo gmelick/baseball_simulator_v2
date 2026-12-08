@@ -55,9 +55,8 @@ CHANNELS = (
     "hr_bip",
     "roe_bip",
 )
-#: A game gives each starting batter about 4.3 plate appearances and its two
-#: starters about 5.5 innings each (the bullpen takes the rest at the league mix).
-_BATTER_PA = 4.3
+#: A game gives its two starters about 5.5 innings each (the bullpen takes the
+#: rest at the league mix).
 _STARTER_SHARE = 0.6
 
 

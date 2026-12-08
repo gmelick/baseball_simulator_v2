@@ -69,7 +69,12 @@ from simulation.outputs.game_market_prices import (
     market_outcome,
     market_probability,
 )
-from validation.props.ground_truth import fetch_official_boxscore, fetch_pa_events
+from validation.props.ground_truth import (
+    GROUND_TRUTH_EVENT_LABEL,
+    GROUND_TRUTH_OFFICIAL,
+    fetch_official_boxscore,
+    fetch_pa_events,
+)
 from validation.props.prop_validation import (
     real_props_from_boxscore_rows,
     real_props_from_pa_events,
@@ -79,8 +84,6 @@ from .pricing import ClosingPrices, _closing_prices, _implied, reference_margin
 from .records import (
     BOXSCORE_SCORED_PROPS,
     EVENT_LABEL_SCORED_PROPS,
-    GROUND_TRUTH_EVENT_LABEL,
-    GROUND_TRUTH_OFFICIAL,
     PROP_VOCAB_MAP,
     RUN_LINE_MARKET_TYPES,
     AccuracyRecord,

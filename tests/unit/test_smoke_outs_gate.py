@@ -51,7 +51,7 @@ def _run_main(monkeypatch, tmp_path, per_game: list[list[dict]]) -> dict:
         return SimpleNamespace(park_run_factor=1.0, home_defense={}, away_defense={})
 
     monkeypatch.setattr(sim_stats, "open_sim_duckdb", lambda: None)
-    monkeypatch.setattr(sim_stats, "_resolve", _fake_resolve)
+    monkeypatch.setattr(sim_stats, "resolve_state", _fake_resolve)
     monkeypatch.setattr(sim_stats, "sim_kwargs_from_state", lambda state: {})
     monkeypatch.setattr(sim_stats, "production_machine_factory", lambda i, spec: SimpleNamespace())
     monkeypatch.setattr(sim_stats, "simulate_game", lambda **kw: object())

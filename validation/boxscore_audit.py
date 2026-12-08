@@ -55,7 +55,11 @@ from typing import Any
 from db.dsn import require_dsn  # noqa: E402
 from db.statcast_codes import sql_outs_recorded, sql_steal_success  # noqa: E402
 from pools.check_pool_labels import _STRIKEOUT_EVENTS
-from validation.props.prop_validation import real_props_from_boxscore_rows  # noqa: E402
+from validation.props.prop_validation import (
+    _HIT_EVENTS,
+    _WALK_EVENTS,
+    real_props_from_boxscore_rows,
+)  # noqa: E402
 
 log = logging.getLogger("boxscore_audit")
 
@@ -69,10 +73,7 @@ BATTER_STATS: tuple[str, ...] = ("H", "HR", "TB", "1B", "2B", "3B", "R", "SB", "
 PITCHER_STATS: tuple[str, ...] = ("K", "BB", "H_ALLOWED", "OUTS", "ER")
 
 #: Event label → total bases (the hit events).
-_HIT_BASES: dict[str, int] = {"single": 1, "double": 2, "triple": 3, "home_run": 4}
 _HIT_PROP: dict[str, str] = {"single": "1B", "double": "2B", "triple": "3B", "home_run": "HR"}
-#: Both walk labels count here: the box's ``baseOnBalls`` includes intentional walks.
-_WALK_EVENTS = frozenset({"walk", "intent_walk"})
 
 #: Games per SQL round-trip (bounds the pitch-row result set in memory).
 _CHUNK_GAMES = 100
@@ -182,7 +183,7 @@ def derive_totals(
         # --- the plate-appearance result (terminal pitch only) ---
         event = str(row.get("events") or "").strip().lower()
         if event:
-            bases = _HIT_BASES.get(event)
+            bases = _HIT_EVENTS.get(event)
             if bases is not None:
                 if b is not None:
                     b["H"] += 1

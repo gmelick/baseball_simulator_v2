@@ -13,6 +13,10 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
+#: Which ground truth graded a game's props.
+GROUND_TRUTH_OFFICIAL = "official_boxscore"
+GROUND_TRUTH_EVENT_LABEL = "event_label"
+
 
 async def fetch_pa_events(pool: Any, game_pk: int) -> list[tuple]:
     """One ``(batter, pitcher, events)`` tuple per completed plate appearance.

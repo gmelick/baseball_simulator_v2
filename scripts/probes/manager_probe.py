@@ -84,9 +84,9 @@ from simulation.game_state import Team  # noqa: E402
 from simulation.make_workers import production_machine_factory  # noqa: E402
 from simulation.run_batch import GameSpec  # noqa: E402
 from validation.sim_stats import (  # noqa: E402
-    _FACTORY,
-    _resolve,
+    FACTORY_REF,
     open_sim_duckdb,
+    resolve_state,
     sim_kwargs_from_state,
 )
 
@@ -481,7 +481,7 @@ def run(args: argparse.Namespace) -> int:
     )
     duck = open_sim_duckdb()
     try:
-        states = [asyncio.run(_resolve(gp, duck)) for gp in game_pks]
+        states = [asyncio.run(resolve_state(gp, duck)) for gp in game_pks]
     finally:
         if duck is not None:
             duck.close()
@@ -510,7 +510,7 @@ def run(args: argparse.Namespace) -> int:
     for gp, state in zip(game_pks, states, strict=True):
         kw = sim_kwargs_from_state(state)
         machine = production_machine_factory(
-            0, GameSpec(machine_factory=_FACTORY, sim_kwargs=dict(kw))
+            0, GameSpec(machine_factory=FACTORY_REF, sim_kwargs=dict(kw))
         )
         if machine.manager is None:
             raise SystemExit("SIM_MANAGER is off in this process; the probe needs the manager gate")

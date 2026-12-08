@@ -216,7 +216,7 @@ def slots_of(joint: np.ndarray, c_real: int, s_real: int) -> np.ndarray:
     return o
 
 
-def _prev_day(ymd: int) -> int:
+def day_before(ymd: int) -> int:
     d = date(ymd // 10000, (ymd // 100) % 100, ymd % 100) - timedelta(days=1)
     return int(d.strftime("%Y%m%d"))
 
@@ -578,7 +578,7 @@ class Pass:
         season = r["season"]
         group = (r["hand"], r["pitcher"], r["ymd"])
         if group != self._group:
-            fp.set_asof(_prev_day(r["ymd"]))
+            fp.set_asof(day_before(r["ymd"]))
             fp.new_half_inning(r["hand"], f"{r['pitcher']}:{season}", None)
             self._group = group
             self._pa = None
@@ -1369,20 +1369,25 @@ def report(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _build(args: argparse.Namespace) -> tuple[Any, RunningData, dict[str, float]]:
+def build_sampler(args: argparse.Namespace) -> tuple[Any, RunningData, dict[str, float]]:
     from bundle.find_version import bundle_link
     from simulation.make_workers import production_machine_factory
     from simulation.run_batch import GameSpec
-    from validation.sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state
+    from validation.sim_stats import (
+        FACTORY_REF,
+        open_sim_duckdb,
+        resolve_state,
+        sim_kwargs_from_state,
+    )
 
     duck = open_sim_duckdb()
     if duck is None:
         raise RuntimeError("the sim DuckDB could not be opened read-only (a writer holds it?)")
     try:
-        state = asyncio.run(_resolve(args.game_pk, duck))
+        state = asyncio.run(resolve_state(args.game_pk, duck))
         kw = sim_kwargs_from_state(state)
         machine = production_machine_factory(
-            0, GameSpec(machine_factory=_FACTORY, sim_kwargs=dict(kw))
+            0, GameSpec(machine_factory=FACTORY_REF, sim_kwargs=dict(kw))
         )
         fp = machine.full_pool_sampler
         if not fp.pitch_cell_index:
@@ -1442,7 +1447,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.text_out).write_text(text, encoding="utf-8")
         return rc
 
-    fp, data, production = _build(args)
+    fp, data, production = build_sampler(args)
     rng = np.random.default_rng(args.seed + args.season)
     t0 = time.time()
     recs = sample_pitches(data, args.season, args.games, args.min_opp, args.nonatt_every, rng)

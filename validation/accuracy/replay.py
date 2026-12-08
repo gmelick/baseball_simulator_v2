@@ -47,6 +47,7 @@ from typing import Any
 from simulation import flags
 from simulation.outputs.game_market_prices import SegmentRuns
 from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
+from validation.props.ground_truth import GROUND_TRUTH_EVENT_LABEL, GROUND_TRUTH_OFFICIAL
 
 from .grading import (
     SEGMENT_MARKET_TYPES,
@@ -58,7 +59,7 @@ from .grading import (
     score_segment_market_accuracy,
 )
 from .pricing import _fetch_game_odds, _fetch_prop_odds, attach_best_prices
-from .records import GROUND_TRUTH_EVENT_LABEL, GROUND_TRUTH_OFFICIAL, AccuracyRecord
+from .records import AccuracyRecord
 
 log = logging.getLogger("accuracy_comparison")
 
@@ -352,7 +353,6 @@ def _is_process_broken(exc: BaseException) -> bool:
 _WORKER_INITED: bool = False
 _WORKER_LOOP: Any = None
 _WORKER_POOL: Any = None
-_WORKER_DSN: str = DEFAULT_DSN
 #: The worker's own read-only sim-DuckDB connection, for the park-factor lookup. A
 #: DuckDB connection is not fork-safe, so each worker opens its own.
 _WORKER_DUCK: Any = None
@@ -423,7 +423,7 @@ def _worker_lazy_init(
     The failure is LATCHED: a worker that failed once cannot succeed later, so
     the next call re-raises at once and builds nothing.
     """
-    global _WORKER_INITED, _WORKER_LOOP, _WORKER_POOL, _WORKER_DSN, _WORKER_DUCK
+    global _WORKER_INITED, _WORKER_LOOP, _WORKER_POOL, _WORKER_DUCK
     global _WORKER_INIT_ERROR, _WORKER_CALIBRATION_MAP
     if _WORKER_INITED:
         return
@@ -491,7 +491,6 @@ def _worker_lazy_init(
         raise err from exc
 
     # Publish only now: either every resource exists, or none of them does.
-    _WORKER_DSN = dsn
     _WORKER_LOOP = loop
     _WORKER_POOL = pool
     _WORKER_DUCK = duck

@@ -87,8 +87,15 @@ import logging
 import os
 
 from db.dsn import require_dsn  # noqa: E402
-from simulation.outputs.prop_distributions import PropDistributionSet  # noqa: E402  # noqa: E402
-from validation.props.ground_truth import fetch_official_boxscore, fetch_pa_events
+from simulation.outputs.prop_distributions import (
+    PropDistributionSet,  # noqa: E402  # noqa: E402  # noqa: E402
+)
+from validation.props.ground_truth import (
+    GROUND_TRUTH_EVENT_LABEL,
+    GROUND_TRUTH_OFFICIAL,
+    fetch_official_boxscore,
+    fetch_pa_events,
+)
 from validation.props.prop_validation import (  # noqa: E402
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
@@ -158,11 +165,6 @@ async def _fetch_final_games(dsn: str, seasons: list[int], max_games: int | None
         }
         for r in rows
     ]
-
-
-#: Which ground truth paired a game's props.
-GROUND_TRUTH_OFFICIAL = "official_boxscore"
-GROUND_TRUTH_EVENT_LABEL = "event_label"
 
 
 async def _pair_game_props(

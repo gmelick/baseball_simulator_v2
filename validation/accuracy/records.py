@@ -132,12 +132,6 @@ def trust_label(market: str) -> str:
 # The prop ground truth: the official box score, or the event label
 # ---------------------------------------------------------------------------
 
-#: The two sources a game's props can be graded on. The report counts games per
-#: source, so a reader sees how many games the official record graded and how
-#: many the fallback graded.
-GROUND_TRUTH_OFFICIAL = "official_boxscore"
-GROUND_TRUTH_EVENT_LABEL = "event_label"
-
 #: The props each source can grade. The official box score
 #: (``raw.game_player_stats``) grades every batter and pitcher market the
 #: platform prices, RBI and ER included. The event-label fallback

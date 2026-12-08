@@ -19,14 +19,14 @@ Every source and config file in the repository, in the order of the [code review
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 82 | 16,365 |
 | [8. Running many games and reading the results](#stage-8) | 19 | 8,832 |
-| [9. Odds and betting](#stage-9) | 9 | 5,176 |
+| [9. Odds and betting](#stage-9) | 9 | 5,173 |
 | [10. The API](#stage-10) | 44 | 13,631 |
 | [11. Game day: the live service](#stage-11) | 6 | 1,548 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,882 |
-| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,336 |
-| [15. Tests and CI](#stage-15) | 320 | 123,406 |
-| **All** | **813** | **268,611** |
+| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,306 |
+| [15. Tests and CI](#stage-15) | 320 | 123,429 |
+| **All** | **813** | **268,601** |
 
 <a id="stage-1"></a>
 
@@ -352,8 +352,8 @@ Where the bookmakers' prices come from, and how the model's numbers become edges
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`betting/markets.py`](../../betting/markets.py) | 453 | Our market names and our book labels: the vocabulary every odds reader and writer shares. | 18: `test_segment_markets.py`, `test_odds_game_markets.py`, `test_betting_load.py` +15 |
-| [`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py) | 226 | The rules that match a BettingPros event to an MLB game. | 2: `test_odds_matcher.py`, `test_bettingpros_provider.py` |
-| [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,502 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
+| [`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py) | 214 | The rules that match a BettingPros event to an MLB game. | 2: `test_odds_matcher.py`, `test_bettingpros_provider.py` |
+| [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,511 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
 | [`betting/validate_odds.py`](../../betting/validate_odds.py) | 426 | The load guard: it refuses an odds row that cannot be one bet. | 10: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +7 |
 | [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) | 796 | Load the odds into the database. | 15: `test_odds_hash.py`, `test_betting_load.py`, `test_odds_writers.py` +12 |
 | [`betting/load_current_odds.py`](../../betting/load_current_odds.py) | 342 | One game's current lines, every book: the live service's odds load. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
@@ -588,18 +588,18 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 |---|--:|---|---|
 | [`validation/__init__.py`](../../validation/__init__.py) | 6 | Step 14: measure the model. | 8: `test_fence_check.py`, `test_filter_cells.py`, `test_fence_counters.py` +5 |
 | [`validation/sim_stats.py`](../../validation/sim_stats.py) | 662 | scripts/sim_stats.py — the scaled Monte-Carlo box-score harness. | 2: `test_fence_counters.py`, `test_smoke_outs_gate.py` |
-| [`validation/balanced_game_set.py`](../../validation/balanced_game_set.py) | 378 | scripts/balanced_game_set.py — the BALANCED certifying game set (owner ruling 2026-09-09). | — |
+| [`validation/balanced_game_set.py`](../../validation/balanced_game_set.py) | 377 | scripts/balanced_game_set.py — the BALANCED certifying game set (owner ruling 2026-09-09). | — |
 | [`validation/accuracy/accuracy_comparison.py`](../../validation/accuracy/accuracy_comparison.py) | 597 | The sim-vs-closing-line accuracy comparison: the platform's validation of the simulator against the market. | 4: `test_accuracy_comparison.py`, `test_accuracy_comparison_props.py`, `test_odds_readers.py` +1 |
 | [`validation/accuracy/__init__.py`](../../validation/accuracy/__init__.py) | 21 | The stages of the sim-vs-closing-line accuracy comparison. | 9: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_pair_accuracy.py` +6 |
 | [`validation/accuracy/calibrate_markets.py`](../../validation/accuracy/calibrate_markets.py) | 565 | scripts/calibrate_markets.py — SIM-548 §5.4 / §7: the per-market CALIBRATION LAYER — a map from the simulator's probability to a calibrated one, fitted on one set of games and validated on another it never saw. | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
 | [`validation/accuracy/confidence.py`](../../validation/accuracy/confidence.py) | 249 | How far a row of a report can be trusted: the cluster bootstrap interval and the stated minimum sample size. | 3: `test_accuracy_comparison.py`, `test_accuracy_minimum_sample.py`, `test_accuracy_hypothetical_return.py` |
-| [`validation/accuracy/grading.py`](../../validation/accuracy/grading.py) | 701 | What really happened, and one accuracy record per priced market. | 5: `test_odds_readers.py`, `test_segment_markets.py`, `test_prop_ground_truth.py` +2 |
+| [`validation/accuracy/grading.py`](../../validation/accuracy/grading.py) | 704 | What really happened, and one accuracy record per priced market. | 5: `test_odds_readers.py`, `test_segment_markets.py`, `test_prop_ground_truth.py` +2 |
 | [`validation/accuracy/hypothetical_return.py`](../../validation/accuracy/hypothetical_return.py) | 369 | The hypothetical dollar return: an opt-in companion table (`--report-hypothetical-return`) that shows a probability disagreement in money. | 1: `test_accuracy_hypothetical_return.py` |
 | [`validation/accuracy/market_skill.py`](../../validation/accuracy/market_skill.py) | 629 | scripts/market_skill.py — SIM-548 §5.1: the per-market SKILL table of one production read, and the composite objective between two reads. | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
-| [`validation/accuracy/pair_accuracy.py`](../../validation/accuracy/pair_accuracy.py) | 402 | scripts/pair_accuracy.py — SIM-518: pair two accuracy-comparison reports. | 3: `test_pair_accuracy.py`, `test_odds_readers.py`, `test_accuracy_fit_instruments.py` |
+| [`validation/accuracy/pair_accuracy.py`](../../validation/accuracy/pair_accuracy.py) | 396 | scripts/pair_accuracy.py — SIM-518: pair two accuracy-comparison reports. | 3: `test_pair_accuracy.py`, `test_odds_readers.py`, `test_accuracy_fit_instruments.py` |
 | [`validation/accuracy/pricing.py`](../../validation/accuracy/pricing.py) | 573 | The closing prices: the graded book's row of each market, the best price a bettor could take, and the margin that prices a one-sided bet. | 3: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` |
-| [`validation/accuracy/records.py`](../../validation/accuracy/records.py) | 262 | The accuracy record, and the market vocabulary every stage shares. | 7: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` +4 |
-| [`validation/accuracy/replay.py`](../../validation/accuracy/replay.py) | 787 | Each game's replay and scoring, in one process or across a pool of worker processes. | 4: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_accuracy_comparison.py` +1 |
+| [`validation/accuracy/records.py`](../../validation/accuracy/records.py) | 256 | The accuracy record, and the market vocabulary every stage shares. | 8: `test_odds_readers.py`, `test_segment_markets.py`, `test_prop_ground_truth.py` +5 |
+| [`validation/accuracy/replay.py`](../../validation/accuracy/replay.py) | 786 | Each game's replay and scoring, in one process or across a pool of worker processes. | 5: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_prop_ground_truth.py` +2 |
 | [`validation/accuracy/report.py`](../../validation/accuracy/report.py) | 368 | The accuracy table: the records rolled into one row per market, and the text table the run prints. | 4: `test_odds_readers.py`, `test_accuracy_comparison.py`, `test_accuracy_minimum_sample.py` +1 |
 | [`validation/accuracy/selection.py`](../../validation/accuracy/selection.py) | 203 | The game selection: which games a run scores, and the frozen inputs it scores them with. | 1: `test_accuracy_comparison.py` |
 | [`validation/weight_fit/designed_experiment.py`](../../validation/weight_fit/designed_experiment.py) | 542 | scripts/designed_experiment.py — SIM-548 §5.3: the DESIGNED EXPERIMENT on the full simulator. | 2: `test_designed_experiment.py`, `test_accuracy_fit_instruments.py` |
@@ -607,20 +607,20 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`validation/weight_fit/accuracy_baseline_1000.sh`](../../validation/weight_fit/accuracy_baseline_1000.sh) | 28 | The 1,000-game accuracy baseline of production (the accuracy fit, SIM-548; the split ON at 16 / 16 / 8 and the fatigue weight at 0.5 since 2026-09-14): the simulator's Brier score against the closing line's, per marke... | — |
 | [`validation/weight_fit/accuracy_split_arm.sh`](../../validation/weight_fit/accuracy_split_arm.sh) | 24 | The pitch / pitch-result split as one paired accuracy arm (the accuracy fit, SIM-548). | — |
 | [`validation/weight_fit/designed_experiment_run.sh`](../../validation/weight_fit/designed_experiment_run.sh) | 37 | The designed experiment on the full simulator (the accuracy fit, SIM-548; the review's §4 design): four factors as a full 2^4 — the pitch draw's pitcher power 16 / 4, the result draw's pitcher power 16 / 4, the result... | — |
-| [`validation/weight_fit/offline_draw_fit.py`](../../validation/weight_fit/offline_draw_fit.py) | 1,059 | scripts/offline_draw_fit.py — SIM-548 §5.2: the OFFLINE JOINT FIT of the pitch draws' weights against the real outcomes of held-out plays (v2, 2026-09-15, after the instruments' review). | — |
+| [`validation/weight_fit/offline_draw_fit.py`](../../validation/weight_fit/offline_draw_fit.py) | 1,060 | scripts/offline_draw_fit.py — SIM-548 §5.2: the OFFLINE JOINT FIT of the pitch draws' weights against the real outcomes of held-out plays (v2, 2026-09-15, after the instruments' review). | — |
 | [`validation/fence_check.py`](../../validation/fence_check.py) | 1,436 | scripts/fence_check.py — the certification of the outfield fence (SIM-478/479/480): the fence stage's decision against every real air ball of the pool window, with the thresholds of the plan's §7 (docs/audit/2026-09-2... | 1: `test_fence_check.py` |
 | [`validation/pool_window_census.py`](../../validation/pool_window_census.py) | 293 | scripts/pool_window_census.py — measure the three pool-window options + the pool-referenced frequency centres (the owner's questions of 2026-08-20). | — |
-| [`validation/props/validate_props.py`](../../validation/props/validate_props.py) | 545 | Validate the simulator's win probabilities + prop PMFs (probability mass functions: the probability of each count) against REAL completed-game outcomes, write a validation report, and (optionally) fit the win-probabil... | 4: `test_validate_props.py`, `test_prop_ground_truth.py`, `test_accuracy_comparison_props.py` +1 |
+| [`validation/props/validate_props.py`](../../validation/props/validate_props.py) | 547 | Validate the simulator's win probabilities + prop PMFs (probability mass functions: the probability of each count) against REAL completed-game outcomes, write a validation report, and (optionally) fit the win-probabil... | 4: `test_validate_props.py`, `test_prop_ground_truth.py`, `test_accuracy_comparison_props.py` +1 |
 | [`validation/props/__init__.py`](../../validation/props/__init__.py) | 1 | The prop validation and the win-probability reliability curve. | 4: `test_validate_props.py`, `test_prop_ground_truth.py`, `test_accuracy_comparison_props.py` +1 |
-| [`validation/props/ground_truth.py`](../../validation/props/ground_truth.py) | 70 | Read what really happened in a game: the official box score and the plate appearances. | 2: `test_prop_ground_truth.py`, `test_accuracy_comparison_props.py` |
+| [`validation/props/ground_truth.py`](../../validation/props/ground_truth.py) | 74 | Read what really happened in a game: the official box score and the plate appearances. | 3: `test_prop_ground_truth.py`, `test_odds_readers.py`, `test_accuracy_comparison_props.py` |
 | [`validation/props/prop_validation.py`](../../validation/props/prop_validation.py) | 819 | Validate the simulator's PROBABILITY outputs against real outcomes, and FIT the win-probability reliability curve. | 4: `test_validate_props.py`, `test_boxscore_reader.py`, `test_prop_ground_truth.py` +1 |
-| [`validation/backtesting/__init__.py`](../../validation/backtesting/__init__.py) | 46 | Offline validation harnesses: walk-forward backtests on in-memory data. | — |
+| [`validation/backtesting/__init__.py`](../../validation/backtesting/__init__.py) | 14 | Offline validation harnesses: walk-forward backtests on in-memory data. | — |
 | [`validation/backtesting/backtester.py`](../../validation/backtesting/backtester.py) | 540 | Score predicted outcome distributions: calibration, accuracy and a walk-forward ablation. | 1: `test_probabilistic_backtester.py` |
 | [`validation/backtesting/recency_walk_forward.py`](../../validation/backtesting/recency_walk_forward.py) | 334 | A walk-forward check of the recency weight on a k-nearest-neighbour prediction. | 1: `test_recency_walk_forward.py` |
-| [`validation/boxscore_audit.py`](../../validation/boxscore_audit.py) | 470 | The validation study for the official box-score ground truth: how far each per-player total the platform derives from `raw.pitches` sits from the official box score. | 2: `test_boxscore_reader.py`, `test_prop_ground_truth.py` |
+| [`validation/boxscore_audit.py`](../../validation/boxscore_audit.py) | 471 | The validation study for the official box-score ground truth: how far each per-player total the platform derives from `raw.pitches` sits from the official box score. | 2: `test_boxscore_reader.py`, `test_prop_ground_truth.py` |
 | [`validation/measure_filter_cells.py`](../../validation/measure_filter_cells.py) | 1,358 | Measure how full the 2,880 hard-filter cells are (the filter-cell occupancy measurement, SIM-451). | 2: `test_filter_cells.py`, `test_pitch_cell_index.py` |
 | [`validation/replay_chi_squared.py`](../../validation/replay_chi_squared.py) | 489 | The historical-replay harness: a chi-squared goodness-of-fit (GOF) test of the simulator's runs per team-game. | 1: `test_replay_chi_squared.py` |
-| [`validation/running_game_replay.py`](../../validation/running_game_replay.py) | 1,466 | scripts/running_game_replay.py — SIM-554: the running-game replay. | 1: `test_running_game_replay.py` |
+| [`validation/running_game_replay.py`](../../validation/running_game_replay.py) | 1,471 | scripts/running_game_replay.py — SIM-554: the running-game replay. | 1: `test_running_game_replay.py` |
 | [`scripts/rebuild_pitch_pool.py`](../../scripts/rebuild_pitch_pool.py) | 493 | scripts/rebuild_pitch_pool.py — the pitch-pool rebuild on the foul-tip coding (SIM-553), end to end. | — |
 | [`scripts/pitch_pool_rebuild/__init__.py`](../../scripts/pitch_pool_rebuild/__init__.py) | 8 | The steps of the pitch-pool rebuild (`scripts/rebuild_pitch_pool.py`). | — |
 | [`scripts/pitch_pool_rebuild/checks.py`](../../scripts/pitch_pool_rebuild/checks.py) | 403 | Step 3, the checks a to e inside the rebuild's transaction, the rollback and the restore. | — |
@@ -744,7 +744,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/profiles/test_write_temp_tables.py`](../../tests/unit/profiles/test_write_temp_tables.py) | 59 | The temp-table writer and the placeholders that the season aggregates read. | — |
 | [`tests/unit/test_accuracy_comparison.py`](../../tests/unit/test_accuracy_comparison.py) | 1,166 | Unit tests for the sim-vs-closing-line accuracy comparison (`scripts/accuracy_comparison.py`). | — |
 | [`tests/unit/test_accuracy_comparison_markets.py`](../../tests/unit/test_accuracy_comparison_markets.py) | 106 | Unit tests for the plain data in `scripts/accuracy/records.py`: the 15-market prop vocabulary map (the original seven plus the eight of the prop-market work, SIM-421) and the market trust labels. | — |
-| [`tests/unit/test_accuracy_comparison_props.py`](../../tests/unit/test_accuracy_comparison_props.py) | 719 | The backtest wiring for the fifteen prop markets (the prop-market work, SIM-421) and the official box-score ground truth (the owner's ruling to grade props on the box, SIM-545), in `scripts/accuracy_comparison.py` and... | — |
+| [`tests/unit/test_accuracy_comparison_props.py`](../../tests/unit/test_accuracy_comparison_props.py) | 722 | The backtest wiring for the fifteen prop markets (the prop-market work, SIM-421) and the official box-score ground truth (the owner's ruling to grade props on the box, SIM-545), in `scripts/accuracy_comparison.py` and... | — |
 | [`tests/unit/test_accuracy_fit_instruments.py`](../../tests/unit/test_accuracy_fit_instruments.py) | 465 | The instruments of the joint-fit plan (the accuracy fit, SIM-548), on synthetic inputs (no DB, no bundle): | — |
 | [`tests/unit/test_accuracy_hypothetical_return.py`](../../tests/unit/test_accuracy_hypothetical_return.py) | 404 | Unit tests for the hypothetical dollar return, an OPT-IN companion report to the accuracy comparison in `scripts/accuracy_comparison.py`. | — |
 | [`tests/unit/test_accuracy_minimum_sample.py`](../../tests/unit/test_accuracy_minimum_sample.py) | 544 | Unit tests for the stated MINIMUM SAMPLE SIZE of the accuracy reports that need one (`scripts/accuracy/confidence.py`): the sim-vs-closing-line accuracy comparison and the hypothetical dollar return. | — |
@@ -894,7 +894,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_probabilistic_backtester.py`](../../tests/unit/test_probabilistic_backtester.py) | 324 | The calibration and accuracy metrics of the probabilistic backtester. | — |
 | [`tests/unit/test_projections_on_pool.py`](../../tests/unit/test_projections_on_pool.py) | 370 | The game page's projections run on the worker pool and name each player. | — |
 | [`tests/unit/test_prop_distributions.py`](../../tests/unit/test_prop_distributions.py) | 326 | The **prop-distribution aggregator** :mod:`simulation.outputs.prop_distributions`. | — |
-| [`tests/unit/test_prop_ground_truth.py`](../../tests/unit/test_prop_ground_truth.py) | 126 | The one copy of the prop ground-truth readers (SIM-618) and of the strikeout labels. | — |
+| [`tests/unit/test_prop_ground_truth.py`](../../tests/unit/test_prop_ground_truth.py) | 146 | The one copy of the prop ground-truth readers (SIM-618) and of the strikeout labels. | — |
 | [`tests/unit/test_prop_wrappers.py`](../../tests/unit/test_prop_wrappers.py) | 382 | The seven prop markets beyond the eight core props in :mod:`simulation.outputs.prop_distributions` (the fifteen prop markets, SIM-421). | — |
 | [`tests/unit/test_published_lineup_writer.py`](../../tests/unit/test_published_lineup_writer.py) | 403 | SIM-519 Part B — the published-lineup load (`ingest.lineups.load_posted_lineups`). | — |
 | [`tests/unit/test_read_only_routes.py`](../../tests/unit/test_read_only_routes.py) | 450 | The Data Lab read routes run only on the read-only pool. | — |

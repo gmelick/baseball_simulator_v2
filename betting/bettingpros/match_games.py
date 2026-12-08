@@ -13,7 +13,6 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
-from ingest.mlb import client as mlb_client
 from ingest.mlb.schedule import is_postponed, played_index, schedule_entries
 
 
@@ -98,7 +97,7 @@ def _lone_schedule(date_str: str, game_dt: datetime | None) -> _ScheduleInfo:
     return _ScheduleInfo((date_str,), anchors, None, None)
 
 
-def _read_schedule(
+def _parse_schedule(
     data: Mapping[str, Any],
 ) -> tuple[tuple[str, str, str, datetime | None], _ScheduleInfo]:
     """The meta 4-tuple and the schedule facts of one ``schedule?gamePk=`` answer.
@@ -155,17 +154,6 @@ def _read_schedule(
 
 
 log = logging.getLogger("betting.bettingpros")
-
-
-_BP_BASE = "https://api.bettingpros.com/v3"
-
-
-def _describe_error(exc: BaseException, url: str, api_key: str | None) -> str:
-    """The error for a log line, with the URL's query and the API key taken out."""
-    text = f"{type(exc).__name__}: {exc}".replace(url, mlb_client.log_target(url))
-    if api_key:
-        text = text.replace(api_key, "<api key>")
-    return text
 
 
 def _same_team_events(

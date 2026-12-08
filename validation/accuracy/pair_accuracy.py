@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib
 import json
 import os
 from collections import defaultdict
@@ -41,14 +40,8 @@ from typing import Any
 
 import numpy as np
 
+from validation.accuracy import confidence
 from validation.props.prop_validation import OUTCOME_PROB_EPS  # noqa: E402
-
-
-def _confidence_module() -> Any:
-    """The accuracy comparison's statistics (``scripts/accuracy/confidence.py``),
-    so the pairing uses the same game-clustered bootstrap and minimum sample."""
-    return importlib.import_module("validation.accuracy.confidence")
-
 
 DEPTH_EDGES: tuple[int, ...] = (75, 100)
 DEPTH_LABELS: tuple[str, ...] = ("<75", "75-99", "100+")
@@ -191,7 +184,6 @@ def summarize(
     alpha: float,
 ) -> dict[str, Any]:
     """The paired read for one bucket of rows."""
-    stats = _confidence_module()
     if not rows:
         return {"n": 0}
     d_brier = np.array([r["d_brier"] for r in rows], dtype=np.float64)
@@ -201,10 +193,12 @@ def summarize(
     by_game: dict[int, list[float]] = defaultdict(list)
     for r in rows:
         by_game[int(r["game_pk"])].append(float(r["d_brier"]))
-    lo, hi = stats._bootstrap_paired_diff_ci(d_brier, gp, n_bootstrap=n_bootstrap, seed=seed)
-    lo_ll, hi_ll = stats._bootstrap_paired_diff_ci(d_ll, gp, n_bootstrap=n_bootstrap, seed=seed + 1)
-    se = stats._clustered_se(by_game)
-    min_n = stats._minimum_observations_clustered(by_game, floor=floor, alpha=alpha)
+    lo, hi = confidence._bootstrap_paired_diff_ci(d_brier, gp, n_bootstrap=n_bootstrap, seed=seed)
+    lo_ll, hi_ll = confidence._bootstrap_paired_diff_ci(
+        d_ll, gp, n_bootstrap=n_bootstrap, seed=seed + 1
+    )
+    se = confidence._clustered_se(by_game)
+    min_n = confidence._minimum_observations_clustered(by_game, floor=floor, alpha=alpha)
     n = len(rows)
     lead_a = float(np.mean([r["brier_a"] - r["brier_market"] for r in rows]))
     lead_b = float(np.mean([r["brier_b"] - r["brier_market"] for r in rows]))

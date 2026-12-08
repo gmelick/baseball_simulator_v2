@@ -17,15 +17,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypeVar
 
 from betting.bettingpros.match_games import (
-    _BP_BASE,
     _MAX_EVENT_TIME_DELTA,
     _MAX_SINGLE_EVENT_DELTA,
-    _describe_error,
     _lone_schedule,
     _match_game_two,
     _normalize_name,
+    _parse_schedule,
     _parse_utc,
-    _read_schedule,
     _same_team_events,
     _ScheduleInfo,
 )
@@ -513,6 +511,17 @@ _V = TypeVar("_V")
 # ---------------------------------------------------------------------------
 
 
+_BP_BASE = "https://api.bettingpros.com/v3"
+
+
+def _describe_error(exc: BaseException, url: str, api_key: str | None) -> str:
+    """The error for a log line, with the URL's query and the API key taken out."""
+    text = f"{type(exc).__name__}: {exc}".replace(url, mlb_client.log_target(url))
+    if api_key:
+        text = text.replace(api_key, "<api key>")
+    return text
+
+
 class BettingProsOddsProvider:
     """The BettingPros odds provider.
 
@@ -707,7 +716,7 @@ class BettingProsOddsProvider:
         try:
             data = self._mlb_get("schedule", {"sportId": 1, "gamePk": game_pk})
             read_done = True
-            meta, info = _read_schedule(data)
+            meta, info = _parse_schedule(data)
             self._game_schedule_cache[game_pk] = info
             if info.never_played:
                 log.info(

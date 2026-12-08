@@ -66,9 +66,9 @@ import numpy as np  # noqa: E402
 from simulation.make_workers import production_machine_factory  # noqa: E402
 from simulation.run_batch import GameSpec  # noqa: E402
 from validation.sim_stats import (  # noqa: E402
-    _FACTORY,
-    _resolve,
+    FACTORY_REF,
     open_sim_duckdb,
+    resolve_state,
     sim_kwargs_from_state,
 )
 
@@ -78,7 +78,6 @@ N_OUT = len(OUTCOMES)
 OTHER = N_OUT  # any outcome string outside the six
 BALL, CALLED, SWING, FOUL, IN_PLAY, HBP = range(6)
 #: The plate appearance's ends: strikeout, walk, in play, hit by pitch.
-PA_ENDS = ("K", "BB", "IN", "HBP")
 PA_K, PA_BB, PA_IN, PA_HBP = range(4)
 
 #: The weights of the pitch draws and their search ranges (the plan's §4).
@@ -933,12 +932,14 @@ def main(argv: list[str] | None = None) -> int:
     rng = np.random.default_rng(args.seed)
     duck = open_sim_duckdb()
     try:
-        state = asyncio.run(_resolve(args.game_pk, duck))
+        state = asyncio.run(resolve_state(args.game_pk, duck))
     finally:
         if duck is not None:
             duck.close()
     kw = sim_kwargs_from_state(state)
-    machine = production_machine_factory(0, GameSpec(machine_factory=_FACTORY, sim_kwargs=dict(kw)))
+    machine = production_machine_factory(
+        0, GameSpec(machine_factory=FACTORY_REF, sim_kwargs=dict(kw))
+    )
     fp = machine.full_pool_sampler
     production = {k: float(getattr(fp, k)) for k in ALL_WEIGHTS}
     production_split = bool(fp.pitch_result_split)

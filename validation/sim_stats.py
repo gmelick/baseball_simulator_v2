@@ -65,7 +65,7 @@ from simulation.setup.build_game_inputs import (  # noqa: E402
 )
 from simulation.setup.resolve_lineup import resolve_game_state  # noqa: E402
 
-_FACTORY = "simulation.make_workers:production_machine_factory"
+FACTORY_REF = "simulation.make_workers:production_machine_factory"
 
 # The MLB-2025 per-team per-game baseline (the calibration target, SIM-508,
 # owner decision 2026-08-18): THIS PROJECT'S OWN ingested 2025 season, 2,430
@@ -138,7 +138,7 @@ def _dsn() -> str:
     return require_dsn()
 
 
-async def _resolve(game_pk: int, duck: Any):
+async def resolve_state(game_pk: int, duck: Any):
     """Resolve the GameState and put the venue park factor on it (SIM-449).
 
     ``resolve_game_state`` fills the lineups, the hand maps and the per-position
@@ -540,7 +540,7 @@ def main() -> None:
     margin_counts: Any = None
     try:
         for gp in args.game_pks:
-            state = asyncio.run(_resolve(gp, duck))
+            state = asyncio.run(resolve_state(gp, duck))
             pf = float(getattr(state, "park_run_factor", 1.0) or 1.0)
             n_home = len(getattr(state, "home_defense", {}) or {})
             n_away = len(getattr(state, "away_defense", {}) or {})
@@ -559,7 +559,7 @@ def main() -> None:
             if getattr(state, "away_pitcher_id", None):
                 away_ids.add(int(state.away_pitcher_id))
             kw = sim_kwargs_from_state(state)
-            spec = GameSpec(machine_factory=_FACTORY, sim_kwargs=dict(kw))
+            spec = GameSpec(machine_factory=FACTORY_REF, sim_kwargs=dict(kw))
             machine = production_machine_factory(0, spec)
             # The fence counters live on the process-cached sampler (one object
             # across games), so they accumulate over the run; the first machine

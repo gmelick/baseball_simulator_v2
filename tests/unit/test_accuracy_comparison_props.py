@@ -49,8 +49,6 @@ from validation.accuracy.grading import (  # noqa: E402
 from validation.accuracy.records import (  # noqa: E402
     BOXSCORE_SCORED_PROPS,
     EVENT_LABEL_SCORED_PROPS,
-    GROUND_TRUTH_EVENT_LABEL,
-    GROUND_TRUTH_OFFICIAL,
     PROP_VOCAB_MAP,
 )
 from validation.accuracy.replay import (  # noqa: E402
@@ -65,7 +63,12 @@ from validation.accuracy.report import (  # noqa: E402
 )
 from validation.props import ground_truth as ground_truth_mod
 from validation.props import validate_props
-from validation.props.ground_truth import _OFFICIAL_BOXSCORE_SQL, fetch_official_boxscore
+from validation.props.ground_truth import (
+    _OFFICIAL_BOXSCORE_SQL,
+    GROUND_TRUTH_EVENT_LABEL,
+    GROUND_TRUTH_OFFICIAL,
+    fetch_official_boxscore,
+)
 from validation.props.prop_validation import (  # noqa: E402
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,

@@ -77,7 +77,6 @@ from validation.accuracy.pricing import (  # noqa: E402
 )
 from validation.accuracy.records import (  # noqa: E402
     BOXSCORE_SCORED_PROPS,
-    GROUND_TRUTH_OFFICIAL,
     AccuracyRecord,
     PropGroundTruth,
 )
@@ -86,6 +85,7 @@ from validation.accuracy.report import (  # noqa: E402
     aggregate_accuracy_comparison,
     format_accuracy_comparison,
 )
+from validation.props.ground_truth import GROUND_TRUTH_OFFICIAL
 
 # The book ids the tests use (BettingPros' ids).
 BLEND = "bp:0"
