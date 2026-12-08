@@ -38,7 +38,7 @@ from pathlib import Path
 import pytest
 
 from profiles.build_profiles import PlayerProfileComputor
-from profiles.leverage import build_run_expectancy_matrix
+from profiles.build_run_expectancy import build_run_expectancy_matrix
 
 REPO = Path(__file__).resolve().parents[3]
 MIGRATION = (

@@ -12,40 +12,9 @@ import os
 
 import duckdb
 
-from bundle.common import read_json
+from bundle.read_documents import IBB_RATES_FILE, VENUE_RUN_FACTORS_FILE
 
 log = logging.getLogger("engine_artifacts")
-
-
-#: The reference tables a worker reads from the bundle, so it never opens the
-#: DuckDB file (a rebuild may hold its lock).
-IBB_RATES_FILE = "ibb_rates.json"
-VENUE_RUN_FACTORS_FILE = "venue_run_factors.json"
-
-
-def ibb_rates_from_rows(rows) -> dict[tuple[int, int, bool, bool], float] | None:
-    """The intentional-walk share per cell, from ``(rs, outs, late, close, opp, issued)``.
-
-    The key is (runners_state, outs, late, close). Returns None when no row has an
-    opportunity.
-    """
-    out = {
-        (int(rs), int(o), bool(late), bool(close)): float(iss) / float(opp)
-        for rs, o, late, close, opp, iss in rows
-        if opp
-    }
-    return out or None
-
-
-def venue_run_factors_from_rows(rows) -> dict[tuple[int, int], float] | None:
-    """The ``(venue_id, season) -> factor`` map, without the implausible factors.
-
-    The map keeps only the factors from 0.5 to 2.0. Returns None when none is left.
-    """
-    out = {
-        (int(v), int(s)): float(f) for v, s, f in rows if f is not None and 0.5 <= float(f) <= 2.0
-    }
-    return out or None
 
 
 def build_reference_tables(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict[str, int]:
@@ -84,9 +53,3 @@ def build_reference_tables(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict
         counts[name] = len(rows)
     log.info("SIM-563: reference tables written: %s", counts)
     return counts
-
-
-def _read_reference_rows(art_dir: str, name: str) -> list | None:
-    """The ``rows`` list of the bundle file ``name``, or None when the file is absent."""
-    doc = read_json(art_dir, name)
-    return None if doc is None else list(doc.get("rows", []))

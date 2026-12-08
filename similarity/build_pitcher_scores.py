@@ -1,7 +1,7 @@
-"""Export the pitcher-by-pitcher similarity matrix the pitch draw weights by, and load it.
+"""Score each pitcher against every same-hand pitcher, and write the bundle's matrix.
 
-The export writes ``pitcher_sim.npz``: the profile index and the scores as JSON strings,
-and the same scores as a dense float32 matrix.
+The bundle build calls it. It writes ``pitcher_sim.npz``: the profile index and the
+scores as JSON strings, and the same scores as a dense float32 matrix.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import os
 
 import numpy as np
 
-from bundle.common import _savez_plain
+from bundle.write_files import _savez_plain
 
 log = logging.getLogger("engine_artifacts")
 
@@ -62,30 +62,3 @@ def build_pitcher_sim_matrix(
     )
     log.info("pitcher_sim: %d query profiles scored (of %d total)", len(rows), len(profiles))
     return len(rows)
-
-
-def load_pitcher_sim(
-    art_dir: str, views: dict[str, np.ndarray]
-) -> tuple[dict[str, int], np.ndarray | None]:
-    """Load the pitcher similarity index and its dense matrix.
-
-    Returns ({}, None) when the bundle has no file. The matrix is None for an npz
-    without it.
-    """
-    ps_index: dict[str, int] = {}
-    ps_matrix: np.ndarray | None = None
-    ps_path = os.path.join(art_dir, "pitcher_sim.npz")
-    if os.path.exists(ps_path):
-        # A worker takes the dense matrix from the shared view; the parent reads it from
-        # the npz. Either way the loader reads only the small ``index`` from disk and
-        # never parses the large ``sims`` JSON.
-        mv = views.get("pitcher_sim.matrix")
-        # The bundle never carries a pickle. Every load here refuses
-        # one, and ``_savez_plain`` keeps the builder from writing one.
-        z = np.load(ps_path, allow_pickle=False)
-        ps_index = json.loads(str(z["index"]))
-        if isinstance(mv, np.ndarray):
-            ps_matrix = mv
-        elif "pitcher_sim_matrix" in z.files:
-            ps_matrix = z["pitcher_sim_matrix"]
-    return ps_index, ps_matrix

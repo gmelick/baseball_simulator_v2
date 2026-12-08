@@ -2,31 +2,25 @@
 
 from __future__ import annotations
 
-import json
-import os
-
 import duckdb
 import numpy as np
 
-from bundle.common import read_json
-from bundle.export_actor_embeddings import load_actor_embeddings
-from bundle.export_advancement_pool import (
-    load_advancement_pools,
-)
-from bundle.export_batted_ball_pool import (
-    load_battedball_pools,
-)
-from bundle.export_pitch_pool import load_pitch_pools
-from bundle.export_pitcher_scores import load_pitcher_sim
-from bundle.export_pitching_change_pool import load_change_pool
-from bundle.export_steal_pool import load_steal_pools
-from bundle.reference_tables import (
+from bundle.read_documents import (
     IBB_RATES_FILE,
     VENUE_RUN_FACTORS_FILE,
     _read_reference_rows,
     ibb_rates_from_rows,
+    read_json,
     venue_run_factors_from_rows,
 )
+from bundle.read_pools import (
+    load_advancement_pools,
+    load_battedball_pools,
+    load_change_pool,
+    load_pitch_pools,
+    load_steal_pools,
+)
+from bundle.read_scores import _load_actor_sim, load_actor_embeddings, load_pitcher_sim
 from bundle.worker_pools import (
     _ACTOR_EMB_SHAREABLE_ATTRS,
     _ADV_POOL_SHAREABLE_ATTRS,
@@ -40,27 +34,6 @@ from bundle.worker_pools import (
     HandPool,
     StealPool,
 )
-
-
-def _load_actor_sim(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict]:
-    """Load the actor score matrices, each from its shared view when one exists.
-
-    Returns {role: {"index": {key: row}, "matrix": array}}, or {} when the bundle has none.
-    """
-    actor_sim: dict[str, dict] = {}
-    sim_dir = os.path.join(art_dir, "actor_sim")
-    sim_manifest = read_json(sim_dir, "manifest.json") or {}
-    for name in sim_manifest.get("sizes", {}):
-        p = os.path.join(sim_dir, f"{name}.npz")
-        if not os.path.exists(p):
-            continue
-        z = np.load(p, allow_pickle=False)
-        mv = views.get(f"actor_sim.{name}.matrix")
-        actor_sim[name] = {
-            "index": json.loads(str(z["index"])),
-            "matrix": mv if isinstance(mv, np.ndarray) else z["matrix"],
-        }
-    return actor_sim
 
 
 class EngineArtifacts:

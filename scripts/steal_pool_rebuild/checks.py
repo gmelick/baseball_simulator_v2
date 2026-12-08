@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from bundle.worker_pools import STEAL_PITCH_CLASSES
-from pools.build_steal_pool import STEAL_POOL_0031_COLUMNS
-from pools.pool_metadata import pool_builder_versions, read_pool_builds
+from pools.build_steal_opportunity_pool import STEAL_POOL_0031_COLUMNS
+from pools.record_builds import pool_builder_versions, read_pool_builds
 from profiles.sql import sql_seasons
 
 from .common import (

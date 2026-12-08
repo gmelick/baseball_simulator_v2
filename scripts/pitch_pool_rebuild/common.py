@@ -12,8 +12,8 @@ from typing import Any
 
 import numpy as np
 
-from bundle.export_advancement_pool import _ADV_KEYS
-from bundle.versions import bundle_link
+from bundle.find_version import bundle_link
+from bundle.read_pools import _ADV_KEYS
 from pools.build_pitch_pool import SQL_GOT_AWAY
 from profiles.sql import SQL_OUTCOME_TYPE, sql_seasons
 

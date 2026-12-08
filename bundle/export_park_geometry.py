@@ -12,7 +12,18 @@ from typing import Any
 import duckdb
 import numpy as np
 
-from bundle.common import read_json, write_json
+from bundle.read_documents import (
+    PARK_N_SECTORS,
+    PARK_SECTOR_DEG,
+    PARK_SPRAY_MAX,
+    PARK_SPRAY_MIN,
+    carry_design,
+    group_key,
+    read_json,
+    sector_midpoint,
+    sector_of,
+)
+from bundle.write_files import write_json
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("engine_artifacts")
@@ -63,21 +74,31 @@ log = logging.getLogger("engine_artifacts")
 # ``build_geometry_document``. ``build_park_geometry`` adds the carry model and writes the file.
 
 PARK_GEOMETRY_VERSION = 2
-PARK_SECTOR_DEG = 10
-PARK_SPRAY_MIN = -55.0
-PARK_SPRAY_MAX = 55.0
-PARK_N_SECTORS = int(round((PARK_SPRAY_MAX - PARK_SPRAY_MIN) / PARK_SECTOR_DEG))
+
+
 #: Minimum support for a venue sector's own line (home runs / balls kept in).
 PARK_MIN_HR = 10
+
+
 PARK_MIN_KEPT = 10
+
+
 #: The change detector: a sector moved when its early and late lines, each on
 #: ``PARK_MOVE_MIN_HR`` home runs or more, differ by ``PARK_MOVE_FT`` or more.
 PARK_MOVE_FT = 10.0
+
+
 PARK_MOVE_MIN_HR = 10
+
+
 #: The published-distance prior's weight, in home runs, and the fewest venues a sector's
 #: league offset needs.
 PARK_PRIOR_N = 10
+
+
 PARK_PRIOR_MIN_PARKS = 5
+
+
 #: The five published points and the field-side angle of each.
 PARK_PUBLISHED_POINTS: tuple[tuple[str, float], ...] = (
     ("leftLine", -45.0),
@@ -86,9 +107,15 @@ PARK_PUBLISHED_POINTS: tuple[tuple[str, float], ...] = (
     ("rightCenter", 22.5),
     ("rightLine", 45.0),
 )
+
+
 #: A kept ball counts toward a sector's support from this distance.
 PARK_KEPT_MIN_FT = 300.0
+
+
 CARRY_FEATURES = ("1", "ev", "la", "la^2", "ev*la", "ev^2")
+
+
 #: The carry offset's design: the carry model plus the spray terms. One dummy column per
 #: park follows these columns.
 CARRY_OFFSET_FEATURES = (
@@ -102,45 +129,11 @@ CARRY_OFFSET_FEATURES = (
     "spray^2",
     "ev*|spray|",
 )
+
+
 #: A park needs this many home runs with an exit velocity, a launch angle and a spray for its
 #: own offset.
 PARK_OFFSET_MIN_HR = 100
-
-
-def park_sector(spray: float) -> int:
-    """The sector index (0 .. PARK_N_SECTORS-1) of a field-side spray angle."""
-    s = (float(spray) - PARK_SPRAY_MIN) / PARK_SECTOR_DEG
-    return int(min(max(int(np.floor(s)), 0), PARK_N_SECTORS - 1))
-
-
-def sector_of(
-    spray: np.ndarray,
-    spray_min: float = PARK_SPRAY_MIN,
-    sector_deg: float = PARK_SECTOR_DEG,
-    n_sectors: int = PARK_N_SECTORS,
-) -> np.ndarray:
-    """The sector index of every spray angle: ``floor((spray - spray_min) / sector_deg)``,
-    clamped to the grid."""
-    s = np.floor((np.asarray(spray, dtype=np.float64) - spray_min) / sector_deg)
-    return np.clip(s, 0, n_sectors - 1).astype(np.int64)
-
-
-def sector_midpoint(sec: int, spray_min: float, sector_deg: float) -> float:
-    """The field-side angle at the middle of a sector."""
-    return float(spray_min) + (int(sec) + 0.5) * float(sector_deg)
-
-
-def carry_design(ev: np.ndarray, la: np.ndarray) -> np.ndarray:
-    """The carry model's design matrix (``CARRY_FEATURES`` order)."""
-    ev = np.asarray(ev, dtype=np.float64)
-    la = np.asarray(la, dtype=np.float64)
-    return np.column_stack([np.ones_like(ev), ev, la, la * la, ev * la, ev * ev])
-
-
-def carry_predict(coef: list[float] | np.ndarray, ev: float, la: float) -> float:
-    """The modelled carry (feet) of a ball hit at ``ev`` mph and ``la`` degrees."""
-    out = carry_design(np.array([ev]), np.array([la])) @ np.asarray(coef, dtype=np.float64)
-    return float(out[0])
 
 
 def load_air_balls(con: duckdb.DuckDBPyConnection, seasons: list[int]) -> dict[str, np.ndarray]:
@@ -457,30 +450,6 @@ def detect_moves(
     groups.sort()
     moves.sort(key=lambda m: (m["to"], m["sectors"]))
     return groups, moves
-
-
-def group_key(first: int, last: int) -> str:
-    """A season group's document key, ``"FIRST-LAST"``."""
-    return f"{int(first)}-{int(last)}"
-
-
-def parse_group_key(key: str) -> tuple[int, int]:
-    """The ``(first, last)`` seasons of a group key."""
-    first, last = key.split("-", 1)
-    return int(first), int(last)
-
-
-def group_for_season(groups: dict[str, Any], season: int | None) -> str | None:
-    """The group key whose range holds ``season``; the LATEST group (the
-    largest last season) when none does or the season is ``None``."""
-    if not groups:
-        return None
-    if season is not None:
-        for key in groups:
-            first, last = parse_group_key(key)
-            if first <= int(season) <= last:
-                return key
-    return max(groups, key=lambda k: parse_group_key(k)[1])
 
 
 def _apply_overrides(

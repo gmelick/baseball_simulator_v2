@@ -40,7 +40,7 @@ from db.statcast_codes import (
     STRIKE_THREE_FOUL_TYPES,
     WHIFF_TYPES,
 )
-from pools.pool_metadata import POOL_BUILDER_VERSION
+from pools.record_builds import POOL_BUILDER_VERSION
 from profiles.build_profiles import PlayerProfileComputor
 from profiles.sql import SQL_OUTCOME_TYPE
 from simulation.game_state import PITCH_OUTCOMES

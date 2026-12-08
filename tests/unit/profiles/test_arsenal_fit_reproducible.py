@@ -27,9 +27,9 @@ import duckdb
 import numpy as np
 import pytest
 
-from profiles import pitcher as pitcher_module
-from profiles.arsenal_fit import GMM_FEATURE_NAMES
+from profiles import build_pitcher_profiles as pitcher_module
 from profiles.build_profiles import PlayerProfileComputor
+from profiles.fit_arsenals import GMM_FEATURE_NAMES
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_SQL = (REPO_ROOT / "db" / "schemas" / "02_duckdb_schema.sql").read_text(encoding="utf-8")

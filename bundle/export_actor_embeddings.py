@@ -13,24 +13,12 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.common import _savez_plain
+from bundle.read_scores import _ACTOR_TABLES
+from bundle.write_files import _savez_plain
 
 log = logging.getLogger("engine_artifacts")
 
 
-#: The actor engines whose (id, season) metrics vector the export writes as an
-#: embedding. The worker standardizes it (a z-score) for the actor factors.
-_ACTOR_TABLES = {
-    "batter": "batter_season_metrics",
-    "catcher": "catcher_season_metrics",
-    "fielder": "fielder_season_metrics",
-    "baserunner": "baserunner_season_metrics",
-    "manager": "manager_season_metrics",
-    # The pitcher's outcomes against the run (sb_against_per_9, cs_rate_forced,
-    # steal_attempt_rate_allowed) weight the steal draw. The id column resolves to
-    # pitcher_id through the `endswith("_id")` rule below.
-    "pitcher_steal": "pitcher_steal_metrics",
-}
 _NUMERIC_TYPES = {"DOUBLE", "FLOAT", "REAL", "INTEGER", "BIGINT", "SMALLINT", "DECIMAL"}
 
 
@@ -113,29 +101,3 @@ def build_actor_embeddings(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict
         counts[actor] = len(keys)
         log.info("%s_emb: %d (id,season) rows × %d features", actor, len(keys), len(feats))
     return counts
-
-
-def load_actor_embeddings(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict]:
-    """Load each actor's embedding; an actor without a file is absent."""
-    actor_emb: dict[str, dict] = {}
-    for actor in _ACTOR_TABLES:
-        p = os.path.join(art_dir, f"{actor}_emb.npz")
-        if os.path.exists(p):
-            # With all three arrays in views, the loader reads only the small JSON
-            # members from the npz: np.load reads a member only on access.
-            shared = [views.get(f"actor_emb.{actor}.{a}") for a in ("vecs", "mean", "std")]
-            use_views = all(isinstance(v, np.ndarray) for v in shared)
-            z = np.load(p, allow_pickle=False)
-            keys = json.loads(str(z["keys"]))
-            if use_views:
-                vecs, mean, std = shared
-            else:
-                vecs, mean, std = z["vecs"], z["mean"], z["std"]
-            actor_emb[actor] = {
-                "key_index": {k: i for i, k in enumerate(keys)},
-                "vecs": vecs,
-                "mean": mean,
-                "std": std,
-                "features": json.loads(str(z["features"])),
-            }
-    return actor_emb

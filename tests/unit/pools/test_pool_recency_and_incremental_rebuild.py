@@ -25,14 +25,12 @@ import unittest
 
 import duckdb
 
-from pools.pool_metadata import (  # noqa: E402
-    POOL_BUILDER_VERSION,
+from pools.choose_seasons import _seasons_needing_rebuild, _seasons_to_build
+from pools.record_builds import POOL_BUILDER_VERSION, _record_pool_build
+from pools.weight_by_recency import (
     RECENCY_FLOOR,
     _recency_weight_sql,
-    _record_pool_build,
     _reweight_to_reference,
-    _seasons_needing_rebuild,
-    _seasons_to_build,
     recency_weight,
 )
 

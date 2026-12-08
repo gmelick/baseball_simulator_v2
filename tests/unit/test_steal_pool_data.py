@@ -41,7 +41,7 @@ from bundle.worker_pools import (
     STEAL_PITCH_CLASSES,
     steal_pitch_class_codes,
 )
-from pools.pool_metadata import recency_weight
+from pools.weight_by_recency import recency_weight
 from profiles.build_profiles import PlayerProfileComputor
 from simulation.game_state import PITCH_OUTCOMES
 

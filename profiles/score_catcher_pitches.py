@@ -1,11 +1,7 @@
-"""The catcher season profile: framing, blocking, throwing by base and the uncaught third strike.
+"""Score each catcher pitch: framing, blocking and throwing.
 
-Framing is the called strikes a catcher gains beyond what the pitch location
-predicts. Blocking is the wild pitches and passed balls he prevents. Three
-steps read ``raw.pitches`` and write ``_tmp_framing``, ``_tmp_blocking`` and
-``_tmp_catcher_throwing``. The aggregate joins them with two Savant boards into
-``derived.catcher_season_metrics``. The uncaught-third-strike step then
-updates those rows.
+Each step reads ``raw.pitches`` and writes one temp table: ``_tmp_framing``,
+``_tmp_blocking`` or ``_tmp_catcher_throwing``. The catcher season aggregate reads them.
 """
 
 from __future__ import annotations
@@ -17,8 +13,7 @@ import numpy as np
 
 from db.statcast_codes import sql_any_steal_attempt, sql_steal_attempt, sql_steal_success
 from profiles.base import ComputorBase
-from profiles.constants import MIN_CATCHER_SB_ATTEMPTS
-from profiles.defense import (
+from profiles.field_geometry import (
     GRAVITY_FPS2,
     RUNS_PER_BLOCK_SAVED,
     RUNS_PER_STRIKE_ABOVE_AVG,
@@ -26,55 +21,13 @@ from profiles.defense import (
     _fit_logistic_model,
     _predict_proba,
 )
-from profiles.shrink_to_league import shrink_counts_to_league_sql
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
 
-#: The three temp tables the catcher aggregate joins (FULL OUTER JOIN), each as
-#: a CREATE TABLE IF NOT EXISTS placeholder:
-#:   _tmp_framing            <- built by _compute_catcher_framing
-#:   _tmp_blocking           <- built by _compute_catcher_blocking
-#:   _tmp_catcher_throwing   <- built by _compute_catcher_throwing
-#: A step returns early, with no table, when its sample is too small. The empty
-#: placeholder keeps the join working and adds no fake row.
-_CATCHER_PLACEHOLDER_DDL = {
-    "_tmp_framing": """
-        CREATE TABLE IF NOT EXISTS _tmp_framing (
-            catcher_id INTEGER, season SMALLINT,
-            called_pitches INTEGER, called_strikes INTEGER,
-            expected_called_strikes FLOAT, strikes_above_average FLOAT,
-            framing_runs FLOAT,
-            framing_low FLOAT, framing_high FLOAT,
-            framing_inside FLOAT, framing_outside FLOAT,
-            shadow_zone_strike_rate FLOAT, heart_zone_strike_rate FLOAT
-        )
-    """,
-    "_tmp_blocking": """
-        CREATE TABLE IF NOT EXISTS _tmp_blocking (
-            catcher_id INTEGER, season SMALLINT,
-            expected_pbwp FLOAT, actual_pbwp INTEGER,
-            blocks_above_average FLOAT, blocking_runs FLOAT,
-            blocks_aa_bounced FLOAT, blocks_aa_high FLOAT,
-            blocks_aa_lateral FLOAT
-        )
-    """,
-    "_tmp_catcher_throwing": """
-        CREATE TABLE IF NOT EXISTS _tmp_catcher_throwing (
-            catcher_id INTEGER, season SMALLINT,
-            sb_attempts_faced INTEGER, cs_total INTEGER,
-            sb_attempts_2b INTEGER, cs_rate_2b FLOAT,
-            sb_attempts_3b INTEGER, cs_rate_3b FLOAT,
-            cs_rate FLOAT, sb_allowed_rate FLOAT,
-            sb_opportunities_pa INTEGER,
-            steal_attempt_rate_against FLOAT
-        )
-    """,
-}
 
-
-class CatcherProfilesMixin(ComputorBase):
-    """Builds ``derived.catcher_season_metrics`` from per-play temp tables."""
+class CatcherPitchScoresMixin(ComputorBase):
+    """Scores each catcher pitch and writes the per-pitch temp tables."""
 
     # ------------------------------------------------------------------
     # The catcher framing
@@ -547,243 +500,3 @@ class CatcherProfilesMixin(ComputorBase):
         """)
 
         log.info("  Catcher throwing metrics computed.")
-
-    def _aggregate_catcher_season_metrics(
-        self, seasons: list[int], asof: date | None = None
-    ) -> None:
-        """Join the framing, blocking and throwing temp tables and two Savant
-        boards into ``derived.catcher_season_metrics``.
-
-        The temp tables carry no date; their builders already cut them at
-        ``asof``. The Savant pop-time and catcher-throwing boards carry only a
-        season number, so each join takes the Savant season shift
-        (``_savant_season_sql``): a season that ended before the cutoff joins
-        its own row, and the season that contains the cutoff joins the prior
-        season's row, because its own row is still growing. Arm strength and
-        pop time repeat from year to year, so the substitute costs little.
-        """
-        log.info("Aggregating catcher season metrics …")
-        asof_date = asof or date.today()
-        asof_sql = asof_date.isoformat()
-        savant_season = self._savant_season_sql("COALESCE(f.season, b.season, t.season)", asof)
-
-        # A builder skips its table on a small sample; the FULL OUTER JOIN
-        # needs all three.
-        self._ensure_placeholder_tables(_CATCHER_PLACEHOLDER_DDL)
-
-        self._refuse_a_mixed_cutoff("derived.catcher_season_metrics", seasons, asof_date)
-
-        self._delete_season_rows("derived.catcher_season_metrics", seasons, asof)
-
-        self._conn.execute(f"""
-            INSERT INTO derived.catcher_season_metrics (
-                player_id, season,
-                pitches_received_total, called_pitches, called_strikes,
-                expected_called_strikes, strikes_above_average, framing_runs,
-                framing_low, framing_high, framing_inside, framing_outside,
-                shadow_zone_strike_rate, heart_zone_strike_rate,
-                expected_pbwp, actual_pbwp, blocks_above_average, blocking_runs,
-                blocks_aa_bounced, blocks_aa_high, blocks_aa_lateral,
-                pop_time_mean, pop_time_std, arm_strength_mean,
-                sb_attempts_faced, cs_total, cs_rate, sb_allowed_rate,
-                sb_attempts_2b, cs_rate_2b, sb_attempts_3b, cs_rate_3b,
-                steal_attempt_rate_against,
-                pickoff_attempts, pickoff_successes, pickoff_rate,
-                below_minimum_sample, updated_at, asof_date
-            )
-
-            SELECT
-                COALESCE(f.catcher_id, b.catcher_id, t.catcher_id) AS player_id,
-                COALESCE(f.season, b.season, t.season) AS season,
-
-                -- Framing
-                f.called_pitches            AS pitches_received_total,
-                f.called_pitches,
-                f.called_strikes,
-                f.expected_called_strikes,
-                f.strikes_above_average,
-                f.framing_runs,
-                f.framing_low,
-                f.framing_high,
-                f.framing_inside,
-                f.framing_outside,
-                -- SIM-408: zone-framing strike rates (catcher engine)
-                f.shadow_zone_strike_rate,
-                f.heart_zone_strike_rate,
-
-                -- Blocking
-                b.expected_pbwp,
-                CAST(b.actual_pbwp AS INTEGER) AS actual_pbwp,
-                b.blocks_above_average,
-                b.blocking_runs,
-                b.blocks_aa_bounced,
-                b.blocks_aa_high,
-                b.blocks_aa_lateral,
-
-                -- Throwing
-                -- SIM-530: pop time is now MEASURED, not inferred.
-                --
-                -- What stood here was a proxy: 2.0 + (0.25 - cs_rate) * 2.0.
-                -- That is a deterministic function of the caught-stealing rate,
-                -- and the catcher engine weights BOTH pop time (0.900) and
-                -- cs_rate (0.600) inside the same throwing sub-score. So the
-                -- heaviest feature in that sub-score carried no information the
-                -- second one did not already carry — it was cs_rate wearing a
-                -- different name and a seconds unit. Savant measures the real
-                -- thing. The proxy survives only as the last fallback, so a
-                -- catcher Savant has no row for still gets a value rather than
-                -- dropping out of the sub-score.
-                COALESCE(
-                    spt.pop_time_2b,
-                    sct.pop_time,
-                    CASE WHEN t.cs_rate IS NOT NULL
-                         THEN 2.0 + (0.25 - t.cs_rate) * 2.0 END
-                )                               AS pop_time_mean,
-                0.08                            AS pop_time_std,
-                -- SIM-530: NULL on all 420 catcher-seasons in the pool window,
-                -- while the engine weights it at 0.800 inside the throwing
-                -- sub-score. Pop time is the primary source (it covers 99 of
-                -- our 100 catchers for 2024 at no minimum); the catcher-throwing
-                -- board is the fallback for the rest.
-                COALESCE(spt.arm_strength, sct.arm_strength)
-                                                AS arm_strength_mean,
-                CAST(t.sb_attempts_faced AS INTEGER),
-                CAST(t.cs_total AS INTEGER),
-                t.cs_rate,
-                t.sb_allowed_rate,
-                CAST(t.sb_attempts_2b AS INTEGER),
-                t.cs_rate_2b,
-                CAST(t.sb_attempts_3b AS INTEGER),
-                t.cs_rate_3b,
-
-                -- SIM-073 deterrence rate (PA-level steal-attempt rate).
-                -- Min-sample guard already enforced inside _tmp_catcher_throwing
-                -- (NULL when sb_opportunities_pa < 100).
-                t.steal_attempt_rate_against,
-
-                -- Pickoffs (not yet computed — placeholder)
-                NULL::INTEGER AS pickoff_attempts,
-                NULL::INTEGER AS pickoff_successes,
-                NULL::FLOAT   AS pickoff_rate,
-
-                -- Meta
-                (COALESCE(CAST(t.sb_attempts_faced AS INTEGER), 0) < {MIN_CATCHER_SB_ATTEMPTS})
-                    AS below_minimum_sample,
-                CURRENT_TIMESTAMP AS updated_at,
-                DATE '{asof_sql}' AS asof_date
-
-            FROM _tmp_framing f
-            FULL OUTER JOIN _tmp_blocking b
-                ON f.catcher_id = b.catcher_id AND f.season = b.season
-            FULL OUTER JOIN _tmp_catcher_throwing t
-                ON COALESCE(f.catcher_id, b.catcher_id) = t.catcher_id
-                AND COALESCE(f.season, b.season) = t.season
-            -- SIM-530/537: the measured arm. The key is a FULL OUTER JOIN
-            -- coalesce, and a join condition cannot reference a SELECT
-            -- alias, so the coalesce is repeated here on purpose. The
-            -- season on the right of `=` is the season-shift substitution
-            -- described above — unshifted when asof is None.
-            LEFT JOIN pg.raw.savant_poptime spt
-                ON spt.player_id = COALESCE(f.catcher_id, b.catcher_id, t.catcher_id)
-               AND spt.season    = {savant_season}
-            LEFT JOIN pg.raw.savant_catcher_throwing sct
-                ON sct.player_id = COALESCE(f.catcher_id, b.catcher_id, t.catcher_id)
-               AND sct.season    = {savant_season}
-        """)
-        self._stamp_one_cutoff("derived.catcher_season_metrics", asof_sql)
-
-        # The aggregate is the temp tables' only reader.
-        for t in _CATCHER_PLACEHOLDER_DDL:
-            self._conn.execute(f"DROP TABLE IF EXISTS {t}")
-
-        log.info("  Catcher season metrics aggregated.")
-
-    #: The weight, in third strikes, that shrinks a catcher's uncaught-third-strike
-    #: rate toward the league rate (an empirical-Bayes prior). The event is rare,
-    #: about 0.2% of third strikes (about 80 a season, league-wide), so one
-    #: catcher-season's raw rate is mostly noise. A catcher needs about 2,000
-    #: received third strikes (about three full seasons) to move halfway from
-    #: the league rate.
-    _UNCAUGHT_K3_EB_PRIOR_N = 2000.0
-
-    def _compute_catcher_uncaught_k3(self, seasons: list[int], asof: date | None = None) -> None:
-        """Add the uncaught-third-strike slice to the catcher receiving profile.
-
-        A strikeout whose final-pitch description names a wild pitch or a
-        passed ball is an uncaught third strike. The label is exact for this
-        data: a get-away pitch earlier in the plate appearance never shows in
-        the strikeout's description. The catcher is the final pitch's own
-        ``fielder_2``.
-
-        The step updates the rows of ``derived.catcher_season_metrics`` that the
-        aggregate just wrote. The raw counts go to the ``sample_`` columns,
-        which the similarity score leaves out. The one column the score reads,
-        ``uncaught_k3_rate_eb``, is the rate shrunk toward the season's league
-        rate by :data:`_UNCAUGHT_K3_EB_PRIOR_N`.
-
-        ``asof`` keeps ``raw.pitches`` to ``game_date <= asof``, the cutoff of
-        the rows the step updates, so the third-strike sample and the rest of
-        the row hold one point in time. This is the last catcher step, so the
-        leakage check of every catcher step runs here.
-        """
-        log.info("Computing catcher uncaught strike-3 rates (SIM-517) …")
-        season_list = sql_seasons(seasons)
-        asof_date = asof or date.today()
-        date_cutoff = f"AND game_date <= DATE '{asof_date.isoformat()}'" if asof is not None else ""
-        self._conn.execute(f"""
-            CREATE OR REPLACE TEMP TABLE _tmp_uncaught_k3 AS
-            SELECT
-                fielder_2 AS catcher_id,
-                season,
-                COUNT(*) AS k3_received,
-                COUNT(*) FILTER (
-                    WHERE des ILIKE '%wild pitch%' OR des ILIKE '%passed ball%'
-                ) AS uncaught_k3
-            FROM pg.raw.pitches
-            WHERE season IN ({season_list})
-              AND events IN ('strikeout', 'strikeout_double_play')
-              AND fielder_2 IS NOT NULL
-              {date_cutoff}
-            GROUP BY 1, 2
-        """)
-        # The thin-sample rule in its count form: the catcher's uncaught third
-        # strikes, plus the prior's third strikes at the season's league rate.
-        shrunk_rate = shrink_counts_to_league_sql(
-            own_total="k.uncaught_k3",
-            n="k.k3_received",
-            league="lg.league_rate",
-            prior=float(self._UNCAUGHT_K3_EB_PRIOR_N),
-        )
-        self._conn.execute(f"""
-            UPDATE derived.catcher_season_metrics m SET
-                sample_k3_received = k.k3_received,
-                sample_uncaught_k3 = k.uncaught_k3,
-                uncaught_k3_rate_eb = {shrunk_rate}
-            FROM _tmp_uncaught_k3 k
-            JOIN (
-                SELECT season,
-                       SUM(uncaught_k3)::DOUBLE / NULLIF(SUM(k3_received), 0)
-                           AS league_rate
-                FROM _tmp_uncaught_k3 GROUP BY season
-            ) lg ON lg.season = k.season
-            WHERE m.player_id = k.catcher_id AND m.season = k.season
-        """)
-        n = self._conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM(sample_uncaught_k3), 0) "
-            f"FROM derived.catcher_season_metrics WHERE season IN ({season_list}) "
-            "AND sample_k3_received IS NOT NULL"
-        ).fetchone()
-        self._conn.execute("DROP TABLE IF EXISTS _tmp_uncaught_k3")
-        rows, uncaught = (int(n[0]), int(n[1])) if n and len(n) >= 2 else (0, 0)
-        log.info("  Uncaught K3: %d catcher-seasons updated, %d uncaught K3s.", rows, uncaught)
-        self._assert_catcher_profiles_have_no_leakage(seasons, asof_date)
-
-    def _assert_catcher_profiles_have_no_leakage(self, seasons: list[int], asof: date) -> None:
-        """Run the cutoff leakage check on ``raw.pitches``.
-
-        Framing, blocking, throwing and the uncaught-third-strike step read
-        ``raw.pitches`` under the same season and cutoff filter, so one check
-        covers all four. The two Savant boards carry no date to check; the
-        season shift guards them.
-        """
-        self._check_pitch_sources_leakage(seasons, asof)

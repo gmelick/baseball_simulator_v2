@@ -35,14 +35,13 @@ import duckdb
 import numpy as np
 import pytest
 
-from bundle.catcher_receiving import (
+from bundle.export_catcher_receiving import (
     RECV_BLOCK_PRIOR,
     RECV_FRAME_PRIOR,
     build_receiving_profiles,
-    recv_block_cell,
-    recv_zone_group,
 )
 from bundle.load_bundle import EngineArtifacts
+from bundle.read_documents import recv_block_cell, recv_zone_group
 from bundle.worker_pools import HandPool
 from simulation.full_pool_sampler import FullPoolSampler
 from simulation.production_factory import apply_result_split_env

@@ -205,7 +205,7 @@ class AdvancementPool:
     """The opportunity pool of one advancement decision.
 
     The key is ``"{scenario}_{from_base}_{target_base}"`` (see
-    ``bundle.export_advancement_pool._ADV_KEYS``). The pool holds one row per opportunity,
+    ``bundle.read_pools._ADV_KEYS``). The pool holds one row per opportunity,
     attempted or not, like the steal pool. The advancement draw picks one row and reads
     ``attempted``, ``safe`` and ``error_extra`` together.
     """

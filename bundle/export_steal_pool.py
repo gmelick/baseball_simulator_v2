@@ -13,17 +13,8 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.common import (
-    float_columns,
-    game_ymd_column,
-    meta_column,
-    optional_meta_column,
-    recency_column,
-    take_view,
-    write_json,
-    ymd_select,
-)
-from bundle.worker_pools import StealPool, steal_pitch_class_codes
+from bundle.select_columns import float_columns, ymd_select
+from bundle.write_files import write_json
 from db.introspect import duck_columns
 from profiles.sql import sql_seasons
 
@@ -147,71 +138,3 @@ def _write_steal_pool_targets(
                 target,
                 unclassed[0],
             )
-
-
-def load_steal_pools(
-    con: duckdb.DuckDBPyConnection, art_dir: str, views: dict[str, np.ndarray]
-) -> dict[str, StealPool]:
-    """Load the steal pools by target base; {} when the bundle has none.
-
-    With no steal pool, the sampler stages no steals. Raises ValueError when a target's
-    two files hold different row counts.
-    """
-    steal_pools: dict[str, StealPool] = {}
-    sp_dir = os.path.join(art_dir, "steal_pool")
-    if os.path.exists(os.path.join(sp_dir, "manifest.json")):
-        for target in ("2", "3"):
-            meta_path = os.path.join(sp_dir, f"{target}.meta.parquet")
-            m = con.execute(f"SELECT * FROM read_parquet('{meta_path}')").fetchnumpy()
-            p = f"steal_pool.{target}"
-            # The class of each row's pitch. With no column the classes are None, and the
-            # loop then runs the single pre-pitch draw.
-            pc_view = views.get(f"{p}.pitch_class")
-            if isinstance(pc_view, np.ndarray):
-                pitch_class: np.ndarray | None = pc_view
-            elif "pitch_class" in m:
-                pitch_class = steal_pitch_class_codes(
-                    m["pitch_class"], where=f"steal_pool[{target}]"
-                )
-            else:
-                pitch_class = None
-
-            steal_pools[target] = StealPool(
-                # The game date, for the draw-time cutoff.
-                game_ymd=game_ymd_column(m),
-                sit=take_view(
-                    views,
-                    f"steal_pool.{target}.sit",
-                    os.path.join(sp_dir, f"{target}.sit.npy"),
-                ),
-                runner_id=meta_column(views, f"{p}.runner_id", m, "runner_id", np.int64),
-                pitcher_id=meta_column(views, f"{p}.pitcher_id", m, "pitcher_id", np.int64),
-                catcher_id=meta_column(views, f"{p}.catcher_id", m, "catcher_id", np.int64),
-                season=meta_column(views, f"{p}.season", m, "season", np.int64),
-                attempted=meta_column(views, f"{p}.attempted", m, "attempted", np.int8),
-                success=meta_column(views, f"{p}.success", m, "success", np.int8),
-                recency=recency_column(views, f"{p}.recency", m),
-                pickoff_out=optional_meta_column(
-                    views, f"{p}.pickoff_out", m, "pickoff_out", np.int8
-                ),
-                pickoff_advancing=optional_meta_column(
-                    views, f"{p}.pickoff_advancing", m, "pickoff_advancing", np.int8
-                ),
-                pickoff_error=optional_meta_column(
-                    views, f"{p}.pickoff_error", m, "pickoff_error", np.int8
-                ),
-                pitch_class=pitch_class,
-                is_pickoff_row=optional_meta_column(
-                    views, f"{p}.is_pickoff_row", m, "is_pickoff_row", np.int8, False
-                ),
-            )
-            # A target's two files come from two writes. Refuse a pair whose row counts
-            # differ: a half-finished export.
-            n_meta = len(m["runner_id"])
-            if steal_pools[target].n != n_meta:
-                raise ValueError(
-                    f"steal_pool[{target}]: {target}.sit.npy holds "
-                    f"{steal_pools[target].n} rows but {target}.meta.parquet "
-                    f"holds {n_meta}; re-export the steal pool (SIM-554)."
-                )
-    return steal_pools

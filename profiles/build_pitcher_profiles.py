@@ -8,17 +8,17 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from profiles.arsenal_fit import (
+from profiles.base import ComputorBase
+from profiles.constants import (
+    FIP_CONSTANT,
+    MIN_PITCHER_PITCHES,
+)
+from profiles.fit_arsenals import (
     GMM_FEATURE_NAMES,
     _chunk_tasks,
     _fit_gmm_batch,
     _flush_gmm_results,
     _resolve_gmm_workers,
-)
-from profiles.base import ComputorBase
-from profiles.constants import (
-    FIP_CONSTANT,
-    MIN_PITCHER_PITCHES,
 )
 from profiles.sql import (
     SQL_IN_PLAY,

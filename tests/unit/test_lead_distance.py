@@ -489,7 +489,7 @@ class TestBuildersExecuted:
             assert (xb is not None) is expect_lead, (savant_season, xb)
 
     def test_the_league_average_writer_emits_the_two_steal_rows(self, tmp_path: Path) -> None:
-        from profiles.league_averages import LeagueAverageProfiles
+        from profiles.compute_league_averages import LeagueAverageProfiles
 
         path = str(tmp_path / "sim531.duckdb")
         con = duckdb.connect(path)
@@ -543,7 +543,7 @@ class TestBuildersExecuted:
         tables, still gets its league averages: the writer probes, never
         assumes. The fixture of ``test_league_average_profiles.py`` builds
         only a few narrow tables."""
-        from profiles.league_averages import LeagueAverageProfiles
+        from profiles.compute_league_averages import LeagueAverageProfiles
 
         path = str(tmp_path / "old.duckdb")
         con = duckdb.connect(path)

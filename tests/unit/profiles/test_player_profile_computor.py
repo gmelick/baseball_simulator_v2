@@ -30,18 +30,14 @@ import pandas as pd
 import pytest
 
 from profiles import build_profiles as ppc
-from profiles.arsenal_fit import (  # noqa: E402
-    GMM_FEATURE_NAMES,
-    GMM_MIN_K,
-    _fit_gmm_for_pitcher,
-    _label_component,
-)
+from profiles.build_run_expectancy import RE24_APPROX, build_run_expectancy_matrix
+from profiles.compute_league_averages import LeagueAverageProfiles  # noqa: E402
 from profiles.constants import (  # noqa: E402
     MIN_BATTER_PA,
     MIN_PITCHER_PITCHES,
     PARK_PRIOR_PA,
 )
-from profiles.defense import (  # noqa: E402
+from profiles.field_geometry import (
     AVG_FIELDER_POS,
     AVG_THROW_VELO,
     HC_SCALE,
@@ -55,10 +51,11 @@ from profiles.defense import (  # noqa: E402
     _quick_auc,
     _throw_time,
 )
-from profiles.league_averages import LeagueAverageProfiles  # noqa: E402
-from profiles.leverage import (  # noqa: E402
-    RE24_APPROX,
-    build_run_expectancy_matrix,
+from profiles.fit_arsenals import (
+    GMM_FEATURE_NAMES,
+    GMM_MIN_K,
+    _fit_gmm_for_pitcher,
+    _label_component,
 )
 from profiles.sql import (  # noqa: E402
     BARREL_MAX_LA,

@@ -24,11 +24,8 @@ import unittest
 import duckdb
 
 import profiles.build_profiles as ppc
-from pools.pool_metadata import (  # noqa: E402
-    _canonical_ref_season,
-    _record_pool_build,
-    _seasons_needing_rebuild,
-)
+from pools.choose_seasons import _canonical_ref_season, _seasons_needing_rebuild
+from pools.record_builds import _record_pool_build
 
 MIGRATION_0007 = os.path.join(
     os.path.dirname(__file__),

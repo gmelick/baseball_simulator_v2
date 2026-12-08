@@ -178,9 +178,9 @@ from steal_pool_rebuild.pickoffs import (  # noqa: E402
 from steal_pool_rebuild.preflight import _steal_counts, preflight  # noqa: E402
 
 import profiles.build_profiles as ppc  # noqa: E402
-from bundle.common import last_n_seasons
 from db.dsn import attach_pg  # noqa: E402
-from pools.pool_metadata import pool_builder_versions  # noqa: E402
+from pools.choose_seasons import last_n_seasons
+from pools.record_builds import pool_builder_versions  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # The two modes

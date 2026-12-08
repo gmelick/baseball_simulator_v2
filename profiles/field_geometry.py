@@ -10,6 +10,7 @@ import logging
 import math
 
 import numpy as np
+import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
@@ -23,8 +24,13 @@ log = logging.getLogger("player_profile_computor")
 # ---------------------------------------------------------------------------
 
 HC_SCALE = 2.48  # hc units per foot
+
+
 SECOND_BASE = (125.42, 108.27)
+
+
 FIRST_BASE = (162.5, 153.5)
+
 
 # The average fielder spot per position, keyed by the batter's side (``stand``).
 AVG_FIELDER_POS = {
@@ -37,6 +43,7 @@ AVG_FIELDER_POS = {
     "RF": {"R": (170.0, 115.0), "L": (175.0, 118.0)},
 }
 
+
 # The average throw speed per position, in mph.
 AVG_THROW_VELO = {
     "SS": 85.0,
@@ -48,17 +55,36 @@ AVG_THROW_VELO = {
     "RF": 86.0,
 }
 
+
 INFIELD_EXCHANGE_TIME = 0.80  # seconds from the catch to the throw
+
+
 # The defensive run values, from simulation.constants: infield 0.75,
 # outfield 0.90, block 0.25, strike 0.125.
 RUNS_PER_OAA_INFIELD = DEFENSIVE_RUN_VALUES["runs_per_oaa_infield"]
+
+
 RUNS_PER_OAA_OUTFIELD = DEFENSIVE_RUN_VALUES["runs_per_oaa_outfield"]
+
+
 RUNS_PER_BLOCK_SAVED = DEFENSIVE_RUN_VALUES["runs_per_block_saved"]
+
+
 RUNS_PER_STRIKE_ABOVE_AVG = DEFENSIVE_RUN_VALUES["runs_per_strike_above_avg"]
+
+
 ZONE_HALF_WIDTH = 0.833  # feet, from the middle of the plate (plate_x units)
+
+
 OF_GOING_BACK_PENALTY_FPS = 1.0
+
+
 IF_AWAY_FROM_BAG_PENALTY_S = 0.20
+
+
 GRAVITY_FPS2 = 32.174
+
+
 DEFAULT_SPRINT_SPEED_FPS = 27.0
 
 
@@ -236,3 +262,28 @@ def _quick_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
         return roc_auc_score(y_true, y_score)
     except Exception:
         return 0.0
+
+
+def _nearest_position(
+    hc_x: float, hc_y: float, stand: str, positions: tuple[str, ...]
+) -> tuple[str | None, float]:
+    """The position whose average start is nearest the ball, and that distance in hc units."""
+    best_pos = None
+    best_dist = float("inf")
+    for pos in positions:
+        fx, fy = AVG_FIELDER_POS[pos].get(stand, AVG_FIELDER_POS[pos]["R"])
+        d = _euclidean_hc(hc_x, hc_y, fx, fy)
+        if d < best_dist:
+            best_dist = d
+            best_pos = pos
+    return best_pos, best_dist
+
+
+def _sprint_speed_map(speeds: pd.DataFrame) -> dict[tuple[int, int], float]:
+    """Each (player, season)'s sprint speed; a NULL speed reads the default."""
+    speed_map = {}
+    for _, r in speeds.iterrows():
+        speed_map[(int(r["player_id"]), int(r["season"]))] = (
+            r["sprint_speed"] if pd.notna(r["sprint_speed"]) else DEFAULT_SPRINT_SPEED_FPS
+        )
+    return speed_map

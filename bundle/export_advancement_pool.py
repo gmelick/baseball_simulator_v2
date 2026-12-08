@@ -14,25 +14,14 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.common import (
-    float_columns,
-    game_ymd_column,
-    meta_column,
-    recency_column,
-    take_view,
-    write_json,
-    ymd_select,
-)
-from bundle.worker_pools import AdvancementPool
+from bundle.read_pools import _ADV_KEYS
+from bundle.select_columns import float_columns, ymd_select
+from bundle.write_files import write_json
 from db.introspect import duck_table_exists
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("engine_artifacts")
 
-
-#: The eight advancement decisions, keyed "{scenario}_{from_base}_{target_base}".
-#: The header of DuckDB migration 0018 names the scenarios.
-_ADV_KEYS = ("1_1_3", "2_2_4", "3_1_4", "4_1_2", "4_2_3", "4_3_4", "5_0_2", "5_0_3")
 
 #: The advancement draw's kernel features: the batted ball's geometry (the throw's
 #: context) and the outs before the pitch (with two outs, a runner goes harder on contact).
@@ -85,38 +74,3 @@ def build_advancement_pool_artifact(
         {"seasons": seasons, "counts": counts, "feat_cols": _ADV_FEAT_COLS},
     )
     return counts
-
-
-def load_advancement_pools(
-    con: duckdb.DuckDBPyConnection, art_dir: str, views: dict[str, np.ndarray]
-) -> dict[str, AdvancementPool]:
-    """Load the advancement pools by decision key; {} when the bundle has none.
-
-    With no advancement pool, the advancement draw stages no extra-base try.
-    """
-    adv_pools: dict[str, AdvancementPool] = {}
-    ap_dir = os.path.join(art_dir, "advancement_pool")
-    if os.path.exists(os.path.join(ap_dir, "manifest.json")):
-        for key in _ADV_KEYS:
-            meta_path = os.path.join(ap_dir, f"{key}.meta.parquet")
-            if not os.path.exists(meta_path):
-                continue
-            m = con.execute(f"SELECT * FROM read_parquet('{meta_path}')").fetchnumpy()
-            p = f"adv_pool.{key}"
-            adv_pools[key] = AdvancementPool(
-                # None on a bundle exported before the date existed. The sampler then
-                # reports it rather than draw from the future.
-                game_ymd=game_ymd_column(m),
-                feat=take_view(
-                    views, f"adv_pool.{key}.feat", os.path.join(ap_dir, f"{key}.feat.npy")
-                ),
-                runner_id=meta_column(views, f"{p}.runner_id", m, "runner_id", np.int64),
-                fielder_id=meta_column(views, f"{p}.fielder_id", m, "fielder_id", np.int64),
-                fielder_pos=meta_column(views, f"{p}.fielder_pos", m, "fielder_pos", np.int8),
-                season=meta_column(views, f"{p}.season", m, "season", np.int64),
-                attempted=meta_column(views, f"{p}.attempted", m, "attempted", np.int8),
-                safe=meta_column(views, f"{p}.safe", m, "safe", np.int8),
-                error_extra=meta_column(views, f"{p}.error_extra", m, "error_extra", np.int8),
-                recency=recency_column(views, f"{p}.recency", m),
-            )
-    return adv_pools

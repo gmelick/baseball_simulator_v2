@@ -603,7 +603,7 @@ class TestLeagueWriter:
         """Two left fielders above the sample floor: one never challenged
         (a NULL thrown-out rate, which AVG skips), one without a velocity.
         A third, below the floor, is excluded as every other key is."""
-        from profiles.league_averages import LeagueAverageProfiles
+        from profiles.compute_league_averages import LeagueAverageProfiles
 
         path = str(tmp_path / "sim550.duckdb")
         con = duckdb.connect(path)

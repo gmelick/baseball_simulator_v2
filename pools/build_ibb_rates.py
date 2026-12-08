@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import logging
 
-from bundle.common import last_n_seasons
-from pools.pool_metadata import sql_runners_state
+from pools.choose_seasons import last_n_seasons
+from pools.label_game_state import sql_runners_state
 from profiles.base import ComputorBase
 from profiles.sql import sql_seasons
 

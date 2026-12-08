@@ -12,21 +12,18 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from db.introspect import duck_table_exists
 from profiles.base import ComputorBase
 from profiles.constants import MIN_FIELDER_PLAYS
-from profiles.defense import (
-    RUNS_PER_OAA_INFIELD,
-    RUNS_PER_OAA_OUTFIELD,
-)
-from profiles.sql import sql_seasons
+from profiles.field_geometry import RUNS_PER_OAA_INFIELD, RUNS_PER_OAA_OUTFIELD
 
 log = logging.getLogger("player_profile_computor")
+
 
 #: True on an outfield row. The range runs use it to pick the runs per out. The
 #: jump columns use it too: the jump is an outfield measurement, so an infield
 #: row gets NULL, never the player's figure from an outfield season.
 _SQL_IS_OF = "c.position IN ('LF', 'CF', 'RF')"
+
 
 #: The six per-play temp tables the fielder aggregate joins, each as a CREATE
 #: TABLE IF NOT EXISTS placeholder with the columns the aggregate reads. A
@@ -468,108 +465,3 @@ class FielderProfilesMixin(ComputorBase):
         source, the advancement pool.
         """
         self._check_pitch_sources_leakage(seasons, asof)
-
-    # ------------------------------------------------------------------
-    # The outfield arm block, from the advancement pool
-    # ------------------------------------------------------------------
-
-    def _fill_outfield_arm_block(self, seasons: list[int], asof: date | None = None) -> None:
-        """Fill the outfield arm columns from ``sim.advancement_opportunity_pool``,
-        per (fielder, position, season).
-
-        The pool holds one row per real chance to take an extra base, with the
-        fielder who fielded the ball and his position. The step counts each
-        outfielder's chances, the attempts against him and the runners he threw
-        out, then writes the six arm columns on his fielder row.
-        ``arm_advancement_prevention`` compares his attempts with the pool's own
-        attempt rate in the same season, decision, outs AND position. Runners
-        take the extra base less often against a left fielder because of the
-        geometry, not his arm, so 0 means average at every position.
-
-        The step first resets the seven arm columns on every fielder row of the
-        requested seasons, then writes the block where the pool holds a chance.
-        So a row the pool does not support (a stale block from an earlier
-        source, or a position the player did not field that season) ends NULL.
-
-        Run the step AFTER the pools are built. A cutoff filters the pool by
-        ``game_date``, so the block is exact to the day, with no season shift.
-        With no pool (a fresh database) the step logs a warning and leaves the
-        block NULL; the next nightly fills it. ``of_arm_runs`` stays NULL: the
-        model does not read it.
-        """
-        if not duck_table_exists(self._conn, "sim", "advancement_opportunity_pool"):
-            log.warning("  arm block skipped: sim.advancement_opportunity_pool absent")
-            return
-        log.info("Filling the outfield arm block from the advancement pool …")
-        season_list = sql_seasons(seasons)
-        date_cutoff = f"AND game_date <= DATE '{asof.isoformat()}'" if asof is not None else ""
-        self._conn.execute(f"""
-            CREATE OR REPLACE TEMP TABLE _arm AS
-            WITH pool AS (
-                SELECT season, scenario, from_base, target_base, outs,
-                       fielder_id, fielder_pos, attempted, safe
-                FROM sim.advancement_opportunity_pool
-                WHERE season IN ({season_list})
-                  AND fielder_pos IN (7, 8, 9)
-                  AND fielder_id IS NOT NULL
-                  {date_cutoff}
-            ),
-            -- What a generic fielder AT HIS POSITION concedes in the same
-            -- cell: season x decision x outs x position. Without the
-            -- position the prevention carries a position offset (2024:
-            -- LF about +0.045, CF and RF about -0.02), because runners
-            -- challenge a left fielder less on the same decision.
-            expected AS (
-                SELECT season, scenario, from_base, target_base, outs, fielder_pos,
-                       AVG(attempted::INT) AS rate
-                FROM pool
-                GROUP BY 1, 2, 3, 4, 5, 6
-            )
-            SELECT p.fielder_id AS player_id,
-                   CASE p.fielder_pos WHEN 7 THEN 'LF' WHEN 8 THEN 'CF' ELSE 'RF' END AS position,
-                   p.season,
-                   COUNT(*)                                                    AS chances,
-                   SUM(p.attempted::INT)                                       AS attempts,
-                   SUM(CASE WHEN p.attempted AND NOT p.safe THEN 1 ELSE 0 END) AS thrown_out,
-                   SUM(e.rate)                                                 AS expected_attempts
-            FROM pool p
-            JOIN expected e USING (season, scenario, from_base, target_base, outs, fielder_pos)
-            GROUP BY 1, 2, 3
-        """)
-        # The join UPDATE below touches only the rows the pool supports. Reset
-        # every row of the run's seasons first, so none keeps a stale block.
-        # The infield and the catcher never carry one, so the reset covers
-        # every position.
-        self._conn.execute(f"""
-            UPDATE derived.fielder_season_metrics SET
-                arm_opportunities          = NULL,
-                arm_holds                  = NULL,
-                arm_hold_rate              = NULL,
-                arm_assists                = NULL,
-                arm_thrown_out_rate        = NULL,
-                arm_advancement_prevention = NULL,
-                of_arm_runs                = NULL
-            WHERE season IN ({season_list})
-        """)
-        self._conn.execute("""
-            UPDATE derived.fielder_season_metrics f SET
-                arm_opportunities          = a.chances,
-                arm_holds                  = a.chances - a.attempts,
-                arm_hold_rate              = 1.0 - a.attempts * 1.0 / a.chances,
-                arm_assists                = a.thrown_out,
-                -- NULL until a runner has challenged him.
-                arm_thrown_out_rate        = a.thrown_out * 1.0 / NULLIF(a.attempts, 0),
-                arm_advancement_prevention = (a.expected_attempts - a.attempts) / a.chances
-            FROM _arm a
-            WHERE f.player_id = a.player_id
-              AND f.position = a.position
-              AND f.season = a.season
-        """)
-        self._conn.execute("DROP TABLE IF EXISTS _arm")
-        self._check_leakage(
-            "sim.advancement_opportunity_pool",
-            f"SELECT MAX(game_date) FROM sim.advancement_opportunity_pool "
-            f"WHERE season IN ({season_list}) {date_cutoff}",
-            asof or date.today(),
-        )
-        log.info("  outfield arm block filled from the advancement pool.")

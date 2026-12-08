@@ -34,7 +34,6 @@ import duckdb
 import numpy as np
 import pytest
 
-from bundle.common import _savez_plain
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import (
     _ACTOR_EMB_SHAREABLE_ATTRS,
@@ -46,6 +45,7 @@ from bundle.worker_pools import (
     BattedBallPool,
     HandPool,
 )
+from bundle.write_files import _savez_plain
 from simulation.batch_runner import (
     _WORKER_SHARED,
     _worker_init,

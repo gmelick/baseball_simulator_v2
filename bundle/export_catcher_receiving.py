@@ -22,9 +22,9 @@ import logging
 import os
 
 import duckdb
-import numpy as np
 
-from bundle.common import write_json
+from bundle.read_documents import RECV_PZ_EDGES
+from bundle.write_files import write_json
 from profiles.shrink_to_league import shrink_counts_to_league
 from profiles.sql import sql_seasons
 
@@ -33,39 +33,17 @@ log = logging.getLogger("engine_artifacts")
 
 #: The framing prior: league-average taken pitches blended into each zone group.
 RECV_FRAME_PRIOR = 200.0
+
+
 #: The blocking prior: league-average expected got-aways blended into each catcher.
 RECV_BLOCK_PRIOR = 5.0
+
+
 RECV_FRAME_GROUPS = ("heart", "edge", "outside")
-#: The edges of the pitch-height buckets, in feet above the ground (plate_z).
-RECV_PZ_EDGES = (0.5, 1.0, 1.5)
+
+
 #: The blocking cells: four height buckets times in the zone or not.
 RECV_N_BLOCK_CELLS = 8
-
-
-def recv_zone_group(zone: np.ndarray) -> np.ndarray:
-    """The zone group of every pitch: 1 the heart (Statcast zone 5), 2 the
-    in-zone edge (zones 1-4 and 6-9), 3 outside (zones 11-14), 0 unknown."""
-    z = np.asarray(zone, dtype=np.int64)
-    out = np.zeros(len(z), dtype=np.int8)
-    out[z == 5] = 1
-    out[((z >= 1) & (z <= 4)) | ((z >= 6) & (z <= 9))] = 2
-    out[(z >= 11) & (z <= 14)] = 3
-    return out
-
-
-def recv_block_cell(zone: np.ndarray, plate_z: np.ndarray, valid: np.ndarray) -> np.ndarray:
-    """The blocking cell of every pitch, 0 to 7, or -1 when its geometry or zone is unknown.
-
-    The cell is the pitch-height bucket (below 0.5 ft, below 1.0, below 1.5, higher)
-    times in the zone or not.
-    """
-    z = np.asarray(zone, dtype=np.int64)
-    pz = np.asarray(plate_z, dtype=np.float32)
-    bucket = np.digitize(pz, RECV_PZ_EDGES).astype(np.int64)
-    in_zone = ((z >= 1) & (z <= 9)).astype(np.int64)
-    cell = bucket * 2 + in_zone
-    known = np.asarray(valid, dtype=bool) & (z > 0)
-    return np.where(known, cell, -1).astype(np.int8)
 
 
 def build_receiving_profiles(

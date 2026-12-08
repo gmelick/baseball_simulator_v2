@@ -43,12 +43,12 @@ import pytest
 duckdb = pytest.importorskip("duckdb")
 
 from profiles.build_profiles import PlayerProfileComputor  # noqa: E402
+from profiles.compute_league_averages import LeagueAverageProfiles  # noqa: E402
 from profiles.constants import (  # noqa: E402
     FIELDER_TAIL_COLUMNS,
     JUMP_ALPHA_PRIOR_PLAYS,
     OAA_JUMP_COLUMN_ORDER,
 )
-from profiles.league_averages import LeagueAverageProfiles  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 SCHEMA_SQL = REPO / "db" / "schemas" / "02_duckdb_schema.sql"

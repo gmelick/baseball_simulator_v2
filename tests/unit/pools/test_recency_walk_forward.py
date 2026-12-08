@@ -28,7 +28,7 @@ import unittest
 
 import numpy as np
 
-from pools.pool_metadata import recency_weight
+from pools.weight_by_recency import recency_weight
 from similarity.backtesting.recency_walk_forward import (
     recency_weighted_prediction,
     walk_forward_folds,

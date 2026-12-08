@@ -39,22 +39,26 @@ import duckdb
 from db.dsn import attach_pg
 from db.introspect import duck_relation_readable
 from pools.build_advancement_pool import AdvancementPoolMixin
-from pools.build_at_bat_situations import AtBatSituationsMixin
 from pools.build_batted_ball_pool import BattedBallPoolMixin
 from pools.build_ibb_rates import IbbRatesMixin
 from pools.build_pitch_pool import PitchPoolMixin
-from pools.build_steal_pool import StealPoolMixin
+from pools.build_steal_opportunity_pool import StealOpportunityPoolMixin
+from pools.build_stolen_base_pool import StolenBasePoolMixin
+from profiles.aggregate_catcher_seasons import CatcherProfilesMixin
+from profiles.aggregate_fielder_seasons import FielderProfilesMixin
 from profiles.base import ComputorBase
-from profiles.baserunner import BaserunnerProfilesMixin
-from profiles.batter import BatterProfilesMixin
-from profiles.catcher import CatcherProfilesMixin
-from profiles.fielder import FielderProfilesMixin
-from profiles.fielder_plays import FielderPlayMetricsMixin
-from profiles.league_averages import LeagueAverageProfiles
-from profiles.leverage import build_run_expectancy_matrix
-from profiles.manager import ManagerProfilesMixin
-from profiles.park_factors import ParkFactorsMixin
-from profiles.pitcher import PitcherProfilesMixin
+from profiles.build_at_bat_situations import AtBatSituationsMixin
+from profiles.build_batter_profiles import BatterProfilesMixin
+from profiles.build_manager_profiles import ManagerProfilesMixin
+from profiles.build_park_factors import ParkFactorsMixin
+from profiles.build_pitcher_profiles import PitcherProfilesMixin
+from profiles.build_run_expectancy import build_run_expectancy_matrix
+from profiles.build_running_game_profiles import BaserunnerProfilesMixin
+from profiles.compute_league_averages import LeagueAverageProfiles
+from profiles.fill_late_columns import LateColumnsMixin
+from profiles.fit_play_models import PlayModelsMixin
+from profiles.score_catcher_pitches import CatcherPitchScoresMixin
+from profiles.score_fielder_plays import FielderPlayMetricsMixin
 from profiles.sql import sql_seasons
 
 logging.basicConfig(
@@ -71,12 +75,16 @@ class PlayerProfileComputor(
     BatterProfilesMixin,
     BaserunnerProfilesMixin,
     ManagerProfilesMixin,
+    CatcherPitchScoresMixin,
     CatcherProfilesMixin,
+    PlayModelsMixin,
     FielderPlayMetricsMixin,
     FielderProfilesMixin,
+    LateColumnsMixin,
     PitchPoolMixin,
     BattedBallPoolMixin,
-    StealPoolMixin,
+    StolenBasePoolMixin,
+    StealOpportunityPoolMixin,
     AdvancementPoolMixin,
     IbbRatesMixin,
     AtBatSituationsMixin,

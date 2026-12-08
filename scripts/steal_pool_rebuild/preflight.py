@@ -7,9 +7,9 @@ import os
 import shutil
 from typing import Any
 
-import pools.pool_metadata as pool_meta
-from bundle.common import RECENCY_FLOOR_SEASONS
-from pools.pool_metadata import pool_builder_versions, read_pool_builds
+import pools.record_builds as pool_meta
+from pools.choose_seasons import RECENCY_FLOOR_SEASONS
+from pools.record_builds import pool_builder_versions, read_pool_builds
 from profiles.sql import sql_seasons
 
 from .bundle import _export_replaces, _strays, backup_plan, steal_pool_problem

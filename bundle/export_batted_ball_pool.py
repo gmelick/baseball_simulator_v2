@@ -15,20 +15,8 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.common import (
-    _GEOM_COLS,
-    _SIT_COLS,
-    float_columns,
-    game_ymd_column,
-    join_rows,
-    meta_column,
-    optional_meta_column,
-    recency_column,
-    take_view,
-    write_json,
-    ymd_select,
-)
-from bundle.worker_pools import BattedBallPool
+from bundle.select_columns import _GEOM_COLS, _SIT_COLS, float_columns, join_rows, ymd_select
+from bundle.write_files import write_json
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("engine_artifacts")
@@ -36,6 +24,7 @@ log = logging.getLogger("engine_artifacts")
 
 #: The batted ball's geometry: the columns of the ``geom`` array.
 _BB_GEOM_COLS = ["exit_velo", "launch_angle", "pull_relative_spray_angle"]
+
 
 #: The batted-ball CLASS vocabulary (``BattedBallPool.bb_class``).
 #: 0 = unknown. The three bunt types share one class.
@@ -48,6 +37,8 @@ BB_CLASS: dict[str, int] = {
     "bunt_popup": 5,
     "bunt_line_drive": 5,
 }
+
+
 _BB_CLASS_SELECT = (
     ", CASE bb_type "
     + " ".join(f"WHEN '{k}' THEN {v}" for k, v in BB_CLASS.items())
@@ -219,161 +210,3 @@ _BB_TRANSITION_SOURCE_COLS = frozenset(
         "runner_3b_out_advancing",
     }
 )
-
-
-def _bb_fielders(views: dict[str, np.ndarray], hand: str, meta: dict) -> np.ndarray | None:
-    """The (N, 8) fielder ids at positions 2 to 9: the shared view, else the parquet columns.
-
-    Returns None when the bundle lacks them.
-    """
-    v = views.get(f"bb_pool.{hand}.fielders")
-    if isinstance(v, np.ndarray):
-        return v
-    if "fielder_2" not in meta:
-        return None
-    return np.column_stack(
-        [np.asarray(np.ma.filled(meta[f"fielder_{k}"], 0), dtype=np.int64) for k in range(2, 10)]
-    ).astype(np.int64)
-
-
-def load_battedball_pools(
-    con: duckdb.DuckDBPyConnection, art_dir: str, views: dict[str, np.ndarray]
-) -> dict[str, BattedBallPool]:
-    """Load both hands' batted-ball pools; {} when the bundle has none."""
-    bb_pools: dict[str, BattedBallPool] = {}
-    bb_dir = os.path.join(art_dir, "battedball_pool")
-    if os.path.exists(os.path.join(bb_dir, "manifest.json")):
-        for hand in ("L", "R"):
-            meta_path = os.path.join(bb_dir, f"{hand}.meta.parquet")
-            # Select only the optional columns the parquet holds, so an older bundle
-            # still loads.
-            avail = {
-                str(d[0])
-                for d in con.execute(
-                    f"SELECT * FROM read_parquet('{meta_path}') LIMIT 0"
-                ).description
-            }
-            base_cols = [
-                "batter_id",
-                "season",
-                "events",
-                "result_hits",
-                "result_outs",
-                "recency_weight",
-            ]
-            opt_cols = [
-                c
-                for c in (
-                    "p_throws",
-                    "venue_id",
-                    "fielded_by_position",
-                    "fielder_player_id",
-                    # The runner transitions.
-                    "runner_1b_dest",
-                    "runner_2b_dest",
-                    "runner_3b_dest",
-                    "batter_dest",
-                    "dest_ok",
-                    # The thrown-out-advancing flags and the raw geometry.
-                    "r1_adv_out",
-                    "r2_adv_out",
-                    "r3_adv_out",
-                    "is_air",
-                    "spray_raw",
-                    "hit_dist",
-                    "bat_home",
-                    # The pitcher of the pitch that produced the ball.
-                    "pitcher_id",
-                    "bb_class",
-                    # The fielders and the fielding chain.
-                    "fielder_2",
-                    "fielder_3",
-                    "fielder_4",
-                    "fielder_5",
-                    "fielder_6",
-                    "fielder_7",
-                    "fielder_8",
-                    "fielder_9",
-                    "putout_pos_mask",
-                    "assist_pos_mask",
-                    # The game date, for the draw-time cutoff.
-                    "game_ymd",
-                )
-                if c in avail
-            ]
-            # The producing pitch's geometry; an older bundle has no file.
-            pgeom_path = os.path.join(bb_dir, f"{hand}.pgeom.npy")
-            pgeom_view = views.get(f"bb_pool.{hand}.pgeom")
-            m = con.execute(
-                f"SELECT {', '.join(base_cols + opt_cols)} FROM read_parquet('{meta_path}')"
-            ).fetchnumpy()
-            p = f"bb_pool.{hand}"
-            bb_pools[hand] = BattedBallPool(
-                game_ymd=game_ymd_column(m),
-                geom=take_view(
-                    views, f"bb_pool.{hand}.geom", os.path.join(bb_dir, f"{hand}.geom.npy")
-                ),
-                sit=take_view(
-                    views, f"bb_pool.{hand}.sit", os.path.join(bb_dir, f"{hand}.sit.npy")
-                ),
-                batter_id=meta_column(views, f"{p}.batter_id", m, "batter_id", np.int64),
-                season=meta_column(views, f"{p}.season", m, "season", np.int64),
-                event=np.asarray(m["events"], dtype=object),
-                result_hits=meta_column(views, f"{p}.result_hits", m, "result_hits", np.int8),
-                result_outs=meta_column(views, f"{p}.result_outs", m, "result_outs", np.int8),
-                recency=recency_column(views, f"{p}.recency", m),
-                # The pitcher's hand, 'L' or 'R': an object array, so never shared.
-                # None on an older bundle.
-                p_throws=(np.asarray(m["p_throws"], dtype=object) if "p_throws" in m else None),
-                venue_id=optional_meta_column(views, f"{p}.venue_id", m, "venue_id", np.int64),
-                fielder_pos=optional_meta_column(
-                    views, f"{p}.fielder_pos", m, "fielded_by_position", np.int8
-                ),
-                fielder_id=optional_meta_column(
-                    views, f"{p}.fielder_id", m, "fielder_player_id", np.int64
-                ),
-                # The runner destinations; -1 means no runner on that base before the pitch.
-                r1_dest=optional_meta_column(
-                    views, f"{p}.r1_dest", m, "runner_1b_dest", np.int8, -1
-                ),
-                r2_dest=optional_meta_column(
-                    views, f"{p}.r2_dest", m, "runner_2b_dest", np.int8, -1
-                ),
-                r3_dest=optional_meta_column(
-                    views, f"{p}.r3_dest", m, "runner_3b_dest", np.int8, -1
-                ),
-                batter_dest=optional_meta_column(
-                    views, f"{p}.batter_dest", m, "batter_dest", np.int8, -1
-                ),
-                dest_ok=optional_meta_column(views, f"{p}.dest_ok", m, "dest_ok", np.int8),
-                # The thrown-out-advancing flags and the raw geometry.
-                r1_adv_out=optional_meta_column(views, f"{p}.r1_adv_out", m, "r1_adv_out", np.int8),
-                r2_adv_out=optional_meta_column(views, f"{p}.r2_adv_out", m, "r2_adv_out", np.int8),
-                r3_adv_out=optional_meta_column(views, f"{p}.r3_adv_out", m, "r3_adv_out", np.int8),
-                is_air=optional_meta_column(views, f"{p}.is_air", m, "is_air", np.int8),
-                spray_raw=optional_meta_column(views, f"{p}.spray_raw", m, "spray_raw", np.float32),
-                hit_dist=optional_meta_column(views, f"{p}.hit_dist", m, "hit_dist", np.float32),
-                bat_home=optional_meta_column(views, f"{p}.bat_home", m, "bat_home", np.int8),
-                fielders=_bb_fielders(views, hand, m),
-                putout_mask=optional_meta_column(
-                    views, f"{p}.putout_mask", m, "putout_pos_mask", np.int16
-                ),
-                assist_mask=optional_meta_column(
-                    views, f"{p}.assist_mask", m, "assist_pos_mask", np.int16
-                ),
-                # The producing pitch's geometry: the shared view, else the file, else None.
-                pgeom=(
-                    pgeom_view
-                    if isinstance(pgeom_view, np.ndarray)
-                    else (
-                        np.load(pgeom_path, allow_pickle=False)
-                        if os.path.exists(pgeom_path)
-                        else None
-                    )
-                ),
-                pitcher_id=optional_meta_column(
-                    views, f"{p}.pitcher_id", m, "pitcher_id", np.int64
-                ),
-                bb_class=optional_meta_column(views, f"{p}.bb_class", m, "bb_class", np.int8),
-            )
-    return bb_pools

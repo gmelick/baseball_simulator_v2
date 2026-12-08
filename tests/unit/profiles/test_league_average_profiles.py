@@ -272,7 +272,7 @@ class TestLeagueAverageProfilesCompute(unittest.TestCase):
                     os.remove(p)
 
     def _run_compute(self):
-        from profiles.league_averages import LeagueAverageProfiles
+        from profiles.compute_league_averages import LeagueAverageProfiles
 
         LeagueAverageProfiles(self._db_path).compute(SEASONS)
 

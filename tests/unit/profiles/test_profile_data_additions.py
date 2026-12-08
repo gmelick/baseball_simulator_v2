@@ -23,7 +23,7 @@ from bundle.export_batted_ball_pool import build_battedball_pool_artifact
 from bundle.export_pitch_pool import build_pitch_pool_artifact
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import _BB_POOL_SHAREABLE_ATTRS
-from pools.pool_metadata import POOL_BUILDER_VERSION
+from pools.record_builds import POOL_BUILDER_VERSION
 from profiles.sql import _ASSIST_SLOTS, _PUTOUT_SLOTS, sql_credit_mask
 
 _SEASON = 2024

@@ -21,7 +21,7 @@ import unittest
 import duckdb
 import numpy as np
 
-from profiles.arsenal_fit import (  # noqa: E402
+from profiles.fit_arsenals import (
     GMM_FEATURE_NAMES,
     _chunk_tasks,
     _fit_gmm_batch,
