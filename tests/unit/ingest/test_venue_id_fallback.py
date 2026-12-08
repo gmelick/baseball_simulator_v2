@@ -131,10 +131,7 @@ class TestVenueIdFallback:
 
     def test_venue_backfill_job_imports(self) -> None:
         """The venue backfill job imports and constructs without a connection."""
-        from ingest.venues.backfill_venues import (
-            VenueBackfillJob,
-            schedule_venue_backfill_job,
-        )
+        from ingest.parks.fill_missing_venues import VenueBackfillJob, schedule_venue_backfill_job
 
         # __init__ opens no connection, so a placeholder DSN is enough.
         job = VenueBackfillJob(dsn="postgresql://u:p@localhost/db", dry_run=True)

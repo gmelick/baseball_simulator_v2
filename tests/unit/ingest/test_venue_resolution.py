@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from ingest.games.venues import (
+from ingest.games.parse_game_details import (
     _VENUE_OVERRIDES,
     MissingVenueError,
     _first_nonblank,

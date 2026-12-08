@@ -17,7 +17,7 @@ A second run changes nothing for a game already filled.
 
 USAGE
 -----
-    python -m ingest.venues.backfill_venues [--dsn DSN] [--dry-run]
+    python -m ingest.parks.fill_missing_venues [--dsn DSN] [--dry-run]
 
 ``schedule_venue_backfill_job`` registers the job with an APScheduler instance.
 """

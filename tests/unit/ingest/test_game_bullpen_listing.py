@@ -14,15 +14,17 @@ import os
 
 import pytest
 
-from ingest.load_boxscores import (
+from ingest.games.parse_box_score import (
     BULLPEN_COLUMNS,
-    BULLPEN_UPSERT_SQL_ASYNCPG,
-    BULLPEN_UPSERT_SQL_PSYCOPG2,
     LISTED_BULLPEN,
     LISTED_PITCHED,
     LISTED_STARTED,
     BullpenListing,
     parse_bullpen_listing,
+)
+from ingest.games.write_box_score import (
+    BULLPEN_UPSERT_SQL_ASYNCPG,
+    BULLPEN_UPSERT_SQL_PSYCOPG2,
     persist_bullpen,
     persist_bullpen_sync,
 )
@@ -128,7 +130,7 @@ class TestPersist:
 
 
 def _load_backfill_script():
-    from ingest import load_boxscores
+    from ingest.games import backfill_box_scores as load_boxscores
 
     return load_boxscores
 

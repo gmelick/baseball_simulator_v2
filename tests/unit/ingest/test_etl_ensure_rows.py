@@ -10,9 +10,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from ingest.games.load_games import (
-    HistoricalDataLoader,
-)
+from ingest.games.load_games import HistoricalDataLoader
 
 # ===========================================================================
 # _ensure_* short-circuit (existing-row) paths and basic flows
@@ -175,7 +173,7 @@ class TestEnsurePlayers:
                 },
             }
         )
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             loader._ensure_players(gd)
         eb.assert_called_once()
         rows = eb.call_args.args[2]
@@ -186,7 +184,7 @@ class TestEnsurePlayers:
         gd = self._boxscore(
             {"ID100001": {"person": self._person(100001), "position": {"abbreviation": "P"}}}
         )
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             loader._ensure_players(gd)
         sql = eb.call_args.args[1]
         for col in ("bats", "throws", "primary_position", "first_name", "last_name"):
@@ -204,8 +202,8 @@ class TestEnsurePlayers:
         )
         gd["gameData"] = {"players": {"ID100001": self._person(100001, batSide={"code": "L"})}}
         with (
-            patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb,
-            patch("ingest.games.load_games._connect") as conn,
+            patch("psycopg2.extras.execute_batch") as eb,
+            patch("ingest.games.fetch_game._connect") as conn,
         ):
             loader._ensure_players(gd)
         conn.assert_not_called()
@@ -222,9 +220,9 @@ class TestEnsurePlayers:
             }
         )
         with (
-            patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb,
+            patch("psycopg2.extras.execute_batch") as eb,
             patch(
-                "ingest.games.load_games._connect",
+                "ingest.games.fetch_game._connect",
                 return_value={"people": [self._person(100001)]},
             ),
         ):
@@ -248,9 +246,9 @@ class TestEnsurePlayers:
             }
         )
         with (
-            patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb,
+            patch("psycopg2.extras.execute_batch") as eb,
             patch(
-                "ingest.games.load_games._connect",
+                "ingest.games.fetch_game._connect",
                 side_effect=Exception("network down"),
             ),
         ):
@@ -270,8 +268,8 @@ class TestEnsurePlayers:
             }
         )
         with (
-            patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb,
-            patch("ingest.games.load_games._connect", return_value={"people": []}),
+            patch("psycopg2.extras.execute_batch") as eb,
+            patch("ingest.games.fetch_game._connect", return_value={"people": []}),
         ):
             loader._ensure_players(gd)
         eb.assert_not_called()
@@ -280,7 +278,7 @@ class TestEnsurePlayers:
         """SIM-441: 'P' silently asserted a pitcher; 'UT' matches the sibling helper."""
         loader = _make_loader_with_seq_conns()
         gd = self._boxscore({"ID100001": {"person": self._person(100001)}})
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             loader._ensure_players(gd)
         assert eb.call_args.args[2][0][7] == "UT"
 

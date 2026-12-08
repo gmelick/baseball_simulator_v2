@@ -38,7 +38,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[3]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from ingest.games.base import ETL_DB_POOL_MAX, ETL_DB_POOL_MIN  # noqa: E402
+from ingest.games.connection import ETL_DB_POOL_MAX, ETL_DB_POOL_MIN  # noqa: E402
 from ingest.games.load_games import HistoricalDataLoader  # noqa: E402
 
 
@@ -83,7 +83,7 @@ class TestPoolCreatedOnce:
 
         mock_pool = _make_mock_pool()
         with patch(
-            "ingest.games.load_games.psycopg2.pool.ThreadedConnectionPool",
+            "psycopg2.pool.ThreadedConnectionPool",
             return_value=mock_pool,
         ) as pool_ctor:
             # Drive several DB round-trips spanning what would be multiple games.
@@ -104,7 +104,7 @@ class TestPoolCreatedOnce:
 
         mock_pool = _make_mock_pool()
         with patch(
-            "ingest.games.load_games.psycopg2.pool.ThreadedConnectionPool",
+            "psycopg2.pool.ThreadedConnectionPool",
             return_value=mock_pool,
         ) as pool_ctor:
             loader._game_already_loaded(745001)
@@ -117,7 +117,7 @@ class TestPoolCreatedOnce:
     def test_no_pool_created_when_db_never_touched(self):
         """Lazy init: constructing a loader must not open a pool by itself."""
         with patch(
-            "ingest.games.load_games.psycopg2.pool.ThreadedConnectionPool",
+            "psycopg2.pool.ThreadedConnectionPool",
         ) as pool_ctor:
             HistoricalDataLoader(dsn="postgresql://test/db")
         pool_ctor.assert_not_called()
@@ -132,11 +132,11 @@ class TestGetconnPutconnPerRoundTrip:
         mock_pool = _make_mock_pool()
         with (
             patch(
-                "ingest.games.load_games.psycopg2.pool.ThreadedConnectionPool",
+                "psycopg2.pool.ThreadedConnectionPool",
                 return_value=mock_pool,
             ),
             patch(
-                "ingest.games.load_games.psycopg2.connect",
+                "psycopg2.connect",
             ) as raw_connect,
         ):
             loader._game_already_loaded(745001)
@@ -161,7 +161,7 @@ class TestGetconnPutconnPerRoundTrip:
 
         with (
             patch(
-                "ingest.games.load_games.psycopg2.pool.ThreadedConnectionPool",
+                "psycopg2.pool.ThreadedConnectionPool",
                 return_value=mock_pool,
             ),
             loader._get_conn() as conn,
@@ -183,7 +183,7 @@ class TestShutdown:
 
         mock_pool = _make_mock_pool()
         with patch(
-            "ingest.games.load_games.psycopg2.pool.ThreadedConnectionPool",
+            "psycopg2.pool.ThreadedConnectionPool",
             return_value=mock_pool,
         ):
             loader._game_already_loaded(745001)  # forces pool creation
@@ -202,7 +202,7 @@ class TestShutdown:
 
         mock_pool = _make_mock_pool()
         with patch(
-            "ingest.games.load_games.psycopg2.pool.ThreadedConnectionPool",
+            "psycopg2.pool.ThreadedConnectionPool",
             return_value=mock_pool,
         ):
             loader._game_already_loaded(745001)

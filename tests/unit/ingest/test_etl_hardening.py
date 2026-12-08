@@ -28,10 +28,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ingest.games.date_windows import _MAX_SCHEDULE_WINDOW_DAYS, _date_chunks
-from ingest.games.game_values import _parse_wind
-from ingest.games.load_games import GAME_TYPES, HistoricalDataLoader, _fetch_game_pitches
-from ingest.savant.page_json import SavantScrapeError, _parse_savant_embedded_json
+from ingest.games.find_missing_games import _MAX_SCHEDULE_WINDOW_DAYS, GAME_TYPES, _date_chunks
+from ingest.games.load_games import HistoricalDataLoader
+from ingest.games.parse_game_details import _parse_wind
+from ingest.games.parse_pitches import _fetch_game_pitches
+from ingest.savant.fetch_savant import SavantScrapeError, _parse_savant_embedded_json
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -111,7 +112,7 @@ def _feed_with_one_pitch() -> dict:
 def _parse_feed(feed: dict) -> list[dict]:
     coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
     with patch(
-        "ingest.games.load_games._connect",
+        "ingest.games.fetch_game._connect",
         side_effect=[feed, coaches, coaches],
     ):
         rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
@@ -207,7 +208,7 @@ class TestLoadDateRangeChunking:
     def test_a_multi_year_window_issues_multiple_schedule_calls(self):
         loader = HistoricalDataLoader(dsn="postgresql://test/db")
         loader._dispatch_game = MagicMock()
-        with patch("ingest.games.load_games._connect", return_value={"dates": []}) as conn:
+        with patch("ingest.games.fetch_game._connect", return_value={"dates": []}) as conn:
             loader.load_date_range(date(2017, 1, 1), date(2026, 12, 31))
         assert conn.call_count > 1, (
             "a 10-year window must be sliced; one call would be silently clamped "
@@ -234,7 +235,7 @@ class TestLoadDateRangeChunking:
                 }
             ]
         }
-        with patch("ingest.games.load_games._connect", return_value=schedule):
+        with patch("ingest.games.fetch_game._connect", return_value=schedule):
             loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
         assert loader._dispatch_game.call_count == 1
         assert loader._dispatch_game.call_args.args[0] == 3
@@ -395,7 +396,7 @@ class TestParserHygiene:
         stripping commas was pure lossy mutation on ~6.55M rows."""
         paths = [
             *sorted((_REPO_ROOT / "ingest" / "games").glob("*.py")),
-            _REPO_ROOT / "ingest" / "savant" / "page_json.py",
+            _REPO_ROOT / "ingest" / "savant" / "fetch_savant.py",
         ]
         src = "\n".join(p.read_text(encoding="utf-8") for p in paths)
         code = "\n".join(ln for ln in src.splitlines() if not ln.strip().startswith("#"))
@@ -567,7 +568,7 @@ class TestAuditTrailSurvivesATotallyFailingGame:
         loader._write_error_ledger = MagicMock()
         loader._write_ingest_outcome = MagicMock()
 
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             loader._batch_insert(
                 [],
                 error_rows=[(1, 1, ["NULL primary key column: pitch_number"])],
@@ -592,7 +593,7 @@ class TestAuditTrailSurvivesATotallyFailingGame:
 
     def test_an_empty_game_is_recorded_so_it_stops_re_running_nightly(self):
         loader, cur = self._loader()
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             loader._batch_insert([], error_rows=[(1, 1, ["boom"])], season=2024, game_pk=745001)
         outcomes = [
             c.args[1][2]
@@ -660,7 +661,7 @@ class TestManagerIdsAreNullable:
     def test_manager_ids_are_not_in_always_required(self):
         """They must stay out, or an empty id becomes a per-row hard error and
         the whole game is skipped — the outcome this change exists to avoid."""
-        from ingest.games.pitch_rows import ALWAYS_REQUIRED
+        from ingest.games.check_pitch_rows import ALWAYS_REQUIRED
 
         assert "home_manager_id" not in ALWAYS_REQUIRED
         assert "away_manager_id" not in ALWAYS_REQUIRED

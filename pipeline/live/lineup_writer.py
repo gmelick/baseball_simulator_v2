@@ -44,7 +44,7 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
-from ingest.games.game_values import _build_starting_lineup_rows, _parse_height
+from ingest.games.parse_game_details import _build_starting_lineup_rows, _parse_height
 from ingest.mlb import client as mlb_client
 from ingest.mlb.schedule import LIVE, SCHEDULED, card_state, parse_game
 

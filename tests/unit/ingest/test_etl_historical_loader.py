@@ -2,7 +2,7 @@
 Unit tests for ingest/games/load_games.py
 =====================================================
 Targets:
-  - Pure type-coercion helpers (to_float / to_int / to_bool / to_str, now shared in ingest/games/coercion.py)
+  - Pure type-coercion helpers (to_float / to_int / to_bool / to_str, now shared in ingest/convert_values.py)
   - _build_row_dict column rename + coercion
   - _validate_row two-tier validation rules
   - _parse_height, _map_game_status helpers
@@ -25,14 +25,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ingest.games.coercion import to_bool, to_float, to_int, to_str
-from ingest.games.game_values import _map_game_status, _parse_height
-from ingest.games.load_games import (
-    GAME_TYPES,
-    HistoricalDataLoader,
-    _fetch_game_pitches,
-)
-from ingest.games.pitch_rows import (
+from ingest.convert_values import to_bool, to_float, to_int, to_str
+from ingest.games.check_pitch_rows import (
     ALWAYS_REQUIRED,
     COLUMN_RENAME,
     HALF_INNING_MAP,
@@ -41,7 +35,11 @@ from ingest.games.pitch_rows import (
     _build_row_dict,
     _validate_row,
 )
-from ingest.games.write_rows import BATCH_SIZE
+from ingest.games.find_missing_games import GAME_TYPES
+from ingest.games.load_games import HistoricalDataLoader
+from ingest.games.parse_game_details import _map_game_status, _parse_height
+from ingest.games.parse_pitches import _fetch_game_pitches
+from ingest.games.write_game_rows import BATCH_SIZE
 
 # ===========================================================================
 # Module-level constants / sanity
@@ -623,7 +621,7 @@ class TestLoaderDBMethods:
 
     def test_write_error_ledger_noop_on_empty(self):
         cur = MagicMock()
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             HistoricalDataLoader._write_error_ledger(cur, 745001, [])
         eb.assert_not_called()
 
@@ -633,7 +631,7 @@ class TestLoaderDBMethods:
             (1, 1, ["NULL primary key column: pitch_number"]),
             (1, 2, ["Inning out of range: 99"]),
         ]
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             HistoricalDataLoader._write_error_ledger(cur, 745001, errors)
         eb.assert_called_once()
         passed_rows = eb.call_args.args[2]
@@ -643,7 +641,7 @@ class TestLoaderDBMethods:
     def test_write_error_ledger_is_idempotent(self):
         """SIM-441: a totally-failing game re-runs nightly; the ledger must not grow."""
         cur = MagicMock()
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             HistoricalDataLoader._write_error_ledger(cur, 745001, [(1, 1, ["boom"])])
         sql = eb.call_args.args[1]
         assert "ON CONFLICT (game_pk, at_bat_number, pitch_number, error_type)" in sql
@@ -660,7 +658,7 @@ class TestLoaderDBMethods:
             {"game_pk": 745001, "at_bat_number": 1, "pitch_number": i}
             for i in range(BATCH_SIZE + 5)
         ]
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             inserted = loader._batch_insert(rows)
         assert inserted == BATCH_SIZE + 5
         assert eb.call_count == 2
@@ -677,7 +675,7 @@ class TestLoaderDBMethods:
             {"game_date": "2024-08-15", "pitcher": 100001, "batter": 200001},
             {"game_date": "2024-08-15", "pitcher": 100002, "batter": 200001},  # dup batter dedup'd
         ]
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             loader._log_freshness(745001, rows)
         # 2 pitcher_ids + 1 batter_id (deduped) = 3 entries
         entries = eb.call_args.args[2]
@@ -838,7 +836,7 @@ class TestLoaderOrchestration:
             return_value={"inserted": 5, "skipped": 0, "flagged": 0}
         )
         with patch(
-            "ingest.games.load_games._fetch_game_pitches",
+            "ingest.games.parse_pitches._fetch_game_pitches",
             return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
         ):
             result = loader.load_game(745001, 2024)
@@ -864,7 +862,7 @@ class TestLoaderOrchestration:
             ]
         }
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=schedule,
         ):
             loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
@@ -890,7 +888,7 @@ class TestLoaderOrchestration:
             ]
         }
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=schedule,
         ):
             loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
@@ -913,7 +911,7 @@ class TestLoaderOrchestration:
             ]
         }
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=schedule,
         ):
             loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15))
@@ -928,7 +926,7 @@ class TestLoaderOrchestration:
         loader.load_game = MagicMock()
         empty_schedule = {"dates": []}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=empty_schedule,
         ) as conn:
             loader.refresh_seasons(start_year=2024, end_year=2024)
@@ -942,7 +940,7 @@ class TestLoaderOrchestration:
         loader.load_game = MagicMock()
         empty_schedule = {"dates": []}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=empty_schedule,
         ) as conn:
             loader.refresh_seasons(start_year=2022, end_year=2023)
@@ -968,7 +966,7 @@ class TestLoaderOrchestration:
             ]
         }
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=schedule,
         ):
             loader.refresh_seasons(start_year=2024, end_year=2024)
@@ -986,7 +984,7 @@ class TestEnsurePrerequisitesShortCircuit:
 
     def test_ensure_venue_already_exists(self):
         loader, _, cur = _make_loader_with_mock_conn(fetchone_returned=(1,))
-        with patch("ingest.games.load_games._http_get") as mock_req:
+        with patch("ingest.games.fetch_game._http_get") as mock_req:
             loader._ensure_venue(17, 2024)
         mock_req.assert_not_called()  # No API call needed when venue exists
 
@@ -1047,7 +1045,7 @@ class TestFetchGamePitches:
         feed = _minimal_feed_live()
         coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M Counsell"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, returned = _fetch_game_pitches(745001, batter_hand_cache={})
@@ -1065,7 +1063,7 @@ class TestFetchGamePitches:
             ]
         }
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             _, returned = _fetch_game_pitches(745001, batter_hand_cache={})
@@ -1076,7 +1074,7 @@ class TestFetchGamePitches:
         feed = _minimal_feed_live()
         coaches = {"roster": [{"jobId": "COAB", "person": {"id": 7777, "fullName": "Acting"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             _, returned = _fetch_game_pitches(745001, batter_hand_cache={})
@@ -1199,7 +1197,7 @@ class TestFetchGamePitchesPitchParsing:
         # The batter hand should come from cache so no extra call.
         cache = {200001: "R"}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, returned = _fetch_game_pitches(745001, batter_hand_cache=cache)
@@ -1215,7 +1213,7 @@ class TestFetchGamePitchesPitchParsing:
         person = {"people": [{"batSide": {"code": "L"}}]}
         # cache empty → 4th _connect call hits the people endpoint
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches, person],
         ):
             cache: dict[int, str] = {}
@@ -1237,7 +1235,7 @@ class TestFetchGamePitchesPitchParsing:
         }
         coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
@@ -1268,7 +1266,7 @@ class TestFetchGamePitchesPitchParsing:
         play["playEvents"][0]["offense"]["first"] = {"id": 200001}
         coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
@@ -1286,7 +1284,7 @@ class TestFetchGamePitchesPitchParsing:
         )
         coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
@@ -1308,7 +1306,7 @@ class TestFetchGamePitchesPitchParsing:
         play["pitchIndex"] = [1]
         coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
@@ -1320,7 +1318,7 @@ class TestFetchGamePitchesPitchParsing:
         play["playEvents"].append({"isPitch": False, "details": {"eventType": "wild_pitch"}})
         coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
@@ -1334,7 +1332,7 @@ class TestFetchGamePitchesPitchParsing:
         )
         coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             side_effect=[feed, coaches, coaches],
         ):
             rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})

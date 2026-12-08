@@ -21,9 +21,9 @@ because a game that fails every time would make it spin forever.
 
 USAGE
 -----
-    python ingest/games/resumable_sweep.py --season 2017
-    python ingest/games/resumable_sweep.py --season 2017 --end-season 2025
-    python ingest/games/resumable_sweep.py --season 2017 --max-attempts 200
+    python ingest/games/reload_seasons.py --season 2017
+    python ingest/games/reload_seasons.py --season 2017 --end-season 2025
+    python ingest/games/reload_seasons.py --season 2017 --max-attempts 200
 
 The progress lives in ``.sweep_progress/<season>.txt`` (one game_pk per line), so
 a run can stop and resume at any time, across reboots too.
@@ -58,7 +58,7 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 
-from ingest.games.reload_games import _host_dsn, _load_env
+from ingest.games.repair_games import _host_dsn, _load_env
 
 env = _load_env()
 os.environ["BASEBALL_DB_DSN"] = _host_dsn(env) if {native} else env["BASEBALL_DB_DSN"]
@@ -236,7 +236,7 @@ def main() -> int:
                 print(
                     "  STOPPING: an attempt made zero progress, so a game is failing "
                     "deterministically rather than transiently — retrying would spin "
-                    "forever. Run `python ingest/games/reload_games.py --dry-run` to see "
+                    "forever. Run `python ingest/games/repair_games.py --dry-run` to see "
                     "exactly which games are outstanding, then investigate one.",
                     flush=True,
                 )

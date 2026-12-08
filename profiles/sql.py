@@ -6,7 +6,7 @@ out labels, the barrel band, the fielding-credit mask and the fatigue window exp
 
 from __future__ import annotations
 
-from ingest.statcast_events import (
+from db.statcast_codes import (
     BALL_TYPES,
     CALLED_STRIKE_TYPES,
     FOUL_TYPES,
@@ -30,7 +30,7 @@ def sql_seasons(seasons) -> str:
 # ---------------------------------------------------------------------------
 # The Statcast pitch-result codes
 #
-# ingest/statcast_events.py defines one code set per pitch-pool class (the API
+# db/statcast_codes.py defines one code set per pitch-pool class (the API
 # reads them there too). The pool's class expression (SQL_OUTCOME_TYPE, below)
 # is rendered from these sets, and the profile SQL reads WHIFF_TYPES and
 # NON_SWING_TYPES, so a pitcher's whiff rate and the pool the simulator draws
@@ -257,7 +257,7 @@ SQL_SWING = sql_swing()
 # ---------------------------------------------------------------------------
 # The out labels. Every out label derives from `events`, never from
 # `outs_on_pitch`, which is zero on most batted-ball outs. The vocabulary and
-# its measurements live in ingest/statcast_events.py. Each site states WHICH
+# its measurements live in db/statcast_codes.py. Each site states WHICH
 # question it asks: "how many outs did the play record?" and "was the batter
 # retired?" are different questions, and the fielder's-choice events answer
 # them differently.

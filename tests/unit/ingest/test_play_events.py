@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from ingest.games.play_events import extract_play_events
+from ingest.games.parse_play_events import extract_play_events
 
 _CTX = {"game_pk": 744797, "game_date": "2024-07-20", "season": 2024}
 
@@ -409,13 +409,13 @@ def _drive_loader(extra_plays: list) -> list[dict]:
 
     from tests.unit.ingest.test_etl_historical_loader import _full_feed_with_one_play
 
-    from ingest.games.load_games import _fetch_game_pitches
+    from ingest.games.parse_pitches import _fetch_game_pitches
 
     feed = _full_feed_with_one_play()
     feed["liveData"]["plays"]["allPlays"].extend(extra_plays)
     coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
     with patch(
-        "ingest.games.load_games._connect",
+        "ingest.games.fetch_game._connect",
         side_effect=[feed, coaches, coaches],
     ):
         _, returned = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})

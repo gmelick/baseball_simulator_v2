@@ -9,10 +9,7 @@ from __future__ import annotations
 import logging
 
 from db.introspect import duck_columns, duck_relation_readable
-from ingest.statcast_events import (
-    sql_steal_attempt,
-    sql_steal_success,
-)
+from db.statcast_codes import sql_steal_attempt, sql_steal_success
 from pools.pool_metadata import (
     _recency_weight_sql,
     _record_pool_build,

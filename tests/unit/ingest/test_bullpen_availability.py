@@ -23,15 +23,13 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from ingest.load_bullpen_availability import (
+from ingest.bullpens.compute_workload import _as_date, _rest_as_of, compute_bullpen_workload
+from ingest.bullpens.load_bullpen_availability import (
     REST_PITCHES_3D,
     AvailabilityRow,
     BullpenAvailabilityIngest,
     PitcherStatus,
-    _as_date,
     _opt_int,
-    _rest_as_of,
-    compute_bullpen_workload,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

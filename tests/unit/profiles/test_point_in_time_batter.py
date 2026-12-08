@@ -24,9 +24,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ingest.savant import load_leaderboards as sl
+from ingest.savant import check_savant_rows, fetch_savant, write_savant_rows
 from ingest.savant import load_pitch_tracking as ptl
-from ingest.savant.boards import BOARDS
+from ingest.savant.board_registry import BOARDS
 from profiles.build_profiles import PlayerProfileComputor
 from profiles.sql import (
     _sql_pitch_swing_agg,
@@ -163,7 +163,9 @@ def test_the_per_pitch_aggregate_splits_on_the_pitcher_hand() -> None:
 
 
 def test_a_completed_season_is_stamped_at_its_end() -> None:
-    out = sl.coerce_row(BOARDS["batting_stance"], {"id": "1", "bat_side": "R"}, 2024, None)
+    out = check_savant_rows.coerce_row(
+        BOARDS["batting_stance"], {"id": "1", "bat_side": "R"}, 2024, None
+    )
     assert out is not None
     assert out["asof_date"] == dt.date(2024, 12, 31)
 
@@ -173,7 +175,9 @@ def test_the_season_in_progress_is_stamped_today_not_in_the_future() -> None:
     builder admits only rows dated at or before its cutoff — so the current
     season would vanish from every live build."""
     this_year = dt.date.today().year
-    out = sl.coerce_row(BOARDS["batting_stance"], {"id": "1", "bat_side": "R"}, this_year, None)
+    out = check_savant_rows.coerce_row(
+        BOARDS["batting_stance"], {"id": "1", "bat_side": "R"}, this_year, None
+    )
     assert out is not None
     assert out["asof_date"] == dt.date.today()
     assert out["asof_date"] <= dt.date.today()
@@ -181,13 +185,15 @@ def test_the_season_in_progress_is_stamped_today_not_in_the_future() -> None:
 
 def test_an_explicit_cutoff_is_stamped_verbatim() -> None:
     cutoff = dt.date(2024, 6, 30)
-    out = sl.coerce_row(BOARDS["batting_stance"], {"id": "1", "bat_side": "L"}, 2024, None, cutoff)
+    out = check_savant_rows.coerce_row(
+        BOARDS["batting_stance"], {"id": "1", "bat_side": "L"}, 2024, None, cutoff
+    )
     assert out is not None
     assert out["asof_date"] == cutoff
 
 
 def test_a_point_in_time_pull_sends_a_date_range() -> None:
-    url = sl.build_url(BOARDS["batting_stance"], 2024, "", dt.date(2024, 6, 30))
+    url = fetch_savant.build_url(BOARDS["batting_stance"], 2024, "", dt.date(2024, 6, 30))
     assert "dateStart=2024-01-01" in url
     assert "dateEnd=2024-06-30" in url
 
@@ -197,12 +203,12 @@ def test_a_board_with_no_date_control_refuses_a_cutoff() -> None:
     control. Silently returning the whole season would be the worst outcome."""
     assert not BOARDS["arm_strength"].supports_date_range
     with pytest.raises(ValueError, match="no date control"):
-        sl.build_url(BOARDS["arm_strength"], 2024, "", dt.date(2024, 6, 30))
+        fetch_savant.build_url(BOARDS["arm_strength"], 2024, "", dt.date(2024, 6, 30))
 
 
 def test_the_cutoff_is_part_of_the_key() -> None:
     """Two cutoffs for one player-season are two rows, not an overwrite."""
-    sql = sl.upsert_sql(BOARDS["batting_stance"])
+    sql = write_savant_rows.upsert_sql(BOARDS["batting_stance"])
     assert "ON CONFLICT (player_id, season, bat_side, asof_date)" in sql
 
 

@@ -19,13 +19,11 @@ from datetime import date
 
 import pytest
 
-from ingest.load_boxscores import (
-    COLUMNS,
+from ingest.games.backfill_box_scores import BoxscoreIngest
+from ingest.games.parse_box_score import COLUMNS, PlayerGameStats, parse_boxscore
+from ingest.games.write_box_score import (
     UPSERT_SQL_ASYNCPG,
     UPSERT_SQL_PSYCOPG2,
-    BoxscoreIngest,
-    PlayerGameStats,
-    parse_boxscore,
     persist,
     persist_sync,
 )
@@ -495,7 +493,7 @@ class TestLoaderHook:
             captured["rows"] = list(rows)
             return len(captured["rows"])
 
-        monkeypatch.setattr("ingest.games.load_games.persist_sync", fake_persist)
+        monkeypatch.setattr("ingest.games.write_parent_rows.persist_sync", fake_persist)
         loader, conn, _ = self._loader()
         loader._ensure_game_player_stats(
             GAME_PK, SEASON, "2024-08-15", self._game_dict(teams), HOME_TEAM, AWAY_TEAM
@@ -509,7 +507,7 @@ class TestLoaderHook:
     def test_table_absent_warns_and_writes_nothing(self, teams, monkeypatch, caplog):
         called = []
         monkeypatch.setattr(
-            "ingest.games.load_games.persist_sync",
+            "ingest.games.write_parent_rows.persist_sync",
             lambda cur, rows: called.append(1),
         )
         loader, conn, _ = self._loader(table_exists=False)
@@ -526,7 +524,7 @@ class TestLoaderHook:
         def boom(cur, rows):
             raise RuntimeError("db down")
 
-        monkeypatch.setattr("ingest.games.load_games.persist_sync", boom)
+        monkeypatch.setattr("ingest.games.write_parent_rows.persist_sync", boom)
         loader, conn, _ = self._loader()
         with caplog.at_level("WARNING"):
             loader._ensure_game_player_stats(
@@ -569,13 +567,13 @@ class TestLoaderHook:
 
 
 # ===========================================================================
-# The backfill CLI in ingest/load_boxscores.py (no network, no DB)
+# The backfill CLI in ingest/games/backfill_box_scores.py (no network, no DB)
 # ===========================================================================
 
 import sys  # noqa: E402
 import types  # noqa: E402
 
-from ingest import load_boxscores as cli  # noqa: E402
+from ingest.games import backfill_box_scores as cli  # noqa: E402
 
 
 class _FakePgConn:

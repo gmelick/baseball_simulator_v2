@@ -289,7 +289,7 @@ The loop cheat sheet holds the detail; these are the facts a change most often t
 - **DuckDB migration 0031 applies only through `scripts/rebuild_steal_pool.py --apply-migration`**,
   which writes the pickoff rows in the same transaction. Never apply it as a separate step; the
   new code refuses an un-migrated table before it deletes anything.
-- **A full re-sweep of `raw.pitches` takes about 6 hours** (`ingest/games/resumable_sweep.py`).
+- **A full re-sweep of `raw.pitches` takes about 6 hours** (`ingest/games/reload_seasons.py`).
 
 ## 3. Tech stack
 

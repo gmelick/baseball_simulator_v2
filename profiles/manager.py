@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from ingest.statcast_events import sql_steal_attempt
+from db.statcast_codes import sql_steal_attempt
 from profiles.base import ComputorBase
 from profiles.constants import MIN_MANAGER_GAMES
 from profiles.sql import sql_seasons

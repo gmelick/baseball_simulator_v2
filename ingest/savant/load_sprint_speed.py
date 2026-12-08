@@ -29,8 +29,10 @@ import psycopg2
 from psycopg2.extras import execute_batch
 
 from db.dsn import require_dsn
-from ingest.games.coercion import to_float, to_int
-from ingest.savant.load_leaderboards import fetch_csv, filter_to_known_players, upsert_sql_for
+from ingest.convert_values import to_float, to_int
+from ingest.savant.check_savant_rows import filter_to_known_players
+from ingest.savant.fetch_savant import fetch_csv
+from ingest.savant.write_savant_rows import upsert_sql_for
 
 log = logging.getLogger(__name__)
 

@@ -141,6 +141,6 @@ class TestEtlErrorLedger:
         from ingest.games.load_games import HistoricalDataLoader
 
         cur = MagicMock()
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             HistoricalDataLoader._write_error_ledger(cur, 745001, [])
         eb.assert_not_called()

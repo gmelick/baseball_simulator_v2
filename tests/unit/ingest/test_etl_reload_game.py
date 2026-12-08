@@ -31,10 +31,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ingest.games.date_windows import _CONSECUTIVE_FAILURE_LIMIT
-from ingest.games.load_games import HistoricalDataLoader, _fetch_game_pitches
-from ingest.games.pitch_rows import _validate_row
-from ingest.games.write_rows import ReloadShrinkError
+from ingest.games.check_pitch_rows import _validate_row
+from ingest.games.find_missing_games import _CONSECUTIVE_FAILURE_LIMIT
+from ingest.games.load_games import HistoricalDataLoader
+from ingest.games.parse_pitches import _fetch_game_pitches
+from ingest.games.write_game_rows import ReloadShrinkError
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -96,7 +97,7 @@ class TestBatchInsertReplace:
         )
         rows = [dict(_MINIMAL_ROW), dict(_MINIMAL_ROW, pitch_number=2)]
 
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
+        with patch("psycopg2.extras.execute_batch") as eb:
             loader._batch_insert(rows, replace_game_pk=745001)
 
         sql = _executed_sql(cur)
@@ -111,7 +112,7 @@ class TestBatchInsertReplace:
     def test_replace_delete_and_insert_share_one_transaction(self):
         """Atomicity: one connection, one commit — never a half-deleted game."""
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (1,)])
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             loader._batch_insert([dict(_MINIMAL_ROW)], replace_game_pk=745001)
 
         assert loader._get_conn.call_count == 1, "delete + insert must share one connection"
@@ -122,7 +123,7 @@ class TestBatchInsertReplace:
         """If the re-insert explodes, the DELETE must not be committed."""
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
         with patch(
-            "ingest.games.load_games.psycopg2.extras.execute_batch",
+            "psycopg2.extras.execute_batch",
             side_effect=RuntimeError("insert blew up"),
         ):
             with pytest.raises(RuntimeError, match="insert blew up"):
@@ -134,7 +135,7 @@ class TestBatchInsertReplace:
     def test_without_replace_no_delete_is_issued(self):
         """The ordinary incremental path must never delete."""
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (1,)])
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             loader._batch_insert([dict(_MINIMAL_ROW)])
 
         assert not any("DELETE" in s.upper() for s in _executed_sql(cur))
@@ -151,7 +152,7 @@ class TestBatchInsertReplace:
         )
         rows = [dict(_MINIMAL_ROW, pitch_number=n) for n in range(1, 291)]
 
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             written = loader._batch_insert(rows)
 
         assert written == 0, (
@@ -161,7 +162,7 @@ class TestBatchInsertReplace:
     def test_returns_measured_count_on_a_real_write(self):
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (3,)])
         rows = [dict(_MINIMAL_ROW, pitch_number=n) for n in (1, 2, 3)]
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             assert loader._batch_insert(rows) == 3
 
     def test_reload_refuses_to_shrink_a_game(self):
@@ -177,7 +178,7 @@ class TestBatchInsertReplace:
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
         cur.rowcount = 290  # the DELETE removed a full game
 
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             with pytest.raises(ReloadShrinkError, match="745001"):
                 loader._batch_insert([], replace_game_pk=745001)
 
@@ -187,7 +188,7 @@ class TestBatchInsertReplace:
     def test_shrink_guard_can_be_overridden_explicitly(self):
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (0,)])
         cur.rowcount = 290
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             assert loader._batch_insert([], replace_game_pk=745001, allow_shrink=True) == 0
         conn.commit.assert_called_once()
         conn.rollback.assert_not_called()
@@ -197,7 +198,7 @@ class TestBatchInsertReplace:
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(0,), (2,)])
         cur.rowcount = 2
         rows = [dict(_MINIMAL_ROW), dict(_MINIMAL_ROW, pitch_number=2)]
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             assert loader._batch_insert(rows, replace_game_pk=745001) == 2
         conn.commit.assert_called_once()
         conn.rollback.assert_not_called()
@@ -207,7 +208,7 @@ class TestBatchInsertReplace:
         loader, conn, cur = _make_loader_with_mock_conn(fetchone_side_effect=[(290,), (290,)])
         cur.rowcount = 290
         rows = [dict(_MINIMAL_ROW, pitch_number=n) for n in range(1, 291)]
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch"):
+        with patch("psycopg2.extras.execute_batch"):
             assert loader._batch_insert(rows) == 0
         conn.commit.assert_called_once()
 
@@ -235,7 +236,7 @@ class TestReloadGame:
     def test_reload_game_requests_replacement(self):
         loader = self._loader()
         with patch(
-            "ingest.games.load_games._fetch_game_pitches",
+            "ingest.games.parse_pitches._fetch_game_pitches",
             return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
         ):
             result = loader.reload_game(745001, 2024)
@@ -246,7 +247,7 @@ class TestReloadGame:
     def test_load_game_does_not_request_replacement(self):
         loader = self._loader()
         with patch(
-            "ingest.games.load_games._fetch_game_pitches",
+            "ingest.games.parse_pitches._fetch_game_pitches",
             return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
         ):
             loader.load_game(745001, 2024)
@@ -261,7 +262,7 @@ class TestReloadGame:
         """
         loader = self._loader()
         with patch(
-            "ingest.games.load_games._fetch_game_pitches",
+            "ingest.games.parse_pitches._fetch_game_pitches",
             return_value=([{"game_pk": 745001}], {"_managers": {}, "gameData": {}}),
         ):
             loader.reload_game(745001, 2024)
@@ -327,7 +328,7 @@ class TestReloadSweeps:
         loader.load_game = MagicMock()
         loader.reload_game = MagicMock(return_value={"inserted": 1, "skipped": 0, "flagged": 0})
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=_schedule_one_final_game(),
         ):
             summary = loader.refresh_seasons(2024, 2024, reload=True)
@@ -345,7 +346,7 @@ class TestReloadSweeps:
         loader.load_game = MagicMock()
         loader.reload_game = MagicMock()
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=_schedule_one_final_game(),
         ):
             summary = loader.refresh_seasons(2024, 2024)
@@ -360,7 +361,7 @@ class TestReloadSweeps:
         loader.load_game = MagicMock()
         loader.reload_game = MagicMock(return_value={"inserted": 1, "skipped": 0, "flagged": 0})
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=_schedule_one_final_game(),
         ):
             summary = loader.load_date_range(date(2024, 8, 15), date(2024, 8, 15), reload=True)
@@ -390,7 +391,7 @@ class TestReloadSweeps:
                 }
             ]
         }
-        with patch("ingest.games.load_games._connect", return_value=schedule):
+        with patch("ingest.games.fetch_game._connect", return_value=schedule):
             summary = loader.refresh_seasons(2024, 2024, reload=True)
 
         assert loader.reload_game.call_count == 2, "sweep must continue past the bad game"
@@ -434,7 +435,7 @@ class TestReloadSweeps:
             ]
         )
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=self._schedule_n_final_games(3),
         ):
             summary = loader.refresh_seasons(2024, 2024)
@@ -460,7 +461,7 @@ class TestReloadSweeps:
         loader.load_game = MagicMock(side_effect=RuntimeError("MLB API down"))
         with (
             patch(
-                "ingest.games.load_games._connect",
+                "ingest.games.fetch_game._connect",
                 return_value=self._schedule_n_final_games(20),
             ),
             pytest.raises(RuntimeError, match="consecutive game failures"),
@@ -484,7 +485,7 @@ class TestReloadSweeps:
             side_effect=[KeyError("a"), ok, KeyError("b"), ok, KeyError("c"), ok]
         )
         with patch(
-            "ingest.games.load_games._connect",
+            "ingest.games.fetch_game._connect",
             return_value=self._schedule_n_final_games(6),
         ):
             summary = loader.refresh_seasons(2024, 2024)
@@ -609,7 +610,7 @@ def _feed_with_events(play_events: list[dict]) -> dict:
 def _parse(feed: dict):
     coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
     with patch(
-        "ingest.games.load_games._connect",
+        "ingest.games.fetch_game._connect",
         side_effect=[feed, coaches, coaches],
     ):
         rows, _ = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
@@ -1129,7 +1130,7 @@ class TestValidatorTriggerLockStep:
 
     @staticmethod
     def _python_bounds() -> dict[str, float]:
-        from ingest.games.pitch_rows import _validate_row
+        from ingest.games.check_pitch_rows import _validate_row
 
         src = inspect.getsource(_validate_row)
         rs = re.search(r"not \(([\d.]+) <= rs <= ([\d.]+)\)", src)

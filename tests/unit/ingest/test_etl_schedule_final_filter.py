@@ -9,7 +9,7 @@ fetch + an empty raw.games stub each).
 
 from __future__ import annotations
 
-from ingest.games.date_windows import _schedule_game_is_final
+from ingest.games.find_missing_games import _schedule_game_is_final
 
 
 def _game(state: str | None) -> dict:

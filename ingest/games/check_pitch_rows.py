@@ -10,12 +10,7 @@ from dataclasses import (
 )
 from typing import Any
 
-from ingest.games.coercion import (
-    to_bool,
-    to_float,
-    to_int,
-    to_str,
-)
+from ingest.convert_values import to_bool, to_float, to_int, to_str
 
 # The columns every pitch row must fill, whatever the pitch.
 ALWAYS_REQUIRED: set[str] = {

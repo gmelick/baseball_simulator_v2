@@ -32,12 +32,12 @@ usually a bug.
 
 USAGE
 -----
-    python ingest/games/reload_games.py --dry-run          # what needs a reload, and why
-    python ingest/games/reload_games.py                    # reload every gap found
-    python ingest/games/reload_games.py --game-pk 529440 632924
-    python ingest/games/reload_games.py --season 2021      # look in one season only
-    python ingest/games/reload_games.py --allow-shrink     # allow a smaller parse
-    python ingest/games/reload_games.py --refresh-venues   # re-fetch the blank venue names
+    python ingest/games/repair_games.py --dry-run          # what needs a reload, and why
+    python ingest/games/repair_games.py                    # reload every gap found
+    python ingest/games/repair_games.py --game-pk 529440 632924
+    python ingest/games/repair_games.py --season 2021      # look in one season only
+    python ingest/games/repair_games.py --allow-shrink     # allow a smaller parse
+    python ingest/games/repair_games.py --refresh-venues   # re-fetch the blank venue names
 
 The script reads the DSN from ``.env`` and points it at the host's published
 port. Each game reports its rows before and after the reload. The run ends with

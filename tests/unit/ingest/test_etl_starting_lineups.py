@@ -8,7 +8,7 @@ no DB.
 
 from __future__ import annotations
 
-from ingest.games.game_values import _build_starting_lineup_rows
+from ingest.games.parse_game_details import _build_starting_lineup_rows
 
 
 def _player(pid: int, batting_order: str | None, pos: str) -> dict:

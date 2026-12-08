@@ -1,33 +1,20 @@
-"""Write a game's rows: the pitch rows, the play events, the error ledger, the ingest
-outcome and the freshness record.
-"""
+"""Write step: a game's pitch rows, its play events and the error ledger."""
 
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg2
 import psycopg2.extras
 
-from ingest.games.base import LoaderBase
-from ingest.games.pitch_rows import (
-    _build_row_dict,
-    _validate_row,
-)
+from ingest.games.check_pitch_rows import _build_row_dict, _validate_row
+from ingest.games.connection import LoaderBase
 
 log = logging.getLogger(__name__)
 
 
 BATCH_SIZE = 500  # rows per execute_batch call
-
-#: After failed tries on this many different UTC days, the season sweep stops
-#: retrying a game. A rerun on the same day (a crash rerun, a run by hand) adds
-#: no count.
-GIVE_UP_AFTER = 3
-
-#: The longest error text a failed-load record keeps.
-_FAILED_ERROR_CHARS = 2000
 
 
 class ReloadShrinkError(RuntimeError):
@@ -42,30 +29,16 @@ class ReloadShrinkError(RuntimeError):
 
 
 class WritesMixin(LoaderBase):
-    """Writes a game's rows and the run's records."""
+    """Writes a game's rows."""
 
-    def _game_already_loaded(self, game_pk: int) -> bool:
-        """Return True when the game is loaded, so a range load skips it.
+    if TYPE_CHECKING:
+        # Defined on RecordOutcomeMixin.
+        @staticmethod
+        def _write_ingest_outcome(
+            cur: Any, game_pk: int, season: int, *, pitch_rows: int, skipped_rows: int
+        ) -> None: ...
 
-        A pitch row, or a terminal ``raw.etl_game_ingest`` record, counts as
-        loaded. The record covers a game that produced no pitch rows (every row
-        failed validation, or the feed has no pitches); without it, the nightly
-        run re-fetches that game every night. The reload path never calls this
-        method, so a reload still reaches a game after a parser fix.
-        """
-        with self._get_conn() as conn, conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM raw.pitches WHERE game_pk = %s LIMIT 1", (game_pk,))
-            if cur.fetchone() is not None:
-                return True
-            cur.execute(
-                """
-                SELECT 1 FROM raw.etl_game_ingest
-                 WHERE game_pk = %s AND outcome IN ('loaded', 'empty')
-                 LIMIT 1
-                """,
-                (game_pk,),
-            )
-            return cur.fetchone() is not None
+        def _log_freshness(self, game_pk: int, rows: list[dict[str, Any]]) -> None: ...
 
     def _process_and_insert(
         self,
@@ -170,108 +143,6 @@ class WritesMixin(LoaderBase):
             sql,
             [(game_pk, ab, pitch_num, list(msgs)) for (ab, pitch_num, msgs) in errors],
         )
-
-    @staticmethod
-    def _write_ingest_outcome(
-        cur,
-        game_pk: int,
-        season: int,
-        *,
-        pitch_rows: int,
-        skipped_rows: int,
-    ) -> None:
-        """Record the game's terminal outcome in ``raw.etl_game_ingest``.
-
-        ``outcome='empty'`` marks a game that loaded with zero pitch rows (every
-        row failed validation, or the feed has no pitches). Pitch rows alone cannot
-        tell that game from one never loaded, so without the record the nightly
-        run re-fetches it forever. The reload path ignores this table, so a reload
-        still reaches the game after a parser fix.
-        """
-        outcome = "loaded" if pitch_rows > 0 else "empty"
-        cur.execute(
-            """
-            INSERT INTO raw.etl_game_ingest
-                (game_pk, season, outcome, pitch_rows, skipped_rows)
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (game_pk) DO UPDATE SET
-                season       = EXCLUDED.season,
-                outcome      = EXCLUDED.outcome,
-                pitch_rows   = EXCLUDED.pitch_rows,
-                skipped_rows = EXCLUDED.skipped_rows,
-                attempts     = raw.etl_game_ingest.attempts + 1,
-                last_error   = NULL,
-                updated_at   = NOW()
-            """,
-            (game_pk, season, outcome, pitch_rows, skipped_rows),
-        )
-
-    def _record_failed_load(self, game_pk: int, season: int, exc: BaseException) -> None:
-        """Record a failed load in ``raw.etl_game_ingest``, in a transaction of its own.
-
-        The load's own transaction rolled back, so this write opens a new one. The
-        record's ``attempts`` counts the UTC days with a failed try: a second
-        failure on the same day keeps the count and updates the error. The record
-        keeps the last error. It never downgrades a ``loaded`` or ``empty``
-        record. A write that fails is logged and dropped, so the record never
-        stops the run. When the count reaches ``GIVE_UP_AFTER``, an ERROR line
-        names the game.
-        """
-        error = f"{type(exc).__name__}: {exc}"[:_FAILED_ERROR_CHARS]
-        try:
-            with self._get_conn() as conn:
-                try:
-                    with conn.cursor() as cur:
-                        cur.execute(
-                            """
-                            INSERT INTO raw.etl_game_ingest
-                                (game_pk, season, outcome, last_error)
-                            VALUES (%s, %s, 'failed', %s)
-                            ON CONFLICT (game_pk) DO UPDATE SET
-                                attempts = raw.etl_game_ingest.attempts
-                                    + CASE WHEN (raw.etl_game_ingest.updated_at
-                                                 AT TIME ZONE 'UTC')::date
-                                                < (NOW() AT TIME ZONE 'UTC')::date
-                                           THEN 1 ELSE 0 END,
-                                last_error = EXCLUDED.last_error,
-                                updated_at = NOW()
-                            WHERE raw.etl_game_ingest.outcome = 'failed'
-                            RETURNING attempts
-                            """,
-                            (game_pk, season, error),
-                        )
-                        row = cur.fetchone()
-                    conn.commit()
-                except Exception:
-                    conn.rollback()
-                    raise
-        except Exception as write_exc:  # noqa: BLE001 — the record must never stop the run
-            log.warning(
-                "  the failed-load record of game %s was not written: %s", game_pk, write_exc
-            )
-            return
-        attempts = row[0] if row else None
-        if isinstance(attempts, int) and attempts >= GIVE_UP_AFTER:
-            log.error(
-                "  game %s has failed on %d days; the season sweep stops retrying it "
-                "(--retry-failed retries it): %s",
-                game_pk,
-                attempts,
-                error,
-            )
-
-    def _given_up_games(self, season: int) -> frozenset[int]:
-        """Return the games of ``season`` that failed ``GIVE_UP_AFTER`` times or more."""
-        with self._get_conn() as conn, conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT game_pk FROM raw.etl_game_ingest
-                 WHERE outcome = 'failed' AND attempts >= %s AND season = %s
-                """,
-                (GIVE_UP_AFTER, season),
-            )
-            rows = cur.fetchall()
-        return frozenset(int(row[0]) for row in rows)
 
     #: Whether ``raw.play_events`` exists: ``None`` until the first probe (see
     #: ``LoaderBase._exists_once``).
@@ -570,34 +441,3 @@ class WritesMixin(LoaderBase):
                 )
 
         return inserted
-
-    def _log_freshness(self, game_pk: int, rows: list[dict[str, Any]]) -> None:
-        """Record each pitcher's and batter's last loaded game in ``raw.etl_data_freshness``.
-
-        An older game never overwrites a newer one. The table's DDL lives in
-        ``db/schemas/01_postgres_schema.sql``.
-        """
-        if not rows:
-            return
-
-        game_date = rows[0].get("game_date")
-        pitcher_ids = {r["pitcher"] for r in rows if r.get("pitcher")}
-        batter_ids = {r["batter"] for r in rows if r.get("batter")}
-
-        upsert_sql = """
-            INSERT INTO raw.etl_data_freshness (entity_type, entity_id, last_game_pk, last_date)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (entity_type, entity_id) DO UPDATE
-                SET last_game_pk = EXCLUDED.last_game_pk,
-                    last_date    = EXCLUDED.last_date,
-                    updated_at   = NOW()
-            WHERE EXCLUDED.last_date > raw.etl_data_freshness.last_date;
-        """
-        entries = [("pitcher", pid, game_pk, game_date) for pid in pitcher_ids] + [
-            ("batter", bid, game_pk, game_date) for bid in batter_ids
-        ]
-
-        with self._get_conn() as conn:
-            with conn.cursor() as cur:
-                psycopg2.extras.execute_batch(cur, upsert_sql, entries)
-            conn.commit()

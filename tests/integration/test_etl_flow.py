@@ -28,7 +28,7 @@ production code:
   * ``HistoricalDataLoader._log_freshness()`` (ingest/games/load_games.py)
     — the sole writer of raw.etl_data_freshness.
   * ``VenueBackfillJob._start_log_row()`` / ``._finish_log_row()``
-    (ingest/venues/backfill_venues.py) — a real writer of raw.pipeline_run_log.
+    (ingest/parks/fill_missing_venues.py) — a real writer of raw.pipeline_run_log.
 
 That keeps the DDL and the production upserts provably in sync: if either drifts,
 these tests fail.
@@ -56,7 +56,7 @@ import sqlalchemy as sa
 from sqlalchemy import text
 
 from ingest.games.load_games import HistoricalDataLoader
-from ingest.venues.backfill_venues import VenueBackfillJob
+from ingest.parks.fill_missing_venues import VenueBackfillJob
 from tests.integration.conftest import assert_table_exists
 
 pytestmark = pytest.mark.integration

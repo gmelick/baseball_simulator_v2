@@ -16,7 +16,7 @@ Pure functions, no DB.
 
 from __future__ import annotations
 
-from ingest.games.game_values import _build_starting_lineup_rows
+from ingest.games.parse_game_details import _build_starting_lineup_rows
 from ingest.mlb.game_feed import starting_position
 from simulation.lineup_resolver import build_team_defense_map, resolve_lineup_from_rows
 

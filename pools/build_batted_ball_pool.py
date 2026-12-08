@@ -7,11 +7,7 @@ from __future__ import annotations
 
 import logging
 
-from ingest.statcast_events import (
-    sql_batter_dest,
-    sql_play_outs,
-    sql_runner_dest,
-)
+from db.statcast_codes import sql_batter_dest, sql_play_outs, sql_runner_dest
 from pools.pool_metadata import (
     _recency_weight_sql,
     _record_pool_build,

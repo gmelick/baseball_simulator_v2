@@ -18,10 +18,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from ingest.statcast_events import (
-    batter_retired,
-    play_outs,
-)
+from db.statcast_codes import batter_retired, play_outs
 from profiles.base import ComputorBase
 from profiles.defense import (
     AVG_FIELDER_POS,
@@ -598,7 +595,7 @@ class FielderPlayMetricsMixin(ComputorBase):
             # The label: did the defense turn two?
             dp_turned = r["events"] in ("grounded_into_double_play", "double_play")
 
-            # The outs on the play derive from `events` (ingest/statcast_events.py).
+            # The outs on the play derive from `events` (db/statcast_codes.py).
             outs_recorded = play_outs(r["events"], r["type"])
 
             # The pivot is the second assist, when he is one of the four infielders.

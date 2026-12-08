@@ -183,7 +183,7 @@ from pitch_pool_rebuild.preflight import _preflight  # noqa: E402
 
 from bundle.common import last_n_seasons
 from db.dsn import attach_pg  # noqa: E402
-from ingest.statcast_events import STRIKE_THREE_FOUL_TYPES
+from db.statcast_codes import STRIKE_THREE_FOUL_TYPES
 from pools.pool_metadata import POOL_BUILDER_VERSION, pool_builder_versions
 from profiles.build_profiles import PlayerProfileComputor
 from profiles.sql import sql_seasons
