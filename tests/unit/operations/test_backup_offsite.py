@@ -1,4 +1,5 @@
-"""SIM-568 — the off-site copy of the backup sets (operations/backup/copy_offsite.py).
+"""SIM-568 — the off-site copy of the backup sets: its run (operations/backup/copy_offsite.py)
+and its step files.
 
 Every test runs on tmp_path: fake sets with real files and a real manifest
 (bytes, sha256, created_at), and a fake clock whose sleep moves time, so the

@@ -45,7 +45,8 @@ DUCKDB_COPY = "baseball_sim.duckdb"
 WAL_SUFFIX = ".wal"
 
 
-#: The default waits, in seconds. Each one has a command-line flag.
+#: The data backup's default times, in seconds: its waits, its DuckDB lock wait and its
+#: rerun window. Each one has a command-line flag.
 DATA_DEFAULTS: dict[str, float] = {
     "grace_s": 60.0,
     "wait_s": 7200.0,
@@ -57,7 +58,7 @@ DATA_DEFAULTS: dict[str, float] = {
 }
 
 
-#: The default waits, in seconds. Each one has a command-line flag.
+#: The off-site copy's default waits, in seconds. Each one has a command-line flag.
 #: ``lock_stale_s`` is the age at which a lock reads as stale.
 OFFSITE_DEFAULTS: dict[str, float] = {
     "grace_s": 0.0,
@@ -82,12 +83,12 @@ def iso_utc(dt: datetime) -> str:
 
 
 def log_data(message: str) -> None:
-    """Print one log line with a UTC stamp."""
+    """Print one line of the data backup's log, with a UTC stamp."""
     print(f"[backup-data {iso_utc(datetime.now(UTC))}] {message}", flush=True)
 
 
 def log_offsite(message: str) -> None:
-    """Print one log line with a UTC stamp."""
+    """Print one line of the off-site copy's log, with a UTC stamp."""
     print(f"[backup-offsite {iso_utc(datetime.now(UTC))}] {message}", flush=True)
 
 

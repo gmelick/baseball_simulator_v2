@@ -1,4 +1,5 @@
-"""The helpers that the data-store backup and the off-site copy share."""
+"""What the data backup and the off-site copy share: common.py, the one wait loop and
+the one prune rule."""
 
 from __future__ import annotations
 

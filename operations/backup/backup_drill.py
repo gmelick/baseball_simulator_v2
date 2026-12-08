@@ -271,9 +271,10 @@ def _manifest_reads(set_dir: Path) -> bool:
 def complete_sets(store_dir: Path) -> list[str]:
     """Return the complete set names in a store folder, oldest first.
 
-    This copy of ``backup_sets.complete_sets`` exists because the drill runs
-    as a host script and cannot import the package. Both count a set only when
-    its manifest reads.
+    This copy of ``find_sets.complete_sets`` exists because the drill runs as a
+    host script and cannot import the package. Both count a set only when its
+    manifest reads; tests/unit/operations/test_backup_sets.py holds the two,
+    and the Postgres backup's shell lister, to the same sets.
     """
     if not store_dir.is_dir():
         return []

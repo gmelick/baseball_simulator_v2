@@ -1,4 +1,4 @@
-"""operations/backup/copy_offsite.py — the off-site copy of the backup sets.
+"""operations/backup/copy_offsite.py — the off-site copy (10:30 UTC): the recipe and the command.
 
 Run it in the jobs container as ``appuser``:
 
@@ -9,30 +9,37 @@ Run it in the jobs container as ``appuser``:
 The off-site root (``/offsite``) is the owner's OneDrive folder. The OneDrive
 client uploads what lands there; this module cannot see the upload.
 
-A run:
+A run calls the steps in this order:
 
-1. Refuses when a root is missing, the off-site root is read-only, or the two
-   roots are one folder.
-2. Takes the copy lock (``offsite-copy.lock`` in the mark folder), so only
-   one copy run writes the off-site sets at a time.
-3. Waits while the data backup (its ``nightly-backup.running`` mark) or the
+1. ``check_roots.py``: refuses when a root is missing, the off-site root is
+   read-only, or the two roots are one folder.
+2. ``wait_for_quiet.py``: takes the copy lock (``offsite-copy.lock`` in the mark
+   folder), so only one copy run writes the off-site sets at a time. Then it
+   waits while the data backup (its ``nightly-backup.running`` mark) or the
    Postgres backup (its ``postgres/.lock/owner``) runs. After ``--wait-s`` it
    copies anyway: a complete set is always safe to copy.
-4. Takes each store's newest ``keep`` complete local sets (the wanted sets)
-   and checks the free space once for all the copies. Per store, it deletes
-   the dead off-site folders and copies each wanted set that is not
-   mirrored, the oldest first.
-5. Copies a set file by file, with no ``.partial`` folder and no rename,
-   because OneDrive holds new files open and a Windows rename then fails.
-   The manifest goes last, so a folder without one reads as incomplete. A
-   rerun keeps each file that already matches.
-6. After a clean store copy, keeps the newest ``keep`` off-site sets and never
-   prunes a wanted set. A pruned set loses its manifest first.
+3. ``find_sets.py``: takes each store's newest ``keep`` complete local sets
+   (the wanted sets) and finds the ones not yet mirrored. ``check_roots.py``
+   then checks the free space once for all the copies.
+4. Per store, ``prune_sets.py`` deletes the dead off-site folders. Then
+   ``copy_to_offsite.py`` copies each wanted set that is not mirrored, the
+   oldest first, file by file, with no ``.partial`` folder and no rename:
+   OneDrive holds new files open, and a Windows rename then fails. It reads
+   each copy back and compares the hash.
+5. ``verify_set.py``: before the copy, each local file must have its manifest
+   size; a rerun keeps each destination file that already matches.
+6. ``seal_set.py``: the manifest goes last, so a folder without one reads as
+   incomplete.
+7. ``prune_sets.py``: after a clean store copy, keeps the newest ``keep``
+   off-site sets and never prunes a wanted set. A pruned set loses its
+   manifest first.
+
+``--status`` runs step 8, ``report_status.py``.
 
 A set is mirrored when its off-site manifest equals the local one byte for
 byte and every listed file has its size.
 
-The module is pure standard library and never imports duckdb.
+The off-site copy never imports duckdb.
 
 Exit codes: 0 every store copied or already in sync; 1 a store failed (the
 job still tried the others); 2 a refusal before any write.

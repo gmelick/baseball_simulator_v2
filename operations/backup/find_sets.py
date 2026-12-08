@@ -7,6 +7,10 @@ object; the writer writes it last. A ``.partial`` folder is a set in progress
 or one a dead run left. A set whose manifest does not read is broken: no
 lister counts it, and no prune deletes it.
 
+Each job reads a manifest its own way: ``read_manifest`` for the data backup,
+``read_manifest_bytes`` for the off-site copy. Both refuse a file path outside
+the set through ``outside_set``.
+
 The API's backup-age gauge imports this module through ``report_status``, so
 it is pure standard library and never imports duckdb.
 """

@@ -1,6 +1,7 @@
-"""operations/backup/duckdb_bundle_backup.py — back up, verify and restore the DuckDB file and the bundle.
+"""operations/backup/duckdb_bundle_backup.py — the data backup (10:00 UTC): the recipe and the command.
 
-Run it in the jobs container as ``appuser``:
+The job backs up, verifies and restores the DuckDB file and the bundle. Run it
+in the jobs container as ``appuser``:
 
     python -m operations.backup.duckdb_bundle_backup                 # back up both stores
     python -m operations.backup.duckdb_bundle_backup --status        # the newest set of each store
@@ -8,22 +9,31 @@ Run it in the jobs container as ``appuser``:
     python -m operations.backup.duckdb_bundle_backup --restore-duckdb <set> --yes
     python -m operations.backup.duckdb_bundle_backup --restore-bundle <set> --yes
 
-A backup run:
+A backup run calls the steps in this order:
 
-1. Refuses when the backup root is missing or read-only, or when the disk is
-   short of space after pruning.
-2. Waits while the rebuild or the finals load runs. A rebuild writes the
-   DuckDB file, and our read-only handle would make its connect fail.
-3. Copies the DuckDB file and its ``.wal`` while it holds a read-only handle,
-   then requires the copy's table counts to equal the source's. The small
-   data files go into the same set.
-4. Copies the published bundle version, without the app's in-use markers.
-5. Writes each set as ``<set>.partial``, writes the manifest last, then
-   renames the folder. When every store succeeded, each store keeps its
-   newest ``BACKUP_KEEP`` sets.
-6. On a crash rerun, skips a store whose newest set is under an hour old and
-   reuses its set id, so the two stores share one id per night.
+1. ``check_roots.py``: refuses when the backup root is missing or read-only.
+2. ``prune_sets.py``: deletes the dead ``*.partial`` sets of the two stores.
+3. ``find_sets.py``: on a crash rerun, skips a store whose newest set is under
+   an hour old and reuses its set id, so the two stores share one id per night.
    ``--new-set`` turns this off.
+4. ``check_roots.py``: refuses when the disk is short of space after it deletes
+   the oldest sets.
+5. ``wait_for_quiet.py``: waits while the rebuild or the finals load runs. A
+   rebuild writes the DuckDB file, and our read-only handle would make its
+   connect fail.
+6. ``copy_stores.py``: copies the DuckDB file and its ``.wal`` while it holds a
+   read-only handle, with the small data files; copies the published bundle
+   version, without the app's in-use markers. Each set starts as
+   ``<set>.partial``.
+7. ``verify_set.py``: the DuckDB copy's table counts must equal the source's.
+8. ``seal_set.py``: hashes every file, writes the manifest last, flushes, then
+   renames the folder.
+9. ``prune_sets.py``: when every store succeeded, each store keeps its newest
+   ``BACKUP_KEEP`` sets.
+
+``--verify-set`` runs ``verify_set.py`` on stored sets. ``--status`` runs
+``report_status.py``. ``--restore-duckdb`` and ``--restore-bundle`` run
+``restore_set.py``.
 
 Exit codes: 0 every store succeeded; 1 a store failed (the job still tried
 the other); 2 a refusal before any write.

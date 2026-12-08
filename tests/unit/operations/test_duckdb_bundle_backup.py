@@ -1,5 +1,5 @@
-"""SIM-525 — the backups of the DuckDB file and the engine bundle
-(operations/backup/duckdb_bundle_backup.py).
+"""SIM-525 — the data backup of the DuckDB file and the engine bundle: its run
+(operations/backup/duckdb_bundle_backup.py) and its step files.
 
 Every test runs on tmp_path: a real small DuckDB file, a fake bundle tree with
 a relative link, and fake clocks, sleeps and openers, so the waits take no time.

@@ -1,4 +1,9 @@
-"""operations/backup/seal_set.py — step 6: hash every file, write the manifest last, flush, rename."""
+"""operations/backup/seal_set.py — step 6: the manifest goes last.
+
+The data backup hashes every file of the ``.partial`` folder, writes the
+manifest, flushes, then renames the folder. The off-site copy writes the local
+manifest's bytes unchanged through a ``.tmp`` file and renames no folder.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ from operations.backup.common import (
 # --- The data backup (10:00 UTC) --------------------------------------------------------------
 
 
+#: The tool the data backup names in its manifests.
 DATA_TOOL = "operations.backup.duckdb_bundle_backup"
 
 
