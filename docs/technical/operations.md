@@ -160,7 +160,7 @@ Run: the scheduler at 08:00 UTC, through `with_mark.sh nightly-rebuild` and `wit
 
 ### `operations/jobs/nightly_closing_lines.sh`
 
-[Source](../../operations/jobs/nightly_closing_lines.sh) · 38 lines · Tests: [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
+[Source](../../operations/jobs/nightly_closing_lines.sh) · 38 lines · Tests: [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
 
 The nightly odds pass. It runs the historical odds loader over last season and this one:
 `python -m betting.historical_loader --seasons <last year> <this year>`. The loader picks

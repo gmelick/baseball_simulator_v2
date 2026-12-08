@@ -123,8 +123,8 @@ os.environ["SIM_RELIEF_HAND_OFF_WEIGHT"] = "1.0"
 # AUTH_DISABLED=1. The suite opts out here so the route tests that build a
 # bare app or router need no credentials. setdefault (not a pin) keeps an
 # explicit value from the shell. The two files that test the enforcement
-# delete the variable with monkeypatch: tests/unit/test_api_auth_session.py
-# and tests/unit/test_route_auth_coverage.py.
+# delete the variable with monkeypatch: tests/unit/api/test_api_auth_session.py
+# and tests/unit/api/test_route_auth_coverage.py.
 os.environ.setdefault("AUTH_DISABLED", "1")
 
 # No test reaches BettingPros. The app container reads the stack's .env, which

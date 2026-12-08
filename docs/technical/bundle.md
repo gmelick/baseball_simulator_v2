@@ -184,16 +184,16 @@ adds the traps of that file.
 |---|---|---|
 | The profile and pool build runs before the bundle build. | The exports read the `sim.*` pools and the `derived.*` profiles. `nightly_rebuild.sh` runs the two in sequence. A DuckDB writer needs the file to itself, so never run a second rebuild beside the nightly one. | the job's order; no test |
 | Step 1 runs before step 2. Step 3 runs only when every export succeeds. Step 4 runs after step 3. | A reader would see a half-written version. `main` holds this order. | [test_bundle_versions.py](../../tests/unit/bundle/test_bundle_versions.py) covers the version functions; no test covers `main` |
-| The pitch pool export runs before the batted-ball export. | The batted-ball export writes `pitch_pool/{L,R}.bb_row.npy` from the pitch pool's parquet. In a staged build, the reverse order joins against the old version's parquet. When the pitch pool changed, the join then points at the wrong rows. | `_build`'s order; [test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py) checks the join |
-| The steal pool table carries the `pitch_class` and `is_pickoff_row` columns of DuckDB migration 0031. | The steal export raises before it writes a file. The build then discards the staged version. | [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) (`test_a_pre_0031_table_fails_the_export`) |
-| The two files of a pool hold the same rows in the same order. | The steal and change exports sort both reads. The pitch, batted-ball and advancement exports read twice with no ORDER BY. Their rows line up only through DuckDB's stored order. | [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) (`test_the_sit_rows_align_with_the_meta_rows`); `load_steal_pools` refuses two files of different lengths |
+| The pitch pool export runs before the batted-ball export. | The batted-ball export writes `pitch_pool/{L,R}.bb_row.npy` from the pitch pool's parquet. In a staged build, the reverse order joins against the old version's parquet. When the pitch pool changed, the join then points at the wrong rows. | `_build`'s order; [test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py) checks the join |
+| The steal pool table carries the `pitch_class` and `is_pickoff_row` columns of DuckDB migration 0031. | The steal export raises before it writes a file. The build then discards the staged version. | [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py) (`test_a_pre_0031_table_fails_the_export`) |
+| The two files of a pool hold the same rows in the same order. | The steal and change exports sort both reads. The pitch, batted-ball and advancement exports read twice with no ORDER BY. Their rows line up only through DuckDB's stored order. | [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py) (`test_the_sit_rows_align_with_the_meta_rows`); `load_steal_pools` refuses two files of different lengths |
 | Never edit a published version in place. | A worker may open it at any time. Build a new version instead. | none |
 | Every `np.load` passes `allow_pickle=False`, and no file holds an object array. | A pickle (numpy's form for an object array) can run code when numpy loads it. Put a text column in a parquet file, never in an `.npy` file. | [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py) parses every module of `bundle/` and `similarity/build_actor_scores.py` |
 | A shared array's view key reads `<prefix>.<sub>.<attribute>`, and the attribute sits in its pool's `*_SHAREABLE_ATTRS` tuple. | `extract_shared_arrays` builds each key from the attribute name. A reader that asks for another key finds no view. Every worker then reads its own copy from disk. | [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py) (`test_every_published_array_comes_back_as_the_shared_view`) |
-| The build side and the load side share one definition of each name. | The exports import `ADV_KEYS`, `ACTOR_TABLES`, the park grid and `RECV_PZ_EDGES` from the load modules. The receiving export's SQL repeats `recv_zone_group` and `recv_block_cell` by hand. Keep the two equal. | [test_receiving_ratio.py](../../tests/unit/test_receiving_ratio.py) checks each definition on its own cases; no test compares them |
-| `STEAL_PITCH_CLASSES` equals `simulation.game_state.PITCH_OUTCOMES`. | The copy keeps `bundle/` free of a simulation import. The steal draw maps a pitch's class through it; a class missing from the copy finds no steal rows. | [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) |
+| The build side and the load side share one definition of each name. | The exports import `ADV_KEYS`, `ACTOR_TABLES`, the park grid and `RECV_PZ_EDGES` from the load modules. The receiving export's SQL repeats `recv_zone_group` and `recv_block_cell` by hand. Keep the two equal. | [test_receiving_ratio.py](../../tests/unit/bundle/test_receiving_ratio.py) checks each definition on its own cases; no test compares them |
+| `STEAL_PITCH_CLASSES` equals `simulation.game_state.PITCH_OUTCOMES`. | The copy keeps `bundle/` free of a simulation import. The steal draw maps a pitch's class through it; a class missing from the copy finds no steal rows. | [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py) |
 | `POOL_WINDOW` in `tests/acceptance/bands.py` names as many seasons as `RECENCY_FLOOR_SEASONS`. | The bands would grade a window that the bundle does not export. | [test_pool_label_check.py](../../tests/acceptance/test_pool_label_check.py) |
-| No module of `bundle/` reads the per-pitch arm angle. | The arm angle is not a feature of the model. | [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py) parses every module of `bundle/` |
+| No module of `bundle/` reads the per-pitch arm angle. | The arm angle is not a feature of the model. | [test_arm_angle_decision.py](../../tests/unit/similarity/test_arm_angle_decision.py) parses every module of `bundle/` |
 
 ---
 
@@ -240,7 +240,7 @@ prunes the old ones.
 
 ### `bundle/find_version.py`
 
-[Source](../../bundle/find_version.py) · 75 lines · Tests: [test_bundle_versions.py](../../tests/unit/bundle/test_bundle_versions.py), [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py)
+[Source](../../bundle/find_version.py) · 75 lines · Tests: [test_bundle_versions.py](../../tests/unit/bundle/test_bundle_versions.py), [test_api_main_wiring.py](../../tests/unit/api/test_api_main_wiring.py)
 
 A shared step: where the bundle is. A worker opens the link's path, and the link resolves
 it to the current version. So a worker that starts during a rebuild never reads a
@@ -286,7 +286,7 @@ of migration 0031.
 
 ### `bundle/export_pitch_pool.py`
 
-[Source](../../bundle/export_pitch_pool.py) · 96 lines · Tests: [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_fielding_draw.py](../../tests/unit/test_fielding_draw.py), [test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py)
+[Source](../../bundle/export_pitch_pool.py) · 96 lines · Tests: [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py), [test_fielding_draw.py](../../tests/unit/bundle/test_fielding_draw.py), [test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py)
 
 The pitch pool from `sim.pitch_pool`, one file set per batter hand.
 
@@ -303,7 +303,7 @@ pitch order, SIM-635).
 
 ### `bundle/export_batted_ball_pool.py`
 
-[Source](../../bundle/export_batted_ball_pool.py) · 215 lines · Tests: [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_fence_carry_and_margin.py](../../tests/unit/test_fence_carry_and_margin.py), [test_fence_season_groups.py](../../tests/unit/test_fence_season_groups.py), [test_fence_stage.py](../../tests/unit/test_fence_stage.py), [test_fielding_draw.py](../../tests/unit/test_fielding_draw.py), [test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py), [test_transition_pool.py](../../tests/unit/test_transition_pool.py)
+[Source](../../bundle/export_batted_ball_pool.py) · 215 lines · Tests: [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py), [test_fence_carry_and_margin.py](../../tests/unit/bundle/test_fence_carry_and_margin.py), [test_fence_season_groups.py](../../tests/unit/bundle/test_fence_season_groups.py), [test_fence_stage.py](../../tests/unit/bundle/test_fence_stage.py), [test_fielding_draw.py](../../tests/unit/bundle/test_fielding_draw.py), [test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py), [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py)
 
 The batted-ball pool from `sim.outcome_pool`, one file set per batter hand. The module
 also writes the join from each pitch row to its ball.
@@ -329,7 +329,7 @@ also writes the join from each pitch row to its ball.
 
 ### `bundle/export_steal_pool.py`
 
-[Source](../../bundle/export_steal_pool.py) · 141 lines · Tests: [test_steal_draw.py](../../tests/unit/test_steal_draw.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py)
+[Source](../../bundle/export_steal_pool.py) · 141 lines · Tests: [test_steal_draw.py](../../tests/unit/bundle/test_steal_draw.py), [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py)
 
 The steal opportunity pools from `sim.steal_opportunity_pool`. Target "2" is the steal of
 second base, target "3" the steal of third. One row is a pitch with a runner who could
@@ -348,7 +348,7 @@ The export still succeeds, and only warns. The migration applies only through
 
 ### `bundle/export_advancement_pool.py`
 
-[Source](../../bundle/export_advancement_pool.py) · 77 lines · Tests: [test_transition_pool.py](../../tests/unit/test_transition_pool.py)
+[Source](../../bundle/export_advancement_pool.py) · 77 lines · Tests: [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py)
 
 The advancement opportunity pools from `sim.advancement_opportunity_pool`: one pool per
 runner decision, attempted or not. A key reads `"{scenario}_{from_base}_{target_base}"`.
@@ -389,7 +389,7 @@ staff's wildness, not his blocking. A feature with no spread gets a standard dev
 
 ### `bundle/export_park_geometry.py`
 
-[Source](../../bundle/export_park_geometry.py) · 708 lines · Tests: [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/test_fence_stage.py), [test_fence_check.py](../../tests/unit/test_fence_check.py)
+[Source](../../bundle/export_park_geometry.py) · 708 lines · Tests: [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/bundle/test_fence_stage.py), [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py)
 
 Builds `park_geometry.json`, version 2. A sector is a 10-degree band of the field-side
 spray angle; eleven sectors cover −55 to +55 degrees. A park's effective fence in a sector
@@ -418,7 +418,7 @@ the moved sector.
 
 ### `bundle/export_pitching_change_pool.py`
 
-[Source](../../bundle/export_pitching_change_pool.py) · 250 lines · Tests: [test_manager_draw.py](../../tests/unit/test_manager_draw.py)
+[Source](../../bundle/export_pitching_change_pool.py) · 250 lines · Tests: [test_manager_draw.py](../../tests/unit/bundle/test_manager_draw.py)
 
 The pitching-change opportunity pool for the manager draw. A row is a plate-appearance
 boundary while a pitcher is on the mound, changed or not. The rows with no change give the
@@ -452,7 +452,7 @@ or `False` leaves every row unknown.
 
 ### `bundle/export_catcher_receiving.py`
 
-[Source](../../bundle/export_catcher_receiving.py) · 165 lines · Tests: [test_receiving_ratio.py](../../tests/unit/test_receiving_ratio.py)
+[Source](../../bundle/export_catcher_receiving.py) · 165 lines · Tests: [test_receiving_ratio.py](../../tests/unit/bundle/test_receiving_ratio.py)
 
 The catcher receiving document. The receiving ratio acts on taken pitches only. A
 called-strike row takes the catcher's framing multiplier: his called-strike rate over the
@@ -499,7 +499,7 @@ costs gigabytes per process.
 
 ### `similarity/build_actor_scores.py` and `similarity/check_concentration.py`
 
-[Source](../../similarity/build_actor_scores.py) · 226 lines and [check_concentration.py](../../similarity/check_concentration.py) · 182 lines · Tests: [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py), [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/test_actor_powers.py)
+[Source](../../similarity/build_actor_scores.py) · 226 lines and [check_concentration.py](../../similarity/check_concentration.py) · 182 lines · Tests: [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py), [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py)
 
 The actor score tables (`build_actor_scores.py`) and the concentration check
 (`check_concentration.py`). The build runs each engine's own query
@@ -550,7 +550,7 @@ effective sample size, (Σw)² / Σw², over the row count.
 
 ### `bundle/select_columns.py`
 
-[Source](../../bundle/select_columns.py) · 84 lines · Tests: [test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py)
+[Source](../../bundle/select_columns.py) · 84 lines · Tests: [test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py)
 
 Shared by step 2: the column lists and the readers the exports share.
 
@@ -607,7 +607,7 @@ Build step 4: the old versions go.
 
 ### `bundle/load_bundle.py`
 
-[Source](../../bundle/load_bundle.py) · 210 lines · Tests: 32 test files, among them [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py), [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py), [test_pitcher_sim_matrix.py](../../tests/unit/bundle/test_pitcher_sim_matrix.py) and [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py); the [file index](file-index.md) lists all
+[Source](../../bundle/load_bundle.py) · 210 lines · Tests: 32 test files, among them [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py), [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py), [test_pitcher_sim_matrix.py](../../tests/unit/bundle/test_pitcher_sim_matrix.py) and [test_api_main_wiring.py](../../tests/unit/api/test_api_main_wiring.py); the [file index](file-index.md) lists all
 
 `EngineArtifacts`: the loaded bundle a worker draws from. The parent loads it once to fill
 the shared memory. Every worker loads it again over the shared views.
@@ -650,7 +650,7 @@ inline: `bb_row`, `pgeom`, the fielders and the steal pitch class.
 
 ### `bundle/read_pools.py`
 
-[Source](../../bundle/read_pools.py) · 416 lines · Tests: through `EngineArtifacts.load`, among them [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_transition_pool.py](../../tests/unit/test_transition_pool.py) and [test_manager_draw.py](../../tests/unit/test_manager_draw.py)
+[Source](../../bundle/read_pools.py) · 416 lines · Tests: through `EngineArtifacts.load`, among them [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py), [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py), [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py) and [test_manager_draw.py](../../tests/unit/bundle/test_manager_draw.py)
 
 Load step 2: the five pools, each read into its class of `worker_pools.py`. Each reader
 selects only the parquet columns the file holds, so an older bundle still loads.
@@ -671,7 +671,7 @@ number (put every pool's game date in shared memory, SIM-657).
 
 ### `bundle/read_scores.py`
 
-[Source](../../bundle/read_scores.py) · 102 lines · Tests: through `EngineArtifacts.load`, among them [test_pitcher_sim_matrix.py](../../tests/unit/bundle/test_pitcher_sim_matrix.py), [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py) and [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py)
+[Source](../../bundle/read_scores.py) · 102 lines · Tests: through `EngineArtifacts.load`, among them [test_pitcher_sim_matrix.py](../../tests/unit/bundle/test_pitcher_sim_matrix.py), [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py) and [test_engine_artifacts_realism.py](../../tests/unit/bundle/test_engine_artifacts_realism.py)
 
 Load step 2: the score tables and the embeddings.
 
@@ -684,7 +684,7 @@ Load step 2: the score tables and the embeddings.
 
 ### `bundle/read_documents.py`
 
-[Source](../../bundle/read_documents.py) · 165 lines · Tests: [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/test_fence_stage.py), [test_fence_check.py](../../tests/unit/test_fence_check.py), [test_receiving_ratio.py](../../tests/unit/test_receiving_ratio.py)
+[Source](../../bundle/read_documents.py) · 165 lines · Tests: [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/bundle/test_fence_stage.py), [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py), [test_receiving_ratio.py](../../tests/unit/bundle/test_receiving_ratio.py)
 
 Load step 2: the documents, and the lookups the draws apply to them at draw time. The
 park and receiving exports import their grid from here, so the build and the draw share
@@ -709,7 +709,7 @@ one definition.
 
 ### `bundle/worker_pools.py`
 
-[Source](../../bundle/worker_pools.py) · 360 lines · Tests: 30 test files, among them [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) and [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py); the [file index](file-index.md) lists all
+[Source](../../bundle/worker_pools.py) · 360 lines · Tests: 30 test files, among them [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py), [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py) and [test_uncaught_strike_three.py](../../tests/unit/pools/test_uncaught_strike_three.py); the [file index](file-index.md) lists all
 
 Load step 3: the pool classes a worker draws from, and the columns of each pool that the
 workers share. An optional column is None on a bundle exported before the column existed.

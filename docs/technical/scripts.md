@@ -45,7 +45,7 @@ Four rules apply to every script:
 - **A test loads a script through [tests/script_loader.py](../../tests/script_loader.py).**
   `load_script(name)` looks in `scripts/` and `scripts/probes/`, and `scripts_on_path()`
   lets a test import a stage package (`pitch_pool_rebuild`, `steal_pool_rebuild`) by name.
-  [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) fails when a file
+  [test_script_flag_names.py](../../tests/unit/simulation/test_script_flag_names.py) fails when a file
   of `scripts/` (less `scripts/probes/`) or `validation/` names a `SIM_*` flag that
   `simulation/flags.py` does not register.
 
@@ -90,7 +90,7 @@ measuring tools: `python -m validation.pool_window_census`,
 
 ### `scripts/rebuild_steal_pool.py` and `scripts/steal_pool_rebuild/`
 
-[Source](../../scripts/rebuild_steal_pool.py) · 459 lines · Tests: [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py)
+[Source](../../scripts/rebuild_steal_pool.py) · 459 lines · Tests: [test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py)
 
 Rebuilds `sim.steal_opportunity_pool` for the running game on the pitch (SIM-554; builder
 `sim554.1`). The pool gains the class of the pitch each row rode (`pitch_class`) and the
@@ -115,7 +115,7 @@ failed check rolls the columns back with the rows. Never apply 0031 as a separat
 
 ### `scripts/trace_game.py`
 
-[Source](../../scripts/trace_game.py) · 183 lines · Tests: [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py)
+[Source](../../scripts/trace_game.py) · 183 lines · Tests: [test_no_pitch_readers.py](../../tests/unit/simulation/test_no_pitch_readers.py)
 
 Runs one game through the production loop and writes a CSV with one row per pitch: the
 state before, the box totals before, the pitch and its resolution, the state after and the
@@ -144,7 +144,7 @@ The secrets generator and the restore drill live in `operations/`; see
 
 ### `scripts/export_openapi.py`
 
-[Source](../../scripts/export_openapi.py) · 45 lines · Tests: [test_openapi_snapshot.py](../../tests/unit/test_openapi_snapshot.py)
+[Source](../../scripts/export_openapi.py) · 45 lines · Tests: [test_openapi_snapshot.py](../../tests/unit/api/test_openapi_snapshot.py)
 
 Writes the FastAPI schema to `frontend/openapi.json`, indented with sorted keys.
 `npm run gen:api` then generates the frontend's TypeScript types from it. Run it whenever
@@ -202,7 +202,7 @@ the running-game replay (`validation/running_game_replay.py`).
 
 | Probe | What it does | Tests |
 |---|---|---|
-| [`fatigue_kernel_scan.py`](../../scripts/probes/fatigue_kernel_scan.py) (748 lines) | The offline scan of the pitcher-fatigue kernel at a ladder of bandwidths, from the pool alone (the fatigue fit, SIM-518). | [test_fatigue_kernel_scan.py](../../tests/unit/test_fatigue_kernel_scan.py) |
-| [`fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) (587 lines) | The in-loop fatigue probe: one bandwidth arm per process on the balanced set; `report` pairs the arms. | via [test_odds_readers.py](../../tests/unit/test_odds_readers.py) |
-| [`manager_probe.py`](../../scripts/probes/manager_probe.py) (920 lines) | The manager probe: one pitching-change arm per process; reads pitchers per game, the starter's pitches at the pull, the change rate by manager tier and the entering arm's rest (SIM-427). | via [test_odds_readers.py](../../tests/unit/test_odds_readers.py) |
+| [`fatigue_kernel_scan.py`](../../scripts/probes/fatigue_kernel_scan.py) (748 lines) | The offline scan of the pitcher-fatigue kernel at a ladder of bandwidths, from the pool alone (the fatigue fit, SIM-518). | [test_fatigue_kernel_scan.py](../../tests/unit/simulation/test_fatigue_kernel_scan.py) |
+| [`fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) (587 lines) | The in-loop fatigue probe: one bandwidth arm per process on the balanced set; `report` pairs the arms. | via [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py) |
+| [`manager_probe.py`](../../scripts/probes/manager_probe.py) (920 lines) | The manager probe: one pitching-change arm per process; reads pitchers per game, the starter's pitches at the pull, the change rate by manager tier and the entering arm's rest (SIM-427). | via [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py) |
 | [`steal_weight_volume_probe.py`](../../scripts/probes/steal_weight_volume_probe.py) (1,164 lines) | Why the steal draw's look-alike weights lower the steal attempts, and which balance weight restores them (the steal-weight volume finding, SIM-556). | [test_steal_weight_volume_probe.py](../../tests/unit/test_steal_weight_volume_probe.py) |

@@ -224,7 +224,7 @@ does not reach these matrices.
 - **Not features, by owner decision (the arm-angle and spin-shape study, SIM-533):** Savant's arm
   angle, active spin and spin-axis deviation. The arsenal already reads the release point, and
   the spin numbers follow from the other dimensions; none adds more than 0.009 R² on the outcomes
-  the score does not read. `tests/unit/test_arm_angle_decision.py` guards the decision.
+  the score does not read. `tests/unit/similarity/test_arm_angle_decision.py` guards the decision.
 
 ### Batter — `batter_similarity.py` (matrix `batter`; feeds ⑤a, ⑤b and ⑥)
 
@@ -331,7 +331,7 @@ equal): velocity 1.2, induced vertical break 1.1, horizontal break 1.0, spin rat
   `SIM_STEAL_PITCH_CLASS` unpinned: the samplers the unit tests build run the running game on
   the pitch.
 - **The acceptance lane:** `PRODUCTION_FLAGS` in `tests/acceptance/conftest.py`. Tests in
-  `tests/acceptance/test_band_arithmetic.py` and `tests/unit/test_fence_carry_and_margin.py`
+  `tests/acceptance/test_band_arithmetic.py` and `tests/unit/bundle/test_fence_carry_and_margin.py`
   check that the fatigue, split, manager, running-game and fence values match the compose file.
 - **The similarity weights and bandwidths:** the engine files in `similarity/engines/`.
 - **How the values were fitted:** [the kernel fit](../audit/2026-08-28-sim476-fit-plan.md),

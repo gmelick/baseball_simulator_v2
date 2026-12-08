@@ -192,15 +192,15 @@ no page calls the pitcher distribution route of §3.1.
 
 ## 5. What the tests check
 
-- [test_similarity_endpoint.py](../tests/unit/test_similarity_endpoint.py): the bin edges
+- [test_similarity_endpoint.py](../tests/unit/api/test_similarity_endpoint.py): the bin edges
   (the last bin includes 1.0), the score summary, the bins and their previews, the top-N
   cut, the three diagnostic classes, the route's payload shape, the 404 for an unknown
   pitcher and the 503 when no engine is attached. A stub engine stands in; no database runs.
-- [test_similarity_explorer_adapters.py](../tests/unit/test_similarity_explorer_adapters.py):
+- [test_similarity_explorer_adapters.py](../tests/unit/similarity/test_similarity_explorer_adapters.py):
   each adapter's id, sample, sub-score and extra fields exist on its engine's result
   dataclass; the fielder labels flip between infield and outfield; `vs_hand` re-weights the
   batter.
-- [test_api_state.py](../tests/unit/test_api_state.py): the cache key format and the cache's
+- [test_api_state.py](../tests/unit/api/test_api_state.py): the cache key format and the cache's
   round trip, time to live and treatment of a bad value.
 
 ## 6. Out of scope and known gaps
