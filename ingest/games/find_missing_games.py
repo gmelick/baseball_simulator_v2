@@ -149,7 +149,7 @@ def game_already_loaded(db: Connections, game_pk: int) -> bool:
 
 
 def given_up_games(db: Connections, season: int) -> frozenset[int]:
-    """Return the games of ``season`` that failed ``GIVE_UP_AFTER`` times or more."""
+    """Return the games of ``season`` that failed on ``GIVE_UP_AFTER`` days or more."""
     with get_conn(db) as conn, conn.cursor() as cur:
         cur.execute(
             """

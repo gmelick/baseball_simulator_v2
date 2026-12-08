@@ -1,4 +1,4 @@
-"""Fetch each park's published fence distances from the MLB Stats API for the fence prior.
+"""Run: read each park's published fence distances from the MLB Stats API, for the fence prior.
 
 The venues call (``VENUES_URL``, ``hydrate=fieldInfo``) returns every venue of a
 season with its ``fieldInfo``: the five published distances (``leftLine``,

@@ -13,8 +13,8 @@ Two integer converters exist, because two kinds of source exist:
   box score and the bullpen load use it. :func:`int_or_zero` is the same
   converter with 0 for a missing value.
 
-``_opt_float`` in ``betting/bettingpros/fetch_odds.py`` stays apart: it does not
-treat ``""`` as missing.
+``_opt_float`` in ``betting/bettingpros/fetch_odds.py`` stays apart: it keeps a
+``NaN`` float, which :func:`to_float` reads as missing.
 """
 
 from __future__ import annotations

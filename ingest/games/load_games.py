@@ -14,8 +14,8 @@ The steps of one game, in the order the recipe calls them
                                foreign keys: the venue, the teams, the players,
                                the managers, the game; then the starting lineups
                                and the box score
-  check   check_pitch_rows     ``_build_row_dict`` converts the types;
-                               ``_validate_row`` flags a row or refuses it
+  check   check_pitch_rows     ``check_rows``: ``_build_row_dict`` converts the
+                               types; ``_validate_row`` flags a row or refuses it
   write   write_game_rows      one transaction per game: the pitches, the play
                                events, the refused rows, the game's outcome
   record  record_outcome       the freshness record; the failed-load record; the
@@ -139,8 +139,8 @@ def reload_game(
     The returned ``inserted`` count is measured from the table, so a no-op shows.
 
     It also re-runs ``ensure_prerequisites``. That writes the players, the
-    ``raw.games`` row, the starting lineups and the box score again; it adds a
-    venue, a team or a manager only when one is missing.
+    ``raw.games`` row and the box score again. It adds a venue, a team, a
+    manager or a starting-lineup row only when one is missing.
 
     It refuses to shrink a game: when the new parse has fewer rows than are
     stored, it rolls back and raises ``ReloadShrinkError``. Pass

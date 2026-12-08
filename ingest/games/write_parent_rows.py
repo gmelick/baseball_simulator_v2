@@ -79,10 +79,12 @@ def ensure_venue(db: Connections, venue_id: int, season: int, *, force: bool = F
     venue page as the fallback. The surface, the roof and the location come
     from the MLB venues endpoint.
 
-    ``force=True`` skips the existence check and re-fetches, so a stored row
-    can be CORRECTED (the insert updates on a conflict). ``repair_games.py
-    --refresh-venues`` uses it: a venue row cannot be deleted and reloaded,
-    because ``raw.pitches`` references it.
+    ``force=True`` skips the existence check and re-fetches. On a conflict the
+    insert updates the name, the surface, the roof, the elevation and the five
+    fence distances; it leaves the wall heights, the city, the state, the
+    capacity and the coordinates. ``repair_games.py --refresh-venues`` uses it:
+    a venue row cannot be deleted and reloaded, because ``raw.pitches``
+    references it.
     """
     if not force:
         with get_conn(db) as conn, conn.cursor() as cur:
@@ -231,9 +233,11 @@ def ensure_players(db: Connections, game_dict: dict) -> None:
         name = person.get("fullName") or ""
         first = person.get("firstName") or ""
         last = person.get("lastName") or ""
-        # The box score's `position` is the player's PRIMARY position, not his
-        # slot in this game. The default is 'UT' (utility): a default of 'P'
-        # asserts a fact about anyone whose position is absent.
+        # The box score's `position` is the LAST position the player held in
+        # this game (see `starting_position` in ingest/mlb/game_feed.py), so
+        # `raw.players.primary_position` holds the last position of the last
+        # game loaded. The default is 'UT' (utility): a default of 'P' asserts
+        # a fact about anyone whose position is absent.
         position = (pdata.get("position") or {}).get("abbreviation") or "UT"
 
         rows.append(
@@ -384,9 +388,10 @@ def ensure_managers(
     """Upsert ``raw.managers`` for the game's home and away managers.
 
     The key is ``(manager_id, season)``. A NULL ``season_end`` means "manages
-    the team now" (``idx_managers_active`` indexes it). A conflict resets
-    ``season_end`` to NULL: a manager seen in the dugout again is active, which
-    records a return from a suspension or other missed time.
+    the team now" (``idx_managers_active`` indexes it). The function inserts
+    only a manager who has no row for the season. A manager who has a row is
+    left as he is, so a stint that the function closed stays closed when he
+    returns. No code reads ``season_end`` today.
 
     A new manager closes the active stint of the team's incumbent on the
     game's date.

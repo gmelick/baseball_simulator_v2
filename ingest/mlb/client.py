@@ -213,7 +213,7 @@ class LeagueFeed:
 
     The app attaches one as ``app.state.league_feed`` for the slate and the game
     page; a test app attaches a fake with the same coroutine methods, or none.
-    The live service holds its own. A non-2xx status raises
+    The live service holds its own. A status of 400 or above raises
     ``aiohttp.ClientResponseError``.
     """
 

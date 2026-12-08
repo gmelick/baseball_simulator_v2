@@ -1,5 +1,7 @@
-"""Build and validate a ``raw.pitches`` row: the required columns, the name map, the row
-builder and the two-tier check.
+"""Check step: build and validate each ``raw.pitches`` row.
+
+The file holds the required columns, the name map, the row builder, the
+two-tier check and :func:`check_rows`, which runs them over a game.
 """
 
 from __future__ import annotations

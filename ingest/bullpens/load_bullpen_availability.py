@@ -159,7 +159,7 @@ def _persist(rows: list[AvailabilityRow], pg_dsn: str | None) -> None:
         return
     if not pg_dsn:
         raise RuntimeError(
-            "_persist needs a pg_dsn — set BASEBALL_DB_DSN or override _persist (tests do)."
+            "_persist needs a pg_dsn — set BASEBALL_DB_DSN or stub _persist (tests do)."
         )
     import psycopg2
     from psycopg2.extras import execute_values

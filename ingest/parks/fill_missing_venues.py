@@ -2,7 +2,7 @@
 
 The live ingestion pipeline (``LiveIngestionPipeline._upsert_game_record``)
 inserts a ``raw.games`` row as soon as a game appears on the schedule. Some
-early entries (international and spring-training games) have no venue yet. The
+early entries (an international game, for example) have no venue yet. The
 pipeline writes NULL, so the foreign key on ``raw.venues`` does not drop the
 row. This run fills the venue once the MLB Stats API publishes it.
 

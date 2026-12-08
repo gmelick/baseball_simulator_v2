@@ -820,7 +820,7 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
             gd.get("gameType", "R"),
             status,
             # Fall back to None (not 0) when the schedule API omits the
-            # venue.  raw.games.venue_id is now nullable; venue_backfill_job.py
+            # venue.  raw.games.venue_id is now nullable; ingest/parks/fill_missing_venues.py
             # fills these once the MLB API publishes the venue assignment.
             gd.get("venue", {}).get("id") or None,
             gd.get("teams", {}).get("home", {}).get("team", {}).get("id", 0),

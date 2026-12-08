@@ -62,7 +62,7 @@ def _mlb_get(
 ) -> dict[str, Any]:
     """GET an MLB Stats API endpoint (the network seam the tests stub).
 
-    A transient failure (a time-out, a 429 or a 5xx) retries by
+    A transient failure (a time-out, a 408, 425 or 429, or a 5xx) retries by
     :class:`~ingest.mlb.client.RetryPolicy`; any other 4xx is the final answer.
     """
     return mlb_client.get_json(

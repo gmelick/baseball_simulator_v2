@@ -1,4 +1,4 @@
-"""Extract the non-pitch play events that ``raw.pitches`` cannot hold.
+"""Parse step: the non-pitch play events that ``raw.pitches`` cannot hold.
 
 ``raw.pitches`` holds one row per pitch, so a play with no pitch leaves no row
 there. An intentional walk is signalled, not thrown, so its play has no pitch

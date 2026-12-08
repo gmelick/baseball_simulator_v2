@@ -1,8 +1,9 @@
 """Fetch step: read a Baseball Savant CSV, or the JSON a Savant page embeds.
 
 One copy for the three Savant loaders, and for the game loader's park lookup.
-The three loaders differ in the URL they ask for. They share the GET, the CSV
-reader and the pause between two requests.
+The three loaders differ in the URL they ask for. They share the GET and the
+CSV reader. The leaderboard run and the pitch run share the pause between two
+requests; the sprint-speed run does not pause.
 """
 
 from __future__ import annotations
