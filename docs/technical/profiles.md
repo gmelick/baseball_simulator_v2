@@ -173,7 +173,7 @@ rebuilds the current season only, and it refuses a season stamped before its las
 | `make profile-computor` | The same entry point with no flags: the current season |
 | A full recompute, by hand | `--seasons 2017 … 2026 --full-rebuild`. Then check `sim.pool_build_metadata.builder_version`, rebuild the bundle and refit the calibration (CLAUDE.md §2b) |
 | `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py` | One pool builder, on an instance made with `__new__` over their own connection |
-| `ingest/load_bullpen_availability.py` (`_load_workload_records`) | `_connect` and `_close` only: it borrows the connection for `compute_bullpen_workload` |
+| `ingest/bullpens/compute_workload.py` (`_load_workload_records`) | `_connect` and `_close` only: it borrows the connection for `compute_bullpen_workload` |
 
 **Docker.** [docker-compose.yml](../../docker-compose.yml) mounts `./profiles` into the
 `app`, `live` and `jobs` services, and the image copies it too. An edit reaches those
@@ -203,7 +203,7 @@ of fourteen mixins: eight profile builders in this folder and six pool builders 
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `PlayerProfileComputor` | The build. `__init__` stores the Postgres address and the DuckDB path; `run` opens the connection. | the entry point; the rebuild scripts (the table above); `ingest/load_bullpen_availability.py` |
+| `PlayerProfileComputor` | The build. `__init__` stores the Postgres address and the DuckDB path; `run` opens the connection. | the entry point; the rebuild scripts (the table above); `ingest/bullpens/load_bullpen_availability.py` |
 | `PlayerProfileComputor.run` | The run order (above). `seasons` defaults to the current year. | the entry point |
 | `_connect` / `_close` | Opens the DuckDB file, attaches Postgres read-only as `pg` (`db.dsn.attach_pg`) and applies the schema; closes the connection. | `run`; `_load_workload_records` |
 | `_run_schema_ddl` | Runs `db/schemas/02_duckdb_schema.sql` when `derived.pitcher_season_metrics` is not readable. Without the file, it creates the two schemas only. | `_connect` |
@@ -357,7 +357,7 @@ holds the live table's tail to that order.
 
 ### `profiles/baserunner.py`
 
-[Source](../../profiles/baserunner.py) · 644 lines · Tests: through `PlayerProfileComputor`: [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
+[Source](../../profiles/baserunner.py) · 641 lines · Tests: through `PlayerProfileComputor`: [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
 
 `BaserunnerProfilesMixin` writes three tables: the runner's season profile and the two
 tables of the steal engines.
@@ -422,7 +422,7 @@ runs the other catches.
 
 ### `profiles/catcher.py`
 
-[Source](../../profiles/catcher.py) · 787 lines · Tests: through `PlayerProfileComputor`: [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
+[Source](../../profiles/catcher.py) · 789 lines · Tests: through `PlayerProfileComputor`: [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
 
 `CatcherProfilesMixin` writes `derived.catcher_season_metrics`. Framing is the called
 strikes a catcher gains beyond what the pitch location predicts. Blocking is the wild
@@ -447,7 +447,7 @@ the strikeout's description (`des`).
 
 ### `profiles/fielder_plays.py`
 
-[Source](../../profiles/fielder_plays.py) · 896 lines · Tests: through `PlayerProfileComputor`: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_fielder_placeholder_schema.py](../../tests/unit/profiles/test_fielder_placeholder_schema.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py)
+[Source](../../profiles/fielder_plays.py) · 893 lines · Tests: through `PlayerProfileComputor`: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_fielder_placeholder_schema.py](../../tests/unit/profiles/test_fielder_placeholder_schema.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py)
 
 `FielderPlayMetricsMixin`: the per-play fielder metrics. Each step reads `raw.pitches`,
 scores each play and writes one work table. A step writes no table when its sample is too
@@ -570,7 +570,7 @@ the fence line toward a park's published distance, and the win probability towar
 [Source](../../profiles/sql.py) · 353 lines · Tests: [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_barrel_definition.py](../../tests/unit/profiles/test_barrel_definition.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
 
 The SQL fragments the profile and pool builds share. The pitch-result fragments render
-from the code sets in [`ingest/statcast_events.py`](../../ingest/statcast_events.py).
+from the code sets in [`db/statcast_codes.py`](../../db/statcast_codes.py).
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -585,7 +585,7 @@ from the code sets in [`ingest/statcast_events.py`](../../ingest/statcast_events
 | `sql_credit_mask`, `_PUTOUT_SLOTS`, `_ASSIST_SLOTS` | A position bitmask of every fielder credited on a play. | `pools/build_batted_ball_pool.py` |
 | `SQL_PITCHER_PITCH_COUNT`, `SQL_TIMES_THROUGH_ORDER` | The two fatigue columns, as window expressions over `raw.pitches`. | `pools/build_pitch_pool.py`; `SQL_PITCHER_PITCH_COUNT` also `pools/build_at_bat_situations.py` |
 
-**Watch out:** change a code set in `ingest/statcast_events.py`, never a copy. Three lists
+**Watch out:** change a code set in `db/statcast_codes.py`, never a copy. Three lists
 written inline in `pitcher.py` and `batter.py` already differ from the shared sets
 (SIM-652). `SQL_OUTCOME_TYPE` has no `ELSE`: an unknown code yields NULL, and the NOT NULL
 column refuses the insert. Its two-strike branch must precede its foul branch.

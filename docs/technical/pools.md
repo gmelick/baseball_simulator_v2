@@ -241,7 +241,7 @@ order, SIM-635).
 
 ### `pools/build_batted_ball_pool.py`
 
-[Source](../../pools/build_batted_ball_pool.py) · 248 lines · Tests: through `PlayerProfileComputor`: [test_transition_pool.py](../../tests/unit/test_transition_pool.py), [test_pool_pull_relative_spray.py](../../tests/unit/pools/test_pool_pull_relative_spray.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py)
+[Source](../../pools/build_batted_ball_pool.py) · 244 lines · Tests: through `PlayerProfileComputor`: [test_transition_pool.py](../../tests/unit/test_transition_pool.py), [test_pool_pull_relative_spray.py](../../tests/unit/pools/test_pool_pull_relative_spray.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py)
 
 `BattedBallPoolMixin` writes `sim.outcome_pool`: one row per ball in play, with the whole
 base-out transition the play made. The fielding draw samples it.
@@ -253,7 +253,7 @@ base-out transition the play made. The fielding draw samples it.
 The batted ball holds the exit velocity, the launch angle and two spray angles: the raw
 one and the pull-relative one. It also holds the batted-ball type, the distance and the
 landing point. The outs come from `events` through `sql_play_outs`
-(`ingest/statcast_events.py`). The destinations come from `sql_runner_dest` and
+(`db/statcast_codes.py`). The destinations come from `sql_runner_dest` and
 `sql_batter_dest`. NULL is no runner, 0 is retired, 1 to 3 is the base after the play, and
 4 is scored. `dest_outs_consistent` is TRUE when the retired bodies equal the play's outs.
 The masks come from `sql_credit_mask` (`profiles/sql.py`).
@@ -272,7 +272,7 @@ reference rows that it picks by position. So its weights change between pool bui
 
 ### `pools/build_steal_pool.py`
 
-[Source](../../pools/build_steal_pool.py) · 498 lines · Tests: through `PlayerProfileComputor`: [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py), [test_steal_draw.py](../../tests/unit/test_steal_draw.py)
+[Source](../../pools/build_steal_pool.py) · 495 lines · Tests: through `PlayerProfileComputor`: [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py), [test_steal_draw.py](../../tests/unit/test_steal_draw.py)
 
 `StealPoolMixin` writes two tables. `sim.steal_opportunity_pool` holds one row per pitch
 where a steal was possible, attempted or not, plus the pickoff rows. The pickoff draw and
@@ -291,7 +291,7 @@ not first is taken. The outs are 0 to 2. Steals of home are out of scope.
 | `STEAL_POOL_0031_COLUMNS` / `MIGRATION_0031` | The two columns migration 0031 adds (`pitch_class`, `is_pickoff_row`), and its file. | `scripts/steal_pool_rebuild/checks.py`, `migration.py`, `common.py` |
 
 The attempt and success labels are `sql_steal_attempt` and `sql_steal_success`
-(`ingest/statcast_events.py`). They read the steal columns or `events`, because a caught
+(`db/statcast_codes.py`). They read the steal columns or `events`, because a caught
 stealing that ends the plate appearance lives only in `events`. A strikeout double play
 counts as attempted and never as a success.
 

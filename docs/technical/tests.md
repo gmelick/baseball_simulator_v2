@@ -387,11 +387,11 @@ in the same commit as the change.
 | [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py) | Every reader of a per-pitch result skips a no-pitch result |
 | [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py) | Every `np.load` in the bundle loader passes `allow_pickle=False` |
 | [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py) | Every non-exempt route of the real app requires a login |
-| [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py) (`TestHttpHygiene`) | `ingest/games/load_games.py` and every module of `ingest/savant/` open no URL of their own; `ingest/mlb/client.py` calls `urlopen` once; neither `load_games.py` nor the client imports `requests` |
+| [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py) (`TestHttpHygiene`) | No module of `ingest/` opens a URL of its own; `ingest/mlb/client.py` calls `urlopen` once; no module of `ingest/` imports `requests` |
 
 ## Unit tests by code area
 
-The tables group the 278 modules by the code they cover. "slow" marks a module with
+The tables group the 279 modules by the code they cover. "slow" marks a module with
 `@pytest.mark.slow` tests.
 
 ### The simulation loop (`simulation/sim_loop.py`, `simulation/loop/`)
@@ -505,7 +505,8 @@ The tables group the 278 modules by the code they cover. "slow" marks a module w
 | File | What it pins |
 |---|---|
 | [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py) | The one MLB Stats API client: the sync GET, its retry policy, no compressed body, the async reader, and the policy of the game, box-score and bullpen loads |
-| [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py) | The historical loader's row builders, its connection pool, its prerequisite writers |
+| [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py) | The game loader's row builders, its connection pool, its parent-row writers |
+| [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py) | The game loader's steps as functions: the one integer converter against the three it replaced, the moved-entry rule of the schedule, the find step's generators, each read of the fetch step, the connections record (its text form hides the DSN), the failure streak across calls |
 | [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_sweep_streaming.py](../../tests/unit/ingest/test_sweep_streaming.py) | The error ledger; per-game isolation and the circuit breaker; the corrective reload; the sweep wrapper streams its child's output |
 | [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py) | The nightly finals load's command: its default seasons, its exit code, the failed-load record, the give-up rule and the scheduler wiring |
 | [test_etl_schedule_final_filter.py](../../tests/unit/ingest/test_etl_schedule_final_filter.py), [test_etl_starting_lineups.py](../../tests/unit/ingest/test_etl_starting_lineups.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py) | Only final games load; the starting lineup rows; each starter's starting position (SIM-559) |

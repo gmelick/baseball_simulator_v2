@@ -3,8 +3,10 @@
 Status: IN PROGRESS. Every owner decision of section 8 is taken. Part 1 is deployed, Steps A
 to C (2026-11-24, master 0f0fd61). Part 2 is deployed, Steps A to C
 (2026-11-24, master 8775d1e). Part 3 is deployed, Steps A and C (2026-11-25, master
-80167d7); part 3 has no Step B. Part 2b, `ingest/` split by processing step, is approved
-(2026-11-30); the two year-turn fixes are deployed (2026-11-30). Parts 4 to 7 have not started.
+80167d7); part 3 has no Step B. The two year-turn fixes are deployed (2026-11-30). The
+thin-sample function is deployed (2026-12-08, SIM-665). Part 2b, `ingest/` by processing
+step and as functions, is built on the branch `sim647-part2b-ingest-by-step` (2026-12-08),
+Steps A to C; it is not merged. Parts 4 to 7 have not started.
 **Layout version 2 is approved (2026-12-05): section 10 replaces sections 2 to 9 where they
 differ.** It asks for plain functions, 13 folders, one thin-sample function, and it sets the
 order of the remaining work.
@@ -279,6 +281,39 @@ Step C also gives two shared helpers public names: `_build_starting_lineup_rows`
 `docs/technical/ingest.md` is rewritten from the code, with the step table at its top, like
 the betting page. The deploy restarts `app`, `live` and `jobs` inside the deploy window, because
 compose mounts `ingest/` into all three. No image rebuild, and no scheduler change.
+
+**Built 2026-12-08, on the branch `sim647-part2b-ingest-by-step`.** The build follows the
+table above and section 10.5 (functions, not mixins), with these differences:
+
+- **The two loops stay in `ingest/games/load_games.py`.** The table put `refresh_seasons`,
+  `load_date_range` and `_load_schedule_dates` in the find file. They are the loops that
+  call every step of the recipe. As functions in the find file, the find file would import
+  the recipe and the recipe would import the find file. The find file holds what decides
+  which games to load: `season_schedule`, `window_schedules`, `final_games`,
+  `game_already_loaded`, `given_up_games` and `default_seasons`.
+- **The played-entry rule is `was_moved`.** The table named `played_index` and
+  `is_postponed` for the three copies. Those two answer another question: which of one
+  game's entries was played. The three copies skip the first entry of a game that the league
+  moved to a later entry. A swap changes which entry of a suspended game the loader and the
+  live service act on. `ingest/mlb/schedule.py` now holds the three copies' rule once, as
+  `was_moved`; the odds cycle also reads `is_postponed` in place of its inline copy.
+- **The converters.** `ingest/convert_values.py` gains `int_or_none` (the schedule's and
+  the bullpen load's converter, which were equal) and `int_or_zero` (the box score's).
+  `to_int` stays apart: it reads the text `"3.0"` as 3, and the other two do not.
+- **The failure limit and the failure streak** sit in `record_outcome.py`, beside the
+  failed-load record they drive.
+- **The box-score backfill's fetch class, the venue fill's class and the sprint-speed
+  loader's class** are functions too. With the game loader and the bullpen loader, five
+  classes went; the league client's class stays.
+- **Each folder has an `__init__.py`** that lists its files by step, `ingest/mlb/` included.
+- **The deploy rebuilds the three images.** The paragraph above says no image rebuild. Three
+  scripts that are baked into the images import the Statcast code sets
+  (`scripts/boxscore_audit.py`, `scripts/rebuild_pitch_pool.py`,
+  `scripts/pitch_pool_rebuild/checks.py`). Their baked copies name the old file, which the
+  mounted `ingest/` no longer holds. So the deploy is: merge, `docker compose build app live
+  jobs`, recreate the three services. The scheduler needs nothing.
+
+The proofs are in `docs/audit/records/2026-12-08-sim647-part2b-ingest-by-step-proof.md`.
 
 ### Part 4 — `simulation/`, `runs/` and `outputs/`
 
@@ -577,7 +612,8 @@ present; the one function keeps the own value. The profiles hold no such cell.
 1. **The thin-sample function**, on its own ticket (SIM-665; deployed 2026-12-08, section 10.4).
    Done.
 2. **Part 2b, `ingest/` by step, as functions.** This amends the approved part: the game
-   loader and the bullpen loader become functions, not mixins.
+   loader and the bullpen loader become functions, not mixins. Built 2026-12-08 on the
+   branch `sim647-part2b-ingest-by-step`; not merged (section 4, "Part 2b").
 3. **The schedule for the hand-run Savant and bullpen loads**, in the new files.
 4. **Part 1b, `operations/` by step.** The backup's eight steps each get a file. The three
    backup tickets fit here (SIM-662, SIM-663, SIM-664).

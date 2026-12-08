@@ -1,104 +1,152 @@
 # Data ingestion
 
-The `ingest/` folder brings the real data into the Postgres `raw.*` tables. It is the
-first step of the program. It reads two sources. The MLB Stats API is the league's public
-service for schedules, game feeds and box scores. Baseball Savant is the league's Statcast
-site. The nightly builds read these tables next ([Player profiles](profiles.md), [Play pools](pools.md)).
-The table layouts are on the [database page](database.md).
+The `ingest/` folder loads the real baseball data into the Postgres `raw.*` tables. It is
+the first step of the program. It reads two sources. The MLB Stats API is the league's
+public service for schedules, game feeds and box scores. Baseball Savant is the league's
+Statcast site. The nightly builds read the tables next ([Player profiles](profiles.md),
+[Play pools](pools.md)). The table layouts are on the [database page](database.md).
 
-Two other parts also write `raw.*` tables, and both read the league through this folder's
+Two other parts also write `raw.*` tables. Both read the league through this folder's
 client. The odds code lives in `betting/` ([Betting](betting.md)). The game-day service
 lives in `pipeline/live/` ([Live service](live.md)).
 
-| Part | Folder or file |
-|---|---|
-| The MLB Stats API client, the schedule parser and the game-feed parser | [`ingest/mlb/`](../../ingest/mlb/) |
-| The game loader: each finished game's pitches, plays, lineups and venue | [`ingest/games/`](../../ingest/games/) |
-| The official box score and the box's bullpen listing | [`ingest/load_boxscores.py`](../../ingest/load_boxscores.py) |
-| Which pitchers each team can use in each game | [`ingest/load_bullpen_availability.py`](../../ingest/load_bullpen_availability.py) |
-| The park dimensions, and the venues the schedule left empty | [`ingest/venues/`](../../ingest/venues/) |
-| The Savant leaderboards, the per-pitch tracking and the sprint speeds | [`ingest/savant/`](../../ingest/savant/) |
-| The Statcast event and pitch-result code sets | [`ingest/statcast_events.py`](../../ingest/statcast_events.py) |
+## The six steps, and the file of each
+
+Every loader runs the same six steps. Inside a folder, each file is one step, and its
+name starts with a verb. Each folder's `__init__.py` lists its files by step. A name in
+parentheses is the function of the step, where one file holds several steps.
+
+| Step | Games: [`ingest/games/`](../../ingest/games/) | Bullpens: [`ingest/bullpens/`](../../ingest/bullpens/) | Savant: [`ingest/savant/`](../../ingest/savant/) | Parks: [`ingest/parks/`](../../ingest/parks/) |
+|---|---|---|---|---|
+| The run: the order of the steps, and the command | [`load_games.py`](#ingestgamesload_gamespy) | [`load_bullpen_availability.py`](#ingestbullpensload_bullpen_availabilitypy) | [`load_leaderboards.py`](#ingestsavantload_leaderboardspy), [`load_pitch_tracking.py`](#ingestsavantload_pitch_trackingpy), [`load_sprint_speed.py`](#ingestsavantload_sprint_speedpy) | [`load_fence_distances.py`](#ingestparksload_fence_distancespy), [`fill_missing_venues.py`](#ingestparksfill_missing_venuespy): each file is one whole load |
+| 1. Find: what to load | [`find_missing_games.py`](#ingestgamesfind_missing_gamespy) | `load_bullpen_availability.py` (`_group_by_game`) | [`board_registry.py`](#ingestsavantboard_registrypy); `load_pitch_tracking.py` (`season_days`, `loaded_days`) | `fill_missing_venues.py` (`_find_null_venue_games`) |
+| 2. Fetch: a GET with retries | [`fetch_game.py`](#ingestgamesfetch_gamepy) | [`fetch_rosters.py`](#ingestbullpensfetch_rosterspy) | [`fetch_savant.py`](#ingestsavantfetch_savantpy) | `load_fence_distances.py` (`fetch_venue_dimensions`); `fill_missing_venues.py` (`_fetch_venue_id`) |
+| 3. Parse: the payload to records | [`parse_pitches.py`](#ingestgamesparse_pitchespy), [`parse_play_events.py`](#ingestgamesparse_play_eventspy), [`parse_game_details.py`](#ingestgamesparse_game_detailspy), [`parse_box_score.py`](#ingestgamesparse_box_scorepy) | [`compute_workload.py`](#ingestbullpenscompute_workloadpy); `fetch_rosters.py` (`parse_roster`) | `fetch_savant.py` (`parse_rows`, `open_csv`) | `load_fence_distances.py` (`_venue_record`); `fill_missing_venues.py` (`_fetch_venue_id`) |
+| 4. Check: typed, valid records; a decision about each record | [`check_pitch_rows.py`](#ingestgamescheck_pitch_rowspy) | [`decide_availability.py`](#ingestbullpensdecide_availabilitypy) | [`check_savant_rows.py`](#ingestsavantcheck_savant_rowspy) | `load_fence_distances.py` (`_as_feet`); `fill_missing_venues.py` (`_update_venue`) |
+| 5. Write: store the records | [`write_parent_rows.py`](#ingestgameswrite_parent_rowspy), [`write_box_score.py`](#ingestgameswrite_box_scorepy), [`write_game_rows.py`](#ingestgameswrite_game_rowspy) | `load_bullpen_availability.py` (`_persist`) | [`write_savant_rows.py`](#ingestsavantwrite_savant_rowspy) | `load_fence_distances.py` (`write_venue_dimensions`); `fill_missing_venues.py` (`_update_venue`) |
+| 6. Record: the ledger, the counts, the exit code | [`record_outcome.py`](#ingestgamesrecord_outcomepy) | `load_bullpen_availability.py` (the log line of `load_availability`) | the log lines of each run file | `load_fence_distances.py` (the `fetched` map of its file); `fill_missing_venues.py` (`_start_log_row`, `_finish_log_row`) |
+
+Some files are not one step of one load. [`ingest/mlb/`](../../ingest/mlb/) holds the one
+MLB client, the schedule parser and the game-feed parser. Two files serve every loader:
+[`ingest/convert_values.py`](#ingestconvert_valuespy) and
+[`ingest/command_log.py`](#ingestcommand_logpy). In `ingest/games/`,
+[`connection.py`](#ingestgamesconnectionpy) holds the Postgres connections of one run. A
+person runs three more files there by hand:
+[`backfill_box_scores.py`](#ingestgamesbackfill_box_scorespy) and
+[the repair tools](#the-repair-tools).
+
+The Statcast code sets are not in this folder. They live in
+[`db/statcast_codes.py`](../../db/statcast_codes.py); the database page covers them
+([Database](database.md#dbstatcast_codespy)).
 
 ## The terms
 
 | Term | Meaning |
 |---|---|
-| **Final game** | A game whose schedule entry reads `abstractGameState = "Final"`. Only a Final game has full pitch-by-pitch data, so the loaders load no other game. |
+| **Final game** | A game whose schedule entry reads `abstractGameState = "Final"`. Only a Final game has full pitch-by-pitch data, so the game loader loads no other game. |
 | **The feed** | One game's live feed, `/api/v1.1/game/{game_pk}/feed/live`: every play, every pitch and both box scores. |
-| **The box** | The official box score: one line per player who appeared, and the arms each side lists. A sportsbook grades a player prop on it. |
-| **Transient failure** | A failed read that may succeed later: a time-out, a dropped connection, a truncated body, or HTTP 408, 425, 429 or any 5xx. |
-| **The ingest ledger** | `raw.etl_game_ingest`: one row per game the loader tried, with its outcome: `loaded`, `empty` (no pitch row), or `failed` (the load failed; `attempts` counts the UTC days with a failure). |
-| **The error ledger** | `raw.etl_errors`: one row per pitch the loader skipped, with the reasons. |
+| **Hydrate** | A query parameter that adds a block to an MLB answer. `hydrate=alignment` adds the nine fielders to each pitch of the feed. |
+| **The box** | The official box score: one line per player who appeared. A sportsbook grades a player prop on it. |
+| **The pen listing** | The arms the box lists for each side: the starter, the relievers who pitched and the rest of the bullpen. |
+| **A moved entry** | The schedule entry of a game that the league moved to a later entry. A postponed game with a new date carries `rescheduleGameDate` there. A suspended game carries `resumeGameDate`. The later entry holds the game's facts, so a reader skips the moved entry (`was_moved`). |
+| **Transient failure** | A failed read that may succeed later. It is a time-out, a dropped connection, a truncated body, or HTTP 408, 425, 429 or 5xx. |
+| **The connections** | The record that one run of the game loader holds between games (`Connections`). It holds the database address, the connection pool and the answers of the schema probes. |
+| **The ingest ledger** | `raw.etl_game_ingest`: one row per game the loader tried, with its outcome: `loaded`, `empty` (no pitch row) or `failed`. |
+| **The failed-load record** | A `failed` row of the ingest ledger. Its `attempts` counts the UTC days with a failure. Its `last_error` keeps the last error. |
+| **A given-up game** | A game whose failed-load record counts `GIVE_UP_AFTER` (3) days or more. The season sweep skips it. |
+| **The failure streak** | The failed loads of one run that came in a row (`FailureStreak`). `count` is their number. `pending` holds the failed loads that have no failed-load record yet. |
+| **The error ledger** | `raw.etl_errors`: one row per pitch the loader refused, with the reasons. |
+| **Upsert** | An insert that updates the stored row when the key exists. |
+| **Seam** | A function that the tests replace with a stub. Each loader keeps its network read in one seam. |
 
 ## How it fits together
 
 **The one MLB client.** Every program read of the MLB Stats API goes through
-[`ingest/mlb/client.py`](../../ingest/mlb/client.py).
+[`ingest/mlb/client.py`](../../ingest/mlb/client.py). The Savant reads and the BettingPros
+reads use the same sync GET.
 
-1. A sync caller calls `get` or `get_json`. The GET runs on the standard library's `urllib`.
-2. A transient failure retries by the caller's `RetryPolicy`. Any other failure raises at once.
-3. The wait before retry *n* is `first_wait_s × 2^(n−1)`. A numeric `Retry-After` on a
-   429 or 503 sets a floor. `cap_s` (60 seconds by default) sets a ceiling.
-4. Each retry logs one INFO line, without the query string.
-5. After the last retry, the original error reaches the caller unchanged.
-6. An async caller uses `LeagueFeed`, which holds one `aiohttp` session. It never retries.
-
-Each caller sets its own policy:
+A transient failure retries by the caller's `RetryPolicy`; any other failure raises at
+once. The async reader, `LeagueFeed`, never retries. Each caller sets its own policy:
 
 | Caller | Retries | First wait | Time-out per attempt |
 |---|---|---|---|
-| The game loader (`load_games._http_get`) | 9 (ten attempts) | 2 s | 30 s |
-| The box-score backfill (`BoxscoreIngest`) | 3 (`max_attempts` 4) | 1 s | 15 s |
-| The bullpen availability load | 3 (`DEFAULT_POLICY`) | 1 s | 15 s |
-| The venue-dimension load | 1 (a failed season keeps the last copy) | 2 s | 30 s |
-| The Savant loaders (`fetch_csv`) | 2 | 2 s | 180 s |
+| The game loader (`fetch_game._http_get`), its Savant park pages included | 9 (ten attempts) | 2 s | 30 s |
+| The box-score backfill (`backfill_box_scores._mlb_get`) | 3 (four attempts) | 1 s | 15 s |
+| The bullpen load (`fetch_rosters._mlb_get`) | 3 (`DEFAULT_POLICY`) | 1 s | 15 s |
+| The fence-distance load (`fetch_venue_dimensions`) | 1 | 2 s | 30 s |
+| The Savant loaders (`fetch_savant.fetch_csv`) | 2 | 2 s | 180 s |
 | BettingPros ([`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py)) | its own setting | its own setting | its own setting |
-| `LeagueFeed`: the app's slate and game page, the live service, the venue backfill | none | — | 5 s (`SLATE_FEED_TIMEOUT_S`); 10 s in the live service and the venue backfill |
+| `LeagueFeed`: the app's slate and game page, the live service, the venue fill | none | — | 5 s (`SLATE_FEED_TIMEOUT_S`); 10 s in the live service and the venue fill |
 
-**1. The nightly finals load.**
+**One finished game.** The recipe is `_load_game` in
+[`ingest/games/load_games.py`](../../ingest/games/load_games.py). `load_game` and
+`reload_game` both run it. The list follows the order of the calls.
 
-1. The `nightly-finals` job runs `python -m ingest.games.load_games` at 07:00 UTC
-   (`main`). The command sweeps last season and this season (UTC); `--seasons` names
-   other seasons.
-2. For each season, `refresh_seasons` reads the season's schedule once. It reads the
-   games that failed on three days (`_given_up_games`) once too.
-3. `_load_schedule_dates` skips a rescheduled or resumed entry, and every game that is not Final.
-4. `_dispatch_game` skips a game that failed on three days, and a game already loaded.
-   It loads the rest, so a night with no new game loads nothing. A failed load writes a
-   `failed` record when its streak of failures ends (`_record_failed_load`). Five
-   failures in a row stop the run, and that streak writes no record: an outage never
-   counts against the games it hit.
-5. `_fetch_game_pitches` reads the feed with `hydrate=alignment`, and both teams' coaches.
-   It returns one dict per pitch and collects the non-pitch events.
-6. `_ensure_prerequisites` writes every parent row the pitches need, in foreign-key
-   order: `raw.venues`, `raw.teams`, `raw.players`, `raw.managers`, `raw.games`.
-7. The same step writes `raw.game_lineups`, the box (`raw.game_player_stats`) and the
-   box's bullpen listing (`raw.game_bullpen`), from the feed in hand.
-8. `_process_and_insert` builds and checks each pitch row. One transaction writes
-   `raw.pitches`, `raw.play_events`, the error ledger and the ingest ledger.
-9. `_log_freshness` updates `raw.etl_data_freshness`.
-10. The command exits 1 when a game failed in this run. A game that failed on three days
-    does not fail the run. An ERROR line names it on the day it reaches the limit, and a
-    WARNING line names it every night after, until `--retry-failed` loads it.
+1. **Find.** `refresh_seasons` reads the season's schedule once (`season_schedule`).
+   `final_games` yields each Final game and skips a moved entry. `_dispatch_game` skips a
+   given-up game, and a game already loaded (`game_already_loaded`).
+2. **Fetch.** `fetch_game.fetch_game` reads the feed with `hydrate=alignment`. It reads
+   both teams' coaches on the game's date, and the batting hand of each new batter.
+3. **Parse.** `parse_pitches` returns one dict per pitch. It calls `extract_play_events`
+   for the events that are not pitches. It puts the managers and those events on the feed dict.
+4. **Write the parent rows.** `ensure_prerequisites` writes each row a pitch row points
+   at, in foreign-key order: `raw.venues`, `raw.teams`, `raw.players`, `raw.managers`,
+   `raw.games`. Then it writes `raw.game_lineups`, the box (`raw.game_player_stats`) and
+   the pen listing (`raw.game_bullpen`), from the feed in hand.
+5. **Check.** `process_and_insert` calls `check_rows`. That function builds each pitch
+   row (`_build_row_dict`) and checks it (`_validate_row`). A hard error refuses the
+   row. A warning keeps the row and sets `data_quality_flag`.
+6. **Write the game's rows.** `batch_insert` writes the game in one transaction. The
+   transaction holds the play events, the pitch rows, the error ledger and the ingest ledger.
+7. **Record.** `record_freshness` updates `raw.etl_data_freshness`. `_dispatch_game`
+   adds the game's outcome to the run's counts.
 
-The operations page describes the job and its wrappers ([Operations](operations.md)).
+The recipe writes the parent rows before it checks the pitch rows. A refused pitch row
+does not stop the game. A reload runs the same recipe; its transaction first deletes the
+game's pitch rows and play events.
 
-**2. The box-score backfill.** `python -m ingest.load_boxscores` loads the box and the
-bullpen listing of every Final game in `raw.games` that lacks them. It reads
-`/game/{game_pk}/boxscore` once per game. The game loader writes the same two tables, so
-the backfill only fills a gap or refreshes the rows.
+**The nightly command.** The `nightly-finals` job runs `python -m ingest.games.load_games`
+at 07:00 UTC, in the `jobs` container. The command sweeps last season and this season
+(UTC). `--seasons` names other seasons. Each season costs one schedule read, and one
+quick check per Final game. A night with no new game fetches no feed. The command exits 1
+when a game failed in this run, else 0. The operations page describes the job and its
+wrappers ([Operations](operations.md)).
 
-**3. The corrective reload.** The ordinary load cannot repair a loaded game: its insert
-skips every row that exists. After a parser change, an operator runs one of two tools.
-`ingest/games/reload_games.py` reloads named games, or every gap it finds.
-`ingest/games/resumable_sweep.py` reloads whole seasons and restarts after a crash. Both
-call `reload_game`, which replaces a game's rows in one transaction.
+**The failed-load record and the give-up rule.** A failed load leaves no pitch row. The
+parent rows it wrote before the failure stay. `record_failed_load` then writes a
+failed-load record, in a transaction of its own. A second failure on the same UTC day
+adds no count to `attempts`. After `GIVE_UP_AFTER` (3) days the season sweep skips the
+game. An ERROR line names the game on the day it reaches the limit. A WARNING line names
+every given-up game of the season on each later run. `--retry-failed` tries the given-up
+games again. A given-up game does not fail the run.
 
-**4. The reference loaders, run by hand.** Five loaders have a command-line entry point
-and no scheduler job: the Savant leaderboards, the per-pitch tracking, the sprint speeds,
-the bullpen availability and the venue backfill. The bundle build calls one more
-loader: `write_venue_dimensions` refreshes the published fence distances.
+**The stop on failures in a row.** `_dispatch_game` contains one game's failure, so one
+bad feed never stops a run. The failure streak holds each failed load until the streak
+ends. The next game that loads, or that the loader skips as loaded, ends the streak and
+writes the held records. The end of a schedule writes them too.
+`CONSECUTIVE_FAILURE_LIMIT` (5) failures in a row stop the run with a `RuntimeError`.
+That streak writes no failed-load record: an outage never counts against the games it hit.
+
+**The bullpen load.** `python -m ingest.bullpens.load_bullpen_availability` records which
+pitchers each team could use in each game. `compute_bullpen_workload` reads each
+pitcher's rest and recent pitches from `raw.pitches`. `_group_by_game` groups those
+records by game and builds each pitcher's timeline of appearances. For each game, the
+fetch step reads the schedule and both teams' rosters on the game's date. `build_rows`
+makes one row per roster pitcher, and `decide` says whether he could pitch. `_persist`
+upserts the rows. A failed game logs a warning, and the run goes on. The command exits 0.
+
+**The three Savant loads.** Each load fetches a CSV, checks it, types each row and
+upserts the rows. The leaderboard run first probes each board's season parameter. For
+each season it makes one pull per split, checks each row's season and drops the unknown
+players. One transaction holds the whole run. The pitch-tracking run asks for one day per
+request, and a day at the 25,000-row cap fails it. It commits every ten days. The
+sprint-speed run makes one pull per season, in one transaction.
+
+**The two park loads.** The bundle build calls `write_venue_dimensions`. The function
+reads the venues of each season of the pool window, and merges them over a stored JSON
+file. A failed season keeps the last copy. `fill_missing_venues` finds the `raw.games`
+rows with no venue and asks the schedule for each. It writes a venue that `raw.venues`
+holds, and logs the run in `raw.pipeline_run_log`.
 
 **Docker.** [docker-compose.yml](../../docker-compose.yml) mounts `./ingest` into the
 `app`, `live` and `jobs` services, and the image copies it too. An edit reaches those
@@ -106,586 +154,751 @@ containers without an image rebuild. A scheduled job runs the mounted copy at it
 
 ### Who runs each loader, and what it writes
 
-| Loader | Run by | Writes |
+| Command | Started by | Writes |
 |---|---|---|
-| `HistoricalDataLoader` ([`ingest/games/load_games.py`](../../ingest/games/load_games.py)) | the `nightly-finals` job and `make ingest-catch-up` (`python -m ingest.games.load_games`, through `refresh_seasons`); `reload_games.py`; `resumable_sweep.py` | `raw.venues`, `raw.teams`, `raw.players`, `raw.managers`, `raw.games`, `raw.game_lineups`, `raw.game_player_stats`, `raw.game_bullpen`, `raw.pitches`, `raw.play_events`, `raw.etl_errors`, `raw.etl_game_ingest`, `raw.etl_data_freshness` |
-| The box-score backfill (`python -m ingest.load_boxscores`) | by hand | `raw.game_player_stats`, `raw.game_bullpen` |
-| `BullpenAvailabilityIngest` (`python -m ingest.load_bullpen_availability`) | by hand | `raw.game_bullpen_availability` |
-| `VenueBackfillJob` (`python -m ingest.venues.backfill_venues`) | by hand | `raw.games.venue_id`, `raw.pipeline_run_log` |
-| `write_venue_dimensions` | the bundle build (`build_park_geometry`) | `venue_dimensions.json` in the bundle folder; no table |
-| The leaderboard loader (`python -m ingest.savant.load_leaderboards`) | by hand | the twelve `raw.savant_*` board tables |
-| The pitch-tracking loader (`python -m ingest.savant.load_pitch_tracking`) | by hand | `raw.savant_pitch_tracking` |
-| `SprintSpeedLoader` (`python -m ingest.savant.load_sprint_speed`) | by hand | `raw.sprint_speed` |
+| `python -m ingest.games.load_games` | the `nightly-finals` job at 07:00 UTC ([`deploy/ofelia/config.ini`](../../deploy/ofelia/config.ini)); the nightly rebuild, when the finals load did not run that day ([`wait_for_ingest.sh`](../../operations/jobs/wait_for_ingest.sh)); a person (`make ingest-catch-up`) | `raw.venues`, `raw.teams`, `raw.players`, `raw.managers`, `raw.games`, `raw.game_lineups`, `raw.game_player_stats`, `raw.game_bullpen`, `raw.play_events`, `raw.pitches`, `raw.etl_errors`, `raw.etl_game_ingest`, `raw.etl_data_freshness` |
+| `python -m ingest.games.backfill_box_scores` | a person | `raw.game_player_stats`, `raw.game_bullpen` |
+| `python ingest/games/repair_games.py` | a person, on the host | the game loader's tables, through `reload_game`; `raw.venues` with `--refresh-venues` |
+| `python ingest/games/reload_seasons.py` | a person, on the host | the game loader's tables, through `refresh_seasons`; `.sweep_progress/<season>.txt` |
+| `python -m ingest.bullpens.load_bullpen_availability` | a person | `raw.game_bullpen_availability` |
+| `write_venue_dimensions` (no command) | the bundle build (`build_park_geometry` in [`bundle/park_geometry.py`](../../bundle/park_geometry.py)) | `venue_dimensions.json` in the bundle folder; no table |
+| `python -m ingest.parks.fill_missing_venues` | a person | `raw.games.venue_id`, `raw.pipeline_run_log` |
+| `python -m ingest.savant.load_leaderboards` | a person | the twelve `raw.savant_*` board tables |
+| `python -m ingest.savant.load_pitch_tracking` | a person | `raw.savant_pitch_tracking` |
+| `python -m ingest.savant.load_sprint_speed` | a person | `raw.sprint_speed` |
 
-Every loader that writes Postgres reads its address from `BASEBALL_DB_DSN`. No loader has
-a default password ([the database page](database.md#dbdsnpy)).
+The first data load of a new stack runs three of these commands by hand
+([WORKFLOW.md](../../WORKFLOW.md)). Every loader that writes Postgres reads its address
+from `BASEBALL_DB_DSN`. No loader has a default password
+([the database page](database.md#dbdsnpy)).
 
----
+## The shared files
 
-## The package
+`ingest/__init__.py` holds the package docstring only: the six steps and one line per
+part. Import every name from its own module.
 
-### `ingest/__init__.py`
+### `ingest/convert_values.py`
 
-[Source](../../ingest/__init__.py) · 13 lines · Tests: none
+[Source](../../ingest/convert_values.py) · 69 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
 
-The package docstring: one line per part, and the program's next steps. Import every
-name from its own module.
+A part of the check step: a feed value becomes a typed value. An empty string, None and a
+NaN float all read as None.
 
----
+| Function | What it does | Called by |
+|---|---|---|
+| `to_float`, `to_int`, `to_bool`, `to_str` | A value as a float, an int, a bool or a stripped string. `to_int` goes through `float`, so the text `"3.0"` reads 3. | `check_pitch_rows._build_row_dict`; `check_savant_rows.py`; `to_str` also `parse_game_details.py` |
+| `int_or_none` | A value as an int. A text reads only when it is a whole number: `"3.0"` reads None. A float loses its fraction. | `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`, `decide_availability.build_rows` |
+| `int_or_zero` | `int_or_none`, with 0 for a missing value. | `parse_box_score.parse_boxscore` |
+
+**Watch out:** the two integer converters differ on purpose. The Savant CSV files and the
+pitch feed need `to_int`. The schedule, the box and the bullpen load need `int_or_none`.
+`_opt_float` in `betting/bettingpros/fetch_odds.py` stays apart: it does not treat `""`
+as missing.
+
+### `ingest/command_log.py`
+
+[Source](../../ingest/command_log.py) · 14 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py)
+
+A part of the record step: the one log format of six load commands.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `set_up_command_log` | Sends INFO and above to the console. Each line carries its time and its level. | `load_games.main`, `backfill_box_scores.main`, the child process of `reload_seasons.py`, the `main` of each of the three Savant run files |
+
+**Watch out:** `repair_games.py`, the bullpen load and the venue fill set up their own log.
 
 ## The MLB Stats API: `ingest/mlb/`
 
+The three files are not a loader. They hold the reads and the parsers that the loaders
+and the other parts share. `ingest/mlb/__init__.py` lists them.
+
 ### `ingest/mlb/client.py`
 
-[Source](../../ingest/mlb/client.py) · 261 lines · Tests: [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py)
+[Source](../../ingest/mlb/client.py) · 261 lines · Tests: [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py)
 
-The one MLB Stats API client. It holds the endpoint addresses, the sync GET with its
-retry rule, and the async reader. The Savant and BettingPros reads use the same sync GET.
+The fetch step of every loader ends here. The file holds the endpoint addresses, the
+sync GET with its retry rule, and the async reader. `LeagueFeed` is the one class of the
+folder that holds something alive: an HTTP session.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
 | `MLB_BASE`, `API_V1`, `SCHEDULE_URL`, `GAME_FEED_URL`, `PEOPLE_URL`, `VENUES_URL`, `VENUE_URL`, `COACHES_URL` | The endpoint addresses. | every reader of the league |
-| `RetryPolicy` | How a read retries: `retries` after the first attempt, `first_wait_s` and `cap_s`. `wait_s` gives the wait before one retry. | each caller (the policy table above) |
-| `DEFAULT_POLICY` | Three retries, the first after one second. | `load_bullpen_availability.py` |
-| `is_transient` | True for HTTP 408, 425, 429 or any 5xx, and for any `OSError` or `http.client.HTTPException`. | `get` |
-| `retry_after_s` | The numeric `Retry-After` of a 429 or 503, in seconds, else None. | `RetryPolicy.wait_s` |
-| `log_target` | A URL's host and path, without the query, for a log line. | `get`; `betting/bettingpros/match_games.py` |
-| `get` / `get_json` | One sync GET with the retry rule. `get` returns a `Response` (status, headers, decoded text, URL); `get_json` returns the parsed body. A list value repeats its key in the query. `describe` cleans an error text: the odds reads take their key out. | `load_games._http_get`, `BoxscoreIngest._mlb_get`, `BullpenAvailabilityIngest._mlb_get`, `fetch_venue_dimensions`, `load_leaderboards.fetch_csv`, `match_games.TransportMixin._http_get_json` |
-| `LeagueFeed` | The async reader over one lazy `aiohttp` session. `get_json` reads any address; `schedule_payload` reads the schedule; `game_feed_payload` reads one feed with `hydrate=alignment`. A non-2xx status raises `aiohttp.ClientResponseError`. | `api/main.py` (`app.state.league_feed`, for the slate and the game page), `LiveIngestionPipeline.start`, `VenueBackfillJob.run` |
-
-**Flags:** `SLATE_FEED_TIMEOUT_S` (the `LeagueFeed` time-out when the caller sets none; default 5).
+| `RetryPolicy`, `DEFAULT_POLICY` | How a read retries: `retries` after the first attempt, `first_wait_s` and `cap_s`. The wait before retry *n* is `first_wait_s × 2^(n−1)`. A numeric `Retry-After` on a 429 or a 503 sets a floor. `cap_s` (60 seconds by default) sets a ceiling. `DEFAULT_POLICY` is three retries, the first after one second. | each caller (the policy table above); `DEFAULT_POLICY`: `fetch_rosters._mlb_get` |
+| `is_transient`, `retry_after_s` | For an HTTP error: true for 408, 425, 429 and every 5xx. For any other error: true for an `OSError` or an `http.client.HTTPException`. `retry_after_s` gives the numeric `Retry-After` of a 429 or a 503. | `get`; `RetryPolicy.wait_s` |
+| `get`, `get_json` | One sync GET on `urllib`, with the retry rule. `get` returns a `Response`; `get_json` returns the parsed body. Each retry logs one INFO line, without the query string. After the last retry, the original error reaches the caller unchanged. A list value repeats its key in the query. `describe` cleans an error text: the odds reads take their key out. | `get`: `fetch_game._http_get`, `fetch_savant.fetch_csv`. `get_json`: `backfill_box_scores._mlb_get`, `fetch_rosters._mlb_get`, `load_fence_distances.fetch_venue_dimensions`, `match_games.TransportMixin._http_get_json` |
+| `LeagueFeed` | The async reader over one `aiohttp` session, opened on the first read. `get_json` reads any address. `schedule_payload` reads the schedule. `game_feed_payload` reads one feed with `hydrate=alignment`. A status of 400 or above raises `aiohttp.ClientResponseError`. With no time-out from the caller, it reads `SLATE_FEED_TIMEOUT_S` (default 5 seconds). | `api/main.py` (`app.state.league_feed`, for the slate and the game page), `LiveIngestionPipeline.start`, `fill_missing_venues` |
+| `Response`, `log_target`, `_decode_body` | A successful answer; a URL's host and path for a log line; a body decoded with its declared charset. | `get`; `log_target` also `betting/bettingpros/match_games.py` |
 
 **Watch out:** `get` with no `policy` makes ONE attempt: `RetryPolicy()` has zero
-retries. `LeagueFeed` never retries, so its caller handles a failure. Keep the sync GET
-on `urllib`: the long reload sweeps crashed with a memory fault on `requests`. `urllib`
-asks for an uncompressed body, so the client has no gunzip step.
-[test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py) (`TestHttpHygiene`)
-fails when `load_games.py` or a Savant module opens a URL of its own. It also fails when
-`load_games.py` or the client imports `requests`.
+retries. `LeagueFeed` never retries, so its caller handles a failure. A body that is not
+JSON raises at once. Keep the sync GET on `urllib`: with `requests`, a long reload sweep
+crashes with a memory fault. `urllib` asks for an uncompressed body, so the client has no
+gunzip step. [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py)
+(`TestHttpHygiene`) fails when another file of `ingest/` calls `urlopen` or
+`requests.get`. It fails too when any file of `ingest/` imports `requests`.
 
 ### `ingest/mlb/schedule.py`
 
-[Source](../../ingest/mlb/schedule.py) · 335 lines · Tests: [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py)
+[Source](../../ingest/mlb/schedule.py) · 341 lines · Tests: [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py)
 
 The one parser of the league schedule, and the one status mapper. The day slate takes its
 games from the schedule, not from the database (owner ruling 2026-08-29). The parser is
-pure. The tests run it on recorded responses in `tests/fixtures/mlb_schedule/`.
+pure: it reads no network and no database. The tests run it on recorded answers in
+`tests/fixtures/mlb_schedule/`.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `ScheduleGame` / `ScheduleTeam` / `SchedulePlayer` | One game as the slate needs it: the teams, their records and scores, the probable pitchers, the posted lineups, the start, the state, the venue, the double-header fields and a live game's inning. `lineups_posted` is true when both batting orders are in. | the slate route, `pipeline/live/lineup_writer.py`, the live service |
-| `parse_schedule` / `parse_game` | One schedule response to `ScheduleGame` records. `parse_schedule` logs and skips a malformed entry, so one bad entry never fails the day. | `parse_schedule`: `api/routes/games_slate.py`. `parse_game`: `parse_schedule`, `lineup_writer.py`, `LiveIngestionPipeline._upsert_schedule_fields` |
-| `card_state_of` / `card_state` / `card_state_from_raw` | The four card states the slate draws: `scheduled`, `live`, `final`, `postponed`. `card_state_from_raw` maps a stored `raw.games.status` when the schedule read fails. | `card_state_of`: `game_feed.feed_state`. `card_state`: `games_slate.py`, `lineup_writer.py`. `card_state_from_raw`: `games_slate.py` |
-| `schedule_params` | The query of one schedule request: every type in `GAME_TYPES`, the date window and the hydrate. | `LeagueFeed.schedule_payload`, `LiveIngestionPipeline._sync_live_games` |
-| `is_postponed` / `schedule_entries` / `played_index` | Whether an entry is postponed; every `(date, game)` entry of one answer; the PLAYED entry of a game the schedule lists twice (a postponed game made up later). | `betting/bettingpros/match_games.py`; `schedule_entries` and `played_index` also `BullpenAvailabilityIngest._resolve_game_meta` |
-| `int_or_none` | A value as an int, or None when it is missing, blank or not a number. | `game_feed.py` |
+| `ScheduleGame`, `ScheduleTeam`, `SchedulePlayer` | The records of one game as the slate needs it. They hold the teams, their records and scores, the probable pitchers and the posted lineups. They also hold the start, the state, the venue and a live game's inning. `lineups_posted` is true when both batting orders are in. | the slate route, `pipeline/live/lineup_writer.py`, the live service |
+| `parse_schedule`, `parse_game` | One schedule answer to `ScheduleGame` records. `parse_schedule` logs and skips a malformed entry, so one bad entry never fails the day. | `parse_schedule`: `api/routes/games_slate.py`. `parse_game`: `parse_schedule`, `lineup_writer.py`, `LiveIngestionPipeline._upsert_schedule_fields` |
+| `card_state_of`, `card_state`, `card_state_from_raw` | The four card states the slate draws: `scheduled`, `live`, `final`, `postponed`. `card_state_from_raw` maps a stored `raw.games.status` when the schedule read fails. | `card_state_of`: `card_state`, `game_feed.feed_state`. `card_state`: `games_slate.py`, `lineup_writer.py`. `card_state_from_raw`: `games_slate.py` |
+| `schedule_params` | The query of one schedule request: every type in `GAME_TYPES`, the date window and the hydrate (`DEFAULT_HYDRATE`). | `LeagueFeed.schedule_payload`, `LiveIngestionPipeline._sync_live_games` |
+| `is_postponed`, `was_moved` | `is_postponed`: the detailed state starts with "Postponed", or the coded state is `D`. `was_moved`: a moved entry. The entry the game moved TO does not match. | `is_postponed`: `played_index`, `match_games.py`, `pipeline/live/ingestion/odds_cycle.py`. `was_moved`: `find_missing_games.final_games`, `LiveIngestionPipeline._sync_live_games`, `odds_cycle.py` |
+| `schedule_entries`, `played_index` | Every `(date, game)` entry of one answer; the index of the PLAYED entry of a game the schedule lists twice. The played entry is the first that is not postponed. | `match_games.py`; `fetch_rosters._resolve_game_meta` |
+| `_date`, `_datetime`, `_player`, `_team` | The small parsers of one entry. | `parse_game` |
 
 **Watch out:** the league marks a postponed game `abstractGameState = "Final"`, so
 `card_state_of` reads the coded state first. The card shows a suspended game as
 postponed, but `is_postponed` does not: MLB marks both entries of a suspended game
-"Final". `GAME_TYPES` here holds `C`; the game loader's list leaves `C` out, because the
-`raw.games` CHECK refuses it.
+"Final". `GAME_TYPES` here holds `C`. The game loader's own list leaves `C` out, because
+the `raw.games` CHECK refuses it.
 
 ### `ingest/mlb/game_feed.py`
 
-[Source](../../ingest/mlb/game_feed.py) · 688 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../ingest/mlb/game_feed.py) · 689 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
 
 The league's per-game feed, turned into plain dicts for the game page. The parsers are
 pure. The tests run them on trimmed recorded feeds in `tests/fixtures/mlb_game_feed/`. A
 field the feed lacks reads None, and the page hides it.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `parse_game_feed` | The slate card's detail: the linescore, both box scores, the posted lineups and the probable pitchers. A live game adds the count, the runners, the fielders, the pitch count and the last play. | `api/routes/games_feed.py` (`/feed`), `api/routes/games_runs.py`, `api/routes/betting.py` |
-| `feed_state` | A feed's card state, through the schedule's mapper. | `api/routes/games_feed.py` |
-| `starting_position` | The position a player held when he entered: the first entry of `allPositions`, not the box's `position`, which is his LAST position. A two-way starter who pitches and bats as the designated hitter reads `P`. | `game_values._build_starting_lineup_rows`, this module's box and lineup rows |
-| `parse_plays` / `finished_flags` | The real game's plate appearances in order, with a name map. `finished_flags` keeps a batter's turn open when his half ends on an out on the bases. | `parse_plays`: `api/routes/games_feed.py` (`/feed/plays`) |
-| `state_at_pa` | The game as it stood at the start of one plate appearance: lineups, defense, runners, score, pitch counts, bench and pen. The what-if runs start here; `simulation/start_state.py` reads the result. It raises `PlateAppearanceNotFound` before the lineups or the starting pitchers are posted. | `api/routes/games_feed.py` (`/feed/state`), `api/routes/games_runs.py` |
+| `parse_game_feed`, `feed_state` | The slate card's detail: the linescore, both box scores, the posted lineups and the probable pitchers. A live game adds the count, the runners, the fielders, the pitch count and the last play. `feed_state` gives a feed's card state. | `api/routes/games_feed.py` (`/feed`), `api/routes/games_runs.py`, `api/routes/betting.py` |
+| `starting_position` | The position a player held when he entered: the first entry of `allPositions`. The box's `position` is his LAST position. A two-way starter who pitches and bats as the designated hitter reads `P`. | `parse_game_details.build_starting_lineup_rows`; this file's box, lineup and roster rows |
+| `parse_plays`, `finished_flags`, `batter_finished` | The real game's plate appearances in order, with a name map. `finished_flags` keeps a batter's turn open when his half ends on an out on the bases. | `parse_plays`: `api/routes/games_feed.py` (`/feed/plays`). `finished_flags`: `parse_plays`, `state_at_pa` |
+| `state_at_pa`, `PlateAppearanceNotFound` | The game as it stood at the start of one plate appearance. It holds the lineups, the defense, the runners, the score, the pitch counts, the bench and the pen. The "what if" runs start here; `simulation/start_state.py` reads the result. The error means a lineup or a starter is not posted, or the plate appearance does not exist. | `api/routes/games_feed.py` (`_start_state`), `api/routes/games_runs.py` |
+| `_linescore`, `_batter_row`, `_pitcher_row`, `_box_side`, `_lineup_side`, `_last_play`, `_live`, `_person`, `_roster`, `_hands`, `_defense_of`, `_names`, `_pid`, `_side_of` | The parts of the card and of the start state. | the four parsers above |
 
 **Watch out:** `state_at_pa` needs the feed read with `hydrate=alignment`. Only then does
 each pitch carry the fielding side's nine. `LeagueFeed.game_feed_payload` adds it.
 
----
-
 ## The game loader: `ingest/games/`
 
-`HistoricalDataLoader` loads finished games, pitch by pitch. The class lives in
-`load_games.py`, beside the feed parser and the two HTTP seams. It mixes in
-`ReferenceRowsMixin` and `WritesMixin`, and both share the state that `LoaderBase`
-declares. Each other module holds one job. The sections follow one game through the loader.
+The folder loads each finished game, pitch by pitch. `ingest/games/__init__.py` lists the
+files by step, and the sections below follow that order. A function that reads or writes
+the database takes the connections as its first argument.
 
 ### `ingest/games/load_games.py`
 
-[Source](../../ingest/games/load_games.py) · 1550 lines · Tests: [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_play_events.py](../../tests/unit/ingest/test_play_events.py), [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py), [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
+[Source](../../ingest/games/load_games.py) · 463 lines · Tests: [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_play_events.py](../../tests/unit/ingest/test_play_events.py)
 
-The loader of finished games, and the nightly finals load's command. The tests patch
-`_connect`, `_http_get` and `_fetch_game_pitches` by name, so those names stay in this file.
+The run: the recipe for one game, the two loops over a schedule and the command.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `main` | The command `python -m ingest.games.load_games`. It sweeps last season and this season (`_default_seasons`), or the seasons of `--seasons`, one season at a time. `--retry-failed` also tries the games that failed on three days. It logs the summed counts and returns 1 when a game failed in this run. The loader reads `BASEBALL_DB_DSN` before any read. | the `nightly-finals` scheduler job; `wait_for_ingest.sh`; `make ingest-catch-up` |
-| `HistoricalDataLoader.refresh_seasons` | Loads every Final game of a range of seasons that is not loaded yet, one schedule read per season. The default end is last season. It skips a game that failed on `GIVE_UP_AFTER` (3) days and logs the list, unless `retry_failed=True`. `reload=True` re-ingests every game and ignores the list. | `main`, `resumable_sweep.py` |
-| `HistoricalDataLoader.load_date_range` | Loads every Final game between two dates. It reads the schedule in windows of at most 364 days, and warns when a window's answer stops short. It knows no give-up list. `reload=True` sends every game through `reload_game`. | by hand only |
-| `HistoricalDataLoader.load_game` | Loads one game. The pitch insert skips a row that exists. | `_dispatch_game` |
-| `HistoricalDataLoader.reload_game` | Deletes and re-inserts one game's pitch rows and play events in one transaction. It refuses to store fewer rows than it deleted (`ReloadShrinkError`), unless `allow_shrink=True`. | `_dispatch_game`, `reload_games.py` |
-| `HistoricalDataLoader._load_schedule_dates` | Sends every Final game of the schedule's dates to `_dispatch_game`. It skips the entry of a rescheduled or resumed game. | `load_date_range`, `refresh_seasons` |
-| `HistoricalDataLoader._dispatch_game` | Loads or reloads one game, and adds its outcome to the run's counts (`attempted`, `loaded`, `skipped`, `failed`, `given_up`, `rows_written`). It skips a game on the sweep's give-up list. It contains one game's failure. A failed load (not a reload) is held until its streak ends: the next game that loads or is skipped as loaded, or the end of the schedule, writes its `failed` record (`_record_pending_failures`). `ETL_CONSECUTIVE_FAILURE_LIMIT` failures in a row drop the held failures and raise `RuntimeError`. | `_load_schedule_dates`; `resumable_sweep.py` wraps it |
-| `HistoricalDataLoader._ensure_prerequisites` | Writes every parent row of `raw.pitches` in foreign-key order, then the starting lineups and the box. Each step asks the database which ids are missing and fetches only those. | `_load_game` |
-| `HistoricalDataLoader._ensure_venue` | Upserts a missing venue-season. The fence distances and heights come from Savant's park-factor page, else its venue page. The location, surface and roof come from the MLB venue endpoint. `force=True` corrects a stored row. | `_ensure_prerequisites`, `ReferenceRowsMixin._ensure_teams`, `reload_games.py --refresh-venues` |
-| `HistoricalDataLoader._ensure_players` | Upserts every player of the game's box. The person record comes from the feed, then the box, then `/people/{id}`. A player whose batting or throwing hand stays unknown is skipped, never guessed. | `_ensure_prerequisites` |
-| `HistoricalDataLoader._ensure_game_player_stats` | Writes the box and the bullpen listing from the feed in hand, in one transaction. A failure logs a warning and never fails the game load. | `_ensure_prerequisites` |
-| `_fetch_game_pitches` | Reads the feed with `hydrate=alignment`, both teams' coaches on the game date, and each new batter's person record. It tracks the outs and the bases entering each play, the extra-inning runner included. It returns one dict per pitch; the managers and the non-pitch events ride on the returned feed dict. | `_load_game` |
-| `_http_get` / `_connect` | One GET through the MLB client with the loader's policy: ten attempts, the first retry after two seconds. `_connect` parses the JSON. | every read of the loader |
+| `main` | The command `python -m ingest.games.load_games`. It sweeps last season and this season (`default_seasons`), or the seasons of `--seasons`, one season at a time. `--retry-failed` also tries the given-up games. One failure streak covers all the seasons. It returns 1 when a game failed in this run. | the `nightly-finals` scheduler job; `wait_for_ingest.sh`; `make ingest-catch-up` |
+| `refresh_seasons` | Loads every Final game of a range of seasons that is not loaded yet, one schedule read per season. It skips the given-up games and logs their list, unless `retry_failed=True`. `reload=True` sends every game through `reload_game` and ignores that list. | `main`; the child process of `reload_seasons.py` |
+| `load_date_range` | Loads every Final game between two dates. The schedule goes out in slices (`window_schedules`). It knows no give-up list. | by hand only |
+| `load_game`, `reload_game` | `load_game` loads one game; its pitch insert skips a row that exists. `reload_game` deletes and re-inserts the game's pitch rows and play events in one transaction. It refuses to store fewer rows than it deleted (`ReloadShrinkError`), unless `allow_shrink=True`. | `_dispatch_game`; `reload_game` also `repair_games.py` |
+| `_load_game`, `fetch_and_parse_game` | The recipe: fetch and parse, write the parent rows, then check and write the game's rows. | `load_game`, `reload_game` |
+| `_load_schedule_dates` | Sends every Final game of a schedule to `_dispatch_game`. At the end it writes the failed-load records that the streak holds. | `load_date_range`, `refresh_seasons` |
+| `_dispatch_game` | Loads or reloads one game, and adds its outcome to the run's counts. It skips a given-up game. It contains one game's failure. A failed load (not a reload) joins the failure streak. `CONSECUTIVE_FAILURE_LIMIT` failures in a row drop the held loads and raise `RuntimeError`. | `_load_schedule_dates`; `reload_seasons.py` wraps it |
 
-**Flags:** `BASEBALL_DB_DSN` (required). `ETL_CONSECUTIVE_FAILURE_LIMIT` (default 5).
-`ETL_DB_POOL_MIN` and `ETL_DB_POOL_MAX` (default 1 and 8).
+A run returns six counts: `attempted`, `loaded`, `failed`, `skipped` (already loaded),
+`given_up` and `rows_written`. A call of `refresh_seasons` or `load_date_range` with no
+`streak` starts a new failure streak. The command needs `BASEBALL_DB_DSN`.
 
 **Watch out:** `load_game` cannot repair loaded data. Its insert carries
 `ON CONFLICT ... DO NOTHING`, so a rerun after a parser fix writes nothing. Use
-`reload_game`, `refresh_seasons(reload=True)` or `load_date_range(reload=True)`. A range
-load skips a game with a pitch row, or with a `loaded` or `empty` outcome in the ingest
-ledger. The season sweep also skips a game whose `failed` record counts three days or
-more; `python -m ingest.games.load_games --retry-failed` tries it again. A given-up game
-of an older season needs `--seasons <year> --retry-failed`; the nightly log stops naming
-it once its season leaves the two-season sweep.
+`reload_game`, or `reload=True` on a range load. A given-up game of an older season needs
+`--seasons <year> --retry-failed`. `refresh_seasons` takes its default end year from the
+local date; `main` takes its seasons from the UTC date. The child process of
+`reload_seasons.py` replaces `_dispatch_game` on this module by name. A change to its
+name or its parameters needs the same change in that child's text.
 
-### `ingest/games/date_windows.py`
+### `ingest/games/find_missing_games.py`
 
-[Source](../../ingest/games/date_windows.py) · 43 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_etl_schedule_final_filter.py](../../tests/unit/ingest/test_etl_schedule_final_filter.py)
+[Source](../../ingest/games/find_missing_games.py) · 162 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_schedule_final_filter.py](../../tests/unit/ingest/test_etl_schedule_final_filter.py), [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py)
 
-The schedule helpers of a range load.
+Step 1, find. The schedule names the Final games. The ingest ledger and `raw.pitches` say
+which of them are loaded, and which are given up.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `_date_chunks` | Splits an inclusive date range into windows of at most 364 days. | `load_date_range` |
-| `_schedule_game_is_final` | True for a schedule entry that reads `abstractGameState = "Final"`. | `_load_schedule_dates` |
-| `_CONSECUTIVE_FAILURE_LIMIT` | The failures in a row that stop a run (`ETL_CONSECUTIVE_FAILURE_LIMIT`, default 5). | `_dispatch_game` |
+| `default_seasons` | Last season and this one. Last season stays in the sweep, so a late game still loads after New Year's Day. | `load_games.main` |
+| `season_schedule`, `window_schedules` | One season's schedule; a date window's schedule, slice by slice. Both ask for the types of `GAME_TYPES` (`R`, `F`, `D`, `L`, `W`, `P`). `window_schedules` warns when a slice's answer stops short. | `refresh_seasons`; `load_date_range` |
+| `final_games` | Yields `(game_pk, season)` for each Final game. It skips a moved entry, and every game that is not Final. | `load_games._load_schedule_dates` |
+| `game_already_loaded` | True when the game has a pitch row, or a `loaded` or `empty` outcome in the ingest ledger. | `load_games._dispatch_game` |
+| `given_up_games` | The given-up games of one season. | `refresh_seasons` |
+| `_date_chunks`, `_schedule_game_is_final` | The slices of a date range, each at most 364 days from start to end; the Final test of one entry. | `window_schedules`; `final_games` |
 
 **Watch out:** the schedule endpoint cuts a window wider than a year and still answers
-HTTP 200. A cut answer looks like a stretch with no games.
+HTTP 200. A cut answer looks like a stretch with no games. A game loaded while in
+progress reads as loaded, and no later run completes it; so the loader takes Final games only.
 
-### `ingest/games/venues.py`
+### `ingest/games/fetch_game.py`
 
-[Source](../../ingest/games/venues.py) · 84 lines · Tests: [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py)
+[Source](../../ingest/games/fetch_game.py) · 149 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py)
 
-The venue where a game was PLAYED.
+Step 2, fetch. Every read of the game loader, each with the loader's retry policy.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `_resolve_venue` / `_resolve_venue_id` | The venue's `(id, name)` from `gameData.venue`, else from `_VENUE_OVERRIDES`, the neutral-site games whose feed has none. Else it raises `MissingVenueError` with the steps to fix it. | `_resolve_venue`: `_fetch_game_pitches`. `_resolve_venue_id`: `_ensure_prerequisites`, `_ensure_game` |
-| `_first_nonblank` | The first candidate that is a non-blank string. | `_ensure_venue` |
+| `_http_get`, `_get_json` | One GET through the MLB client with `_POLICY` (nine retries, the first after two seconds) and `HTTP_TIMEOUT_S` (30 seconds). `_get_json` parses the JSON. They are the two seams of the loader. | every read of this file |
+| `fetch_schedule` | One schedule request; its date entries. | `find_missing_games.season_schedule`, `window_schedules` |
+| `fetch_game`, `FetchedGame` | Everything the parser needs for one game, as one record. The order is the feed, the home coaches, the away coaches, then each batter's hand. | `load_games.fetch_and_parse_game` |
+| `fetch_feed`, `fetch_coaches`, `fetch_batter_hands` | The feed with `hydrate=alignment`; a team's coaches on the game's date; the batting hand of each batter the cache lacks. | `fetch_game` |
+| `fetch_venue` | One park, as `(dimensions, venue)`. The dimensions come from Savant's park-factor page for the season, else from the park's own Savant page. The venue is the MLB record. | `write_parent_rows.ensure_venue` |
+| `fetch_person` | One person's MLB record. | `write_parent_rows.ensure_players` |
 
-**Watch out:** never fall back to `teams.home.venue`. For a neutral-site game it is the
-home team's regular park. A wrong venue id passes the NOT NULL and the foreign key, and it
-distorts that park's park factor with no error.
+**Watch out:** the tests patch `_get_json` and `_http_get` on this module. Every read of
+the loader must go through them. The cache of batter hands lives for one run. `fetch_venue`
+raises `SavantScrapeError` when a Savant page changes its shape.
 
-### `ingest/games/game_values.py`
+### `ingest/games/parse_pitches.py`
 
-[Source](../../ingest/games/game_values.py) · 165 lines · Tests: [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_starting_lineups.py](../../tests/unit/ingest/test_etl_starting_lineups.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py)
+[Source](../../ingest/games/parse_pitches.py) · 560 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py)
 
-The values the loader reads from the feed.
+Step 3, parse. One game's feed becomes one dict per pitch. The file reads no network.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `_manager_from_coaches` | A team's manager from its coaches: the acting manager, then the manager, then the bench coach. With none of them it returns `("", "")`. | `_fetch_game_pitches` |
-| `_parse_height` | A height string (`6' 2"` or `6-2`) in inches, or None. | `_ensure_players`; `pipeline/live/lineup_writer.py` |
-| `_parse_wind` | The feed's wind string (`"8 mph, L To R"`) as `(speed, direction)`. `"Calm"` reads `(0, "Calm")`. | `_ensure_game` |
-| `_map_game_status` | The feed's state as a `raw.games.status` value. The coded states D, T and C win over the abstract state. | `_ensure_game` |
-| `_build_starting_lineup_rows` | Both starting lineups from the feed's box, as `raw.game_lineups` tuples. Each starter sits at the position he held at first pitch (`starting_position`). The starting pitcher joins with a NULL batting order when he does not bat. | `_ensure_game_lineups`; `pipeline/live/lineup_writer.py`; `api/routes/games_feed.py` |
+| `parse_pitches` | Walks every play and every pitch of the feed. Each dict holds the count, the pitch's physics, the batted ball and the nine fielders. It also holds the runners before and after, the runs, the outs and the fielding credits. The function puts the managers under `_managers` and the non-pitch events under `_play_events` on the feed dict. | `load_games.fetch_and_parse_game` |
+| `_MAX_ASSIST_SLOTS`, `_MAX_PUTOUT_SLOTS`, `_MAX_THROWING_ERROR_SLOTS` | 5, 3 and 2: the credit columns of `raw.pitches`. A credit past the last column sets `field_assist_6_plus`. | `parse_pitches` |
+
+The rules of the parse:
+
+* The plate appearance's number is the feed's `atBatIndex` plus 1.
+* The outs entering a play come from the payload, not from a running sum.
+* `outs_on_pitch` counts the runner outs that the feed keys to this pitch's own index.
+* The plate appearance's result (`event`) goes on its last pitch only.
+* A substitution flag goes on the first pitch after the substitution, and on no other pitch.
+* The automatic runner of an extra inning is on second from the half's first pitch.
+* `spray_angle` stays NULL for a ball that lands behind home plate.
+
+**Watch out:** the parser reads many feed keys with no guard, so a malformed feed raises.
+`_dispatch_game` contains that failure. A runner out on an `other_out` or `wild_pitch`
+action that does not end the plate appearance reaches no table. The parser uses
+`math.atan`: numpy loads its math libraries into every load process.
+
+### `ingest/games/parse_play_events.py`
+
+[Source](../../ingest/games/parse_play_events.py) · 365 lines · Tests: [test_play_events.py](../../tests/unit/ingest/test_play_events.py)
+
+Step 3, parse. The events a pitch row cannot hold: pickoff throws and their outcomes,
+step-offs, balks and intentional walks. An intentional walk has no pitch, so without this
+file the database holds no intentional walk. The file is pure.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `extract_play_events` | One `raw.play_events` row per non-pitch event of one play. It joins each pickoff event to the runner movement at the same index. It names the pitcher who threw, a change in the middle of the plate appearance included. It builds an intentional walk's row from the play's result. | `parse_pitches` |
+| `_pickoff_runners`, `_credits`, `_action_pickoff_kind`, `_base_of`, `_runners_state` | The pickoff runner movements by index; the first putout and assist; the kind of a pickoff outcome; the base a text names; the bases as three bits. | `extract_play_events` |
+
+**Watch out:** each signal lives in an unexpected place in the feed. A pickoff throw is
+`type == "pickoff"` with an empty event type. A pickoff OUT lives on the runner entry.
+The feed writes home as `4B`. An intentional walk's row takes the index −1. The caller
+passes the bases, the outs and the score entering the play: the file cannot derive them.
+
+### `ingest/games/parse_game_details.py`
+
+[Source](../../ingest/games/parse_game_details.py) · 240 lines · Tests: [test_etl_starting_lineups.py](../../tests/unit/ingest/test_etl_starting_lineups.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py), [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py)
+
+Step 3, parse. The small values of a game's feed.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `_manager_from_coaches` | A team's manager from its coaches: the acting manager, then the manager, then the bench coach. With none of them it returns `("", "")`. | `parse_pitches` |
+| `parse_height` | A height string (`6' 2"` or `6-2`) in inches, or None. | `write_parent_rows.ensure_players`; `pipeline/live/lineup_writer.py` |
+| `_parse_wind`, `_map_game_status` | The feed's wind string (`"8 mph, L To R"`) as `(speed, direction)`; `"Calm"` reads `(0, "Calm")`. The feed's state as a `raw.games.status` value; the coded states `D`, `T` and `C` win over the abstract state. | `write_parent_rows.ensure_game` |
+| `build_starting_lineup_rows` | Both starting lineups from the feed's box, as `raw.game_lineups` tuples. Each starter sits at the position he held at first pitch (`starting_position`). The starting pitcher joins with a NULL batting order when he does not bat. | `write_parent_rows.ensure_game_lineups`; `pipeline/live/lineup_writer.py`; `api/routes/games_feed.py` |
+| `_resolve_venue`, `_resolve_venue_id`, `MissingVenueError` | The `(id, name)` of the venue where the game was PLAYED: from `gameData.venue`, else from `_VENUE_OVERRIDES`. Else the error, with the steps to fix it. | `_resolve_venue`: `parse_pitches`. `_resolve_venue_id`: `write_parent_rows.ensure_prerequisites`, `ensure_game` |
+| `_first_nonblank` | The first candidate that is a non-blank string. | `write_parent_rows.ensure_venue` |
 
 **Watch out:** `_manager_from_coaches` has no fallback to the first coach listed. That
 coach is usually a pitching coach, and a wrong id reaches every pitch row, `raw.games` and
-`raw.managers`.
+`raw.managers`. Never fall back to `teams.home.venue` either. For a neutral-site game it
+is the home team's regular park. A wrong venue id passes the NOT NULL and the foreign
+key. It then distorts that park's park factor with no error.
 
-### `ingest/games/play_events.py`
+### `ingest/games/parse_box_score.py`
 
-[Source](../../ingest/games/play_events.py) · 365 lines · Tests: [test_play_events.py](../../tests/unit/ingest/test_play_events.py)
+[Source](../../ingest/games/parse_box_score.py) · 291 lines · Tests: [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py), [test_boxscore_reader.py](../../tests/unit/test_boxscore_reader.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py)
 
-The non-pitch events a pitch row cannot hold: pickoff throws and their outcomes,
-step-offs, balks and intentional walks. An intentional walk has no pitch, so without this
-module the database holds no intentional walk. The module is pure: no network, no database.
+Step 3, parse. The box is the truth a sportsbook grades a player prop on (owner decision
+2026-09-12). A player who did not play has no row, so the book voids his bet. The file is pure.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `extract_play_events` | One `raw.play_events` row per non-pitch event of one play. It joins a pickoff throw to its outcome, and names the pitcher who threw, a change in the middle of the plate appearance included. It builds an intentional walk's row from the play's result. | `load_games._fetch_game_pitches` |
+| `parse_boxscore` | A box's `teams` block to one `PlayerGameStats` per player whose batting or pitching block is not empty. The box endpoint and the feed share this shape. | `write_parent_rows.ensure_game_player_stats`; `backfill_box_scores.backfill_game` |
+| `parse_bullpen_listing` | The pen listing, as `BullpenListing` rows. The first pitcher reads `started`, the other pitchers `pitched`, the rest of the pen `bullpen`. | the same two |
+| `side_team_id`, `_batting_order` | A side's team id from the box, else the caller's id from `raw.games`. The lineup slot of a `battingOrder` code: `701` reads 7. | `side_team_id`: the two parsers. `_batting_order`: `parse_boxscore` |
+| `PlayerGameStats`, `BullpenListing`, `COLUMNS`, `BULLPEN_COLUMNS` | The records of one `raw.game_player_stats` row and one `raw.game_bullpen` row. The insert columns derive from the records' fields. | the two parsers; `write_box_score.py` |
+| `BATTING_FIELDS`, `PITCHING_FIELDS` | The box's field names to the columns. | `parse_boxscore` |
 
-**Watch out:** each signal lives in an unexpected place in the feed. A pickoff throw is
-`type == "pickoff"` with an empty event type. A pickoff OUT lives on the runner entry. The
-caller passes the bases, the outs and the score entering the play: the module cannot
-derive them.
+**Watch out:** `position_code` here is the box's `position`: the player's LAST position
+in the game. A side with no team id in the box and none from the caller gets no rows.
 
-### `ingest/games/base.py`
+### `ingest/games/check_pitch_rows.py`
 
-[Source](../../ingest/games/base.py) · 110 lines · Tests: [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py)
+[Source](../../ingest/games/check_pitch_rows.py) · 451 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_release_speed_bounds.py](../../tests/unit/ingest/test_release_speed_bounds.py)
 
-`LoaderBase`: the state every part of the loader shares. The state is the DSN, the
-connection pool, the pool's lock and the count of games that failed in a row.
+Step 4, check. One `raw.pitches` row: the name map, the row builder and the two-tier check.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `LoaderBase._ensure_pool` | Builds the `ThreadedConnectionPool` once, on the first database use, under a lock. | `_get_conn` |
-| `LoaderBase._get_conn` | Lends a pooled connection for one block, then returns it open. The caller commits or rolls back. | every database step |
-| `LoaderBase._exists_once` | Whether a table or a column exists, asked once per loader and cached. It logs an absence once. | `_ensure_game_player_stats`, `_ensure_game_lineups`, `_write_play_events` |
-| `LoaderBase.close` | Closes every pooled connection. | the two nightly jobs, `reload_games.py`, `resumable_sweep.py` |
+| `check_rows` | Converts and checks every parsed pitch of one game. It returns the rows to write, the refused rows with their errors, and the count of flagged rows. It logs each warning and each refused row. | `write_game_rows.process_and_insert` |
+| `_build_row_dict` | One parsed pitch to a dict keyed by the columns. An empty string becomes None, and each value takes its column's type. | `check_rows` |
+| `_validate_row`, `ValidationResult` | The two-tier check and its result. A hard error refuses the row. A warning keeps the row with `data_quality_flag = TRUE`. | `check_rows` |
+| `COLUMN_RENAME`, `HALF_INNING_MAP` | The parser's names to the column names; `top` and `bottom` to `Top` and `Bot`. | `_build_row_dict` |
+| `ALWAYS_REQUIRED`, `IN_PLAY_REQUIRED` | The columns every pitch must fill; the columns an in-play pitch (type `X`, `D` or `E`) must fill. | `_validate_row` |
 
-**Watch out:** the `_exists_once` cache assumes that no migration runs during a sweep.
-
-### `ingest/games/reference_rows.py`
-
-[Source](../../ingest/games/reference_rows.py) · 405 lines · Tests: through `HistoricalDataLoader`: [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py)
-
-`ReferenceRowsMixin`: the reference rows a game needs before its pitches.
-
-| Function / class | What it does | Called from |
-|---|---|---|
-| `_ensure_teams` | Upserts each missing team-season from the feed. It first makes sure the team's home park exists. | `_ensure_prerequisites` |
-| `_ensure_managers` | Upserts both managers. A new manager closes the incumbent's active stint on the game date. A manager seen again in the dugout is active again. | `_ensure_prerequisites` |
-| `_ensure_game` | Upserts the `raw.games` row: the venue, the teams, the type, the status, the weather, the final score, the inning scores and the winning, losing and save pitchers. The upsert always runs, so a re-fetch fills in a final score. | `_ensure_prerequisites` |
-| `_ensure_game_lineups` | Inserts both starting lineups. It first deletes the game's non-box rows (`source <> 'box'`), so the final box replaces a published or projected lineup. | `_ensure_prerequisites` |
-
-### `ingest/games/pitch_rows.py`
-
-[Source](../../ingest/games/pitch_rows.py) · 409 lines · Tests: [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_release_speed_bounds.py](../../tests/unit/ingest/test_release_speed_bounds.py)
-
-One `raw.pitches` row: the required columns, the name map, the row builder and the
-two-tier check.
-
-| Function / class | What it does | Called from |
-|---|---|---|
-| `COLUMN_RENAME` / `HALF_INNING_MAP` | The parser's names to the `raw.pitches` column names; the feed's half-inning name to `Top` or `Bot`. | `_build_row_dict` |
-| `_build_row_dict` | One parsed pitch to a dict keyed by the columns. An empty string becomes None, and each value takes its column's type. | `_process_and_insert` |
-| `_validate_row` | The two-tier check. A hard error skips the row and logs it to the error ledger. A warning keeps the row with `data_quality_flag = TRUE`. | `_process_and_insert` |
-| `ALWAYS_REQUIRED` / `IN_PLAY_REQUIRED` | The columns every pitch must fill; the columns an in-play pitch (`X`, `D` or `E`) must fill. | `_validate_row` |
+| Tier | The rules |
+|---|---|
+| Hard error | A missing key or required column. A half inning that is not `Top` or `Bot`. An inning outside 1 to 30. Balls outside 0 to 3; strikes or outs outside 0 to 2. A steal success with no attempt. A hand outside its set. A launch speed outside 0 to 130. A launch angle outside −90 to 90. A spin axis outside 0 to 360. A zone outside 1 to 14. |
+| Warning | An in-play pitch with no launch speed, launch angle or batted-ball type. A release speed outside 50 to 110 mph. A launch speed above 125 mph. An induced vertical break outside ±25 inches. |
 
 **Watch out:** the hard errors mirror the database's CHECK ranges. A value outside a CHECK
-would fail the whole game's insert, so it is a hard error, never a warning. The warning
+fails the whole game's insert, so it is a hard error, never a warning. The warning
 bands must match the `raw.flag_pitch_quality()` trigger. A change to a band needs a
 migration and an edit of `db/schemas/01_postgres_schema.sql`.
 
-### `ingest/games/write_rows.py`
+### `ingest/games/write_parent_rows.py`
 
-[Source](../../ingest/games/write_rows.py) · 603 lines · Tests: [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py); through `HistoricalDataLoader`: [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py)
+[Source](../../ingest/games/write_parent_rows.py) · 773 lines · Tests: [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py), [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py)
 
-`WritesMixin`: a game's rows and the run's records.
+Step 5, write. The rows a game's pitches point at, then the starting lineups and the box.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `_game_already_loaded` | True when the game has a pitch row, or a `loaded` or `empty` outcome in the ingest ledger. | `_dispatch_game` |
-| `_process_and_insert` | Builds and checks each pitch row, then writes the game. It returns the rows inserted, skipped and flagged. | `_load_game` |
-| `_batch_insert` | One transaction per game: the optional delete, the play events, the pitch rows in 500-row batches, the error ledger and the ingest outcome. A count before and after measures the rows written. | `_process_and_insert` |
-| `_write_play_events` / `_write_error_ledger` / `_write_ingest_outcome` | The three writes on the caller's cursor, inside the game's transaction. The outcome `empty` marks a game with no pitch row, so the nightly run stops re-fetching it. | `_batch_insert` |
-| `_record_failed_load` | Writes or updates a game's `failed` record in its own transaction, after the load rolled back. `attempts` counts the UTC days with a failure, so a rerun on the same day adds nothing; `last_error` keeps the last error (at most 2,000 characters). It never overwrites a `loaded` or `empty` record. A write that fails is logged and dropped. When the count reaches `GIVE_UP_AFTER`, it logs an ERROR line that names the game. | `_record_pending_failures` in `load_games.py` |
-| `_given_up_games` | The games of one season whose `failed` record counts `GIVE_UP_AFTER` (3) days or more. | `refresh_seasons` |
-| `_log_freshness` | Each pitcher's and batter's last loaded game in `raw.etl_data_freshness`. An older game never overwrites a newer one. | `_process_and_insert` |
-| `ReloadShrinkError` | A reload would store fewer rows than it deleted. It raises before the commit, so the delete rolls back. | `_batch_insert` |
+| `ensure_prerequisites` | Calls the seven functions below, in this order. Each step asks the database first and fetches only what is missing. | `load_games._load_game` |
+| `ensure_venue` | Upserts a missing venue-season. The fence distances and wall heights come from Savant. The location, surface and roof come from the MLB venue record. `force=True` skips the existence test and fetches again. On a conflict it updates the name, the surface, the roof, the elevation and the five distances only. | `ensure_prerequisites`, `ensure_teams`, `repair_games._refresh_venues` |
+| `ensure_teams` | Upserts each of the two teams that has no row for the season. It first makes sure the team's home park exists. It writes `NL` for a league name without "American", and `AL East` for a division name it does not know. | `ensure_prerequisites` |
+| `ensure_players` | Upserts every player of the game's box. The person record comes from the feed, then the box, then `fetch_person`. The function skips a player whose batting or throwing hand stays unknown; it never guesses. The box's `position` goes into `primary_position`. | `ensure_prerequisites` |
+| `ensure_managers` | Inserts each of the two managers that has no row for the season. A new manager closes the active stint of the team's incumbent on the game's date. | `ensure_prerequisites` |
+| `ensure_game` | Upserts the `raw.games` row: the venue, the teams, the type, the status and the weather. A Final game adds the final score, the inning scores and the winning, losing and save pitchers. On a conflict it overwrites the season, the date, the type and the status. Every other column keeps its stored value when the new value is NULL. | `ensure_prerequisites` |
+| `ensure_game_lineups` | Inserts both starting lineups. It first deletes the game's rows that are not from the box (`source <> 'box'`). The final box then replaces a published or projected lineup. | `ensure_prerequisites` |
+| `ensure_game_player_stats` | Upserts the box and the pen listing from the feed in hand, in one transaction. A savepoint, a rollback mark inside the transaction, guards the pen listing. A bad listing never costs the box rows their commit. A failure logs a warning and never fails the game load. | `ensure_prerequisites` |
 
-**Watch out:** the reload path never reads the ingest ledger, so a reload still reaches a
-game marked `empty` or `failed`. A game's `attempts` counts every try, the loaded ones
-included; only a `failed` record's count decides the give-up rule.
+**Watch out:** `ensure_managers` writes only a manager with no row for the season. A
+manager who has a row gets no write, so a closed stint stays closed when he returns. The
+lineup insert carries `ON CONFLICT ... DO NOTHING`: a reload leaves a stored box row as
+it is. In the recorded feeds of the tests, the box's `position` is the player's last
+position in the game.
 
-### `ingest/games/coercion.py`
+### `ingest/games/write_box_score.py`
 
-[Source](../../ingest/games/coercion.py) · 52 lines · Tests: [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py)
+[Source](../../ingest/games/write_box_score.py) · 105 lines · Tests: [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py)
 
-`to_float`, `to_int`, `to_bool` and `to_str`: the shared rule that an empty string, None
-and a NaN float all read as None. The pitch-row builder, the venue resolver and the three
-Savant loaders use them.
+Step 5, write. The upserts of the box rows and the pen listing, for two database drivers.
 
-**Watch out:** `_opt_int` in `ingest/load_bullpen_availability.py` and `_opt_float` in
-`betting/bettingpros/fetch_odds.py` do not treat `""` as missing. Folding them in here
-changes their behaviour.
+| Function | What it does | Called by |
+|---|---|---|
+| `persist`, `persist_bullpen` | Upsert the player rows, or the listing rows, through asyncpg. A conflict on `(game_pk, player_id)`, or on `(game_pk, pitcher_id)`, refreshes the row and sets `fetched_at`. | `backfill_box_scores.backfill_game` |
+| `persist_sync`, `persist_bullpen_sync` | The same on a psycopg2 cursor. The caller commits. | `write_parent_rows.ensure_game_player_stats` |
+| `_upsert_sql`, `_asyncpg_marks`, `_write_async`, `_write_sync` | The one statement builder, the `$n` placeholders and the two batch writers. | the four functions above |
 
-### `ingest/games/reload_games.py`
+### `ingest/games/write_game_rows.py`
 
-[Source](../../ingest/games/reload_games.py) · 379 lines · Tests: [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py) (its two gap queries)
+[Source](../../ingest/games/write_game_rows.py) · 392 lines · Tests: [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py)
+
+Step 5, write. A game's pitch rows, its play events and the error ledger.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `process_and_insert` | Three calls in order: the check step (`check_rows`), the write (`batch_insert`), then the freshness record (`record_freshness`). It returns the rows inserted, skipped and flagged. | `load_games._load_game` |
+| `batch_insert` | One transaction per game: the optional delete, the play events, the pitch rows, the error ledger and the ingest outcome. One `execute_batch` call sends all the pitch rows, in pages of 100. A count before and after measures the rows written. | `process_and_insert` |
+| `write_play_events`, `write_error_ledger` | The non-pitch events, and one `raw.etl_errors` row per refused pitch, on the caller's cursor. `write_play_events` deletes the game's stored events first on a reload only. | `batch_insert` |
+| `ReloadShrinkError` | A reload writes back fewer rows than it deleted. The error raises before the commit, so the delete rolls back. | `batch_insert` |
+| `INSERT_SQL`, `PLAY_EVENTS_INSERT_SQL` | The two inserts. Both end in `ON CONFLICT ... DO NOTHING`. | `batch_insert`; `write_play_events` |
+
+**Watch out:** the reload path never reads the ingest ledger. A reload still reaches a
+game marked `empty` or `failed`. The usual cause of a `ReloadShrinkError` is a feed that
+answers HTTP 200 with no pitch. `write_play_events` skips its write when
+`raw.play_events` is absent; the game still loads.
+
+### `ingest/games/record_outcome.py`
+
+[Source](../../ingest/games/record_outcome.py) · 209 lines · Tests: [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
+
+Step 6, record. What happened to each game and to the run.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `write_ingest_outcome` | Writes the game's outcome to the ingest ledger, inside the game's transaction. `empty` marks a game with no pitch row, so the nightly run stops fetching it. | `write_game_rows.batch_insert` |
+| `record_failed_load` | Writes or updates a failed-load record, in its own transaction. It keeps at most 2,000 characters of the error. It never overwrites a `loaded` or `empty` record. It logs and drops a write that fails. When the count reaches `GIVE_UP_AFTER`, it logs an ERROR line that names the game. | `record_pending_failures` |
+| `record_pending_failures` | Writes the failed-load record of each load the streak holds, then clears the list. | `load_games._dispatch_game`, `load_games._load_schedule_dates` |
+| `record_freshness` | Each pitcher's and batter's last loaded game in `raw.etl_data_freshness`. An older game never overwrites a newer one. | `write_game_rows.process_and_insert` |
+| `empty_summary`, `log_summary` | The run's counts, all zero; the closing log line of a range load. | `load_date_range`, `refresh_seasons`, `load_games.main` |
+| `FailureStreak`, `GIVE_UP_AFTER`, `CONSECUTIVE_FAILURE_LIMIT` | The failure streak of one run; 3 UTC days; 5 failures in a row (the environment sets it with `ETL_CONSECUTIVE_FAILURE_LIMIT`). | `load_games.py`; `GIVE_UP_AFTER` also `find_missing_games.given_up_games` |
+
+**Watch out:** the ledger's `attempts` counts every try of a game, the loaded ones
+included. Only a `failed` record's count decides the give-up rule. A game that loads
+after a failure takes the outcome `loaded` or `empty`, and the ledger clears its error text.
+
+### `ingest/games/connection.py`
+
+[Source](../../ingest/games/connection.py) · 127 lines · Tests: [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
+
+The Postgres connections of one run, and what the run learned about the schema.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `Connections` | The record of the connections. Its text form leaves the address out, because the address holds the password. | every step that reads or writes the database |
+| `open_connections`, `close_connections` | The connections of a new run, with no socket open yet. An explicit address overrides `BASEBALL_DB_DSN`. `close_connections` closes every pooled connection. | `load_games.main`, `repair_games.py`, the child process of `reload_seasons.py` |
+| `ensure_pool`, `get_conn` | `ensure_pool` builds the `ThreadedConnectionPool` once, on the first database use, under a lock. `ETL_DB_POOL_MIN` and `ETL_DB_POOL_MAX` set its bounds (default 1 and 8). `get_conn` lends a connection for one block; the caller commits or rolls back. | every database step |
+| `exists_once` | Whether a table or a column exists, asked once per run and kept. It logs an absence once. | `ensure_game_lineups`, `ensure_game_player_stats`, `write_play_events` |
+
+**Watch out:** the answers of `exists_once` assume that no migration runs during a run.
+
+### `ingest/games/backfill_box_scores.py`
+
+[Source](../../ingest/games/backfill_box_scores.py) · 355 lines · Tests: [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py)
+
+A load by hand: the box and the pen listing of games already in `raw.games`. The game
+loader writes the same two tables, so the backfill fills a gap or refreshes the rows.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `main`, `run`, `parse_args` | The command. `run` selects the games, loads each, logs the counts and returns the exit code. | a person |
+| `final_games_sql`, `_find_final_games` | The games to load: Final, with a final score, in `game_pk` order. `--only-missing` (the default) leaves out a game that has rows. | `run` |
+| `backfill_game` | Fetches one game's box and upserts its rows. It returns the player rows written. | `run` |
+| `fetch_boxscore`, `_mlb_get` | Reads `/game/{game_pk}/boxscore` and returns its `teams` block. `_mlb_get` is the seam: four attempts, the wait doubling from one second. | `backfill_game` |
+| `GameRef`, `RunSummary` | The record of one game from `raw.games`; the closing counts of a run. | `run` |
+
+Run in the app container: `python -m ingest.games.backfill_box_scores --seasons 2024`, or
+`--game-pks 746437 746438`. `--no-only-missing` refreshes the stored rows.
+`--bullpen-only` writes the listing alone, for the games that lack it. Five failures in
+a row stop the run (`--max-consecutive-failures`; 0 never stops). The exit code is 0 on
+success, and 2 with no `--seasons` and no `--game-pks`. It is 1 when the run stops early,
+or writes nothing while a game fails.
+
+## The repair tools
+
+The ordinary load cannot repair a loaded game: its insert skips every row that exists.
+After a parser change, a person runs one of two tools. Both replace a game's rows through
+`reload_game`, one transaction per game. Both read the database address from the
+repository's `.env`, and both run on the host by default.
+
+### `ingest/games/repair_games.py`
+
+[Source](../../ingest/games/repair_games.py) · 381 lines · Tests: [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py) (its two gap queries)
 
 Reloads named games, or every gap it finds in the loaded games. It sorts the gaps into
-four classes:
+four classes. It reloads the first three and lists the fourth.
 
 - **STALE**: pitch rows but no ingest-ledger row. The game looks loaded, but its rows come
   from an older parser.
-- **FAILED**: a `failed` ledger row (the nightly sweep's record of a failed load, whatever
-  the game's status), or a row that is not `loaded` for a game whose status is `Final`.
-  `--game-pk` takes the season from the ledger when the failed load wrote no `raw.games` row.
+- **FAILED**: a `failed` ledger row, whatever the game's status. Also a row that is not
+  `loaded` for a game whose status is `Final`.
 - **NEVER LOADED**: a Final game with neither pitch rows nor a ledger row.
-- **NOT PLAYED**: an `empty` outcome for a cancelled or postponed game. Zero pitches is
-  the correct answer.
+- **NOT PLAYED**: an `empty` outcome for a game that is not Final. Zero pitches is the
+  correct answer.
 
-The script reloads the first three classes and lists the fourth. Each game reports its
-rows before and after. The run ends with a per-season check of the ledger against
-`raw.pitches`.
-
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
+| `main` | The command. It finds or takes the games, reloads each and prints its rows before and after. | a person |
 | `_discover` | The games to reload, each with its reason, and the games never played. | `main` |
-| `_refresh_venues` | Re-fetches every `raw.venues` row with a blank name, through `_ensure_venue(force=True)`. | `main` (`--refresh-venues`) |
+| `_refresh_venues` | Fetches again every `raw.venues` row with a blank name, through `ensure_venue` with `force=True`. | `main` (`--refresh-venues`) |
 | `_reconcile` | Per season, the ledger's loaded games against the distinct games in `raw.pitches`. More games in `raw.pitches` means stale games remain. | `main` |
-| `_load_env` / `_host_dsn` | Reads `BASEBALL_DB_DSN` from the repository's `.env`, and points it at the host's published port (`DB_HOST_PORT`, default 5432). | `main`; the child process of `resumable_sweep.py` |
+| `_load_env`, `_host_dsn` | Read `BASEBALL_DB_DSN` from the repository's `.env`, and point it at the host's published port (`DB_HOST_PORT`, default 5432). | `main`; the child process of `reload_seasons.py` |
+| `_query`, `_row_count` | One query on its own connection; a game's row count in `raw.pitches`. | `main`, `_discover`, `_refresh_venues`, `_reconcile` |
 
-Run on the host: `python ingest/games/reload_games.py --dry-run`, then without
-`--dry-run`. `--game-pk` names games; `--season` limits the search to one season;
-`--allow-shrink` allows a smaller parse; `--refresh-venues` repairs blank venue names. The
-exit code is 1 when a game still fails, a named game is unknown, or a venue name stays blank.
+Run on the host: `python ingest/games/repair_games.py --dry-run`, then without
+`--dry-run`. `--game-pk` names games. `--season` limits the search to one season.
+`--allow-shrink` allows a smaller parse. `--refresh-venues` repairs blank venue names.
+The exit code is 1 when a game still fails. It is 1 too for an unknown named game, and
+for a venue name that stays blank.
 
-**Watch out:** the script reads the DSN from `.env`, not from the environment.
-`.env.example` carries the DSN line commented out, so add a host DSN line before a run.
+**Watch out:** the script reads the address from `.env`, not from the environment.
+`.env.example` carries the address line commented out, so add a line before a run. With
+`--game-pk`, a game missing from `raw.games` takes its season from the ingest ledger.
 
-### `ingest/games/resumable_sweep.py`
+### `ingest/games/reload_seasons.py`
 
-[Source](../../ingest/games/resumable_sweep.py) · 257 lines · Tests: [test_sweep_streaming.py](../../tests/unit/ingest/test_sweep_streaming.py)
+[Source](../../ingest/games/reload_seasons.py) · 256 lines · Tests: [test_sweep_streaming.py](../../tests/unit/ingest/test_sweep_streaming.py)
 
-Drives a corrective reload of whole seasons to its end. The app image's interpreter
-crashes now and then (the SIM-445 crash class, CLAUDE.md §2a), and the sweep survives that
-crash. It runs `refresh_seasons(season, season, reload=True)` in a child process. The child
+Drives a reload of whole seasons to its end. The interpreter crashes now and then (the
+SIM-445 crash class, CLAUDE.md §2a), and the driver survives that crash. It runs
+`refresh_seasons` with `reload=True` in a child process, one season at a time. The child
 records each game that LOADED in `.sweep_progress/<season>.txt`, which git ignores. After
 a crash the driver starts a new child, which skips the recorded games. A crash cannot
-corrupt a game, because each reload is one transaction. A full ten-season sweep takes
-about six hours.
+corrupt a game, because each reload is one transaction.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `_run_attempt` | Runs one child and streams its output. It returns the exit code, whether the child finished the season, and the child's failed games. | `main` |
-| `main` | Per season, runs attempts until the season completes with no failed game. An attempt that loads no new game stops the run with exit 1. | the operator |
+| `main` | Per season, runs attempts until the season completes with no failed game. An attempt that loads no new game stops the run with exit 1. | a person |
+| `_run_attempt`, `_CHILD` | Runs one child (the program text `_CHILD`) and streams its output. It returns the exit code, whether the child finished the season, and the child's count of failed games. | `main` |
+| `_done_count`, `PROGRESS_DIR` | The number of games a progress file records; the folder of the progress files. | `main` |
 
-Run on the host: `python ingest/games/resumable_sweep.py --season 2017 --end-season 2026`.
-`--in-docker` uses the compose DSN instead of `127.0.0.1:DB_HOST_PORT`. `--quiet` keeps the
-summaries, the crash text and a heartbeat every 25 games. `--max-attempts` defaults to 500
-per season.
+Run on the host: `python ingest/games/reload_seasons.py --season 2017 --end-season 2026`.
+`--in-docker` keeps the address as `.env` holds it, instead of `127.0.0.1:DB_HOST_PORT`.
+`--quiet` keeps the summaries, the crash text and a line every 25 games.
+`--max-attempts` defaults to 500 per season. A full re-sweep of the ten seasons takes
+about six hours (CLAUDE.md §2b).
 
-**Watch out:** the child reads the DSN from `.env` through `reload_games._load_env`, so
-the `.env` trap above applies. The child records a game only when the run's loaded count
-rises. `_dispatch_game` contains a failure, so its return does not prove the game loaded.
+**Watch out:** the child records a game only when the run's loaded count rises.
+`_dispatch_game` contains a failure, so its return does not prove that the game loaded.
+The child reads the address through `_load_env`, so the `.env` trap above applies.
 
----
+## The bullpens: `ingest/bullpens/`
 
-## The box score and the bullpens
+The folder writes `raw.game_bullpen_availability`: one row per pitcher on each team's
+roster, used or not. Each row says whether he could pitch, and why. The manager usage
+profile (`profiles/manager.py`) reads it: a reliever the manager held back differs from
+one who could not pitch. `ingest/bullpens/__init__.py` lists the files by step.
 
-### `ingest/load_boxscores.py`
+### `ingest/bullpens/load_bullpen_availability.py`
 
-[Source](../../ingest/load_boxscores.py) · 747 lines · Tests: [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py), [test_boxscore_reader.py](../../tests/unit/test_boxscore_reader.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py)
+[Source](../../ingest/bullpens/load_bullpen_availability.py) · 207 lines · Tests: [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
 
-The official box, the truth a sportsbook grades a player prop on (owner decision
-2026-09-12). It writes one row per player who appeared. A player who did not play has no
-row, so the book voids his bet. The same box gives the bullpen listing: the simulator's pen
-for the game.
+The run, with its find, write and record steps.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `parse_boxscore` | PURE: a box's `teams` block to one `PlayerGameStats` per player whose batting or pitching block is not empty. The box endpoint and the feed share this shape. | `HistoricalDataLoader._ensure_game_player_stats`, `load_game` (the backfill) |
-| `parse_bullpen_listing` | PURE: the arms the box lists per side, as `BullpenListing` rows. The first pitcher reads `started`, the other pitchers `pitched`, the rest of the pen `bullpen`. | the same two |
-| `persist` / `persist_sync` | Upsert the player rows through asyncpg, or on a psycopg2 cursor. A conflict on `(game_pk, player_id)` refreshes the row. | `load_game`; `_ensure_game_player_stats` |
-| `persist_bullpen` / `persist_bullpen_sync` | The same for the listing, keyed on `(game_pk, pitcher_id)`. | `load_game`; `_ensure_game_player_stats` |
-| `side_team_id` | A side's team id from the box, else the caller's id from `raw.games`. | the two parsers |
-| `BoxscoreIngest` | Fetches `/game/{game_pk}/boxscore` through `_mlb_get`, the network seam the tests stub. It makes four attempts, the wait doubling from one second. | `load_game` |
-| `run` / `main` | The backfill. `--only-missing` (the default) skips a game that has rows. `--bullpen-only` writes the listing alone, for the games that lack it. Five failures in a row stop the run (`--max-consecutive-failures`; 0 never stops). | the operator |
+| `main` | The command. It reads the workload records, then calls `load_availability`. It returns 0. | a person |
+| `load_availability` | Builds and stores every game of the workload records. A failed game logs a warning, and the run goes on. It logs the rows stored and the games. | `main` |
+| `load_game_availability` | Builds and stores one game's rows. It reads the rosters of both teams of the schedule. A game whose schedule entry does not resolve writes nothing. | `load_availability` |
+| `_group_by_game` | The find step: the workload records of each game, and each pitcher's timeline of appearances. | `load_availability` |
+| `_persist` | The write step: upserts the rows. It is the database seam of the tests. | `load_game_availability` |
 
-Run in the app container: `python -m ingest.load_boxscores --seasons 2024`, or
-`--game-pks 746437 746438`. The exit code is 0 on success, and 2 with no `--seasons` and
-no `--game-pks`. It is 1 when the run stops early, or writes nothing while a game fails.
+Run: `python -m ingest.bullpens.load_bullpen_availability --seasons 2024 --duckdb /data/baseball_sim.duckdb`.
+`--dsn` defaults to `BASEBALL_DB_DSN`. `--rest-pitches-3d` sets the threshold of recent
+use. The load reads the network for every game, so a season is slow.
 
-**Watch out:** the backfill reads only games that `raw.games` holds as Final with a final
-score. Inside the game loader, a savepoint guards the bullpen listing: a bad listing never
-costs the box rows their commit.
+**Watch out:** the workload read opens the DuckDB file as a writer
+(`_load_workload_records`). Never run this load during the nightly rebuild.
 
-### `ingest/load_bullpen_availability.py`
+### `ingest/bullpens/fetch_rosters.py`
 
-[Source](../../ingest/load_bullpen_availability.py) · 670 lines · Tests: [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py)
+[Source](../../ingest/bullpens/fetch_rosters.py) · 189 lines · Tests: [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py), [test_mlb_client.py](../../tests/unit/ingest/test_mlb_client.py)
 
-Writes `raw.game_bullpen_availability`: one row per pitcher on each team's roster, used or
-not, with whether he could pitch and why. The manager usage profile
-(`profiles/manager.py`) reads it. A reliever the manager held back differs
-from one who could not pitch. Each arm's rest and recent workload come from `raw.pitches`,
-through `compute_bullpen_workload` in this module. The roster and the injured list (IL) come from the
-MLB roster endpoint.
+Step 2, fetch. A game's date and teams, and each team's pitchers on that date.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `BullpenAvailabilityIngest.decide` | The first rule that holds: off the active roster or on the IL gives `IL`; pitched the day before gives `rest`; `REST_PITCHES_3D` (45) or more pitches in 3 days gives `recent_use`; else the arm is available, `active`. | `build_rows` |
-| `BullpenAvailabilityIngest.build_rows` | One row per roster pitcher of each team. An arm who pitched but is missing from the roster read still gets a row (`source = 'workload'`). | `ingest_game` |
-| `BullpenAvailabilityIngest.parse_roster` / `_fetch_team_pitchers` | A team's pitchers on a date: the active roster, plus the IL arms from the full-season roster. | `ingest_game` |
-| `BullpenAvailabilityIngest._resolve_game_meta` | The game's official date and both teams, from the schedule's played entry. | `ingest_game` |
-| `BullpenAvailabilityIngest.ingest` / `ingest_game` | Builds every arm's appearance timeline once, then resolves and upserts each game. A failed game logs a warning, and the run goes on. | `main` |
-| `_rest_as_of` | The rest of an arm who did not pitch in the game, from his appearance timeline. | `build_rows` |
-| `compute_bullpen_workload` | Each arm's rest and pitches in the last 3 days per game, from `raw.pitches` (no network). | `_load_workload_records` (for `main`) |
+| `_mlb_get` | The seam: one GET through the MLB client with `DEFAULT_POLICY` and `MLB_TIMEOUT_S` (15 seconds). | `_resolve_game_meta`, `_fetch_team_pitchers` |
+| `_resolve_game_meta` | The game's official date and both teams, from the schedule's played entry. It keeps each answer of the run, a failure included. | `load_game_availability` |
+| `_fetch_team_pitchers` | A team's pitchers on a date: the active roster, plus the injured-list (IL) arms from the full-season roster. A failed read logs, and the function returns what it has. | `load_game_availability` |
+| `parse_roster`, `_is_il_status` | The pitchers of one roster answer, each with his status. Status `A` is the active roster. An IL code is `D` with a digit after it, or an `IL` prefix; `DES` (designated for assignment) is not the IL. | `_fetch_team_pitchers` |
+| `PitcherStatus`, `_GameMeta` | The records of one pitcher's roster status, and of one game's date and teams. | this file; `decide_availability.py`; `load_bullpen_availability.py` |
 
-Run: `python -m ingest.load_bullpen_availability --seasons 2024 --duckdb /data/baseball_sim.duckdb`.
-The load reads the network for every game, so a season is slow.
+**Watch out:** the date is the schedule's `officialDate`, never the UTC `gameDate`. A
+western night game's UTC date is the next day: a roster read on it takes the wrong day.
+
+### `ingest/bullpens/compute_workload.py`
+
+[Source](../../ingest/bullpens/compute_workload.py) · 179 lines · Tests: [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
+
+Step 3, parse. Each arm's rest and recent workload, from the pitches already loaded.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `compute_bullpen_workload` | One row per game and pitcher who appeared. It gives the days of rest and the pitches in the 3 calendar days before the game. It also says whether he pitched the day before. It reads `raw.pitches` through DuckDB and leaves out the flagged pitches. | `_load_workload_records` |
+| `_load_workload_records` | Opens a `PlayerProfileComputor` for its DuckDB connection, runs the query and returns records. | `load_bullpen_availability.main` |
+| `_rest_as_of`, `_as_date` | The rest of an arm who did not pitch in the game, from his timeline of appearances; a date value as a plain date. | `decide_availability.build_rows`; `load_bullpen_availability.py` |
+
+**Watch out:** the timeline covers only the seasons of the run. An arm's first game of
+the window has no earlier appearance, so he reads fully rested.
+
+### `ingest/bullpens/decide_availability.py`
+
+[Source](../../ingest/bullpens/decide_availability.py) · 181 lines · Tests: [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
+
+Step 4, check. The decision about each pitcher.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `decide` | The first rule that holds. Off the active roster or on the IL gives `IL`. Pitched the day before gives `rest`. `REST_PITCHES_3D` (45) or more pitches in 3 days gives `recent_use`. Else the arm is available, `active`. | `build_rows` |
+| `build_rows` | One row per roster pitcher of each team. An arm who pitched but is missing from the roster read still gets a row (`source = 'workload'`). | `load_game_availability` |
+| `AvailabilityRow` | The record of one `raw.game_bullpen_availability` row. | `build_rows`; `load_bullpen_availability._persist` |
 
 **Watch out:** `REST_PITCHES_3D` (45) is a guess, not a fit. `AvailabilityRow.is_starter`
-is always False. The date is the schedule's `officialDate`, never the UTC `gameDate`. A
-western night game's UTC date is the next day, so the roster read would take the wrong day.
+is always False. The reason `IL` covers every arm off the active roster, an arm with no
+injury included.
 
----
+## The parks: `ingest/parks/`
 
-## The venues: `ingest/venues/`
+Each file is one small load. `ingest/parks/__init__.py` lists the two.
 
-### `ingest/venues/load_venue_dimensions.py`
+### `ingest/parks/load_fence_distances.py`
 
-[Source](../../ingest/venues/load_venue_dimensions.py) · 152 lines · Tests: [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/test_fence_stage.py)
+[Source](../../ingest/parks/load_fence_distances.py) · 152 lines · Tests: [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/test_fence_stage.py)
 
-The MLB API's published fence distances. They are the prior of a park's fence line where
-the pool's own balls are too few (the fence certification, SIM-478). The bundle keeps the
-last answer in `venue_dimensions.json`.
+The MLB API's published fence distances. They are the prior (the starting estimate) of a
+park's fence line (the fence certification, SIM-478). The prior applies where the pool's
+own balls are too few. The bundle keeps the last answer in `venue_dimensions.json`.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `fetch_venue_dimensions` | One season's venues with their five published distances, the off-alley points, the roof and the turf. | `write_venue_dimensions` |
-| `write_venue_dimensions` | Fetches every season of the window and merges the answers over the stored copy; a venue's latest season wins. A failed season keeps the last copy. | `bundle/park_geometry.py` (`build_park_geometry`) |
-| `read_venue_dimensions` | The stored copy, or `{}`. | `write_venue_dimensions` |
+| `write_venue_dimensions` | Fetches every season of the window and merges the answers over the stored copy. A venue's latest season wins. A failed season keeps the last copy. | `bundle/park_geometry.py` (`build_park_geometry`) |
+| `fetch_venue_dimensions` | One season's venues with their five published distances (`PUBLISHED_DISTANCES`), the off-alley points, the roof and the turf. | `write_venue_dimensions` |
+| `read_venue_dimensions` | The stored copy (`VENUE_DIMENSIONS_FILE`), or `{}`. | `write_venue_dimensions` |
+| `_venue_record`, `_as_feet` | One venue's record; a distance in feet, or None when it is absent or not positive. | `fetch_venue_dimensions` |
 
 **Watch out:** a broken answer can raise `http.client.HTTPException`, which is not an
 `OSError`. `write_venue_dimensions` catches it by name.
 
-### `ingest/venues/backfill_venues.py`
+### `ingest/parks/fill_missing_venues.py`
 
-[Source](../../ingest/venues/backfill_venues.py) · 332 lines · Tests: [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
+[Source](../../ingest/parks/fill_missing_venues.py) · 280 lines · Tests: [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
 
-`VenueBackfillJob.run` fills a `raw.games.venue_id` that the schedule left empty. The live
-service writes a game row as soon as the schedule lists the game. Some early entries have
-no venue yet. The job asks the schedule (`hydrate=venue`) for each such game through
-`LeagueFeed`. It writes the venue when `raw.venues` holds it, and logs the run in
-`raw.pipeline_run_log`. A second run changes nothing.
+Fills a `raw.games.venue_id` that the schedule left empty. The live service writes a game
+row as soon as the schedule lists the game. Some early entries have no venue yet.
 
-Run: `python -m ingest.venues.backfill_venues`, or with `--dry-run`.
+| Function | What it does | Called by |
+|---|---|---|
+| `fill_missing_venues` | One pass: open the log row, find the games, fetch each venue, write it, close the log row. A second run changes nothing for a filled game. | `_main`; `schedule_venue_backfill_job` |
+| `_find_null_venue_games` | The games with no venue, newest first. | `fill_missing_venues` |
+| `_fetch_venue_id` | The venue id the schedule gives a game (`hydrate=venue`), through `LeagueFeed`. | `fill_missing_venues` |
+| `_update_venue` | Writes the venue when `raw.venues` holds it. | `fill_missing_venues` |
+| `_start_log_row`, `_finish_log_row` | The run's row in `raw.pipeline_run_log`: `running`, then `success`, or `partial` after a failed read. | `fill_missing_venues` |
+| `schedule_venue_backfill_job` | Registers the pass on an APScheduler instance, every six hours. | nothing |
+| `_main`, `_parse_args` | The command. It returns 2 with no address, else 0. | a person |
 
-**Watch out:** `schedule_venue_backfill_job` registers the job on an APScheduler instance,
-but nothing in the stack calls it. A venue missing from `raw.venues` gets a warning and no
-write; load the venue first.
+Run: `python -m ingest.parks.fill_missing_venues`, or with `--dry-run`. A dry run writes
+no venue and no log row.
 
----
+**Watch out:** nothing in the stack calls `schedule_venue_backfill_job`. A venue missing
+from `raw.venues` gets a warning and no write; load the venue first.
 
 ## Baseball Savant: `ingest/savant/`
 
-### `ingest/savant/boards.py`
-
-[Source](../../ingest/savant/boards.py) · 517 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py)
-
-The registry of the twelve Savant leaderboards. Each `SavantBoard` names its address, how
-its query names the season, its target table and its columns. Each board writes
-`raw.savant_<name>`:
-
-- the batter's swing: `bat_tracking`, `swing_path`, `batting_stance`;
-- fielding and throwing: `arm_strength`, `poptime`, `catcher_throwing`,
-  `first_base_receiving`, `outs_above_average`, `outfield_jump`;
-- the running game: `basestealing`, `pitcher_running_game`;
-- both of the last two groups: `baserunning`.
-
-| Function / class | What it does | Called from |
-|---|---|---|
-| `SavantBoard` | One board: the address, the season style, the table, the columns, the player column, the optional season column, the extra parameters, the split pulls and the date control. | `load_leaderboards.py` |
-| `SavantBoard.season_params` | The season part of the query, in the board's style: `year`, `camel`, `snake`, `bracket` or `startyear`. | `load_leaderboards.build_url` |
-| `SavantBoard.target_columns` | The table's columns in upsert order: the key, then the board's columns. | `load_leaderboards.upsert_sql` |
-| `BOARDS` | The registry, keyed by board name. | `load_leaderboards.py` |
-| `BATTER_BOARDS` / `FIELDING_BOARDS` / `RUNNING_BOARDS` | The groups that `--boards` accepts as `batter`, `fielding` and `running`. | `load_leaderboards.resolve_boards` |
-| `PROBE_SEASON` | 1990, a season no board holds. | `load_leaderboards.probe_season_param` |
-
-**Watch out:** Savant answers a season parameter it does not know with HTTP 200 and the
-CURRENT season's rows. Each board pulls at the smallest minimum its endpoint honours,
-never the qualified default (owner ruling 2026-09-16). The run-value boards ignore `n=0`,
-so they use `n=1`. `outs_above_average` is pulled once per position and takes the position
-from the query. `baserunning` pins `type=Run`, the runner's view; the fielder's view needs
-its own pull. The stance board lives at `/visuals/batting-stance`, not under `/leaderboard/`.
+The folder loads the Savant numbers that no pitch row holds. `ingest/savant/__init__.py`
+lists the files: the three runs first, then the steps they share.
 
 ### `ingest/savant/load_leaderboards.py`
 
-[Source](../../ingest/savant/load_leaderboards.py) · 457 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
+[Source](../../ingest/savant/load_leaderboards.py) · 200 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py)
 
-One loader for every board. It fetches the CSV, checks the season, coerces each row,
-drops the players the database does not know, and upserts the rest. `main` writes every
-board and season of a run in one transaction.
+The run of the leaderboards: every board of the registry, one table per board.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `build_url` | The address of one pull: the board's extra parameters, its season style, the split value and the optional as-of window. | `load_board_season`, `probe_season_param` |
-| `fetch_csv` | One GET through the MLB client (three minutes per attempt; two retries, 2 s then 4 s apart). It removes a leading byte-order mark. | `load_board_season`, `probe_season_param`, `load_pitch_tracking.load_day`, `SprintSpeedLoader._fetch_csv` |
-| `parse_rows` | The CSV body to rows. An HTML page raises `SavantFetchError`. | `load_board_season`, `probe_season_param`, `load_pitch_tracking.load_day` |
-| `probe_season_param` | Asks the board for 1990. Any row raises `SeasonParamError`. | `main` |
-| `check_row_seasons` | On a board with a season column, every row must carry the season asked for. | `load_board_season` |
-| `coerce_row` | One CSV row to one upsert payload; a blank reads None, never 0. An as-of board stamps the cutoff: the as-of date, else the earlier of the season's last day and today. | `load_board_season` |
-| `upsert_sql_for` / `upsert_sql` | The one Savant upsert builder: insert with `scraped_at = NOW()`, and on a key conflict overwrite every column outside the key. `upsert_sql` keys a board on the player, the season, the split and the cutoff. | `load_board_season`; `upsert_sql_for` also `load_pitch_tracking.py`, `load_sprint_speed.py` |
-| `filter_to_known_players` | Drops the rows whose player is not in `raw.players` (the foreign key). | `load_board_season`, `SprintSpeedLoader` |
-| `load_board_season` | Fetches, checks, coerces and upserts one board for one season, one pull per split. | `main` |
-| `resolve_boards` | The named boards and groups, each once. An unknown name exits. | `main` |
+| `main` | The command. It probes each board, then loads each season. It writes every board and season of a run in one transaction. | a person |
+| `load_board_season` | Fetches, checks, types and upserts one board for one season, one pull per split. | `main` |
+| `resolve_boards` | The named boards and groups, each once. An unknown name exits the program. | `main` |
 
 Run: `python -m ingest.savant.load_leaderboards --boards all --seasons 2023 2024 2025 2026`.
-`--dry-run` fetches and counts without writing. `--asof` pulls a season up to a date, on
-the boards with a date control only. `--skip-probe` skips the season probe.
+`--boards` takes board names, or the groups `batter`, `fielding` and `running`.
+`--dry-run` fetches and counts without a write, and needs no `BASEBALL_DB_DSN`. `--asof`
+pulls a season up to a date, on the boards with a date control only. `--skip-probe` skips
+the season probe.
 
-**Flags:** `BASEBALL_DB_DSN` (required unless `--dry-run`).
-
-**Watch out:** several boards answer a rejected parameter with the rendered HTML page and
-HTTP 200. Parsed as CSV, that page reads as an empty season; `parse_rows` refuses it.
+**Watch out:** a failure on any board rolls back every board of the run.
 
 ### `ingest/savant/load_pitch_tracking.py`
 
-[Source](../../ingest/savant/load_pitch_tracking.py) · 268 lines · Tests: [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
+[Source](../../ingest/savant/load_pitch_tracking.py) · 183 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py)
 
-The per-pitch tracking measurements from Savant's search export, one day per request,
-into `raw.savant_pitch_tracking`. The measurements are bat speed, swing length, attack
-angle and direction, swing path tilt, the two intercepts, arm angle and hyper speed.
-Per-pitch rows let the batter profile average up to a cutoff date. A backtest then never
-reads a season average that holds the future.
+The run of the per-pitch tracking: Savant's search export, one day per request, into
+`raw.savant_pitch_tracking`. The measurements are bat speed, swing length, attack angle
+and direction, and swing path tilt. The others are the two intercepts, arm angle and
+hyper speed. Per-pitch rows let the batter profile average up to a cutoff date. A
+backtest then never reads a season average that holds the future.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `build_url` | The export address for one day's regular-season pitches. | `load_day` |
-| `load_day` / `check_day` | Loads one day. A day at the 25,000-row cap raises `TruncatedDayError`; a row from another date raises too. | `main` |
-| `season_days` / `loaded_days` | The days of a season that have games in `raw.pitches`, else the calendar window; the days already loaded, for `--resume`. | `main` |
+| `main` | The command. It loads each day, pauses between two requests and commits every ten days. | a person |
+| `load_day` | Fetches, checks, types and upserts one day's pitches. | `main` |
+| `season_days`, `loaded_days` | The days of a season with games in `raw.pitches`, else a calendar window (15 March to 15 November). The days that already have rows, for `--resume`. | `main` |
 
 Run: `python -m ingest.savant.load_pitch_tracking --seasons 2024`, with `--resume` to skip
 the loaded days, or `--start` and `--end` for a window.
 
-**Watch out:** the export stops at 25,000 rows and says nothing, so the loader asks for one
-day at a time. The bat-tracking columns start in 2024: a 2023 day brings only `arm_angle`
-and `hyper_speed`. `main` commits every ten days, and it commits the fetched days on an error.
+**Watch out:** the export stops at 25,000 rows and says nothing. So the loader asks for
+one day at a time. The bat-tracking columns start in 2024: a 2023 day brings only
+`arm_angle` and `hyper_speed`. On an error, `main` commits the days it fetched;
+`--resume` loads the rest.
 
 ### `ingest/savant/load_sprint_speed.py`
 
-[Source](../../ingest/savant/load_sprint_speed.py) · 194 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py)
+[Source](../../ingest/savant/load_sprint_speed.py) · 117 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py)
 
-`SprintSpeedLoader` fetches Savant's sprint-speed leaderboard per season and upserts
-`raw.sprint_speed`. Each row holds one player-season: the speed, the runs, the bolts and
-the home-to-first time. `refresh_seasons` loads every season in one transaction. The
-loader reads through `fetch_csv`, and raises `ValueError` on an empty body or a missing
-column. It drops the players missing from `raw.players`.
+The run of the sprint speeds, into `raw.sprint_speed`. Each row holds one player-season:
+the speed, the runs, the bolts and the home-to-first time. A bolt is a run at 30 feet per
+second or faster.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `main` | The command. `--dsn` defaults to `BASEBALL_DB_DSN`. | a person |
+| `load_seasons` | Loads every season in one transaction. It returns the rows of each season. | `main` |
+| `load_season` | Fetches one season, checks the header, types the rows, drops the unknown players and upserts the rest. | `load_seasons` |
 
 Run: `python -m ingest.savant.load_sprint_speed --seasons 2023 2024 2025`.
 
 **Watch out:** `min=0` asks for every runner, but Savant keeps its own floor of 5 runs. The
 table keeps `competitive_runs`, so a reader sets its own minimum.
 
-### `ingest/savant/page_json.py`
+### `ingest/savant/board_registry.py`
 
-[Source](../../ingest/savant/page_json.py) · 46 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py)
+[Source](../../ingest/savant/board_registry.py) · 519 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py)
 
-`_parse_savant_embedded_json` reads the JSON literal that a Savant HTML page embeds
-(`var data = ...`). It raises `SavantScrapeError` when a marker is missing or the slice is
-not JSON. The game loader's venue step reads the fence dimensions with it.
+Step 1, find. The registry of the twelve leaderboards. Each `SavantBoard` names its
+address, how its query names the season, its target table and its columns. Each board
+writes `raw.savant_<name>`.
 
----
-
-## The Statcast code sets
-
-### `ingest/statcast_events.py`
-
-[Source](../../ingest/statcast_events.py) · 474 lines · Tests: [test_out_label.py](../../tests/unit/ingest/test_out_label.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py), [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_transition_pool.py](../../tests/unit/test_transition_pool.py)
-
-The one place that decides what a `raw.pitches` row means. Every out label derives from
-`events`, the plate-appearance result on its last pitch, never from `outs_on_pitch`. The
-module also holds the pitch-result code sets over the `type` column. It imports nothing,
-so the API reads it without the profile computor's imports.
-
-| Function / class | What it does | Called from |
+| Function | What it does | Called by |
 |---|---|---|
-| `PLAY_OUTS_BY_EVENT` / `FIELDING_OUT_EVENTS` / `play_outs` / `sql_fielding_out` | How many outs a play recorded (question 1). `play_outs` adds the hidden runner out when the type is `X`. | `play_outs`: `profiles/fielder_plays.py`. `sql_fielding_out`: `profiles/sql.py` |
-| `BATTER_RETIRED_EVENTS` / `batter_retired` / `sql_batter_retired` | Whether the batter was retired (question 2). The batter reaches on `force_out` and on both fielder's-choice events. | `batter_retired`: `fielder_plays.py`. `sql_batter_retired`: `profiles/sql.py` |
-| `sql_play_outs` / `sql_cs_out` / `sql_outs_recorded` | The outs on a row: the event's outs and a hidden runner out; then a caught stealing in the middle of a plate appearance. `sql_outs_recorded` is the innings-pitched building block. | `sql_play_outs`: `pools/build_batted_ball_pool.py`. `sql_outs_recorded`: `profiles/sql.py`, `scripts/boxscore_audit.py` |
-| `sql_runner_dest` / `sql_batter_dest` | Each runner's and the batter's base after the play: 0 is out, 4 is scored. | `pools/build_batted_ball_pool.py` |
-| `sql_steal_attempt` / `sql_steal_success` | The one steal label every site reuses. | `profiles/baserunner.py`, `catcher.py`, `manager.py`; `pools/build_steal_pool.py`; `sql_steal_success` also `scripts/boxscore_audit.py` |
-| `BALL_TYPES`, `CALLED_STRIKE_TYPES`, `WHIFF_TYPES`, `FOUL_TYPES`, `STRIKE_THREE_FOUL_TYPES`, `NON_SWING_TYPES`, `IN_PLAY_TYPES`, `FOUL_TIP_TYPES`, `SAVANT_WHIFF_TYPES` | The pitch-result code sets. `STRIKE_THREE_FOUL_TYPES` marks a two-strike foul tip or foul bunt as strike three. | `profiles/sql.py`; `STRIKE_THREE_FOUL_TYPES` also `scripts/rebuild_pitch_pool.py`, `scripts/pitch_pool_rebuild/checks.py` |
-| `sql_in_play` / `sql_swing` / `sql_savant_whiff` / `sql_called_strike` / `sql_csw` / `sql_list` | Row filters built from those sets. The model's whiff counts a foul tip as contact; Savant's whiff, which the Data Lab shows, counts it as a whiff. | `api/routes/analytics.py`, `api/routes/ai_assistant.py`; `sql_in_play` and `sql_list` also `profiles/sql.py`; `sql_list` also `pools/check_pool_labels.py` |
+| `SavantBoard` | The record of one board. It holds the address, the season style, the table, the columns and the player column. It also holds the optional season column, the extra parameters, the split pulls and the date control. | the step files of the folder |
+| `SavantBoard.season_params` | The season part of the query, in the board's style: `year`, `camel`, `snake`, `bracket` or `startyear`. | `fetch_savant.build_board_url` |
+| `SavantBoard.target_columns` | The table's columns in upsert order: the key, then the board's columns. | `write_savant_rows.upsert_sql` |
+| `BOARDS` | The registry, keyed by board name. | `load_leaderboards.py` |
+| `BATTER_BOARDS`, `FIELDING_BOARDS`, `RUNNING_BOARDS` | The groups that `--boards` accepts. `batter`: `bat_tracking`, `swing_path`, `batting_stance`. `fielding`: `arm_strength`, `baserunning`, `poptime`, `catcher_throwing`, `first_base_receiving`, `outs_above_average`, `outfield_jump`. `running`: `basestealing`, `pitcher_running_game`, `baserunning`. | `load_leaderboards.resolve_boards` |
+| `PROBE_SEASON` | 1990, a season no board holds. | `fetch_savant.probe_season_param` |
 
-**Watch out:** [test_out_label.py](../../tests/unit/ingest/test_out_label.py) fails when
-any profile site reads `outs_on_pitch`. Filter on `type`, never on `description`, which is
-display text. A new event goes into `PLAY_OUTS_BY_EVENT` and into the test's
-`MEASURED_VOCABULARY` together.
+**Watch out:** Savant answers a season parameter it does not know with HTTP 200 and the
+CURRENT season's rows. Each board pulls at the smallest minimum its endpoint honours,
+never the qualified default (owner ruling 2026-09-16). The run-value boards ignore `n=0`,
+so they use `n=1`. The loader pulls `outs_above_average` once per position and takes the
+position from the query. `baserunning` pins `type=Run`, the runner's view; the fielder's
+view needs its own pull. The stance board lives at `/visuals/batting-stance`, not under
+`/leaderboard/`.
+
+### `ingest/savant/fetch_savant.py`
+
+[Source](../../ingest/savant/fetch_savant.py) · 254 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py)
+
+Step 2, fetch. The CSV read of the three Savant loads, and the JSON that a Savant page
+embeds. The game loader's park lookup reads that JSON.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `build_board_url` | The address of one pull of a board. It holds the extra parameters, the season in the board's style, the split value and the optional as-of window. | `load_leaderboards.load_board_season`, `probe_season_param` |
+| `build_pitch_search_url`, `build_sprint_speed_url` | The export address of one day's regular-season pitches; the address of the sprint-speed board for one season. | `load_pitch_tracking.load_day`; `fetch_sprint_speed_csv` |
+| `fetch_csv`, `fetch_sprint_speed_csv` | One GET through the MLB client with `FETCH_POLICY` (two retries, 2 then 4 seconds apart) and `FETCH_TIMEOUT_S` (180 seconds). It removes a leading byte-order mark (an invisible first character). The sprint-speed read raises `ValueError` on an empty body. | `load_board_season`, `probe_season_param`, `load_day`; `load_sprint_speed.load_season` |
+| `parse_rows`, `open_csv` | The CSV body as rows; the reader of a CSV body. An HTML page raises `SavantFetchError`. | `parse_rows`: `load_board_season`, `probe_season_param`, `load_day`. `open_csv`: `parse_rows`, `load_season` |
+| `probe_season_param` | Asks the board for `PROBE_SEASON`. Any row raises `SeasonParamError`. | `load_leaderboards.main` |
+| `parse_embedded_json` | The JSON literal a Savant page embeds (`var data = ...`). A missing marker, or a slice that is not JSON, raises `SavantScrapeError`. | `fetch_game.fetch_venue` |
+| `PAUSE_BETWEEN_FETCHES_S`, `HEADERS` | 1.5 seconds between two requests; a browser user agent, because Savant blocks the default one. | the leaderboard run and the pitch-tracking run; `fetch_csv` |
+
+**Watch out:** several boards answer a rejected parameter with the rendered HTML page and
+HTTP 200. Parsed as CSV, that page reads as an empty season; `parse_rows` refuses it.
+
+### `ingest/savant/check_savant_rows.py`
+
+[Source](../../ingest/savant/check_savant_rows.py) · 240 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
+
+Step 4, check. A Savant row has typed values, the season or day asked for, and a known player.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `check_row_seasons` | On a board with a season column, every row must carry the season asked for. A blank season passes. | `load_leaderboards.load_board_season` |
+| `coerce_board_row` | One board row to one upsert payload; a blank reads None, never 0. An as-of board stamps the cutoff: the as-of date, else the earlier of the season's last day and today. | `load_board_season` |
+| `check_pitch_day`, `coerce_pitch_row` | A day at `PITCH_ROW_CAP` (25,000 rows) raises `TruncatedDayError`. A row from another date raises `RuntimeError`. One export row becomes one payload (`PITCH_TRACKING_COLUMNS`), or None when its key is incomplete. | `load_pitch_tracking.load_day` |
+| `check_sprint_speed_columns`, `coerce_sprint_speed_row` | A header that lacks a column of `SPRINT_SPEED_REQUIRED_COLUMNS` raises `ValueError`. One CSV row becomes one payload, or None without a player id, a speed or a run count. | `load_sprint_speed.load_season` |
+| `filter_to_known_players` | Drops the rows whose player is not in `raw.players` (the foreign key). | `load_board_season`, `load_season` |
+
+**Watch out:** a full pull of the season in progress is data as of TODAY. A stamp of 31
+December dates it in the future, and the profile build then drops the season.
+
+### `ingest/savant/write_savant_rows.py`
+
+[Source](../../ingest/savant/write_savant_rows.py) · 84 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
+
+Step 5, write. The upsert statement of each Savant table, and the one batch write.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `upsert_sql_for` | The one statement builder: insert with `scraped_at = NOW()`, and on a key conflict overwrite every column outside the key. | `upsert_sql`; the two statements below |
+| `upsert_sql` | One board's statement, keyed on the player, the season, the split and the cutoff. | `load_leaderboards.load_board_season` |
+| `PITCH_TRACKING_UPSERT_SQL`, `SPRINT_SPEED_UPSERT_SQL` | The statement of a tracked pitch, keyed on the game, the plate appearance and the pitch. The statement of a sprint speed, keyed on the player and the season. | `load_pitch_tracking.load_day`; `load_sprint_speed.load_season` |
+| `upsert_rows` | Sends one statement once per row, in pages. The caller commits. | the three run files |

@@ -38,9 +38,9 @@ finished games. Its options and exit codes are on [betting.md](betting.md#bettin
 ### The game loaders and the corrective reload
 
 The game loaders and the two corrective reload tools live in `ingest/`, not here.
-`ingest/games/reload_games.py` reloads named games, or every gap it finds.
-`ingest/games/resumable_sweep.py` reloads whole seasons and restarts after a crash. Both
-are on [Data ingestion](ingest.md#ingestgamesreload_gamespy).
+`ingest/games/repair_games.py` reloads named games, or every gap it finds.
+`ingest/games/reload_seasons.py` reloads whole seasons and restarts after a crash. Both
+are on [Data ingestion](ingest.md#the-repair-tools).
 
 ---
 
