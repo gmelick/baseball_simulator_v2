@@ -128,7 +128,7 @@ def _pipeline() -> Any:
     p._db.execute = AsyncMock()
     p._redis = _Redis()
     p._ws_clients = {}
-    p._builders = {}
+    p._play_histories = {}
     p._completed_games = set()
     return p
 
@@ -222,10 +222,15 @@ def test_messages_go_through_the_configured_publisher() -> None:
     assert redis.published[0][0] == "live:game:4"
 
 
-def test_vendor_reads_run_off_the_event_loop() -> None:
+def test_vendor_reads_run_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refresh reads the broadcast odds row on the vendor thread, not the loop."""
     import threading
 
+    from live import follow_games
+
     p = _pipeline()
+    p._refresh_locks = {}
+    p._last_resim_at_bat = {}
     seen: list[str] = []
 
     class _Provider:
@@ -234,8 +239,18 @@ def test_vendor_reads_run_off_the_event_loop() -> None:
             return {"game_pk": game_pk}
 
     p._odds = _Provider()
-    out = asyncio.run(p._fetch_odds(12))
-    assert out == {"game_pk": 12}
+    feed = {"gamePk": 12, "gameData": {"status": {"abstractGameState": "Live"}}, "liveData": {}}
+    p._fetch_feed = AsyncMock(return_value=feed)
+    monkeypatch.setattr(follow_games, "build_live_state", AsyncMock(return_value={}))
+    monkeypatch.setattr(follow_games, "write_live_state", AsyncMock())
+    p._cache_to_redis = AsyncMock()
+    p._persist_game_odds_cycle = AsyncMock(return_value=0)
+    p._persist_prop_odds_cycle = AsyncMock(return_value=0)
+    p._broadcast_message = AsyncMock()
+
+    asyncio.run(p._refresh_game_state(12))
+    payload = p._broadcast_message.await_args.args[1]
+    assert payload["odds"] == {"game_pk": 12}
     assert seen and seen[0].startswith("odds-vendor")
 
 

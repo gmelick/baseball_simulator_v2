@@ -62,6 +62,7 @@ from betting.bettingpros.fetch_odds import (
     _PROP_MARKET_IDS,  # noqa: E402
     BettingProsOddsProvider,  # noqa: E402
 )
+from betting.load_current_odds import prop_roles_from_game_state  # noqa: E402
 from betting.load_odds_to_db import _prop_odds_hash, prop_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
@@ -274,7 +275,7 @@ class TestLivePipelineRoleSplit:
             ],
             "away_lineup": [{"player_id": 5, "position": "c"}],  # lower case tolerated
         }
-        roles = LiveIngestionPipeline._collect_prop_player_roles(state)
+        roles = prop_roles_from_game_state(state)
         assert list(roles) == [999, 1, 2, 3, 4, 5]  # order-stable, pitcher first
         assert roles[999] == PROP_ROLE_PITCHER
         assert roles[1] == PROP_ROLE_BATTER
@@ -289,7 +290,7 @@ class TestLivePipelineRoleSplit:
             "home_lineup": [{"player_id": 660271, "position": "DH"}],
             "away_lineup": [],
         }
-        roles = LiveIngestionPipeline._collect_prop_player_roles(state)
+        roles = prop_roles_from_game_state(state)
         assert roles == {660271: PROP_ROLE_BOTH}
 
     def test_prop_markets_for_each_role(self) -> None:

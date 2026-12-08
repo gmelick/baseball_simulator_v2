@@ -1,13 +1,12 @@
-"""The published-lineup writer (the live slate, SIM-519).
+"""Parse and write the posted lineups of a game that has not ended (the live slate, SIM-519).
 
 A game that has not started must be simulable, or the slate shows games the
 platform cannot price. The simulator resolves a game from ``raw.game_lineups``,
 and the game loader writes that table only from a FINAL game's box,
 so without this module every upcoming game answers 503 to ``/simulate``.
 
-The live service calls :meth:`PublishedLineupWriter.on_preview` for each game
-the schedule shows in Preview. When the league has posted both lineups, the
-writer reads the game's feed once, builds the starting rows with the loader's
+The live service calls :func:`load_preview_lineup` for each game the schedule
+shows in Preview. When the league has posted both lineups, the load reads the game's feed once, builds the starting rows with the loader's
 own builder (``build_starting_lineup_rows``: each starter at his starting
 position, SIM-559) and writes them with ``source = 'published'``.
 Before first pitch the box lists no pitcher, so the schedule's probable
@@ -15,20 +14,20 @@ pitcher becomes each side's ``P`` row (the resolver's starter when the box has
 none).
 
 When the lineups are not posted and ``LIVE_PROJECTED_LINEUPS=1`` (decision D3;
-default OFF), the writer copies each team's last final lineup, against a
+default OFF), the load copies each team's last final lineup, against a
 starter of the same hand when one of the last ten games had one, with today's
 probable pitcher as ``P``, and writes it with ``source = 'projected'``.
 
 A game that STARTED with no stored lineup (the live service was down or the
 host slept through Preview, as on 2026-10-12) gets one too: the live service
-calls :meth:`PublishedLineupWriter.on_live` for each live game. After first
+calls :func:`load_live_lineup` for each live game. After first
 pitch the feed's box lists every starter's batting order and starting position
 and the starting pitcher, so the loader's builder gives the full starting rows.
-The writer writes them once, only when the game has no lineup row at all and
+The load writes them once, only when the game has no lineup row at all and
 only when both sides are complete (nine batting slots and a pitcher).
 
 The final box is the authority: the loader deletes a game's non-box rows
-before its own insert (``ensure_game_lineups``). The writer never touches a
+before its own insert (``ensure_game_lineups``). The load never touches a
 game that already has box rows.
 
 Rows are written in one transaction: delete the game's published and
@@ -42,6 +41,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from ingest.games.parse_game_details import build_starting_lineup_rows, parse_height
@@ -98,237 +98,255 @@ def with_probable_pitchers(
     return out
 
 
-class PublishedLineupWriter:
-    """Writes the published (or projected) lineup of a Preview game."""
+@dataclass
+class LineupMemory:
+    """What the lineup load keeps between the live service's polls.
 
-    def __init__(self, db: Any, get_json: GetJson, *, projected: bool | None = None) -> None:
-        self._db = db
-        self._get_json = get_json
-        self._projected = projected_lineups_enabled() if projected is None else projected
-        self._seen: dict[int, tuple[Any, ...]] = {}
-        #: Live games the live writer has finished with (written, or a lineup was there).
-        self._live_done: set[int] = set()
+    ``seen`` maps a game to the lineup signature last written or skipped, so an
+    unchanged schedule entry costs no feed read. ``live_done`` holds the started
+    games the load has finished with. ``projected`` is ``LIVE_PROJECTED_LINEUPS``,
+    read once when the record is made.
+    """
 
-    async def on_preview(self, entry: Mapping[str, Any]) -> str | None:
-        """Write the game's lineup when it is new or changed.
+    seen: dict[int, tuple[Any, ...]] = field(default_factory=dict)
+    live_done: set[int] = field(default_factory=set)
+    projected: bool = field(default_factory=projected_lineups_enabled)
 
-        Returns the source written (``published`` / ``projected``), or None
-        when nothing was written. Never raises: a failure is logged and the
-        next poll tries again.
-        """
-        try:
-            return await self._on_preview(entry)
-        except Exception as exc:  # noqa: BLE001 -- the poll must not stop on one game
-            log.warning("lineup writer: game %s not written: %s", entry.get("gamePk"), exc)
+
+async def load_preview_lineup(
+    db: Any, get_json: GetJson, memory: LineupMemory, entry: Mapping[str, Any]
+) -> str | None:
+    """Write the game's lineup when it is new or changed.
+
+    Returns the source written (``published`` / ``projected``), or None
+    when nothing was written. Never raises: a failure is logged and the
+    next poll tries again.
+    """
+    try:
+        return await _load_preview_lineup(db, get_json, memory, entry)
+    except Exception as exc:  # noqa: BLE001 -- the poll must not stop on one game
+        log.warning("lineup writer: game %s not written: %s", entry.get("gamePk"), exc)
+        return None
+
+
+async def _load_preview_lineup(
+    db: Any, get_json: GetJson, memory: LineupMemory, entry: Mapping[str, Any]
+) -> str | None:
+    game = parse_game(entry)
+    if card_state(game) != SCHEDULED:
+        return None
+    sig = lineup_signature(entry)
+    if memory.seen.get(game.game_pk) == sig:
+        return None
+
+    probables = {
+        t.team_id: t.probable_pitcher.player_id
+        for t in (game.away, game.home)
+        if t.probable_pitcher is not None and t.team_id
+    }
+    async with db.acquire() as conn:
+        if await conn.fetchval(
+            "SELECT 1 FROM raw.game_lineups WHERE game_pk = $1 AND source = 'box' LIMIT 1",
+            game.game_pk,
+        ):
+            memory.seen[game.game_pk] = sig
             return None
 
-    async def _on_preview(self, entry: Mapping[str, Any]) -> str | None:
-        game = parse_game(entry)
-        if card_state(game) != SCHEDULED:
-            return None
-        sig = lineup_signature(entry)
-        if self._seen.get(game.game_pk) == sig:
-            return None
+    rows: list[Row] = []
+    source: str | None = None
+    if game.lineups_posted:
+        feed = await get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
+        rows = [
+            r
+            for r in build_starting_lineup_rows(game.game_pk, game.season, feed)
+            if r[4] is not None
+        ]
+        if not rows:
+            rows = _rows_from_schedule(game)
+        rows = with_probable_pitchers(rows, game.game_pk, game.season, probables)
+        source = "published"
+    elif memory.projected and len(probables) == 2:
+        rows = await _projected_rows(db, game, probables)
+        source = "projected" if rows else None
+    if source is None or not rows:
+        return None
 
-        probables = {
-            t.team_id: t.probable_pitcher.player_id
-            for t in (game.away, game.home)
-            if t.probable_pitcher is not None and t.team_id
+    await _write_rows(db, get_json, game.game_pk, rows, source)
+    memory.seen[game.game_pk] = sig
+    log.info("lineup writer: game %s — %d %s rows", game.game_pk, len(rows), source)
+    return source
+
+
+async def load_live_lineup(
+    db: Any, get_json: GetJson, memory: LineupMemory, entry: Mapping[str, Any]
+) -> str | None:
+    """Write a started game's starting lineup when none is stored.
+
+    Returns ``published`` on a write, else None. Never raises. A game with
+    any stored lineup row is left alone; an incomplete box is retried on the
+    next poll.
+    """
+    try:
+        return await _load_live_lineup(db, get_json, memory, entry)
+    except Exception as exc:  # noqa: BLE001 -- the poll must not stop on one game
+        log.warning("lineup writer: live game %s not written: %s", entry.get("gamePk"), exc)
+        return None
+
+
+async def _load_live_lineup(
+    db: Any, get_json: GetJson, memory: LineupMemory, entry: Mapping[str, Any]
+) -> str | None:
+    game = parse_game(entry)
+    if card_state(game) != LIVE or game.game_pk in memory.live_done:
+        return None
+    async with db.acquire() as conn:
+        if await conn.fetchval(
+            "SELECT 1 FROM raw.game_lineups WHERE game_pk = $1 LIMIT 1", game.game_pk
+        ):
+            memory.live_done.add(game.game_pk)
+            return None
+    feed = await get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
+    rows: list[Row] = list(build_starting_lineup_rows(game.game_pk, game.season, feed))
+    teams = {game.away.team_id, game.home.team_id}
+    for team in teams:
+        mine = [r for r in rows if r[2] == team]
+        slots = {r[4] for r in mine if r[4] is not None}
+        if slots != set(range(1, 10)) or not any(r[5] == "P" for r in mine):
+            log.info("lineup writer: live game %s — the box is not complete yet", game.game_pk)
+            return None
+    await _write_rows(db, get_json, game.game_pk, rows, "published")
+    memory.live_done.add(game.game_pk)
+    log.info("lineup writer: live game %s — %d published rows", game.game_pk, len(rows))
+    return "published"
+
+
+async def _write_rows(
+    db: Any, get_json: GetJson, game_pk: int, rows: Sequence[Row], source: str
+) -> None:
+    """Replace the game's published and projected rows with ``rows`` in one transaction."""
+    await _ensure_players(db, get_json, {r[3] for r in rows})
+    async with db.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "DELETE FROM raw.game_lineups WHERE game_pk = $1 AND source IN ('published', 'projected')",
+            game_pk,
+        )
+        await conn.executemany(
+            """
+            INSERT INTO raw.game_lineups
+                (game_pk, season, team_id, player_id, batting_order,
+                 position_code, is_starter, sequence, source, published_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+            ON CONFLICT (game_pk, team_id, player_id, sequence) DO NOTHING
+            """,
+            [(*r, source) for r in rows],
+        )
+
+
+def _rows_from_schedule(game: Any) -> list[Row]:
+    """The schedule's posted lineups, when the feed's box carries none.
+
+    The schedule names each player's PRIMARY position, not today's, so this
+    is the fallback only."""
+    rows: list[Row] = []
+    for team in (game.away, game.home):
+        for i, p in enumerate(team.lineup):
+            rows.append(
+                (
+                    game.game_pk,
+                    game.season,
+                    team.team_id,
+                    p.player_id,
+                    i + 1,
+                    (p.position or "UT")[:5],
+                    True,
+                    1,
+                )
+            )
+    return rows
+
+
+async def _projected_rows(db: Any, game: Any, probables: Mapping[int, int]) -> list[Row]:
+    """Each team's last final lineup (same opposing hand when one exists), with today's probable as P."""
+    rows: list[Row] = []
+    async with db.acquire() as conn:
+        for team, opp in ((game.away, game.home), (game.home, game.away)):
+            opp_pitcher = probables.get(opp.team_id)
+            hand = None
+            if opp_pitcher is not None:
+                hand = await conn.fetchval(
+                    "SELECT throws FROM raw.players WHERE player_id = $1", opp_pitcher
+                )
+            recent = await conn.fetch(_SQL_RECENT_LINEUP_GAMES, team.team_id, game.official_date)
+            chosen = None
+            for r in recent:
+                if hand is not None and r["opp_throws"] == hand:
+                    chosen = r["game_pk"]
+                    break
+            if chosen is None and recent:
+                chosen = recent[0]["game_pk"]
+            if chosen is None:
+                return []
+            batting = await conn.fetch(_SQL_LINEUP_BATTERS, chosen, team.team_id)
+            rows.extend(
+                (
+                    game.game_pk,
+                    game.season,
+                    team.team_id,
+                    int(b["player_id"]),
+                    int(b["batting_order"]),
+                    str(b["position_code"]),
+                    True,
+                    1,
+                )
+                for b in batting
+            )
+    return with_probable_pitchers(rows, game.game_pk, game.season, probables)
+
+
+async def _ensure_players(db: Any, get_json: GetJson, player_ids: set[int]) -> None:
+    """Add any player the database does not know, from the league's people endpoint."""
+    async with db.acquire() as conn:
+        known = {
+            int(r["player_id"])
+            for r in await conn.fetch(
+                "SELECT player_id FROM raw.players WHERE player_id = ANY($1::int[])",
+                list(player_ids),
+            )
         }
-        async with self._db.acquire() as conn:
-            if await conn.fetchval(
-                "SELECT 1 FROM raw.game_lineups WHERE game_pk = $1 AND source = 'box' LIMIT 1",
-                game.game_pk,
-            ):
-                self._seen[game.game_pk] = sig
-                return None
-
-        rows: list[Row] = []
-        source: str | None = None
-        if game.lineups_posted:
-            feed = await self._get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
-            rows = [
-                r
-                for r in build_starting_lineup_rows(game.game_pk, game.season, feed)
-                if r[4] is not None
-            ]
-            if not rows:
-                rows = self._rows_from_schedule(game)
-            rows = with_probable_pitchers(rows, game.game_pk, game.season, probables)
-            source = "published"
-        elif self._projected and len(probables) == 2:
-            rows = await self._projected_rows(game, probables)
-            source = "projected" if rows else None
-        if source is None or not rows:
-            return None
-
-        await self._write_rows(game.game_pk, rows, source)
-        self._seen[game.game_pk] = sig
-        log.info("lineup writer: game %s — %d %s rows", game.game_pk, len(rows), source)
-        return source
-
-    async def on_live(self, entry: Mapping[str, Any]) -> str | None:
-        """Write a started game's starting lineup when none is stored.
-
-        Returns ``published`` on a write, else None. Never raises. A game with
-        any stored lineup row is left alone; an incomplete box is retried on the
-        next poll.
-        """
-        try:
-            return await self._on_live(entry)
-        except Exception as exc:  # noqa: BLE001 -- the poll must not stop on one game
-            log.warning("lineup writer: live game %s not written: %s", entry.get("gamePk"), exc)
-            return None
-
-    async def _on_live(self, entry: Mapping[str, Any]) -> str | None:
-        game = parse_game(entry)
-        if card_state(game) != LIVE or game.game_pk in self._live_done:
-            return None
-        async with self._db.acquire() as conn:
-            if await conn.fetchval(
-                "SELECT 1 FROM raw.game_lineups WHERE game_pk = $1 LIMIT 1", game.game_pk
-            ):
-                self._live_done.add(game.game_pk)
-                return None
-        feed = await self._get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
-        rows: list[Row] = list(build_starting_lineup_rows(game.game_pk, game.season, feed))
-        teams = {game.away.team_id, game.home.team_id}
-        for team in teams:
-            mine = [r for r in rows if r[2] == team]
-            slots = {r[4] for r in mine if r[4] is not None}
-            if slots != set(range(1, 10)) or not any(r[5] == "P" for r in mine):
-                log.info("lineup writer: live game %s — the box is not complete yet", game.game_pk)
-                return None
-        await self._write_rows(game.game_pk, rows, "published")
-        self._live_done.add(game.game_pk)
-        log.info("lineup writer: live game %s — %d published rows", game.game_pk, len(rows))
-        return "published"
-
-    async def _write_rows(self, game_pk: int, rows: Sequence[Row], source: str) -> None:
-        """Replace the game's published and projected rows with ``rows`` in one transaction."""
-        await self._ensure_players({r[3] for r in rows})
-        async with self._db.acquire() as conn, conn.transaction():
+    missing = sorted(player_ids - known)
+    for pid in missing:
+        payload = await get_json(mlb_client.PEOPLE_URL.format(player_id=pid))
+        people = (payload or {}).get("people") or []
+        if not people:
+            raise ValueError(f"the league has no person {pid}")
+        person = people[0]
+        bats = (person.get("batSide") or {}).get("code")
+        throws = (person.get("pitchHand") or {}).get("code")
+        if not bats or not throws:
+            raise ValueError(f"player {pid} has no handedness; not guessing it")
+        name = person.get("fullName") or ""
+        async with db.acquire() as conn:
             await conn.execute(
-                "DELETE FROM raw.game_lineups WHERE game_pk = $1 AND source IN ('published', 'projected')",
-                game_pk,
-            )
-            await conn.executemany(
                 """
-                INSERT INTO raw.game_lineups
-                    (game_pk, season, team_id, player_id, batting_order,
-                     position_code, is_starter, sequence, source, published_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-                ON CONFLICT (game_pk, team_id, player_id, sequence) DO NOTHING
+                INSERT INTO raw.players (
+                    player_id, full_name, first_name, last_name, birth_date,
+                    bats, throws, primary_position, height_inches, weight_lbs, mlb_debut_date
+                ) VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11::date)
+                ON CONFLICT (player_id) DO NOTHING
                 """,
-                [(*r, source) for r in rows],
+                pid,
+                name,
+                person.get("firstName") or name,
+                person.get("lastName") or name,
+                person.get("birthDate"),
+                bats,
+                throws,
+                ((person.get("primaryPosition") or {}).get("abbreviation") or "UT")[:5],
+                parse_height(person.get("height")),
+                person.get("weight"),
+                person.get("mlbDebutDate"),
             )
-
-    @staticmethod
-    def _rows_from_schedule(game: Any) -> list[Row]:
-        """The schedule's posted lineups, when the feed's box carries none.
-
-        The schedule names each player's PRIMARY position, not today's, so this
-        is the fallback only."""
-        rows: list[Row] = []
-        for team in (game.away, game.home):
-            for i, p in enumerate(team.lineup):
-                rows.append(
-                    (
-                        game.game_pk,
-                        game.season,
-                        team.team_id,
-                        p.player_id,
-                        i + 1,
-                        (p.position or "UT")[:5],
-                        True,
-                        1,
-                    )
-                )
-        return rows
-
-    async def _projected_rows(self, game: Any, probables: Mapping[int, int]) -> list[Row]:
-        """Each team's last final lineup (same opposing hand when one exists), with today's probable as P."""
-        rows: list[Row] = []
-        async with self._db.acquire() as conn:
-            for team, opp in ((game.away, game.home), (game.home, game.away)):
-                opp_pitcher = probables.get(opp.team_id)
-                hand = None
-                if opp_pitcher is not None:
-                    hand = await conn.fetchval(
-                        "SELECT throws FROM raw.players WHERE player_id = $1", opp_pitcher
-                    )
-                recent = await conn.fetch(
-                    _SQL_RECENT_LINEUP_GAMES, team.team_id, game.official_date
-                )
-                chosen = None
-                for r in recent:
-                    if hand is not None and r["opp_throws"] == hand:
-                        chosen = r["game_pk"]
-                        break
-                if chosen is None and recent:
-                    chosen = recent[0]["game_pk"]
-                if chosen is None:
-                    return []
-                batting = await conn.fetch(_SQL_LINEUP_BATTERS, chosen, team.team_id)
-                rows.extend(
-                    (
-                        game.game_pk,
-                        game.season,
-                        team.team_id,
-                        int(b["player_id"]),
-                        int(b["batting_order"]),
-                        str(b["position_code"]),
-                        True,
-                        1,
-                    )
-                    for b in batting
-                )
-        return with_probable_pitchers(rows, game.game_pk, game.season, probables)
-
-    async def _ensure_players(self, player_ids: set[int]) -> None:
-        """Add any player the database does not know, from the league's people endpoint."""
-        async with self._db.acquire() as conn:
-            known = {
-                int(r["player_id"])
-                for r in await conn.fetch(
-                    "SELECT player_id FROM raw.players WHERE player_id = ANY($1::int[])",
-                    list(player_ids),
-                )
-            }
-        missing = sorted(player_ids - known)
-        for pid in missing:
-            payload = await self._get_json(mlb_client.PEOPLE_URL.format(player_id=pid))
-            people = (payload or {}).get("people") or []
-            if not people:
-                raise ValueError(f"the league has no person {pid}")
-            person = people[0]
-            bats = (person.get("batSide") or {}).get("code")
-            throws = (person.get("pitchHand") or {}).get("code")
-            if not bats or not throws:
-                raise ValueError(f"player {pid} has no handedness; not guessing it")
-            name = person.get("fullName") or ""
-            async with self._db.acquire() as conn:
-                await conn.execute(
-                    """
-                    INSERT INTO raw.players (
-                        player_id, full_name, first_name, last_name, birth_date,
-                        bats, throws, primary_position, height_inches, weight_lbs, mlb_debut_date
-                    ) VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11::date)
-                    ON CONFLICT (player_id) DO NOTHING
-                    """,
-                    pid,
-                    name,
-                    person.get("firstName") or name,
-                    person.get("lastName") or name,
-                    person.get("birthDate"),
-                    bats,
-                    throws,
-                    ((person.get("primaryPosition") or {}).get("abbreviation") or "UT")[:5],
-                    parse_height(person.get("height")),
-                    person.get("weight"),
-                    person.get("mlbDebutDate"),
-                )
-            log.info("lineup writer: added player %s (%s)", pid, name)
+        log.info("lineup writer: added player %s (%s)", pid, name)
 
 
 #: A team's last ten final games that have box lineup rows, newest first, with

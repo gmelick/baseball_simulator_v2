@@ -1,4 +1,4 @@
-<!-- file-index-key: 764c5af324827eaf -->
+<!-- file-index-key: 86361daa5dde595d -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -17,16 +17,16 @@ Every source and config file in the repository, in the order of the [code review
 | [4. The sampler's data: the bundle](#stage-4) | 27 | 4,659 |
 | [5. The similarity scores](#stage-5) | 30 | 14,246 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
-| [7. Getting data in: the raw tables](#stage-7) | 82 | 16,362 |
+| [7. Getting data in: the raw tables](#stage-7) | 82 | 16,365 |
 | [8. Running many games and reading the results](#stage-8) | 22 | 10,175 |
-| [9. Odds and betting](#stage-9) | 9 | 5,307 |
+| [9. Odds and betting](#stage-9) | 9 | 5,200 |
 | [10. The API](#stage-10) | 41 | 13,630 |
-| [11. Game day: the live service](#stage-11) | 6 | 1,412 |
+| [11. Game day: the live service](#stage-11) | 6 | 1,548 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,881 |
 | [14. Measurement and maintenance tools](#stage-14) | 51 | 24,204 |
-| [15. Tests and CI](#stage-15) | 319 | 123,283 |
-| **All** | **806** | **268,609** |
+| [15. Tests and CI](#stage-15) | 319 | 123,300 |
+| **All** | **806** | **268,658** |
 
 <a id="stage-1"></a>
 
@@ -248,19 +248,19 @@ The loaders that pull MLB, Statcast and Savant data into the Postgres raw tables
 | [`ingest/games/parse_play_events.py`](../../ingest/games/parse_play_events.py) | 365 | Parse step: the non-pitch play events that `raw.pitches` cannot hold. | 1: `test_play_events.py` |
 | [`ingest/games/parse_game_details.py`](../../ingest/games/parse_game_details.py) | 240 | Parse step: the small values of a game's feed. | 5: `test_etl_hardening.py`, `test_venue_resolution.py`, `test_starting_position.py` +2 |
 | [`ingest/games/parse_box_score.py`](../../ingest/games/parse_box_score.py) | 291 | Parse step: the official box score into one row per player, and the pen listing. | 4: `test_boxscore_ingest.py`, `test_boxscore_reader.py`, `test_game_bullpen_listing.py` +1 |
-| [`ingest/games/parse_live_state.py`](../../ingest/games/parse_live_state.py) | 488 | The game-state builder: one live game's feed turned into the state the simulator starts from. | 3: `test_live_pipeline.py`, `test_live_pipeline_bugs.py`, `test_live_game_state_builder.py` |
+| [`ingest/games/parse_live_state.py`](../../ingest/games/parse_live_state.py) | 469 | Parse step: one live game's feed into the state the simulator starts from. | 3: `test_live_pipeline.py`, `test_live_pipeline_bugs.py`, `test_live_game_state_builder.py` |
 | [`ingest/convert_values.py`](../../ingest/convert_values.py) | 69 | Check step: turn a feed value into a typed value, with a missing value as `None`. | 3: `test_game_loader_steps.py`, `test_bullpen_availability.py`, `test_etl_historical_loader.py` |
 | [`ingest/games/check_pitch_rows.py`](../../ingest/games/check_pitch_rows.py) | 451 | Check step: build and validate each `raw.pitches` row. | 5: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_game_loader_steps.py` +2 |
-| [`ingest/games/write_parent_rows.py`](../../ingest/games/write_parent_rows.py) | 906 | Write step: the rows a game's pitches point at. | 6: `test_etl_hardening.py`, `test_boxscore_ingest.py`, `test_etl_ensure_rows.py` +3 |
+| [`ingest/games/write_parent_rows.py`](../../ingest/games/write_parent_rows.py) | 915 | Write step: the rows a game's pitches point at. | 6: `test_etl_hardening.py`, `test_boxscore_ingest.py`, `test_etl_ensure_rows.py` +3 |
 | [`ingest/games/write_box_score.py`](../../ingest/games/write_box_score.py) | 105 | Write step: upsert the box-score rows and the pen listing. | 2: `test_boxscore_ingest.py`, `test_game_bullpen_listing.py` |
 | [`ingest/games/write_game_rows.py`](../../ingest/games/write_game_rows.py) | 392 | Write step: a game's pitch rows, its play events and the error ledger. | 4: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_etl_error_ledger.py` +1 |
-| [`ingest/games/write_live_state.py`](../../ingest/games/write_live_state.py) | 35 | Write step: a live game's state into `sim.lineup_state`. | — |
+| [`ingest/games/write_live_state.py`](../../ingest/games/write_live_state.py) | 30 | Write step: a live game's state into `sim.lineup_state`. | 1: `test_live_pipeline_upsert.py` |
 | [`ingest/games/record_outcome.py`](../../ingest/games/record_outcome.py) | 209 | Record step: what happened to each game and to the run. | 6: `test_etl_flow.py`, `test_etl_hardening.py`, `test_etl_reload_game.py` +3 |
 | [`ingest/command_log.py`](../../ingest/command_log.py) | 14 | Record step: the log format that the load commands share. | 1: `test_game_loader_steps.py` |
 | [`ingest/games/backfill_box_scores.py`](../../ingest/games/backfill_box_scores.py) | 355 | Run by hand: load the official box score of games already in `raw.games`. | 3: `test_mlb_client.py`, `test_boxscore_ingest.py`, `test_game_bullpen_listing.py` |
 | [`ingest/games/repair_games.py`](../../ingest/games/repair_games.py) | 381 | Reload specific games, or every gap the script finds in the loaded games. | 1: `test_load_games_sweep.py` |
 | [`ingest/games/reload_seasons.py`](../../ingest/games/reload_seasons.py) | 256 | Run the corrective reload sweep to its end, and restart it after an interpreter crash. | 1: `test_sweep_streaming.py` |
-| [`ingest/lineups/load_posted_lineups.py`](../../ingest/lineups/load_posted_lineups.py) | 362 | The published-lineup writer (the live slate, SIM-519). | 1: `test_published_lineup_writer.py` |
+| [`ingest/lineups/load_posted_lineups.py`](../../ingest/lineups/load_posted_lineups.py) | 380 | Parse and write the posted lineups of a game that has not ended (the live slate, SIM-519). | 1: `test_published_lineup_writer.py` |
 | [`ingest/savant/board_registry.py`](../../ingest/savant/board_registry.py) | 519 | Find step: the registry of the Baseball Savant leaderboards to load, with each board's traps. | 5: `test_savant_loader.py`, `test_lead_distance.py`, `test_arm_angle_decision.py` +2 |
 | [`ingest/savant/fetch_savant.py`](../../ingest/savant/fetch_savant.py) | 254 | Fetch step: read a Baseball Savant CSV, or the JSON a Savant page embeds. | 6: `test_etl_hardening.py`, `test_savant_loader.py`, `test_lead_distance.py` +3 |
 | [`ingest/savant/check_savant_rows.py`](../../ingest/savant/check_savant_rows.py) | 240 | Check step: a Savant row has typed values, the season or day asked for, and a known player. | 4: `test_savant_loader.py`, `test_lead_distance.py`, `test_point_in_time_batter.py` +1 |
@@ -362,7 +362,7 @@ Where the bookmakers' prices come from, and how the model's numbers become edges
 | [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,091 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
 | [`betting/validate_odds.py`](../../betting/validate_odds.py) | 426 | The load guard: it refuses an odds row that cannot be one bet. | 10: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +7 |
 | [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) | 796 | Load the odds into the database. | 15: `test_odds_hash.py`, `test_betting_load.py`, `test_odds_writers.py` +12 |
-| [`betting/load_current_odds.py`](../../betting/load_current_odds.py) | 449 | One game's current lines, every book: the live service's odds load. | 1: `test_odds_writers.py` |
+| [`betting/load_current_odds.py`](../../betting/load_current_odds.py) | 342 | One game's current lines, every book: the live service's odds load. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
 | [`betting/historical_loader.py`](../../betting/historical_loader.py) | 810 | Load the odds of finished games: the nightly pass and the backfills. | 7: `test_betting_load.py`, `test_odds_writers.py`, `test_odds_vocabulary.py` +4 |
 | [`betting/pricing.py`](../../betting/pricing.py) | 611 | The betting layer: compare the simulator's probabilities with the market's prices. | 11: `test_bet_signal_pricing.py`, `test_bet_signal.py`, `test_api_schemas.py` +8 |
 | [`betting/__init__.py`](../../betting/__init__.py) | 10 | The betting layer: the odds from BettingPros, their checks and load, and the pricing. | 2: `test_odds_vocabulary.py`, `test_odds_book_vocabulary.py` |
@@ -426,7 +426,7 @@ The service that follows today's games, writes the posted lineups and pushes upd
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`live/run_live.py`](../../live/run_live.py) | 71 | The live service's entry point (the live slate, SIM-519; decision D2). | — |
-| [`live/follow_games.py`](../../live/follow_games.py) | 744 | The game follower: every 30 seconds, act on each game's status. | 16: `test_live_bridge.py`, `test_odds_writers.py`, `test_live_pipeline.py` +13 |
+| [`live/follow_games.py`](../../live/follow_games.py) | 880 | The game follower: every 30 seconds, act on each game's status. | 15: `test_live_bridge.py`, `test_odds_writers.py`, `test_live_pipeline.py` +12 |
 | [`live/app.py`](../../live/app.py) | 178 | The live service's own small web app, and the browser socket route. | 6: `test_live_bridge.py`, `test_live_pipeline.py`, `test_api_end_to_end.py` +3 |
 | [`live/settings.py`](../../live/settings.py) | 72 | The live service's settings: the MLB socket address, the poll and reconnect intervals, the cache lifetimes, the re-simulation cooldown and the odds cadences. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
 | [`live/mlb_socket.py`](../../live/mlb_socket.py) | 86 | The league's change signal: the client of MLB's push socket for one live game. | — |
@@ -825,11 +825,11 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_lead_distance.py`](../../tests/unit/test_lead_distance.py) | 1,534 | Tests of lead distance in the stolen-base and baserunning models. | — |
 | [`tests/unit/test_linescore.py`](../../tests/unit/test_linescore.py) | 261 | Tests of the per-inning linescore and the team R/H/E in simulation.outputs.linescore. | — |
 | [`tests/unit/test_lineup_resolver.py`](../../tests/unit/test_lineup_resolver.py) | 621 | The runtime lineup / substitution resolver (`simulation/setup/resolve_lineup.py`): it reads the lineup store to BUILD a `GameState`. | — |
-| [`tests/unit/test_live_bridge.py`](../../tests/unit/test_live_bridge.py) | 258 | SIM-519 Part C — the live service: the Redis bridge, the heartbeat, the poll window, the Preview-to-Live hook and the vendor reads off the loop. | — |
+| [`tests/unit/test_live_bridge.py`](../../tests/unit/test_live_bridge.py) | 273 | SIM-519 Part C — the live service: the Redis bridge, the heartbeat, the poll window, the Preview-to-Live hook and the vendor reads off the loop. | — |
 | [`tests/unit/test_live_connection_manager.py`](../../tests/unit/test_live_connection_manager.py) | 51 | The live service's WebSocket connection manager: `broadcast` iterates a snapshot of a game's subscribers, so a client that connects during a send cannot break the loop. | — |
-| [`tests/unit/test_live_game_state_builder.py`](../../tests/unit/test_live_game_state_builder.py) | 134 | The live service's game-state builder: the pitcher role it infers from a box line, and the play history it keeps across refreshes. | — |
-| [`tests/unit/test_live_pipeline.py`](../../tests/unit/test_live_pipeline.py) | 943 | SIM-348 — Live-ingestion-pipeline coverage. | — |
-| [`tests/unit/test_live_pipeline_bugs.py`](../../tests/unit/test_live_pipeline_bugs.py) | 470 | Permanent regression suite for the three P0 bugs fixed in this sprint. | — |
+| [`tests/unit/test_live_game_state_builder.py`](../../tests/unit/test_live_game_state_builder.py) | 129 | The live service's game-state parse: the pitcher role it infers from a box line, and the play history it keeps across refreshes. | — |
+| [`tests/unit/test_live_pipeline.py`](../../tests/unit/test_live_pipeline.py) | 939 | SIM-348 — Live-ingestion-pipeline coverage. | — |
+| [`tests/unit/test_live_pipeline_bugs.py`](../../tests/unit/test_live_pipeline_bugs.py) | 459 | Permanent regression suite for the three P0 bugs fixed in this sprint. | — |
 | [`tests/unit/test_live_pipeline_setup.py`](../../tests/unit/test_live_pipeline_setup.py) | 66 | What the live ingestion pipeline sets up at construction: the set of completed games a poll skips (hydrated from `raw.games` at boot), and a simulation callback that must be an async function. | — |
 | [`tests/unit/test_live_resimulate_cooldown.py`](../../tests/unit/test_live_resimulate_cooldown.py) | 37 | The live service's manual resimulate endpoint is rate limited: a Redis cooldown key per game, and an HTTP 429 envelope with `retry_after_seconds` while the key lives. | — |
 | [`tests/unit/test_live_run_lines.py`](../../tests/unit/test_live_run_lines.py) | 175 | The live betting pages price a run line by its shape. | — |
@@ -848,7 +848,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_no_default_password.py`](../../tests/unit/test_no_default_password.py) | 268 | Text guards on the deployment configuration. | — |
 | [`tests/unit/test_no_pitch_readers.py`](../../tests/unit/test_no_pitch_readers.py) | 574 | Every reader of a per-pitch result handles the no-pitch result. | — |
 | [`tests/unit/test_odds_book_vocabulary.py`](../../tests/unit/test_odds_book_vocabulary.py) | 184 | The odds book vocabulary: the stored book labels, the kinds, the bettable books and the graded-book order. | — |
-| [`tests/unit/test_odds_closing_rows.py`](../../tests/unit/test_odds_closing_rows.py) | 979 | Every live game's closing rows (the segment-market work, SIM-546). | — |
+| [`tests/unit/test_odds_closing_rows.py`](../../tests/unit/test_odds_closing_rows.py) | 989 | Every live game's closing rows (the segment-market work, SIM-546). | — |
 | [`tests/unit/test_odds_game_markets.py`](../../tests/unit/test_odds_game_markets.py) | 457 | Every game market the book posts (the prop-market work, SIM-421, owner ruling 2026-09-12). | — |
 | [`tests/unit/test_odds_hash.py`](../../tests/unit/test_odds_hash.py) | 87 | Unit tests for the odds hash and its migration (SIM-157). | — |
 | [`tests/unit/test_odds_hash_dedup.py`](../../tests/unit/test_odds_hash_dedup.py) | 200 | The live pipeline stores a game-odds quote once: `raw.game_odds` carries an `odds_hash` (SHA-256 of the quote) and a partial unique index on (game_pk, source, odds_hash), and `betting.load_odds_to_db.insert_game_odds_... | — |
@@ -857,12 +857,12 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_odds_loader_retry.py`](../../tests/unit/test_odds_loader_retry.py) | 605 | SIM-555 (2026-10-01) — the loader's retry option and its incomplete games. | — |
 | [`tests/unit/test_odds_matcher.py`](../../tests/unit/test_odds_matcher.py) | 1,236 | SIM-555 (2026-10-01) — the matcher reads the PLAYED schedule entry of a game. | — |
 | [`tests/unit/test_odds_one_book_per_row.py`](../../tests/unit/test_odds_one_book_per_row.py) | 1,869 | SIM-555 (2026-09-28) — every book's prices stored, one book per row, and a load guard. | — |
-| [`tests/unit/test_odds_provider_ingestion.py`](../../tests/unit/test_odds_provider_ingestion.py) | 411 | SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence) | — |
+| [`tests/unit/test_odds_provider_ingestion.py`](../../tests/unit/test_odds_provider_ingestion.py) | 419 | SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence) | — |
 | [`tests/unit/test_odds_provider_pin.py`](../../tests/unit/test_odds_provider_pin.py) | 88 | The test lane holds no vendor key (SIM-567, SIM-645). | — |
 | [`tests/unit/test_odds_provider_retry.py`](../../tests/unit/test_odds_provider_retry.py) | 696 | SIM-555 (2026-10-01) — the BettingPros provider retries a transient read failure and counts every failed read it catches. | — |
 | [`tests/unit/test_odds_readers.py`](../../tests/unit/test_odds_readers.py) | 1,057 | The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555: `docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md` §5.5, §7). | — |
-| [`tests/unit/test_odds_vocabulary.py`](../../tests/unit/test_odds_vocabulary.py) | 801 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
-| [`tests/unit/test_odds_writers.py`](../../tests/unit/test_odds_writers.py) | 1,024 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
+| [`tests/unit/test_odds_vocabulary.py`](../../tests/unit/test_odds_vocabulary.py) | 802 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
+| [`tests/unit/test_odds_writers.py`](../../tests/unit/test_odds_writers.py) | 1,030 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
 | [`tests/unit/test_openapi_snapshot.py`](../../tests/unit/test_openapi_snapshot.py) | 188 | The frontend's API snapshot matches the API (the API snapshot rule, SIM-573). | — |
 | [`tests/unit/test_outfield_arm_model.py`](../../tests/unit/test_outfield_arm_model.py) | 1,052 | Tests of the fielder engine's outfield arm group and its calibration. | — |
 | [`tests/unit/test_outs_identity.py`](../../tests/unit/test_outs_identity.py) | 306 | Every out on a pitcher's line: the identity over whole games. | — |
@@ -889,7 +889,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_projections_on_pool.py`](../../tests/unit/test_projections_on_pool.py) | 370 | The game page's projections run on the worker pool and name each player. | — |
 | [`tests/unit/test_prop_distributions.py`](../../tests/unit/test_prop_distributions.py) | 326 | The **prop-distribution aggregator** :mod:`simulation.outputs.prop_distributions`. | — |
 | [`tests/unit/test_prop_wrappers.py`](../../tests/unit/test_prop_wrappers.py) | 382 | The seven prop markets beyond the eight core props in :mod:`simulation.outputs.prop_distributions` (the fifteen prop markets, SIM-421). | — |
-| [`tests/unit/test_published_lineup_writer.py`](../../tests/unit/test_published_lineup_writer.py) | 392 | SIM-519 Part B — the published-lineup writer. | — |
+| [`tests/unit/test_published_lineup_writer.py`](../../tests/unit/test_published_lineup_writer.py) | 403 | SIM-519 Part B — the published-lineup load (`ingest.lineups.load_posted_lineups`). | — |
 | [`tests/unit/test_read_only_routes.py`](../../tests/unit/test_read_only_routes.py) | 449 | The Data Lab read routes run only on the read-only pool. | — |
 | [`tests/unit/test_realism_consumers.py`](../../tests/unit/test_realism_consumers.py) | 316 | The realism CONSUMERS of the batted-ball draw (flag-on mechanism tests). | — |
 | [`tests/unit/test_receiving_kernel_consumers.py`](../../tests/unit/test_receiving_kernel_consumers.py) | 213 | The got-away pitch: the sampler's read of the drawn row and its resolution in the loop. | — |
@@ -954,8 +954,8 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/integration/test_api_end_to_end.py`](../../tests/integration/test_api_end_to_end.py) | 627 | The API + WebSocket + historical-replay END-TO-END test suite. | — |
 | [`tests/integration/test_batch_runner_stress.py`](../../tests/integration/test_batch_runner_stress.py) | 460 | The stress / concurrency / leak suite for the persistent BatchRunner and the /simulate request path. | — |
 | [`tests/integration/test_etl_flow.py`](../../tests/integration/test_etl_flow.py) | 425 | Verifies the end-to-end write path for the ETL freshness tracking system against the *canonical* schema created by Alembic migration 0003: | — |
-| [`tests/integration/test_live_game_upsert.py`](../../tests/integration/test_live_game_upsert.py) | 232 | Drives the real `LiveIngestionPipeline._upsert_game_record()` (pipeline/live/live_ingestion_pipeline.py) against the migrated schema. | — |
-| [`tests/integration/test_live_pipeline_upsert.py`](../../tests/integration/test_live_pipeline_upsert.py) | 265 | Drives the real `LiveIngestionPipeline._upsert_lineup_state()` (pipeline/live/live_ingestion_pipeline.py) against the migrated schema: | — |
+| [`tests/integration/test_live_game_upsert.py`](../../tests/integration/test_live_game_upsert.py) | 233 | Drives the real `LiveIngestionPipeline._upsert_game_record()` (live/follow_games.py), which writes the row through `write_live_game_row()` (ingest/games/write_parent_rows.py), against the migrated schema. | — |
+| [`tests/integration/test_live_pipeline_upsert.py`](../../tests/integration/test_live_pipeline_upsert.py) | 250 | Drives the real `write_live_state()` (ingest/games/write_live_state.py), the write the live service runs on each refresh, against the migrated schema: | — |
 | [`tests/integration/test_schema_migrations.py`](../../tests/integration/test_schema_migrations.py) | 520 | Verifies that `alembic upgrade head` produces the complete production schema in a fresh PostgreSQL 15 database. | — |
 | [`tests/performance/__init__.py`](../../tests/performance/__init__.py) | 1 | Performance benchmark suite. | — |
 | [`tests/performance/bench_api_simulate.py`](../../tests/performance/bench_api_simulate.py) | 343 | The end-to-end `GET /api/games/{game_pk}/simulate` latency perf gate. | — |

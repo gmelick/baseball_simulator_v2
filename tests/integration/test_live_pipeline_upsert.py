@@ -1,8 +1,8 @@
 """
-Integration test: the live pipeline's lineup_state upsert
-=========================================================
-Drives the real ``LiveIngestionPipeline._upsert_lineup_state()``
-(pipeline/live/live_ingestion_pipeline.py) against the migrated schema:
+Integration test: the live service's lineup_state upsert
+========================================================
+Drives the real ``write_live_state()`` (ingest/games/write_live_state.py), the
+write the live service runs on each refresh, against the migrated schema:
 
   * ON CONFLICT (game_pk) WHERE is_live_game=TRUE correctly deduplicates rows
     (requires the unique partial index from migration 0002)
@@ -24,9 +24,9 @@ columns take their DDL defaults.
 
 Isolation note
 --------------
-The pipeline writes through its own asyncpg pool and each statement commits, so
-these tests cannot ride the rolled-back ``pg_connection`` transaction; the
-fixture deletes the rows it created on teardown instead.
+The write goes through an asyncpg pool and each statement commits, so these
+tests cannot ride the rolled-back ``pg_connection`` transaction; the fixture
+deletes the rows it created on teardown instead.
 
 Run:
     pytest tests/integration/test_live_pipeline_upsert.py -v -m integration
@@ -42,7 +42,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from live.follow_games import LiveIngestionPipeline
+from ingest.games.write_live_state import write_live_state
 
 pytestmark = pytest.mark.integration
 
@@ -60,18 +60,13 @@ _TEST_GAME_PKS = (740001, 740002, 740003, 740004, 740005)
 
 
 @pytest.fixture()
-async def live_pipeline(asyncpg_pool) -> AsyncGenerator[LiveIngestionPipeline]:
-    """Yield a ``LiveIngestionPipeline`` whose ``_db`` is the test asyncpg pool.
+async def live_db(asyncpg_pool) -> AsyncGenerator[Any]:
+    """Yield the test asyncpg pool: the ``db`` the live service passes to ``write_live_state``.
 
-    ``__init__`` insists on a DSN + Redis URL and constructs an odds provider,
-    none of which the upsert path touches, so we use the repo's standard
-    constructor-bypass pattern (``__new__``) and inject only the pool that
-    ``start()`` would otherwise create.
+    The fixture deletes this module's rows on teardown.
     """
-    pipeline = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
-    pipeline._db = asyncpg_pool
     try:
-        yield pipeline
+        yield asyncpg_pool
     finally:
         await asyncpg_pool.execute(
             "DELETE FROM sim.lineup_state WHERE game_pk = ANY($1::int[])",
@@ -92,7 +87,7 @@ def _game_state(
     home_score: int = 0,
     away_score: int = 0,
 ) -> dict[str, Any]:
-    """Build a game_state payload shaped like the one GameStateBuilder emits."""
+    """Build a game_state payload shaped like the one ``build_live_state`` emits."""
     return {
         "inning": inning,
         "inning_half": inning_half,
@@ -136,14 +131,12 @@ async def _get_row(pool, game_pk: int) -> dict[str, Any] | None:
 class TestLivePipelineUpsert:
     """sim.lineup_state ON CONFLICT upsert works correctly end-to-end."""
 
-    async def test_initial_insert_creates_one_row(
-        self, live_pipeline: LiveIngestionPipeline, asyncpg_pool
-    ) -> None:
+    async def test_initial_insert_creates_one_row(self, live_db: Any, asyncpg_pool) -> None:
         """A fresh upsert inserts exactly one live row carrying the game state."""
         game_pk = 740001
         state = _game_state(inning=1, outs=0)
 
-        await live_pipeline._upsert_lineup_state(game_pk, state)
+        await write_live_state(live_db, game_pk, state)
 
         assert await _row_count(asyncpg_pool, game_pk) == 1
 
@@ -155,9 +148,7 @@ class TestLivePipelineUpsert:
         # later reads; a missing/absent expiry would make live rows immortal.
         assert row["expires_at"] > row["created_at"]
 
-    async def test_second_upsert_updates_not_inserts(
-        self, live_pipeline: LiveIngestionPipeline, asyncpg_pool
-    ) -> None:
+    async def test_second_upsert_updates_not_inserts(self, live_db: Any, asyncpg_pool) -> None:
         """A second upsert for the same game updates the row — no duplicate created.
 
         This is the core regression test.  Without the unique partial index,
@@ -171,9 +162,7 @@ class TestLivePipelineUpsert:
         game_pk = 740002
 
         # First upsert: top of the 1st, 0 outs, 0-0
-        await live_pipeline._upsert_lineup_state(
-            game_pk, _game_state(inning=1, inning_half="top", outs=0)
-        )
+        await write_live_state(live_db, game_pk, _game_state(inning=1, inning_half="top", outs=0))
         first = await _get_row(asyncpg_pool, game_pk)
         assert first is not None
 
@@ -181,7 +170,7 @@ class TestLivePipelineUpsert:
         second_state = _game_state(
             inning=3, inning_half="bottom", outs=2, home_score=2, away_score=1
         )
-        await live_pipeline._upsert_lineup_state(game_pk, second_state)
+        await write_live_state(live_db, game_pk, second_state)
 
         # Still exactly 1 row
         assert await _row_count(asyncpg_pool, game_pk) == 1
@@ -199,29 +188,25 @@ class TestLivePipelineUpsert:
         assert row["game_state"]["home_score"] == 2
         assert row["game_state"]["away_score"] == 1
 
-    async def test_idempotent_upsert_10_times(
-        self, live_pipeline: LiveIngestionPipeline, asyncpg_pool
-    ) -> None:
+    async def test_idempotent_upsert_10_times(self, live_db: Any, asyncpg_pool) -> None:
         """N identical upserts for the same game produce exactly 1 row."""
         game_pk = 740003
         state = _game_state(inning=5, outs=1, home_score=3)
 
         for _ in range(10):
-            await live_pipeline._upsert_lineup_state(game_pk, state)
+            await write_live_state(live_db, game_pk, state)
 
         assert await _row_count(asyncpg_pool, game_pk) == 1
         row = await _get_row(asyncpg_pool, game_pk)
         assert row is not None
         assert row["game_state"] == state
 
-    async def test_distinct_games_get_distinct_rows(
-        self, live_pipeline: LiveIngestionPipeline, asyncpg_pool
-    ) -> None:
+    async def test_distinct_games_get_distinct_rows(self, live_db: Any, asyncpg_pool) -> None:
         """Two different live game_pks each get their own independent row."""
         game_a, game_b = 740004, 740005
 
-        await live_pipeline._upsert_lineup_state(game_a, _game_state(home_score=1))
-        await live_pipeline._upsert_lineup_state(game_b, _game_state(home_score=5))
+        await write_live_state(live_db, game_a, _game_state(home_score=1))
+        await write_live_state(live_db, game_b, _game_state(home_score=5))
 
         assert await _row_count(asyncpg_pool, game_a) == 1
         assert await _row_count(asyncpg_pool, game_b) == 1
@@ -251,7 +236,7 @@ class TestLivePipelineUpsert:
         ).fetchone()
         assert row is not None, (
             "idx_lineup_state_live_game is missing.  "
-            "This index is required for ON CONFLICT in _upsert_lineup_state().  "
+            "This index is required for ON CONFLICT in write_live_state().  "
             "Run: alembic upgrade head  (migration 0002)"
         )
         # Confirm it really is a UNIQUE partial index (WHERE clause) — a plain

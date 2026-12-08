@@ -1,10 +1,11 @@
-"""The live service's game-state builder: the pitcher role it infers from a box
+"""The live service's game-state parse: the pitcher role it infers from a box
 line, and the play history it keeps across refreshes.
 
-``GameStateBuilder._infer_role`` places an opener (under 4.0 innings with at
-least 9 batters faced) between a starter and a multi-inning reliever. The
-builder keeps its parsed play history between refreshes and appends only the
-new plate appearances; the pipeline keeps one builder per game.
+``infer_role`` places an opener (under 4.0 innings with at least 9 batters
+faced) between a starter and a multi-inning reliever. ``parse_play_history``
+keeps the parsed play history in a ``PlayHistory`` between refreshes and
+appends only the new plate appearances; the pipeline keeps one
+``PlayHistory`` per game.
 """
 
 from __future__ import annotations
@@ -32,9 +33,9 @@ class TestOpenerRole:
     """The opener slot sits between SP and MRP."""
 
     def _infer(self, ip: str | float, bf: int) -> str:
-        from ingest.games.parse_live_state import GameStateBuilder
+        from ingest.games.parse_live_state import infer_role
 
-        return GameStateBuilder._infer_role(
+        return infer_role(
             {"inningsPitched": str(ip), "battersFaced": bf},
             {},
         )
@@ -58,77 +59,71 @@ class TestOpenerRole:
         assert self._infer("0.2", 3) == "RP"
 
     def test_missing_battersfaced_falls_back_safely(self) -> None:
-        from ingest.games.parse_live_state import GameStateBuilder
+        from ingest.games.parse_live_state import infer_role
 
         # No battersFaced key: no crash, the innings-only rule decides.
-        role = GameStateBuilder._infer_role({"inningsPitched": "2.0"}, {})
+        role = infer_role({"inningsPitched": "2.0"}, {})
         assert role in ("MRP", "RP", "SP")  # graceful, no Opener miss
 
 
 class TestPlayHistoryCache:
-    """The builder caches its play history across refreshes."""
+    """The play history is kept across refreshes."""
 
-    def test_builder_holds_history_state(self) -> None:
-        from ingest.games.parse_live_state import GameStateBuilder
+    def test_history_holds_state(self) -> None:
+        from ingest.games.parse_live_state import PlayHistory, parse_play_history
 
-        b = GameStateBuilder.__new__(GameStateBuilder)
-        b._history = []
-        b._last_at_bat_index = -1
-        b._game_date = None
+        history = PlayHistory()
 
         # First call with 2 plays
         plays_first = [
             _make_play(idx=0, batter_id=100, event="strikeout"),
             _make_play(idx=1, batter_id=101, event="walk"),
         ]
-        h1 = b._parse_play_history(plays_first)
+        h1 = parse_play_history(history, plays_first)
         assert len(h1) == 2
-        assert b._last_at_bat_index == 1
+        assert history.last_at_bat_index == 1
 
         # Second call with all the prior plays + 1 new one — incremental:
         # only the new play should append; existing entries unchanged.
         plays_second = plays_first + [
             _make_play(idx=2, batter_id=102, event="single"),
         ]
-        h2 = b._parse_play_history(plays_second)
+        h2 = parse_play_history(history, plays_second)
         assert len(h2) == 3
-        assert b._last_at_bat_index == 2
+        assert history.last_at_bat_index == 2
 
-    def test_builder_replaces_in_flight_at_bat(self) -> None:
+    def test_history_replaces_in_flight_at_bat(self) -> None:
         """Mid-PA refresh: same atBatIndex with updated event must overwrite
         the last cached entry, not append a duplicate."""
-        from ingest.games.parse_live_state import GameStateBuilder
+        from ingest.games.parse_live_state import PlayHistory, parse_play_history
 
-        b = GameStateBuilder.__new__(GameStateBuilder)
-        b._history = []
-        b._last_at_bat_index = -1
-        b._game_date = None
+        history = PlayHistory()
 
         in_flight = _make_play(idx=0, batter_id=100, event=None)  # PA in-flight
-        b._parse_play_history([in_flight])
-        assert b._history[-1]["event"] is None
+        parse_play_history(history, [in_flight])
+        assert history.history[-1]["event"] is None
 
         completed = _make_play(idx=0, batter_id=100, event="single")
-        h = b._parse_play_history([completed])
+        h = parse_play_history(history, [completed])
 
         assert len(h) == 1  # NOT duplicated
         assert h[-1]["event"] == "single"
-        assert b._last_at_bat_index == 0
+        assert history.last_at_bat_index == 0
 
-    def test_pipeline_caches_builders_per_game(self) -> None:
-        """Two refreshes for the same game_pk return the SAME builder."""
-        from ingest.games.parse_live_state import GameStateBuilder
+    def test_pipeline_keeps_one_play_history_per_game(self) -> None:
+        """Two refreshes for the same game_pk return the SAME play history."""
+        from ingest.games.parse_live_state import PlayHistory
         from live.follow_games import LiveIngestionPipeline
 
         pipeline = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
         pipeline._db = None
-        pipeline._builders = {}
+        pipeline._play_histories = {}
 
-        b1 = pipeline._get_or_create_builder(745001)
-        b2 = pipeline._get_or_create_builder(745001)
-        assert b1 is b2
-        assert isinstance(b1, GameStateBuilder)
+        h1 = pipeline._play_history(745001)
+        h2 = pipeline._play_history(745001)
+        assert h1 is h2
+        assert isinstance(h1, PlayHistory)
 
-        # Different game = different builder
-        b3 = pipeline._get_or_create_builder(745002)
-        assert b3 is not b1
+        # Different game = different play history
+        h3 = pipeline._play_history(745002)
+        assert h3 is not h1

@@ -1,9 +1,10 @@
-"""SIM-519 Part B — the published-lineup writer.
+"""SIM-519 Part B — the published-lineup load (``ingest.lineups.load_posted_lineups``).
 
 The schedule entry is a recorded 2024 game flipped to Preview; the feed is the
 same game's trimmed recorded feed (its box carries each starter's batting
 order and starting position, as a posted pre-game box does). The pool is a
-fake that records every statement.
+fake that records every statement. One ``LineupMemory`` stands for one run of
+the live service.
 """
 
 from __future__ import annotations
@@ -18,8 +19,10 @@ from typing import Any
 import pytest
 
 from ingest.lineups.load_posted_lineups import (
-    PublishedLineupWriter,
+    LineupMemory,
     lineup_signature,
+    load_live_lineup,
+    load_preview_lineup,
     with_probable_pitchers,
 )
 
@@ -116,8 +119,8 @@ def _run(coro):
 
 def test_writes_the_published_lineup_with_the_probables_as_p() -> None:
     pool, http = _Pool(), _Http()
-    writer = PublishedLineupWriter(pool, http, projected=False)
-    assert _run(writer.on_preview(_entry())) == "published"
+    memory = LineupMemory(projected=False)
+    assert _run(load_preview_lineup(pool, http, memory, _entry())) == "published"
 
     rows = pool.inserted
     assert all(r[-1] == "published" for r in rows)
@@ -149,25 +152,26 @@ def test_writes_the_published_lineup_with_the_probables_as_p() -> None:
 
 def test_the_same_entry_twice_writes_once() -> None:
     pool, http = _Pool(), _Http()
-    writer = PublishedLineupWriter(pool, http, projected=False)
-    assert _run(writer.on_preview(_entry())) == "published"
-    assert _run(writer.on_preview(_entry())) is None
+    memory = LineupMemory(projected=False)
+    assert _run(load_preview_lineup(pool, http, memory, _entry())) == "published"
+    assert _run(load_preview_lineup(pool, http, memory, _entry())) is None
     assert sum("/feed/live" in u for u in http.urls) == 1
 
 
 def test_a_scratch_rewrites() -> None:
     pool, http = _Pool(), _Http()
-    writer = PublishedLineupWriter(pool, http, projected=False)
-    _run(writer.on_preview(_entry()))
+    memory = LineupMemory(projected=False)
+    _run(load_preview_lineup(pool, http, memory, _entry()))
     changed = _entry()
     changed["lineups"]["homePlayers"][0]["id"] = 999999  # the leadoff man scratched
-    assert _run(writer.on_preview(changed)) == "published"
+    assert _run(load_preview_lineup(pool, http, memory, changed)) == "published"
     assert sum("/feed/live" in u for u in http.urls) == 2
 
 
 def test_a_game_with_box_rows_is_left_alone() -> None:
     pool, http = _Pool(has_box=True), _Http()
-    assert _run(PublishedLineupWriter(pool, http, projected=False).on_preview(_entry())) is None
+    memory = LineupMemory(projected=False)
+    assert _run(load_preview_lineup(pool, http, memory, _entry())) is None
     assert pool.inserted == []
     assert http.urls == []
 
@@ -178,7 +182,7 @@ def test_a_live_or_final_entry_is_ignored() -> None:
         abstractGameState="Live", codedGameState="I", detailedState="In Progress"
     )
     pool, http = _Pool(), _Http()
-    assert _run(PublishedLineupWriter(pool, http, projected=False).on_preview(entry)) is None
+    assert _run(load_preview_lineup(pool, http, LineupMemory(projected=False), entry)) is None
     assert pool.log == []
 
 
@@ -186,7 +190,7 @@ def test_no_lineup_and_projection_off_writes_nothing() -> None:
     entry = _entry()
     entry.pop("lineups")
     pool, http = _Pool(), _Http()
-    assert _run(PublishedLineupWriter(pool, http, projected=False).on_preview(entry)) is None
+    assert _run(load_preview_lineup(pool, http, LineupMemory(projected=False), entry)) is None
     assert pool.inserted == []
 
 
@@ -208,9 +212,8 @@ def test_an_unknown_player_is_added_first() -> None:
         "weight": 200,
     }
     pool, http = _Pool(unknown_players={feed_starter}), _Http(people={feed_starter: person})
-    assert (
-        _run(PublishedLineupWriter(pool, http, projected=False).on_preview(_entry())) == "published"
-    )
+    memory = LineupMemory(projected=False)
+    assert _run(load_preview_lineup(pool, http, memory, _entry())) == "published"
     inserts = [
         args for k, sql, args in pool.log if k == "execute" and "INSERT INTO raw.players" in sql
     ]
@@ -220,12 +223,13 @@ def test_an_unknown_player_is_added_first() -> None:
 
 def test_an_unknown_player_without_a_hand_stops_the_write() -> None:
     pool, http = _Pool(unknown_players={1}), _Http()
-    writer = PublishedLineupWriter(pool, http, projected=False)
     # Player 1 is not in the lineup, so the write goes through.
-    assert _run(writer.on_preview(_entry())) == "published"
+    assert _run(load_preview_lineup(pool, http, LineupMemory(projected=False), _entry())) == (
+        "published"
+    )
     starter = pool.inserted[0][3]
     pool2, http2 = _Pool(unknown_players={starter}), _Http()
-    assert _run(PublishedLineupWriter(pool2, http2, projected=False).on_preview(_entry())) is None
+    assert _run(load_preview_lineup(pool2, http2, LineupMemory(projected=False), _entry())) is None
     assert pool2.inserted == []
 
 
@@ -240,7 +244,9 @@ def test_projected_lineup_when_enabled() -> None:
     pool.batters = [
         {"player_id": 100 + i, "batting_order": i + 1, "position_code": "CF"} for i in range(9)
     ]
-    assert _run(PublishedLineupWriter(pool, http, projected=True).on_preview(entry)) == "projected"
+    assert _run(load_preview_lineup(pool, http, LineupMemory(projected=True), entry)) == (
+        "projected"
+    )
     assert all(r[-1] == "projected" for r in pool.inserted)
     # Same opposing hand (R, from the fake) picks game 2.
     picked = [
@@ -315,7 +321,7 @@ def _live_entry() -> dict:
 
 def test_a_started_game_with_no_lineup_gets_its_starting_rows() -> None:
     pool, http = _Pool(), _Http()
-    assert _run(PublishedLineupWriter(pool, http, projected=False).on_live(_live_entry())) == (
+    assert _run(load_live_lineup(pool, http, LineupMemory(projected=False), _live_entry())) == (
         "published"
     )
     rows = pool.inserted
@@ -330,9 +336,9 @@ def test_a_started_game_with_no_lineup_gets_its_starting_rows() -> None:
 def test_a_started_game_with_a_stored_lineup_is_left_alone() -> None:
     pool, http = _Pool(), _Http()
     pool.has_any = True
-    writer = PublishedLineupWriter(pool, http, projected=False)
-    assert _run(writer.on_live(_live_entry())) is None
-    assert _run(writer.on_live(_live_entry())) is None
+    memory = LineupMemory(projected=False)
+    assert _run(load_live_lineup(pool, http, memory, _live_entry())) is None
+    assert _run(load_live_lineup(pool, http, memory, _live_entry())) is None
     assert pool.inserted == []
     assert http.urls == []
     # The second poll does not even ask the database.
@@ -341,9 +347,9 @@ def test_a_started_game_with_a_stored_lineup_is_left_alone() -> None:
 
 def test_a_started_game_is_written_once() -> None:
     pool, http = _Pool(), _Http()
-    writer = PublishedLineupWriter(pool, http, projected=False)
-    assert _run(writer.on_live(_live_entry())) == "published"
-    assert _run(writer.on_live(_live_entry())) is None
+    memory = LineupMemory(projected=False)
+    assert _run(load_live_lineup(pool, http, memory, _live_entry())) == "published"
+    assert _run(load_live_lineup(pool, http, memory, _live_entry())) is None
     assert len(http.urls) == 1
 
 
@@ -363,30 +369,35 @@ def test_an_incomplete_box_writes_nothing_and_tries_again() -> None:
         http_calls.append(url)
         return thin_feed()
 
-    writer = PublishedLineupWriter(pool, get_json, projected=False)
-    assert _run(writer.on_live(_live_entry())) is None
-    assert _run(writer.on_live(_live_entry())) is None
+    memory = LineupMemory(projected=False)
+    assert _run(load_live_lineup(pool, get_json, memory, _live_entry())) is None
+    assert _run(load_live_lineup(pool, get_json, memory, _live_entry())) is None
     assert pool.inserted == []
     assert len(http_calls) == 2
 
 
 def test_a_preview_entry_is_not_the_live_writers() -> None:
     pool, http = _Pool(), _Http()
-    assert _run(PublishedLineupWriter(pool, http, projected=False).on_live(_entry())) is None
+    assert _run(load_live_lineup(pool, http, LineupMemory(projected=False), _entry())) is None
     assert pool.log == []
 
 
-def test_the_live_poll_schedules_the_live_writer() -> None:
+def test_the_live_poll_schedules_the_live_writer(monkeypatch) -> None:
     from unittest.mock import AsyncMock, MagicMock
 
+    import live.follow_games
     from live.follow_games import LiveIngestionPipeline
 
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
+    p._db = MagicMock()
     p._upsert_game_record = AsyncMock()
     p._on_lineup_published = AsyncMock()
-    writer = MagicMock()
-    writer.on_live = AsyncMock(return_value="published")
-    p._lineup_writer = writer
-    _run(p._write_live_lineup(_live_entry()))
-    writer.on_live.assert_awaited_once()
+    load = AsyncMock(return_value="published")
+    monkeypatch.setattr(live.follow_games, "load_live_lineup", load)
+    entry = _live_entry()
+    _run(p._write_live_lineup(entry))
+    load.assert_awaited_once()
+    assert load.await_args.args[0] is p._db
+    assert load.await_args.args[2] is p._lineups
+    assert load.await_args.args[3] is entry
     p._on_lineup_published.assert_awaited_once_with(PK, "published")

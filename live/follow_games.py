@@ -12,6 +12,7 @@ import logging
 import os
 from collections.abc import Callable, Coroutine, Mapping
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import aiohttp
@@ -20,18 +21,29 @@ import redis.asyncio as aioredis
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
 from betting.load_current_odds import (
-    GameOddsMixin,
-    PipelineBase,
-    PropOddsMixin,
-    _jsonable_odds,
-    _odds_facts_may_be_stale,
-    _scheduled_start,
+    fetch_broadcast_odds,
+    forget_odds_game,
+    jsonable_odds,
+    load_game_odds,
+    load_prop_odds,
+    mark_closing_lines,
+    mark_closing_prop_lines,
+    odds_facts_may_be_stale,
+    prop_roles_from_game_state,
+    prop_roles_from_schedule,
+    scheduled_start_of,
 )
 from betting.load_odds_to_db import odds_source
 from betting.validate_odds import RefusalTally
-from ingest.games.parse_live_state import GameStateBuilder
-from ingest.games.write_live_state import LiveStateRowMixin
-from ingest.games.write_parent_rows import LiveGameRowMixin
+from db.introspect import pg_column_exists_async
+from ingest.games.parse_live_state import PlayHistory, build_live_state
+from ingest.games.write_live_state import write_live_state
+from ingest.games.write_parent_rows import (
+    ScheduleColumns,
+    record_first_pitch,
+    write_live_game_row,
+)
+from ingest.lineups.load_posted_lineups import LineupMemory, load_live_lineup, load_preview_lineup
 from ingest.mlb import client as mlb_client
 from ingest.mlb.client import LeagueFeed
 from ingest.mlb.schedule import schedule_params, was_moved
@@ -43,6 +55,7 @@ from live.settings import (
     PREGAME_NEAR_START_CADENCE_S,
     PREGAME_NEAR_START_WINDOW_S,
     PREGAME_ODDS_CADENCE_S,
+    PROP_FETCH_CADENCE_S,
     REDIS_TTL_DONE_S,
     REDIS_TTL_LIVE_S,
     SCHEDULE_HYDRATE,
@@ -74,7 +87,7 @@ def pregame_odds_cadence_s(game: Mapping[str, Any], now: datetime) -> int:
     PREGAME_NEAR_START_CADENCE_S (60 s). Further out, or with no readable
     start, it is PREGAME_ODDS_CADENCE_S (600 s). ``now`` is an aware datetime.
     """
-    start = _scheduled_start(game)
+    start = scheduled_start_of(game)
     if start is None:
         return PREGAME_ODDS_CADENCE_S
     if (start - now).total_seconds() <= PREGAME_NEAR_START_WINDOW_S:
@@ -82,9 +95,7 @@ def pregame_odds_cadence_s(game: Mapping[str, Any], now: datetime) -> int:
     return PREGAME_ODDS_CADENCE_S
 
 
-class LiveIngestionPipeline(
-    GameOddsMixin, PropOddsMixin, LiveStateRowMixin, LiveGameRowMixin, PipelineBase
-):
+class LiveIngestionPipeline:
     """
     Orchestrates the full live data ingestion loop.
 
@@ -171,10 +182,9 @@ class LiveIngestionPipeline(
         # Pre-populated on pipeline start from raw.games to survive restarts
         # without an upsert storm.
         self._completed_games: set[int] = set()
-        # Per-game cached GameStateBuilder.  Built lazily on first
-        # refresh; preserves last-processed at-bat index across refreshes so
-        # _parse_play_history() only walks new plays.
-        self._builders: dict[int, GameStateBuilder] = {}
+        # Per-game play history (made on first use), so each refresh parses
+        # only the plays that are new.
+        self._play_histories: dict[int, PlayHistory] = {}
         # Per-game timestamp of the last prop-odds fetch cycle.  The
         # WS feed signals on every pitch; prop lines move far more slowly, so
         # _persist_prop_odds_cycle() consults this map and skips the fetch
@@ -272,7 +282,7 @@ class LiveIngestionPipeline(
         odds cycle (:meth:`_persist_pregame_odds`), so every book's current
         line is stored before first pitch, not only once the game is live. An
         entry of a postponed, suspended or made-up game first drops the odds
-        provider's cached facts of that game (:func:`_odds_facts_may_be_stale`).
+        provider's cached facts of that game (:func:`odds_facts_may_be_stale`).
         """
         # Yesterday through tomorrow in Eastern time, the league's day. The
         # container's clock is UTC, so date.today() would read tomorrow's
@@ -290,8 +300,8 @@ class LiveIngestionPipeline(
 
         for date_entry in data.get("dates", []):
             for game in date_entry.get("games", []):
-                if _odds_facts_may_be_stale(game):
-                    self._forget_odds_game(game.get("gamePk"))
+                if odds_facts_may_be_stale(game):
+                    forget_odds_game(self._odds_provider(), game.get("gamePk"))
                 if was_moved(game):
                     continue
 
@@ -306,7 +316,9 @@ class LiveIngestionPipeline(
                         # becomes the closing row BEFORE the watcher starts,
                         # so the live cycle's first in-play row comes after.
                         await self._mark_closing_rows(game_pk, game)
-                        await self.on_game_live(game_pk, datetime.now(UTC))
+                        await record_first_pitch(
+                            getattr(self, "_db", None), game_pk, datetime.now(UTC)
+                        )
                         await self._start_watching(game_pk)
                         # Immediately fetch initial state (don't wait for first WS msg)
                         asyncio.create_task(self._refresh_game_state(game_pk))
@@ -319,9 +331,9 @@ class LiveIngestionPipeline(
                         log.info("Game %s finished — closing WS", game_pk)
                         self._ws_clients[game_pk].stop()
                         del self._ws_clients[game_pk]
-                        # Tear down the cached builder when its game
-                        # ends — keeps _builders bounded by today's live slate.
-                        self._builders.pop(game_pk, None)
+                        # Drop the game's play history when the game
+                        # ends — keeps _play_histories bounded by today's live slate.
+                        self._play_histories.pop(game_pk, None)
                         # Do one final state refresh to capture the finished state
                         asyncio.create_task(self._refresh_game_state(game_pk))
                         # Mark the game completed AFTER the final
@@ -385,8 +397,8 @@ class LiveIngestionPipeline(
         The first-pitch instant is the poll's own time (UTC now): the poll runs
         every 30 seconds, so the instant is at most 30 seconds after MLB
         flipped the status. The scheduled start is the entry's ``gameDate``.
-        The method calls :meth:`mark_closing_lines` and
-        :meth:`mark_closing_prop_lines`, logs the two counts and never raises:
+        The method calls :func:`mark_closing_lines` and
+        :func:`mark_closing_prop_lines`, logs the two counts and never raises:
         a failed promotion is logged, and the nightly closing pass repairs it.
         A restart mid-game calls it again, with a later instant. A key that
         already holds a closing row is done, so the call leaves it alone. One
@@ -396,20 +408,20 @@ class LiveIngestionPipeline(
         Returns (game rows promoted, prop rows promoted).
         """
         first_pitch_at = datetime.now(UTC)
-        scheduled_start = _scheduled_start(game)
+        scheduled_start = scheduled_start_of(game)
         if getattr(self, "_db", None) is None:
             log.warning("closing rows not promoted for game %s: no database pool", game_pk)
             return 0, 0
         n_game = n_prop = 0
         try:
-            n_game = await self.mark_closing_lines(
-                game_pk, first_pitch_at, scheduled_start=scheduled_start
+            n_game = await mark_closing_lines(
+                self._db, game_pk, first_pitch_at, scheduled_start=scheduled_start
             )
         except Exception as exc:  # noqa: BLE001 — the poll must not stop on a failed promotion
             log.warning("closing game rows not promoted for game %s: %s", game_pk, exc)
         try:
-            n_prop = await self.mark_closing_prop_lines(
-                game_pk, first_pitch_at, scheduled_start=scheduled_start
+            n_prop = await mark_closing_prop_lines(
+                self._db, game_pk, first_pitch_at, scheduled_start=scheduled_start
             )
         except Exception as exc:  # noqa: BLE001 — the poll must not stop on a failed promotion
             log.warning("closing prop rows not promoted for game %s: %s", game_pk, exc)
@@ -423,21 +435,21 @@ class LiveIngestionPipeline(
 
     async def _start_watching(self, game_pk: int) -> None:
         self._refresh_locks[game_pk] = asyncio.Lock()
-        # Pre-create the cached builder so the first refresh doesn't
-        # take a (small) hit constructing one on the hot path.
-        self._get_or_create_builder(game_pk)
+        # Make the game's play history before the first refresh.
+        self._play_history(game_pk)
         ws = MLBGameWebSocket(game_pk, on_update=self._refresh_game_state)
         self._ws_clients[game_pk] = ws
         ws.start()
 
-    def _get_or_create_builder(self, game_pk: int) -> GameStateBuilder:
-        """Cache one GameStateBuilder per game.  Disposed when the
-        game transitions to Final (see _sync_live_games)."""
-        builder = self._builders.get(game_pk)
-        if builder is None:
-            builder = GameStateBuilder(self._db)
-            self._builders[game_pk] = builder
-        return builder
+    def _play_history(self, game_pk: int) -> PlayHistory:
+        """The play history of one game, made on first use.
+
+        The poll drops it when the game turns Final (see _sync_live_games)."""
+        history = self._play_histories.get(game_pk)
+        if history is None:
+            history = PlayHistory()
+            self._play_histories[game_pk] = history
+        return history
 
     async def _refresh_game_state(self, game_pk: int) -> None:
         """
@@ -467,13 +479,12 @@ class LiveIngestionPipeline(
                 if feed is None:
                     return
 
-                # Reuse the per-game builder so play history accumulates
-                # incrementally instead of being rebuilt from scratch every WS msg.
-                builder = self._get_or_create_builder(game_pk)
-                game_state = await builder.build(feed)
-                odds = await self._fetch_odds(game_pk)
+                # The game's play history grows with each refresh, so only the
+                # new plays are parsed.
+                game_state = await build_live_state(self._db, self._play_history(game_pk), feed)
+                odds = await self._off_loop(fetch_broadcast_odds, self._odds_provider(), game_pk)
 
-                await self._upsert_lineup_state(game_pk, game_state)
+                await write_live_state(self._db, game_pk, game_state)
                 # Pass both feed (for _fetch_feed fallback) and
                 # game_state (for resimulate endpoint) — see _cache_to_redis.
                 await self._cache_to_redis(
@@ -507,7 +518,7 @@ class LiveIngestionPipeline(
                     "type": "game_state_update",
                     "game_pk": game_pk,
                     "game_state": game_state,
-                    "odds": _jsonable_odds(odds),
+                    "odds": jsonable_odds(odds),
                     "resim_triggered": pa_ended,
                 }
                 await self._broadcast_message(game_pk, broadcast_payload)
@@ -558,7 +569,7 @@ class LiveIngestionPipeline(
         When the gate opens, the method runs the two cycles the live refresh
         runs: :meth:`_persist_game_odds_cycle` (every book's row of every game
         market) and the prop cycle, whose players come from
-        :meth:`_pregame_prop_player_roles` (the probable pitchers, then the
+        :func:`prop_roles_from_schedule` (the probable pitchers, then the
         posted lineups). The rows are ``line_type='current'``, exactly as the
         live cycle writes them.
 
@@ -594,12 +605,87 @@ class LiveIngestionPipeline(
         written = 0
         try:
             written += await self._persist_game_odds_cycle(game_pk)
-            written += await self._persist_prop_roles_cycle(
-                game_pk, self._pregame_prop_player_roles(game)
-            )
+            written += await self._persist_prop_roles_cycle(game_pk, prop_roles_from_schedule(game))
         except Exception as exc:  # noqa: BLE001 — a detached task must not raise
             log.warning("pre-game odds cycle failed for game %s: %s", game_pk, exc)
         return written
+
+    async def _upsert_game_record(self, game: dict) -> None:
+        """Write the game's ``raw.games`` row from its schedule entry (``write_live_game_row``)."""
+        columns = getattr(self, "_schedule_columns", None)
+        if columns is None:
+            columns = ScheduleColumns()
+            self._schedule_columns = columns
+        await write_live_game_row(self._db, game, columns)
+
+    async def _persist_game_odds_cycle(self, game_pk: int) -> int:
+        """Load every book's row of every game market, at most once a minute per game.
+
+        The clock is this method's; :func:`betting.load_current_odds.load_game_odds`
+        does the load. Returns the rows sent (0 while the cadence gate is closed).
+        """
+        now = datetime.now(UTC)
+        clock = getattr(self, "_last_game_odds_fetch", None)
+        if clock is None:
+            clock = {}
+            self._last_game_odds_fetch = clock
+        last = clock.get(game_pk)
+        if last is not None and (now - last).total_seconds() < PROP_FETCH_CADENCE_S:
+            return 0
+        clock[game_pk] = now
+        return await load_game_odds(
+            self._db,
+            self._odds_provider(),
+            game_pk,
+            off_loop=self._off_loop,
+            tally=self._refusal_tally(),
+            restamp=await self._last_seen_available(),
+        )
+
+    async def _persist_prop_odds_cycle(self, game_pk: int, game_state: dict) -> int:
+        """The prop cycle of a live game: its players from the built game state.
+
+        Called on every refresh; :meth:`_persist_prop_roles_cycle` keeps the
+        one-minute clock. Returns the prop rows sent.
+        """
+        return await self._persist_prop_roles_cycle(game_pk, prop_roles_from_game_state(game_state))
+
+    async def _persist_prop_roles_cycle(self, game_pk: int, roles: Mapping[int, str]) -> int:
+        """The prop cycle for a given role map (player_id → PROP_ROLE_*).
+
+        Shared by the live refresh and the pre-game cycle (:meth:`_persist_pregame_odds`),
+        whose roles come from the schedule. One per-game clock (``_last_prop_fetch``)
+        gates both, so a game never pays the prop reads twice in one minute. A map with
+        no players does not stamp the clock, so the next signal tries again.
+        :func:`betting.load_current_odds.load_prop_odds` does the load.
+        """
+        now = datetime.now(UTC)
+        clock = getattr(self, "_last_prop_fetch", None)
+        if clock is None:
+            clock = {}
+            self._last_prop_fetch = clock
+        last = clock.get(game_pk)
+        if last is not None and (now - last).total_seconds() < PROP_FETCH_CADENCE_S:
+            # Cadence gate closed — too soon since the last prop fetch.
+            return 0
+
+        roles = dict(roles)
+        player_ids = list(roles)
+        if not player_ids:
+            # Nothing to price yet (e.g. lineups not posted) — don't stamp the
+            # cadence clock so the next signal retries promptly.
+            return 0
+
+        clock[game_pk] = now
+        return await load_prop_odds(
+            self._db,
+            self._odds_provider(),
+            game_pk,
+            roles,
+            off_loop=self._off_loop,
+            tally=self._refusal_tally(),
+            restamp=await self._last_seen_available(),
+        )
 
     def _should_resimulate(self, game_pk: int, feed: dict) -> tuple[bool, int]:
         """
@@ -664,8 +750,8 @@ class LiveIngestionPipeline(
         """Make a Preview game simulable.
 
         The game row first and awaited (``raw.game_lineups.game_pk`` is a
-        foreign key), then the published-lineup writer
-        (:class:`ingest.lineups.load_posted_lineups.PublishedLineupWriter`), which reads
+        foreign key), then the posted-lineup load
+        (:func:`ingest.lineups.load_posted_lineups.load_preview_lineup`), which reads
         the game's feed only when the schedule's lineups or probables changed.
         """
         try:
@@ -673,28 +759,27 @@ class LiveIngestionPipeline(
         except Exception as exc:  # noqa: BLE001
             log.warning("lineup: game row not upserted for %s: %s", game.get("gamePk"), exc)
             return
-        source = await self._get_lineup_writer().on_preview(game)
+        source = await load_preview_lineup(self._db, self._league_json, self._lineup_memory(), game)
         if source is not None:
             await self._on_lineup_published(int(game["gamePk"]), source)
 
     async def _write_live_lineup(self, game: dict) -> None:
         """Make a game that started with no stored lineup simulable (from its feed's box)."""
-        source = await self._get_lineup_writer().on_live(game)
+        source = await load_live_lineup(self._db, self._league_json, self._lineup_memory(), game)
         if source is not None:
             await self._on_lineup_published(int(game["gamePk"]), source)
 
-    def _get_lineup_writer(self) -> Any:
-        """The one published-lineup writer of this pipeline (built on first use)."""
-        writer = getattr(self, "_lineup_writer", None)
-        if writer is None:
-            from ingest.lineups.load_posted_lineups import PublishedLineupWriter
+    def _lineup_memory(self) -> LineupMemory:
+        """The lineup load's memory for this run (made on first use)."""
+        memory = getattr(self, "_lineups", None)
+        if memory is None:
+            memory = LineupMemory()
+            self._lineups = memory
+        return memory
 
-            async def get_json(url: str) -> Any:
-                return await self._http.get_json(url)
-
-            writer = PublishedLineupWriter(self._db, get_json)
-            self._lineup_writer = writer
-        return writer
+    async def _league_json(self, url: str) -> Any:
+        """One league read through the follower's reader (the lineup load's ``get_json``)."""
+        return await self._http.get_json(url)
 
     async def _on_lineup_published(self, game_pk: int, source: str) -> None:
         """Tell the game page a lineup is in (the Redis bridge carries it)."""
@@ -735,6 +820,57 @@ class LiveIngestionPipeline(
             await self._redis.setex("game_state:" + str(game_pk), ttl_secs, json.dumps(game_state))
         except Exception as exc:
             log.warning("Redis cache write failed for game %s: %s", game_pk, exc)
+
+    async def _last_seen_available(self) -> bool:
+        """Whether ``raw.game_odds.last_seen_at`` exists (Alembic 0029), cached."""
+        known = getattr(self, "_last_seen_column", None)
+        if known is not None:
+            return bool(known)
+        try:
+            known = await pg_column_exists_async(self._db, "raw", "game_odds", "last_seen_at")
+        except Exception:  # noqa: BLE001 -- unknown means the plain insert
+            return False
+        self._last_seen_column = known
+        return known
+
+    async def _off_loop(self, fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+        """Run a synchronous vendor read on the follower's one worker thread.
+
+        A slow vendor does not stall the live refresh, and one thread keeps
+        the provider's per-process caches single-threaded.
+        """
+        executor = getattr(self, "_vendor_executor", None)
+        if executor is None:
+            from concurrent.futures import ThreadPoolExecutor
+
+            executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="odds-vendor")
+            self._vendor_executor = executor
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(executor, partial(fn, *args, **kwargs))
+
+    def _odds_provider(self) -> BettingProsOddsProvider:
+        """The odds provider: the one set in ``__init__``, else a new BettingPros provider.
+
+        A follower built with ``__new__`` (some tests) skips ``__init__``, so the
+        provider is made on first use.
+        """
+        provider = getattr(self, "_odds", None)
+        if provider is None:
+            provider = odds_source()
+            self._odds = provider
+        return provider
+
+    def _refusal_tally(self) -> RefusalTally:
+        """The follower's refusal tally, created on first use.
+
+        Tests build the follower with ``__new__`` (no ``__init__``), so the
+        tally cannot rely on the constructor.
+        """
+        tally = getattr(self, "_odds_refusals", None)
+        if tally is None:
+            tally = RefusalTally()
+            self._odds_refusals = tally
+        return tally
 
     @property
     def live_game_pks(self) -> list:
