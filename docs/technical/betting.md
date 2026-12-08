@@ -48,8 +48,10 @@ closing price). The model is not judged by it (owner ruling 2026-09-28).
    reads the vendor key from `ODDS_API_KEY`. Without the key, every BettingPros read fails
    with one plain message; the provider logs it, counts it in `read_failures` and returns
    no rows.
-2. The provider matches the MLB game to its BettingPros event (`match_games.py`). It reads
-   the MLB schedule for the official date, the teams and the start, then picks the event.
+2. The provider matches the MLB game to its BettingPros event. Its methods in
+   `fetch_odds.py` read the MLB schedule for the official date, the teams and the start.
+   They then read the vendor's events of that date and pick one. The pure rules of
+   `match_games.py` parse the schedule and match the teams and the start.
 3. For one market and line type, the provider reads the event's offers and builds one row
    per book (`fetch_odds.py`). A closing or current row is written for each book that prices
    every side. An opening row is written only for the opener: the one book that opened
@@ -82,8 +84,8 @@ closing price). The model is not judged by it (owner ruling 2026-09-28).
    simulator output into a probability, de-vigs the prices and returns an `EdgeReport`.
 5. `/edges` returns the reports. `/signals` passes them to `bet_signals_from_edges`.
 
-The accuracy comparison (`scripts/accuracy/`) uses the same pricing functions offline,
-against the closing lines of past games.
+The accuracy comparison (`validation/accuracy/`) uses the same pricing functions offline,
+against the closing lines of past games ([Measuring the model](validation.md#validationaccuracy)).
 
 **Docker.** `docker-compose.yml` mounts `./betting` into the `app`, `live` and `jobs`
 services, so an edit reaches them without an image rebuild.
@@ -92,7 +94,7 @@ services, so an edit reaches them without an image rebuild.
 
 ### `betting/__init__.py`
 
-[Source](../../betting/__init__.py) · 10 lines
+[Source](../../betting/__init__.py) · 12 lines
 
 The package docstring only: one line per module. Import every name from its own module.
 
@@ -109,15 +111,15 @@ functions.
 | `PROP_STAT_TO_MODEL_PROP` | Each market's name in the simulator's prop output (`strikeouts` → `K`). | the tests |
 | `PROP_ROLE_PITCHER` / `PROP_ROLE_BATTER` / `PROP_ROLE_BOTH` | A player's role. `both` is the safe default for an unknown role or a two-way player. | `historical_loader.py`, `load_current_odds.py` |
 | `prop_markets_for(role, prop_stats)` | The markets a player in that role is asked for. | `load_odds_to_db.prop_offers` |
-| `GAME_MARKET_TYPES` / `FULL_GAME_MARKET_TYPES` | The fifteen game markets; the three full-game ones (`moneyline`, `runline`, `total`). | the routes, the loaders, `scripts/accuracy/`, `simulation/outputs/game_market_prices.py` |
+| `GAME_MARKET_TYPES` / `FULL_GAME_MARKET_TYPES` | The fifteen game markets; the three full-game ones (`moneyline`, `runline`, `total`). | the routes, the loaders, `validation/accuracy/`, `simulation/outputs/game_market_prices.py` |
 | `GAME_MARKET_KIND` / `GAME_MARKET_SEGMENT` / `GAME_MARKET_SIDE` / `GAME_MARKET_NAMES` | Per market: the kind (`moneyline`, `three_way`, `runline`, `total`, `yes_no`), which says the columns it fills; the segment (full game, first inning, first five); the team of a team total; the display name. | the same, `validate_odds.py` |
 | `GAME_ODDS_FIELDS` | The price and line columns of a game row. | `fetch_odds.py`, `load_odds_to_db.has_price`, `validate_odds.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `BOOK_IDS_BY_NAME` / `BETTABLE_KINDS` | The books by id, their kind (sportsbook, fantasy app, exchange, prediction market, blend) and their short names. Only a sportsbook is bettable. | the `book_*` helpers, `historical_loader.py` |
-| `book_label` / `book_id_from_label` / `book_kind` / `is_bettable` / `book_display_name` / `resolve_book` | Move between a book id, its stored label `bp:<id>`, its kind and its display name. `resolve_book` reads an id, a label or a short name (`draftkings`). | `fetch_odds.py`, `load_odds_to_db.py`, `historical_loader.py`, the betting routes, `scripts/accuracy/`, the probes |
-| `GRADED_BOOK_PREFERENCE` / `graded_book_labels` / `graded_row_order_sql` | The graded book order (DraftKings first), as ids, as labels and as an SQL `ORDER BY` tail. | `fetch_odds.get_odds`, `api/routes/betting_stored_odds.py`, `betting_card.py`, `scripts/accuracy/pricing.py`, the probes |
-| `bettable_labels` | The bettable books' labels. | `betting_stored_odds.py`, `scripts/accuracy/pricing.py`, the probes |
-| `STORED_BOOK_FILTER_SQL` | `book LIKE 'bp:%'`: a reader keeps only one-book rows, because an old mixed `consensus` row may still exist. | `betting_stored_odds.py`, `historical_loader.py`, `scripts/accuracy/pricing.py`, the probes |
-| `ODDS_ROW_VERSION` | The stamp of the one-book-per-row format (`sim555.2`) that an accuracy report records. | `scripts/accuracy/pricing.py` |
+| `book_label` / `book_id_from_label` / `book_kind` / `is_bettable` / `book_display_name` / `resolve_book` | Move between a book id, its stored label `bp:<id>`, its kind and its display name. `resolve_book` reads an id, a label or a short name (`draftkings`). | `fetch_odds.py`, `load_odds_to_db.py`, `historical_loader.py`, the betting routes, `validation/accuracy/`, the probes |
+| `GRADED_BOOK_PREFERENCE` / `graded_book_labels` / `graded_row_order_sql` | The graded book order (DraftKings first), as ids, as labels and as an SQL `ORDER BY` tail. | `fetch_odds.get_odds`, `api/routes/betting_stored_odds.py`, `betting_card.py`, `validation/accuracy/pricing.py`, the probes |
+| `bettable_labels` | The bettable books' labels. | `betting_stored_odds.py`, `validation/accuracy/pricing.py`, the probes |
+| `STORED_BOOK_FILTER_SQL` | `book LIKE 'bp:%'`: a reader keeps only one-book rows, because an old mixed `consensus` row may still exist. | `betting_stored_odds.py`, `historical_loader.py`, `validation/accuracy/pricing.py`, the probes |
+| `ODDS_ROW_VERSION` | The stamp of the one-book-per-row format (`sim555.2`) that an accuracy report records. | `validation/accuracy/pricing.py` |
 
 **Watch out:** a new prop market goes in three places together: the tuples here, a
 migration that widens the `raw.prop_odds` CHECK, and the BettingPros market id in
@@ -126,31 +128,30 @@ one is missing.
 
 ### `betting/bettingpros/match_games.py`
 
-[Source](../../betting/bettingpros/match_games.py) · 226 lines · Tests: [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py)
+[Source](../../betting/bettingpros/match_games.py) · 215 lines · Tests: [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py)
 
-The rules that match a BettingPros event to an MLB game. Every name here is a constant or
-a function of its arguments only: none reads the network or a cache. The provider class in `fetch_odds.py`
-makes the reads, keeps the caches and calls these functions. The module logs as
-`betting.bettingpros`.
+The rules that match a BettingPros event to an MLB game. Every name here is a constant, a
+record or a function of its arguments only: none reads the network or a cache. The
+provider class in `fetch_odds.py` makes the reads, keeps the caches and calls these
+functions. The module logs as `betting.bettingpros`.
 
 | Name | What it does | Called from |
 |---|---|---|
-| `_read_schedule` / `_ScheduleInfo` | The schedule facts of one game from `schedule?gamePk=`: the official date, the teams, the start, the double-header number, the postponed start. The played entry wins over a postponed one (`ingest.mlb.schedule.played_index`, shared with the bullpen load). | `BettingProsOddsProvider._resolve_game_meta` |
+| `_parse_schedule` / `_ScheduleInfo` | The meta 4-tuple (official date, home name, away name, start) and the schedule facts of one `schedule?gamePk=` answer: the slates to search, the starts, the double-header code and game number, the postponed start. The played entry wins over a postponed one (`ingest.mlb.schedule.played_index`, shared with the bullpen load). An answer with no entry raises `LookupError`. | `BettingProsOddsProvider._resolve_game_meta` |
 | `_lone_schedule` | The schedule facts of a game with one entry, for a game the schedule cache does not hold. | `_resolve_event` |
 | `_same_team_events` | The events of a slate whose home and visitor nicknames match the two MLB teams. A participant without an id raises `KeyError`, and the caller counts it as no match. | `_resolve_event`, `_match_by_start` |
 | `_match_game_two` | Game 2 of a straight double-header with no listed start: the later of exactly two same-team events. Any other count is no match (a WARNING). | `_match_by_start` |
 | `_MAX_EVENT_TIME_DELTA` / `_MAX_SINGLE_EVENT_DELTA` | The largest gap between a game's start and its event: 2 hours, or 12 hours under the single-event rule. | `_match_by_start` |
-| `_describe_error(exc, url, api_key)` | The error text of a retry's log line, without the URL's query and the API key. | `_http_get_json` |
 | `_parse_utc` / `_normalize_name` | Parse a timestamp from either source; the name key (lower case, no accents or punctuation). | this module, `fetch_odds.py` |
-| `_BP_BASE` | The BettingPros v3 address. | `_bp_get` |
 
 ### `betting/bettingpros/fetch_odds.py`
 
-[Source](../../betting/bettingpros/fetch_odds.py) · 1,502 lines · Tests: [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/test_odds_provider_pin.py)
+[Source](../../betting/bettingpros/fetch_odds.py) · 1,512 lines · Tests: [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/test_odds_provider_pin.py)
 
 Gets BettingPros' odds for a game and builds one row per book. The module holds the
-market ids, the first-five rules, four pure functions that turn a market's selections
-into rows, and one class, `BettingProsOddsProvider`, with no base class.
+market ids, the first-five rules, the pure functions that turn a market's selections into
+rows, and one class, `BettingProsOddsProvider`, with no base class. The API root
+(`_BP_BASE`) and the error text of a failed read (`_describe_error`) sit beside the class.
 
 The class keeps every step that reads its settings, its caches or the network. The file
 groups its methods by step: the settings and the constructor, the reads, the caches, the
@@ -166,8 +167,10 @@ through `self`. Every part logs as `betting.bettingpros`.
 | `BettingProsOddsProvider.get_prop_odds_by_book` | One row per book for one player's prop market. | `load_odds_to_db.prop_offers` |
 | `BettingProsOddsProvider.get_odds` | The graded book's row of one market, else the first other sportsbook's, else a row of `None` prices. The live service broadcasts it and never stores it. | `load_current_odds.fetch_broadcast_odds` |
 | `set_retry_policy` | Sets the retries and the first wait. | the constructor, `historical_loader.py` |
-| `_http_get_json` | One GET with the retry policy. It retries a time-out, an HTTP 429 or a 5xx, waits twice as long each time (at most 60 s, a `Retry-After` included), and removes the key from the retry's log line. | `_bp_get`, `_mlb_get` |
+| `_http_get_json` | One GET through `ingest.mlb.client.get_json` with the provider's retry policy. It retries a transient failure (a time-out, a dropped connection, HTTP 408, 425, 429 or 5xx), waits twice as long each time (at most 60 s, a `Retry-After` included), and removes the key from the retry's log line. | `_bp_get`, `_mlb_get` |
+| `_describe_error(exc, url, api_key)` | A function beside the class: the error text of a retry's log line, without the URL's query (`ingest.mlb.client.log_target`) and the API key. | `_http_get_json` |
 | `_bp_get` / `_mlb_get` | The two network seams the tests stub: a BettingPros v3 read (it raises at once with no key) and an MLB Stats API read. | every read |
+| `_BP_BASE` | The BettingPros v3 API root, beside the class. | `_bp_get` |
 | `_is_fresh` / `_store` / `_failed_recently` / `_note_failed_lookup` | The time-to-live caches: a stored entry stays fresh for `ODDS_OFFERS_CACHE_TTL_S`; a store first drops the stale entries. | the lookups and the cached reads |
 | `forget_game` / `forget_failed_lookups` | Drop one game's cached facts; drop every stored failed lookup. | `load_current_odds.forget_odds_game`; `historical_loader.py` before each game |
 | `_resolve_game_meta` | Game → (official date, home name, away name, UTC start). The date is `officialDate`, never the UTC `gameDate`. | `_resolve_event`, `_game_meta_fields` |
@@ -178,7 +181,7 @@ through `self`. Every part logs as `betting.bettingpros`.
 | `_selections` / `_team_offer_selections` / `_find_player_offer` | The selections of a game market's one offer; the selections of one team's offer in a team-total market; the prop offer of one player, by name. A failed read logs, counts in `read_failures` and gives no rows. | the row builders |
 | `_resolve_player_name` | MLB player id → the name key the vendor's offers carry. | `_prop_market_rows` |
 | `F5_TWIN_MARKETS` / `twin_price_tolerance` / `_f5_opener_is_twin` / `_f5_exclusions` | The twin rule: a book's first-five line that copies its own first-inning line is a first-inning bet, so its row is dropped. The gap is 0.03 implied, 0 for the moneyline. A failed first-inning read drops the first-five rows. | `_game_market_rows` |
-| `F5_EXCLUDED_BOOKS` / `F5_EXCLUDED_MARKETS` / `is_f5_dated_excluded` | The dated rule: DraftKings' first-five run line and total from 2025-03-01 are first-inning bets. | the same |
+| `F5_EXCLUDED_BOOKS` / `F5_EXCLUDED_MARKETS` / `f5_excluded_markets` / `is_f5_dated_excluded` | The dated rule: DraftKings' first-five run line and total from 2025-03-01 are first-inning bets. | the same |
 | `_game_sides` / `_prop_sides` | Functions: a market's selections keyed by side (home, away, draw, over, under, yes, no); a prop offer's over and under. | `_game_market_rows`, `_prop_market_rows` |
 | `_rows` / `_fill` | Functions: one row per book for a market's sides. `opening`: at most one row, the opener's; a tie joins only when the same book opened it. Another line type: a row for each book with a usable line on every required side. `_fill` writes one book's prices into the columns of the market kind. `book_line_at` is the newest stamp of the row's sides. | `_game_market_rows`, `_prop_market_rows` |
 | `_game_market_rows` / `_prop_market_rows` | The rows of one game market or one player's prop market, with `source = 'bettingpros'`, the scheduled start, the official date and the postponed start for the guard. | the three reads |
@@ -314,20 +317,20 @@ fetch. The caller passes the prices in. The module has seven sections, in this o
 
 | Name | What it does | Called from |
 |---|---|---|
-| `american_to_decimal` | American odds to decimal odds. | `expected_value`, `stake_fraction`; `betting_stored_odds.py`; `scripts/accuracy/pricing.py`, `hypothetical_return.py` |
-| `implied_prob_from_american` | A price's implied probability, vig included. The one copy of the formula; a price of 0 raises. | `devig`, `devig_one_sided`, `reference_margin_from_prices`; `validate_odds.py`; the twin rule in `fetch_odds.py`; `scripts/accuracy/pricing.py`, `scripts/market_skill.py` |
-| `prob_to_american` | A probability's fair price. Raises on 0 or 1. | `edge_report` (the report's `sim_fair_american`); `scripts/accuracy/grading.py` (to skip a 0 or 1 probability) |
+| `american_to_decimal` | American odds to decimal odds. | `expected_value`, `stake_fraction`; `betting_stored_odds.py`; `validation/accuracy/pricing.py`, `hypothetical_return.py` |
+| `implied_prob_from_american` | A price's implied probability, vig included. The one copy of the formula; a price of 0 raises. | `devig`, `devig_one_sided`, `reference_margin_from_prices`; `validate_odds.py`; the twin rule in `fetch_odds.py`; `validation/accuracy/pricing.py`, `market_skill.py` |
+| `prob_to_american` | A probability's fair price. Raises on 0 or 1. | `edge_report` (the report's `sim_fair_american`); `validation/accuracy/grading.py` (to skip a 0 or 1 probability) |
 
 **2. The de-vig.**
 
 | Name | What it does | Called from |
 |---|---|---|
-| `devig(american_prices)` | The no-vig probabilities of two or more prices: `q_i / Σ q`. Two prices for a two-way market, three for a market with a tie. | every two-way builder, `three_way_edge_report`; `betting_pricing.py`; `scripts/accuracy/grading.py` |
-| `devig_one_sided(american, margin)` | The no-vig probability of a bet with no opposite side: its implied probability over another market's margin, capped at 1. | `betting_pricing.py`, `scripts/accuracy/grading.py` |
+| `devig(american_prices)` | The no-vig probabilities of two or more prices: `q_i / Σ q`. Two prices for a two-way market, three for a market with a tie. | every two-way builder, `three_way_edge_report`; `betting_pricing.py`; `validation/accuracy/grading.py` |
+| `devig_one_sided(american, margin)` | The no-vig probability of a bet with no opposite side: its implied probability over another market's margin, capped at 1. | `betting_pricing.py`, `validation/accuracy/grading.py` |
 
 **3. The expected value.** `expected_value(p_sim, offered_american)` is the EV per unit
 staked. It is used by `edge_report`, `stake_fraction`, `betting_pricing.py` and
-`scripts/accuracy/hypothetical_return.py`.
+`validation/accuracy/hypothetical_return.py`.
 
 **4. The records.**
 
@@ -342,9 +345,9 @@ staked. It is used by `edge_report`, `stake_fraction`, `betting_pricing.py` and
 
 | Name | Simulator output | Called from |
 |---|---|---|
-| `moneyline_edge_report` | the win probability | `betting_pricing.py`, `scripts/accuracy/grading.py` |
-| `prop_edge_report` | a player's prop distribution | `api/routes/game.py`, `scripts/accuracy/grading.py` |
-| `samples_over_under_edge_report` | one number per simulated game: the game total (label `total`), the first-five runs, a team's runs, the first-inning runs | `betting_pricing.py`, `scripts/accuracy/grading.py` |
+| `moneyline_edge_report` | the win probability | `betting_pricing.py`, `validation/accuracy/grading.py` |
+| `prop_edge_report` | a player's prop distribution | `simulation/simulate_matchup.py`, `validation/accuracy/grading.py` |
+| `samples_over_under_edge_report` | one number per simulated game: the game total (label `total`), the first-five runs, a team's runs, the first-inning runs | `betting_pricing.py`, `validation/accuracy/grading.py` |
 | `three_way_edge_report` | the home, away and tie probabilities of the first-inning and first-five moneylines | `betting_pricing.py` |
 
 **The push.** Scores are whole numbers. On a half-integer line no game lands on the line,
@@ -366,11 +369,11 @@ counts for neither side.
 
 | Name | What it does | Called from |
 |---|---|---|
-| `spread_cover_prob(margins, line, side)` | The cover probability of a side. `line` is always the HOME line. | `run_line_edge_report`, `run_line_bet_cover_prob`; `simulation/outputs/game_market_prices.py`; `scripts/accuracy/` |
-| `run_line_bet_cover_prob(margins, side, own_line)` | The cover probability of one bet at its OWN spread. Kept apart from `spread_cover_prob` because the two line conventions are easy to mix up. | `betting_pricing.py`, `scripts/accuracy/grading.py` |
+| `spread_cover_prob(margins, line, side)` | The cover probability of a side. `line` is always the HOME line. | `run_line_edge_report`, `run_line_bet_cover_prob`. `simulation/outputs/game_market_prices.py` mirrors its push rule but does not call it |
+| `run_line_bet_cover_prob(margins, side, own_line)` | The cover probability of one bet at its OWN spread. Kept apart from `spread_cover_prob` because the two line conventions are easy to mix up. | `betting_pricing.py`, `validation/accuracy/grading.py` |
 | `run_line_edge_report` | The report of one side of a pair. | `betting_pricing.py` |
-| `run_line_is_pair` | True when away spread = −home spread. | `betting_pricing.py`, `scripts/accuracy/` |
-| `reference_margin_from_prices` | The margin of the first usable reference market. | `betting_pricing.py`, `betting_stored_odds.py`, `scripts/accuracy/pricing.py` |
+| `run_line_is_pair` | True when away spread = −home spread. | `betting_pricing.py`, `validation/accuracy/grading.py` |
+| `reference_margin_from_prices` | The margin of the first usable reference market. | `betting_pricing.py`, `betting_stored_odds.py`, `validation/accuracy/pricing.py` |
 
 **7. The signals.** `bet_signals_from_edges` has three steps.
 
@@ -383,7 +386,7 @@ counts for neither side.
 
 | Name | What it does | Called from |
 |---|---|---|
-| `DEFAULT_MIN_EDGE` | The 0.02 edge floor. | `BetSignalConfig`; `scripts/accuracy/confidence.py`, `hypothetical_return.py` |
+| `DEFAULT_MIN_EDGE` | The 0.02 edge floor. | `BetSignalConfig`; `validation/accuracy/confidence.py`, `hypothetical_return.py` |
 | `BetSignalConfig`, `DEFAULT_CONFIG` | The gate and stake settings, and their default instance. A negative Kelly fraction or cap raises `ValueError`. | `api/routes/betting.py` builds a `BetSignalConfig`; `DEFAULT_CONFIG` is the default argument inside the module |
 | `stake_fraction(report, config)` | The recommended stake as a fraction of the bankroll. | `bet_signals_from_edges` |
 | `BetSignal` | One signal: the report's label, side, line, price, edge and EV, plus the stake and the rank. It keeps the source report. | `api/schemas/markets.py` (`BetSignalModel`) |
@@ -407,8 +410,8 @@ comparison skip that side.
 | [`api/routes/betting.py`](../../api/routes/betting.py) | `/edges` and `/signals`; `BetSignalConfig`, `bet_signals_from_edges` |
 | [`api/routes/betting_pricing.py`](../../api/routes/betting_pricing.py) | Every report builder, the de-vigs and the margin rule |
 | [`api/routes/betting_stored_odds.py`](../../api/routes/betting_stored_odds.py) | `check_row`, the book helpers, `reference_margin_from_prices`, `american_to_decimal` |
-| [`api/routes/game.py`](../../api/routes/game.py) | `GET /api/games/{pk}/props/{player_id}/{prop}`; `prop_edge_report` |
-| [`scripts/accuracy/`](../../scripts/accuracy/) | The accuracy comparison: grading, pricing, the confidence floor and the hypothetical return |
+| [`simulation/simulate_matchup.py`](../../simulation/simulate_matchup.py) | `GET /api/games/{pk}/props/{player_id}/{prop}`; `prop_edge_report` |
+| [`validation/accuracy/`](../../validation/accuracy/) | The accuracy comparison: grading, pricing, the confidence floor and the hypothetical return; the skill table's implied probability ([Measuring the model](validation.md#validationaccuracy)) |
 
 No betting-value measurement runs until every band the acceptance lanes grade is green
 (owner ruling 2026-09-08).

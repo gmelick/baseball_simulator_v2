@@ -76,7 +76,7 @@ once. The async reader, `LeagueFeed`, never retries. Each caller sets its own po
 | The bullpen load (`fetch_rosters._mlb_get`) | 3 (`DEFAULT_POLICY`) | 1 s | 15 s |
 | The fence-distance load (`fetch_venue_dimensions`) | 1 | 2 s | 30 s |
 | The Savant loaders (`fetch_savant.fetch_csv`) | 2 | 2 s | 180 s |
-| BettingPros ([`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py)) | its own setting | its own setting | its own setting |
+| BettingPros ([`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py)) | its own setting | its own setting | its own setting |
 | `LeagueFeed`: the app's slate and game page, the live service, the venue fill | none | — | 5 s (`SLATE_FEED_TIMEOUT_S`); 10 s in the live service and the venue fill |
 
 **One finished game.** The recipe is `_load_game` in
@@ -228,9 +228,9 @@ folder that holds something alive: an HTTP session.
 | `MLB_BASE`, `API_V1`, `SCHEDULE_URL`, `GAME_FEED_URL`, `PEOPLE_URL`, `VENUES_URL`, `VENUE_URL`, `COACHES_URL` | The endpoint addresses. | every reader of the league |
 | `RetryPolicy`, `DEFAULT_POLICY` | How a read retries: `retries` after the first attempt, `first_wait_s` and `cap_s`. The wait before retry *n* is `first_wait_s × 2^(n−1)`. A numeric `Retry-After` on a 429 or a 503 sets a floor. `cap_s` (60 seconds by default) sets a ceiling. `DEFAULT_POLICY` is three retries, the first after one second. | each caller (the policy table above); `DEFAULT_POLICY`: `fetch_rosters._mlb_get` |
 | `is_transient`, `retry_after_s` | For an HTTP error: true for 408, 425, 429 and every 5xx. For any other error: true for an `OSError` or an `http.client.HTTPException`. `retry_after_s` gives the numeric `Retry-After` of a 429 or a 503. | `get`; `RetryPolicy.wait_s` |
-| `get`, `get_json` | One sync GET on `urllib`, with the retry rule. `get` returns a `Response`; `get_json` returns the parsed body. Each retry logs one INFO line, without the query string. After the last retry, the original error reaches the caller unchanged. A list value repeats its key in the query. `describe` cleans an error text: the odds reads take their key out. | `get`: `fetch_game._http_get`, `fetch_savant.fetch_csv`. `get_json`: `backfill_box_scores._mlb_get`, `fetch_rosters._mlb_get`, `load_fence_distances.fetch_venue_dimensions`, `match_games.TransportMixin._http_get_json` |
+| `get`, `get_json` | One sync GET on `urllib`, with the retry rule. `get` returns a `Response`; `get_json` returns the parsed body. Each retry logs one INFO line, without the query string. After the last retry, the original error reaches the caller unchanged. A list value repeats its key in the query. `describe` cleans an error text: the odds reads take their key out. | `get`: `fetch_game._http_get`, `fetch_savant.fetch_csv`. `get_json`: `backfill_box_scores._mlb_get`, `fetch_rosters._mlb_get`, `load_fence_distances.fetch_venue_dimensions`, `fetch_odds.BettingProsOddsProvider._http_get_json` |
 | `LeagueFeed` | The async reader over one `aiohttp` session, opened on the first read. `get_json` reads any address. `schedule_payload` reads the schedule. `game_feed_payload` reads one feed with `hydrate=alignment`. A status of 400 or above raises `aiohttp.ClientResponseError`. With no time-out from the caller, it reads `SLATE_FEED_TIMEOUT_S` (default 5 seconds). | `api/app/main.py` (`app.state.league_feed`, for the slate and the game page), `LiveIngestionPipeline.start`, `fill_missing_venues` |
-| `Response`, `log_target`, `_decode_body` | A successful answer; a URL's host and path for a log line; a body decoded with its declared charset. | `get`; `log_target` also `betting/bettingpros/match_games.py` |
+| `Response`, `log_target`, `_decode_body` | A successful answer; a URL's host and path for a log line; a body decoded with its declared charset. | `get`; `log_target` also `betting/bettingpros/fetch_odds.py` (`_describe_error`) |
 
 **Watch out:** `get` with no `policy` makes ONE attempt: `RetryPolicy()` has zero
 retries. `LeagueFeed` never retries, so its caller handles a failure. A body that is not
