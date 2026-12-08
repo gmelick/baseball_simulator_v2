@@ -1,8 +1,9 @@
 """The per-game box score and the result of one simulated game.
 
 :class:`BoxScore` holds one :class:`PlayerStatLine` per player. The state
-machine writes it while it plays (:mod:`simulation.loop.credit` and the run
-ledger's ``_record_outs``). :class:`GameSimResult` is what
+machine writes it while it plays: ``StateMachine._accumulate_pa`` at the end of
+each plate appearance, the steal and got-away paths on their pitch, and
+``StateMachine._record_outs`` for each out. :class:`GameSimResult` is what
 :func:`simulation.game.play_game.simulate_game` returns.
 """
 
@@ -29,7 +30,9 @@ class PlayerStatLine:
               ``r_allowed``. ``StateMachine._record_outs`` writes
               ``outs_recorded`` when each out is recorded;
               ``StateMachine._accumulate_pa`` writes the other pitching fields
-              at the end of a plate appearance.
+              at the end of a plate appearance. A run on a pitch that ends no
+              plate appearance (a steal of home, a got-away) is charged on
+              that pitch.
 
     ``k`` is the PITCHER's strikeouts (the official box's ``p_k``), and the
     readers treat it that way: :attr:`BoxScore.pitchers` and the prop builder
@@ -96,8 +99,10 @@ class BoxScore:
     The state machine credits it at the end of every plate appearance
     (:meth:`StateMachine._accumulate_pa`): the batting team's batter on
     offense, the fielding team's pitcher on defense. A pitcher's outs are
-    credited when each out is recorded (:meth:`StateMachine._record_outs`),
-    on any pitch. The prop distributions sum the lines across games.
+    credited when each out is recorded (:meth:`StateMachine._record_outs`).
+    A stolen base, a caught stealing and a run on a pitch that ends no plate
+    appearance are credited on that pitch. The prop distributions sum the
+    lines across games.
 
     :attr:`batters` and :attr:`pitchers` filter the one line store;
     :meth:`line` returns (creating if needed) one player's line.
@@ -115,7 +120,7 @@ class BoxScore:
 
     @property
     def batters(self) -> dict[int, PlayerStatLine]:
-        """Lines with any batting activity (an AB or a PA that reached base)."""
+        """Lines with an at-bat, a hit or a run batted in; a walks-only line is left out."""
         return {pid: ln for pid, ln in self.lines.items() if ln.ab or ln.h or ln.rbi}
 
     @property
@@ -165,8 +170,8 @@ class GameSimResult:
 
     @property
     def winner(self) -> Team | None:
-        """The winning :class:`~simulation.game_state.Team` (None on a tie — only
-        possible at the ``_MAX_INNINGS`` guard, never in a normal finish)."""
+        """The winning :class:`~simulation.game_state.Team`. None on a tie, which
+        only the inning or pitch ceiling of :func:`simulate_game` can leave."""
         if self.home_score > self.away_score:
             return Team.HOME
         if self.away_score > self.home_score:

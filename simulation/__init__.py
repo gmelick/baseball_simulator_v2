@@ -13,5 +13,7 @@ batch. It calls the three steps in order.
 
 Shared by every step: :mod:`simulation.game_state` (the game in progress),
 :mod:`simulation.flags` (every ``SIM_*`` switch) and :mod:`simulation.vocabulary`
-(the outcome names). :mod:`simulation.what_if` runs two games with one seed.
+(the outcome names). :mod:`simulation.what_if` writes a user's managerial changes onto
+a start state before the first simulated pitch. The API's what-if route runs the two games
+with one seed.
 """

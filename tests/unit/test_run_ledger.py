@@ -623,8 +623,7 @@ class TestTheSnapshotIsACopy:
         Each of the four resolvers that commit must take its snapshot before the
         first line that can touch the bases.  The transition resolver consumes
         ``pre_bases``, so the snapshot must sit above its call.  The methods
-        live in the ``simulation/loop/`` mixins and resolve through
-        ``StateMachine``.
+        are methods of ``StateMachine`` in ``simulation/game/play_game.py``.
         """
         import inspect
 

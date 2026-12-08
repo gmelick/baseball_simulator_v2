@@ -263,7 +263,7 @@ def _resolve_dotted(ref: str) -> Callable:
 # WHAT IS SHARED
 # --------------
 # The payload is the engine-artifact bundle's big read-only numeric arrays: the
-# pitch pools, the batted-ball pools and the actor embeddings
+# play pools, the actor embeddings and the similarity matrices
 # (``EngineArtifacts.extract_shared_arrays``). The parent publishes them ONCE
 # into named ``multiprocessing.shared_memory`` segments. Every worker attaches
 # them by name and builds a *view* (``np.ndarray(shape, dtype, buffer=shm.buf)``)
@@ -285,11 +285,6 @@ def _resolve_dotted(ref: str) -> Callable:
 # map (the names, shapes and dtypes), never the buffers themselves.
 
 
-#: The picklable descriptor of one segment: enough to build a zero-copy numpy
-#: view over an attached :class:`multiprocessing.shared_memory.SharedMemory`
-#: block. A registry is ``{logical_name: SharedArrayDescriptor}`` and crosses
-#: the process boundary through the pool's ``initargs`` (names, shapes and
-#: dtypes only; the bytes stay in the OS-backed segment and are never pickled).
 @dataclass(frozen=True)
 class SharedArrayDescriptor:
     """How to attach and view ONE read-only numpy array in shared memory.
@@ -377,9 +372,9 @@ def _worker_init(shared_registry: dict[str, SharedArrayDescriptor] | None = None
     segments here (zero-copy) and builds a numpy *view* per segment over the
     shared buffer, so the read-only payload is resident ONCE, not once per
     worker. The views land in the :data:`_WORKER_SHARED` process global, where
-    the production factory reads them (:func:`get_shared_view` reads one by
-    name). A worker attaches and ``close()``s its own handle but NEVER
-    ``unlink()``s: the parent owns that.
+    the production factory reads them (``_WORKER_SHARED["views"]``). A worker
+    attaches and ``close()``s its own handle but NEVER ``unlink()``s: the parent
+    owns that.
 
     A ``None`` or empty registry leaves the global empty, and the worker loads
     the bundle from disk.
@@ -867,8 +862,8 @@ class BatchRunner:
 
         The cold fan-out: a fresh n-game request spreads its n games across the
         pool, so with n near the worker count each worker gets ONE game. The
-        per-worker full-pool cache (in ``production_factory``) pays off only from
-        a worker's second game, so on that first batch every worker is cold. Each
+        per-worker full-pool cache (in :mod:`simulation.make_workers`) pays off only
+        from a worker's second game, so on that first batch every worker is cold. Each
         pays the full bundle load and per-hand precompute: the n=10 request
         stalled about 500 s. Prewarming does that warm-up ONCE per worker at
         startup, in parallel, off the request path.

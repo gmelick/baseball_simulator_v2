@@ -1,13 +1,14 @@
 """
-simulation/draws/filter_cells.py — the hard-filter cell algebra of the pitch draw.
+The hard-filter cells of the pitch draw: the cell algebra and the widening ladder.
 
 ONE definition of the pitch-draw filter cell, shared by the measurement script
-(``scripts/measure_filter_cells.py``, the filter-cell census of SIM-451), the
-sampler's cell index (:mod:`simulation.sampler.pitch`) and the widening ladder
-for a thin cell. The script re-exports this algebra, because the container's
-``simulation`` package cannot import from ``scripts/``. A cell id computed
-under different edges is not comparable with the census report, so nothing
-here may change without re-running that measurement.
+(``scripts/measure_filter_cells.py``, the filter-cell census of SIM-451) and
+the sampler's cell index and widening ladder
+(``simulation.draws.sampler.FullPoolSampler._subcell_rows``). The script
+imports this algebra and re-exports it; the ``simulation`` package cannot
+import from ``scripts/``. A cell id computed under different edges is not
+comparable with the census report, so nothing here may change without
+re-running that measurement.
 
 The cell: base occupancy (8) × outs (3) × count (12) × score band (5) ×
 batting side (2) = 2,880 cells. The encode runs most-significant dimension
@@ -98,7 +99,7 @@ def score_band_array(score_diff: np.ndarray) -> np.ndarray:
 
 
 def count_bucket(balls: int, strikes: int) -> int:
-    """Return the 0..11 count bucket — the sampler's own definition.
+    """Return the 0..11 count bucket. The sampler computes the same bucket inline.
 
     The saturating min/max is part of the definition. It maps an out-of-range
     count onto the nearest legal one instead of raising.

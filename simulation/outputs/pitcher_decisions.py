@@ -1,4 +1,4 @@
-"""simulation.outputs.pitcher_decisions — the winning, losing and save pitchers of one game.
+"""The winning, losing and save pitchers of one game.
 
 WHAT THIS IS
 ============
@@ -98,11 +98,8 @@ from simulation.game_state import GameState, Half, PlayResult, Team
 #: or fewer. The module does not check the clause's one-inning minimum.
 SAVE_LEAD_CEILING = 3
 
-#: MLB Rule 9.17(b): a starter must pitch at least five innings (15 outs) to
-#: earn the win. Short of that, the scorer gives the win to the most effective
-#: reliever. The module reads that as the most outs recorded, with ties broken
-#: by first appearance: the simulator carries no leverage or win-probability
-#: signal.
+#: MLB Rule 9.17(b): a starter needs 15 outs (five innings) to earn the win. The
+#: module docstring gives the rest of the rule.
 STARTER_WIN_MIN_OUTS = 15
 
 __all__ = [
@@ -278,11 +275,7 @@ def decisions_from_plays(results: Sequence[PlayResult]) -> PitcherDecisions:
     winning_pitcher_id = win_poR_at_lead
     losing_pitcher_id = lose_poR_at_lead
 
-    # MLB Rule 9.17(b): when the winning team's STARTER is the pitcher of
-    # record at the decisive play but recorded fewer than 15 outs, the win goes
-    # to the most effective reliever. "Most effective" is the most outs; the
-    # starter is excluded, and ties break by first appearance. If no reliever
-    # has an out, the starter keeps the win (a guard for a thin stream).
+    # The starter rule (MLB Rule 9.17(b); see the module docstring).
     if (
         winning_pitcher_id is not None
         and winner_starter_id is not None

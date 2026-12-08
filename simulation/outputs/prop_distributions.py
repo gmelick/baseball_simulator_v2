@@ -1,8 +1,4 @@
-"""
-prop_distributions.py
-=====================
-The **prop-distribution aggregator**: one probability distribution per player
-and prop over the N games of a Monte-Carlo run.
+"""One probability distribution per player and prop over the N games of a run.
 
 WHAT THIS IS
 ------------
@@ -38,7 +34,7 @@ renders a player's prop chips in tuple order.
       - ``H``   -- hits (``line.h``)
       - ``HR``  -- home runs (``line.hr``)
       - ``RBI`` -- runs batted in (``line.rbi``)
-      - ``TB``  -- total bases (see the note below).
+      - ``TB``  -- total bases (:func:`_total_bases`).
       - ``1B``  -- singles.  The box score tracks doubles, triples and home
         runs as subsets of ``h``, so singles are the remainder
         ``h - b2 - b3 - hr``.
@@ -54,17 +50,6 @@ renders a player's prop chips in tuple order.
         They are not: a home run is a hit, a run and an RBI at once.  The
         convolution throws that within-game correlation away and gives a
         wrong PMF.
-
-TOTAL BASES (TB)
-----------------
-True total bases is ``1B + 2*2B + 3*3B + 4*HR``.  The box score tracks doubles
-(``b2``) and triples (``b3``) as subsets of ``h``, alongside ``hr``.  Singles
-are therefore the remainder (``h - b2 - b3 - hr``), so :func:`_total_bases`
-computes TB exactly::
-
-    TB = (h - b2 - b3 - hr)*1 + b2*2 + b3*3 + hr*4 = h + b2 + 2*b3 + 3*hr
-
-:func:`_total_bases` is the one place that maps a hit type to its bases.
 
 THE OVER/UNDER API (the core betting query)
 -------------------------------------------

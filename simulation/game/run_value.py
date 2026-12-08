@@ -1,71 +1,33 @@
-"""simulation.game.run_value — the run value of one play from its two base-out states.
+"""The run value of one play, from the base-out states before and after it.
 
-WHAT THIS MODULE DOES
-=====================
 The run ledger values every committed play by run expectancy. Run expectancy
 (RE24) is the expected runs from a base-out state to the end of the inning,
-over the 24 states (8 base states × 3 out counts). The run value of a play is
-the textbook RE24 identity:
+over 24 states (8 base states × 3 out counts). The run value of a play is the
+textbook RE24 identity (Tango, "The Book"):
 
     run_value = RE_end - RE_start + runs_scored
 
-(See Tom Tango's "RE24" / "The Book". ``derived.dp_play_detail`` uses the same
-identity as ``re24_start - re24_end`` for the defense's sign.)
+The identity reads the base-out state: a single with the bases loaded and two
+outs is worth far more than a single with nobody on.
 
-A flat per-event weight ignores the base-out state. A single with the bases
-loaded and two outs is worth far more than a single with nobody on. A GIDP
-(a ground ball into a double play) with a runner on first and no outs costs far
-more than a GIDP with the bases empty. The RE24 delta reads the state.
+The caller measures both states and passes all five values to
+:func:`resolve_runs`. A call without all five raises. No path guesses a state or
+uses a per-event constant (the owner's ruling of 2026-08-19). A state derived
+after the fact is wrong (SIM-499). Conservation has no term for a runner retired
+on the play: a caught stealing reads -0.24 against a true -0.62. A state read at
+commit time is already the after-state: a sac fly reads +0.76 against a true
+-0.13. ``Bases.assert_transition`` checks conservation at the commit, with the
+retired count the caller states.
 
-THE CALLER SUPPLIES BOTH STATES
-===============================
-``resolve_runs(...)`` takes both base-out states. The caller measures the
-state before the play and the state after it, and supplies ``pre_outs`` /
-``pre_runners_state``, ``post_outs`` / ``post_runners_state`` and
-``result_runs``. The run value is ``RE(post) - RE(pre) + result_runs``.
+:data:`RE24_MATRIX` is the standard 24-state table for a recent (~2024) MLB run
+environment (~4.4 runs a team a game). It agrees with the public Tango, Baseball
+Prospectus and Retrosheet tables. :func:`re24_from_rows` builds a matrix of the
+same shape from ``derived.run_expectancy_matrix``; ``resolve_runs(matrix=...)``
+accepts it, and no caller passes one.
 
-A call without all five raises. No path guesses a missing state or substitutes
-a per-event constant (the owner's ruling of 2026-08-19), so a wrong run value
-cannot pass silently.
-
-A derived after-state is wrong. The measurements (SIM-499):
-
-  * **Conservation has no term for a runner RETIRED on the play.** The formula
-    ``new_on_base = old_on_base + reached - runs`` keeps a caught-stealing
-    runner on base: **-0.24 against a true -0.62**. A double play goes wrong
-    the same way.
-  * **A state read at commit time is already the after-state.** A walk with a
-    runner on first reads **+0.50 against a true +0.60**; with the bases
-    loaded, **+0.69 against +1.00**. A sac fly reads **+0.76 against a true
-    -0.13**, and a steal of home **+1.00 against +0.11**.
-
-The conservation identity runs as a **check** at the commit
-(``Bases.assert_transition``): the caller states the retired count, so the
-check needs no guess.
-
-``canonical_event`` maps the pool's raw Statcast event (``field_out``,
-``force_out``, ``sac_fly``, ``grounded_into_double_play`` ...) to its canonical
-key through ``simulation.vocabulary.resolve_event_to_canonical``.
-
-RE24 MATRIX SOURCE
-==================
-The bundled 24-state matrix (8 base states × 3 out states) is the standard
-base-out run-expectancy table for a recent (~2024) MLB run environment
-(~4.4 R/team/G). Its values agree with the public Tango / Baseball
-Prospectus / Retrosheet RE24 tables for the early 2020s. More baserunners raise
-RE; more outs lower it. The simulator uses this bundled matrix.
-:func:`re24_from_rows` builds a matrix of the same shape from the
-``derived.run_expectancy_matrix`` table (the same ``outs`` × ``runners_state``
-bitmask keying), and ``resolve_runs(matrix=...)`` accepts it; no caller
-passes one.
-
-Base-out state encoding (matches the rest of the codebase)
-----------------------------------------------------------
-``runners_state`` is the 3-bit bitmask used by ``sim.pitch_pool`` /
-``derived.run_expectancy_matrix``:
-
-    bit0 = runner on 1B, bit1 = runner on 2B, bit2 = runner on 3B
-    0=empty 1=1B 2=2B 3=1B+2B 4=3B 5=1B+3B 6=2B+3B 7=loaded
+``runners_state`` is the 3-bit bitmask of ``sim.pitch_pool`` and
+``derived.run_expectancy_matrix``: bit0 = first, bit1 = second, bit2 = third
+(0 = empty, 7 = loaded).
 """
 
 from __future__ import annotations
@@ -76,11 +38,7 @@ from simulation.game_state import OUTS_PER_INNING
 from simulation.vocabulary import resolve_event_to_canonical
 
 # ---------------------------------------------------------------------------
-# RE24 — base-out run-expectancy matrix.
-# Keyed (outs, runners_state) -> expected runs to end of inning.
-# ~2024 MLB run environment (~4.4 R/team/G).  Standard Tango/Retrosheet-style
-# RE24; monotonic in baserunners (↑) and outs (↓).  Mirrors the 24-state
-# structure of derived.run_expectancy_matrix (outs 0-2 × runners_state 0-7).
+# RE24: (outs, runners_state) -> expected runs to the end of the inning.
 # ---------------------------------------------------------------------------
 RE24_MATRIX: dict[tuple[int, int], float] = {
     # outs = 0

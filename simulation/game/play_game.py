@@ -96,17 +96,14 @@ class StateMachine:
         #: change all read it. None = the count machine alone (a caller
         #: supplies each pitch outcome; an in-play pitch stays unresolved).
         self.full_pool_sampler = full_pool_sampler
-        # The pitch draw's weight has three lifetimes, so it has two cache
-        # keys (the third part, the count, is the per-pitch bucket):
+        # The pitch draw's weight has three parts with three lifetimes. The
+        # count is the per-pitch bucket; the other two have a cache key each:
         #   * ``_fp_pitcher_key`` gates ``new_half_inning``, the pitcher factor
         #     over the WHOLE pool: per pitcher, batter hand, season and catcher.
         #   * ``_fp_pa_key`` gates ``new_plate_appearance``, the batter factor
-        #     times the situation kernel: per batter AND base-out state. The
-        #     base-out state moves INSIDE a plate appearance (a steal, a wild
-        #     pitch, a caught stealing), and the situation factor must follow.
-        # A single key once carried the batter and omitted the base-out state:
-        # it recomputed the pitcher factor ~78 times a game for nothing and
-        # left the situation factor stale after every mid-PA move (SIM-455).
+        #     times the situation kernel: per batter AND base-out state. A
+        #     steal, a wild pitch or a caught stealing moves the base-out state
+        #     INSIDE a plate appearance, and the situation factor must follow.
         self._fp_pitcher_key: tuple | None = None
         self._fp_pa_key: tuple | None = None
         #: The live pitcher's (pitches before this plate appearance, times
@@ -256,7 +253,7 @@ class StateMachine:
                 return result
 
         # Count this pitch: a pitch is thrown on every path below, so count it
-        # here, once. The change draw reads the count; nothing else does.
+        # here, once. The change draw and the fatigue weight read the count.
         state.pitcher_pitch_count += 1
 
         # --- 4. the pitch draw -----------------------------------------------
@@ -1145,9 +1142,9 @@ class StateMachine:
         refreshes each one on its own trigger:
 
           * ``f_pitcher`` (``new_half_inning``) scores the WHOLE pool against
-            the pitcher. It changes only with the pitcher, the batter hand,
-            the season or the fielding catcher, so it recomputes once per
-            pitcher, not once per batter.
+            the pitcher. It recomputes when the pitcher, the batter hand, the
+            season or the fielding catcher changes: in a lineup that
+            alternates hands, on most plate appearances.
           * ``f_batter`` and the situation factor (``new_plate_appearance``)
             recompute when the batter changes OR the base-out state changes.
             The base-out state moves INSIDE a plate appearance on a steal, a
@@ -1916,7 +1913,8 @@ class StateMachine:
         Known gap: Rule 5.05(a)(2) also lets the batter run on a CALLED third
         strike that is not caught. This predicate reads swinging strikes only.
         The window holds two such rows, both in 2026 (of 296 uncaught third
-        strikes in 2023-2026).
+        strikes in 2023-2026). The fix is open: the called third strike that
+        gets away (SIM-594).
         """
         if result.pitch_outcome != "swinging_strike":
             return False
@@ -1931,8 +1929,10 @@ class StateMachine:
 
     def _force_on_reach(self, state: GameState, result: PlayResult) -> int:
         """Place the batter on first and force the runners behind him (the
-        dropped-third-strike reach; the walk has its own copy in
-        :meth:`_resolve_walk`). Returns the forced runs.
+        dropped-third-strike reach). Returns the forced runs. :meth:`_resolve_walk`
+        holds a second copy that differs with no batter set: the walk leaves
+        first open, while this copy keeps the pushed runner on first and the
+        base check raises (open: the forced reach with no batter, SIM-592).
 
         Every forced runner is recorded in ``result.baserunner_advances`` as
         :meth:`_resolve_walk` records them. A run forced home from third is
@@ -2006,13 +2006,10 @@ class StateMachine:
 
         **The caller supplies the state before the play.** ``pre_outs`` and
         ``pre_bases`` are what the caller measured BEFORE it touched anything.
-        The state after the play is the live ``state``, which is ground truth
-        here because every change has already happened. Neither state is
-        derived. Reading the "before" state at commit time, after a resolver
-        had moved the bases, mis-valued plays badly: a walk with a runner on
-        first read +0.50 against a true +0.60, a caught stealing -0.24 against
-        -0.62, a sac fly +0.76 against -0.13, a steal of home +1.00 against
-        +0.11 (SIM-499).
+        The state after the play is the live ``state``: every change has
+        already happened. Neither state is derived. A "before" state read at
+        commit time mis-values the play (SIM-499; :mod:`simulation.game.run_value`
+        gives the numbers).
 
         **The three transition facts** describe what happened to the bodies on
         the field, and go to :meth:`Bases.assert_transition`:
@@ -2152,11 +2149,8 @@ class StateMachine:
         """The id of the batter who just completed THIS plate appearance.
 
         It reads the OFFENSE's lineup at its current slot when a lineup is
-        wired. ``state.batter_id`` is not used: the loop leaves it at the
-        previous half's last hitter for the first plate appearance of each new
-        half, because ``_advance_batting_order`` moves it only at the end of a
-        plate appearance. Falls back to ``state.batter_id`` with no lineup
-        (the count-machine tests).
+        wired, else ``state.batter_id`` (the count-machine tests, which run
+        with no lineup).
         """
         if state.offense == Team.HOME:
             lineup, slot = state.home_lineup, state.home_lineup_slot
@@ -2300,8 +2294,8 @@ class StateMachine:
             # (SIM_STEAL_PITCH_CLASS=0, not production): a pickoff or a caught
             # stealing can make the third out before the pitch's result, and
             # the loop still ends this plate appearance, so the pitcher gets a
-            # batter faced and the batter an at-bat. A fix changes the batter's
-            # line too, so it needs its own ticket.
+            # batter faced and the batter an at-bat (open: the void of that
+            # plate appearance, SIM-593).
             pit.bf += 1
             if canonical == "strikeout":
                 pit.k += 1
@@ -2573,10 +2567,9 @@ def simulate_game(
         the home team the lead in the bottom of the 9th or later.
       * **Extra innings:** when tied after nine, more full innings, each half
         starting with the **ghost runner on second**.
-      * **Determinism:** the per-game ``seed`` spawns two independent streams,
-        one for the machine's loop rng (advancement, steal outcomes, the
-        manager's decisions) and one for the sampler's rng (the pitch and the
-        batted ball), so a (game, seed) pair replays exactly.
+      * **Determinism:** the per-game ``seed`` spawns two independent streams:
+        one for the machine's loop rng (the intentional walk) and one for the
+        sampler's rng (every pool draw), so a (game, seed) pair replays exactly.
       * **The inning grid:** each team's runs per inning, on the result.
 
     Pass a built ``state_machine`` (the production factory's, or a test's over

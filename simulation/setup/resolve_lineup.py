@@ -1,4 +1,4 @@
-"""simulation.setup.resolve_lineup — the lineup and substitution resolver.
+"""Resolve a game's lineups and substitutions into the GameState the loop starts from.
 
 WHAT THIS IS
 ============
@@ -31,26 +31,12 @@ The lineup data lives in **Postgres**:
   * ``raw.game_player_stats`` — the official box score, which names each
     side's starting pitcher (``p_started``).
 
-DESIGN — DB ACCESS IS SEPARATED FROM GAMESTATE BUILDING
-=======================================================
-So the GameState-building logic is unit-testable without a live DB, the module
-is layered into three pieces:
-
-  1. **Pure value types** (:class:`LineupSlot`, :class:`TeamLineup`,
-     :class:`ResolvedLineup`) — no I/O.
-  2. **Pure assembly** — :func:`resolve_lineup_from_rows` takes *canned rows*
-     (the same dict shape asyncpg ``Record`` exposes) plus the team→side map and
-     the hand map, applies the substitution rules, and returns a
-     :class:`ResolvedLineup`.  :func:`build_game_state` maps a
-     :class:`ResolvedLineup` into a :class:`GameState` via GameState's existing
-     public constructor / fields only.  Neither touches a DB.
-  3. **DB access** — :func:`fetch_game_sides`, :func:`fetch_lineup_rows`,
-     :func:`fetch_box_starters` and :func:`fetch_player_hands` issue the
-     asyncpg queries; the async orchestrator :func:`resolve_lineup` wires
-     (3) -> (2).
-
-A unit test drives layer (2) with a fake connection / canned rows; only an
-integration test needs a live Postgres.
+DESIGN
+======
+The pure functions (:func:`resolve_lineup_from_rows`, :func:`build_game_state`) take
+canned rows and touch no database, so a unit test drives them directly.
+:func:`resolve_lineup` reads Postgres (:func:`fetch_game_sides`, :func:`fetch_lineup_rows`,
+:func:`fetch_box_starters`, :func:`fetch_player_hands`) and calls them.
 
 SUBSTITUTIONS
 =============
@@ -101,9 +87,8 @@ pitcher at each half and would otherwise keep one side's pitcher on the mound
 for both halves.  The refusal is a :class:`LineupIncompleteError`: the game is
 known, so the API answers 503 with ``Retry-After``, not 404.
 
-This module does NOT mutate ``GameState`` after construction (the loop owns
-mutation) and it does NOT edit ``simulation.game_state``: it only constructs a
-GameState through that module's public surface.
+This module builds a fresh ``GameState`` and fills its public fields. It never
+changes a state the loop holds.
 """
 
 from __future__ import annotations
@@ -128,15 +113,10 @@ log = logging.getLogger(__name__)
 #: abbreviation styles the live ingestion path may write.
 PITCHER_POSITION_CODES = frozenset({"1", "P", "SP", "RP"})
 
-#: MLB scorebook position number, as a string -> the canonical defensive-slot
-#: name FieldSnapshot keys on (snapshots.DEFENSE_POSITIONS).  The nine fielding
-#: positions are numbered 1..9 in scorebook order; codes outside this set (e.g.
-#: '10'/'DH' for a designated hitter, or the pinch roles 'PH'/'PR'/'DEF') are
-#: NOT fielding positions and the builder skips them.  ``raw.game_lineups``
-#: stores the slot NAME; this map serves a source that writes the number.  It
-#: is the inverse of snapshots.POSITION_NUMBER (name -> number), kept here (not
-#: imported from snapshots) so the resolver has no dependency on the API
-#: contract layer.
+#: The MLB scorebook position number, as a string -> the defensive-slot name the defense
+#: maps key on ('1' = P .. '9' = RF). A code outside the map ('10'/'DH', or the pinch
+#: roles 'PH'/'PR'/'DEF') is not a fielding position, and the builder skips it.
+#: ``raw.game_lineups`` stores the slot NAME; this map serves a source that writes the number.
 POSITION_CODE_TO_NAME: dict[str, str] = {
     "1": "P",
     "2": "C",
@@ -149,9 +129,8 @@ POSITION_CODE_TO_NAME: dict[str, str] = {
     "9": "RF",
 }
 
-#: The canonical defensive-slot names, in scorebook order (1=P .. 9=RF).  Equal
-#: to snapshots.DEFENSE_POSITIONS; duplicated here to keep this module free of an
-#: import from the contract layer.
+#: The canonical defensive-slot names, in scorebook order (1=P .. 9=RF). Equal to
+#: ``simulation.outputs.field_snapshots.DEFENSE_POSITIONS``.
 DEFENSE_POSITION_NAMES: tuple[str, ...] = tuple(POSITION_CODE_TO_NAME.values())
 
 #: Default batter hand when raw.players has no hand for a player (defensive).
@@ -577,7 +556,7 @@ def build_team_defense_map(team: TeamLineup) -> dict[str, int]:
     """Map ONE team's resolved lineup to ``{defensive-slot name: player_id}``.
 
     Produces the ``defense_positions`` map ``FieldSnapshot.from_game_state`` takes
-    (snapshots.DEFENSE_POSITIONS -> player id) for the fielding side, keyed by the
+    (``field_snapshots.DEFENSE_POSITIONS`` -> player id) for the fielding side, keyed by the
     canonical slot name ('P','C','1B'..'RF') derived from each occupant's MLB
     position code (``POSITION_CODE_TO_NAME``).
 
@@ -662,12 +641,10 @@ def fielding_side_for_half(half: Half) -> Team:
 
 
 def build_defense_map_for_state(resolved: ResolvedLineup, state: GameState) -> dict[str, int]:
-    """Convenience: pick the fielding side from ``state.half`` and build its map.
+    """The fielding side's defense map for ``state.half``.
 
-    Wires :func:`fielding_side_for_half` (the home/away <-> fielding convention)
-    into :func:`build_defense_map`, so callers holding a live :class:`GameState`
-    (e.g. the /state endpoint building a ``FieldSnapshot``) get the correct
-    defensive map for the current half without restating the convention.
+    :func:`fielding_side_for_half` picks the side, and :func:`build_team_defense_map`
+    builds its map. The API uses it to fill each stored pitch state (the /state rows).
     """
     side = fielding_side_for_half(state.half)
     team = resolved.home if side == Team.HOME else resolved.away

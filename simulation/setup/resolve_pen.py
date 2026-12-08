@@ -1,8 +1,6 @@
-"""
-simulation/setup/resolve_pen.py
-=========================
-The pen's facts from the official box score and the MLB API's
-per-game bullpen listing, for the pitching-change draw and the reliever draw.
+"""The pen's facts from the official box score and the MLB API's per-game bullpen listing.
+
+The pitching-change draw and the reliever draw read them.
 
 Two consumers share these queries so the pool rows and the live candidates
 carry the SAME definitions (the fit compares one against the other):

@@ -2,7 +2,7 @@
 test_manager_decisions.py
 ===============================
 The manager decisions of the simulation loop's pre-pitch hook
-(``simulation/loop/manager.py``): the leverage index and the intentional walk.
+(``simulation/game/play_game.py``): the leverage index and the intentional walk.
 
 WHAT THIS COVERS
 ----------------

@@ -9,9 +9,8 @@ module defines that aggregate, :class:`GameSimSummary`, and its constructor
 
 THE DESIGN
 ----------
-  * **One import home.** Consumers import the per-game result, its box score
-    types and the aggregate from here. The per-game types live in
-    :mod:`simulation.game.box_score`; this module re-exports them.
+  * **The per-game types live elsewhere.** ``GameSimResult``, ``BoxScore`` and
+    ``PlayerStatLine`` live in :mod:`simulation.game.box_score`; import them from there.
   * **Raw per-iteration arrays, not a histogram.** The summary keeps the full
     per-iteration ``home_score`` / ``away_score`` / total arrays (length N, in
     input order). A prop, an over/under or any percentile comes from the raw
@@ -38,9 +37,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-# Re-export the per-game result and the box score types the loop attaches to
-# ``GameSimResult.boxscore``, so a consumer has ONE import home. The loop owns
-# these types; this module never redefines them.
+# The per-game result the summary reads. Its home is ``simulation.game.box_score``.
 from simulation.game.box_score import GameSimResult
 
 #: Default two-sided z-multiplier for a 95% normal-approximation interval.

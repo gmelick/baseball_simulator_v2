@@ -83,16 +83,11 @@ def _kwarg(spec: GameSpec, name: str, default: Any) -> Any:
 # The per-worker full-pool sampler cache
 # ---------------------------------------------------------------------------
 
-#: The per-worker cache of the EngineArtifacts and the FullPoolSampler.
-#: Without it, :func:`_run_one` calls this factory once per seed, and the
-#: worker reloads the ~290 MB bundle from disk and rebuilds the sampler's
-#: per-hand caches for every game: a ~1.5 s game becomes a ~9 s stall that
-#: breaks the 2 s game / 30 s batch budget (the worker warm-up, SIM-402). With
-#: the cache, the first seed pays the load and every later seed reuses the
-#: warm sampler. Only the per-game rng is re-seeded; the loop resets the
-#: per-game state (the half-inning and plate-appearance caches) at its own
-#: boundaries inside ``simulate_game``. The cache lives per process, so each
-#: pool worker builds its own at first use; the parent never holds it.
+#: The worker's cached bundle and sampler. The first game in a worker pays the bundle
+#: load (~290 MB) and the sampler's per-hand caches; every later game reuses them and
+#: re-seeds only the rng (the worker warm-up, SIM-402). The loop resets the per-game
+#: state at its own boundaries inside ``simulate_game``. Each worker builds its own
+#: cache; the parent never holds one.
 _CACHED_FULL_POOL_SAMPLER = None
 _CACHED_FULL_POOL_ART_DIR: str | None = None
 
@@ -139,9 +134,10 @@ def apply_result_split_env(sampler: Any, env: Mapping[str, str] | None = None) -
     draw, then the result draw conditioned on the pitch through the pitch
     engine's metric (``SIM_RESULT_PITCH_SIGMA``, 1.0). The result draw's
     density correction has the power ``SIM_RESULT_DENSITY_POWER`` (1.0; 0 =
-    off). The result draw raises the pitcher and batter factors again
-    (``SIM_RESULT_PITCHER_POWER`` / ``SIM_RESULT_BATTER_POWER``, 1.0); the
-    result pitcher power is absolute. On both paths the pitch draw raises its
+    off). The result draw raises the batter factor again by
+    ``SIM_RESULT_BATTER_POWER`` (1.0). ``SIM_RESULT_PITCHER_POWER`` (1.0) is the
+    pitcher factor's total power in the result draw, not a second power on top of
+    the pitch draw's. On both paths the pitch draw raises its
     pitcher factor to ``SIM_PITCH_PITCHER_POWER`` and its batter factor to
     ``SIM_PITCH_BATTER_POWER`` (1.0 each).
 
@@ -190,7 +186,7 @@ def apply_fielding_env(sampler: Any, env: Mapping[str, str] | None = None) -> No
 
     The fence certification's amendments (SIM-478), all off at their code
     defaults. ``SIM_CARRY_OFFSET`` (0/1) reads the born ball's carry in the
-    live park's air, from the document's per-park offsets.
+    live park's air, from the per-park carry offsets of ``park_geometry.json``.
     ``SIM_BB_BORN_PER_FEATURE`` (0/1) takes the born kernel's exponent per
     feature: its divisor is 2 sigma^2, not 2 sigma^2 x the feature count.
     ``SIM_BB_MARGIN_BAND`` (feet, 0 = off) lets an air ball the fence did not
@@ -222,7 +218,7 @@ def _build_full_pool_sampler(spec: GameSpec, seed: int | None):
     no other simulator to fall back to.
 
     When the parent published the bundle's arrays into shared memory
-    (``BatchRunner(shared_arrays=...)``), the worker's :func:`_worker_init` has
+    (``BatchRunner(shared_arrays=...)``), :func:`simulation.run_batch._worker_init` has
     already attached them and put zero-copy views in
     :data:`simulation.run_batch._WORKER_SHARED` ``["views"]``. The loader
     then skips those big arrays on disk, reads the other members (e.g. the

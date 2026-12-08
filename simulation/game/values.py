@@ -1,6 +1,6 @@
 """The loop's constants, value objects and count machine.
 
-Nothing here touches a :class:`~simulation.game_state.GameState`. The value
+Nothing here changes a :class:`~simulation.game_state.GameState`. The value
 objects carry a drawn play (:class:`FieldingSignal`), a staged steal or pickoff
 (:class:`StealResolution`), the running game's counters
 (:class:`RunningGameTally`) and one count step (:class:`CountAdvance`).
@@ -27,11 +27,8 @@ EVENT_STRIKEOUT = "strikeout"
 #: the box and the walk band never count it as a walk.
 EVENT_HIT_BY_PITCH = "hit_by_pitch"
 #: The intentional walk's own canonical event. The box counts it as a walk and
-#: a non-at-bat, as it does a ball-four walk. The lane's pool bands grade the
-#: two against different references (the count chain and ``sim.ibb_rates``),
-#: so the label must tell them apart: a ``walk`` label read zero on the
-#: intentional-walk band and pushed the surplus into the walk band (the first
-#: certifying lane).
+#: a non-at-bat. The lane grades the two walks against different references
+#: (the count chain and ``sim.ibb_rates``), so the label must tell them apart.
 EVENT_INTENTIONAL_WALK = "intentional_walk"
 
 #: The count machine's marker while a plate appearance is still live (no
@@ -59,7 +56,8 @@ STEAL_CAUGHT = "caught"
 _NEXT_BASE = {1: 2, 2: 3, 3: 4}
 
 #: The first late inning: the intentional-walk cell's ``late`` flag, and the
-#: inning from which a high-leverage spot sends the closer.
+#: inning from which a high-leverage spot sends the closer. The rate table's
+#: builder (``pools/build_ibb_rates.py``) writes the same cell in SQL.
 _LATE_INNING = 7
 #: The leverage index above which a spot is high leverage.
 _HIGH_LEVERAGE = 1.5
@@ -83,9 +81,10 @@ _MAX_INNINGS = 50
 def spawn_rng_streams(seed: int | None, n: int = _N_RNG_STREAMS) -> list[np.random.Generator]:
     """``n`` independent generators from one per-game seed.
 
-    The loop's rng draws the advancement draws, the steal outcomes, the
-    manager's decisions and the intentional walk; the sampler's rng draws the
-    pitch and the batted ball. The two must be independent, so each comes from
+    The loop's rng draws only the intentional walk. The sampler's rng draws
+    every pool row: the pitch, its result, the batted ball, the advancement,
+    the steal, the pickoff, the pitching change and the reliever. The two must
+    be independent, so each comes from
     its own child of ``np.random.SeedSequence(seed).spawn(n)``: two generators
     built from the same integer emit identical sequences (SIM-498).
 
@@ -134,7 +133,7 @@ class FieldingSignal:
     # can carry result_hits>=1 WITH result_outs>=1 (a runner thrown out on a
     # hit); the transition path reads the outs from the row's destinations.
     result_outs: int
-    result_runs: int  # runs that physically scored on the play
+    result_runs: int  # always 0 and unread: the loop counts runs from the transition
     fielder_id: int | None = None  # the live defender at the drawn position
     is_error: bool = False  # the drawn row is a reach on an error
     exit_velo: float | None = None
@@ -173,8 +172,7 @@ class StealResolution:
 class RunningGameTally:
     """What the running game's paths did in one machine's games.
 
-    It counts and changes no play. The running-game census
-    (``scripts/probes/running_game_census.py``) reads it. A pickoff counts
+    It counts and changes no play; the unit tests read it. A pickoff counts
     where it is drawn (before the pitch, or at the single pre-pitch draw) with
     the count it was drawn at.
     """

@@ -1,14 +1,13 @@
-"""
-simulation/setup/build_game_inputs.py
-========================
-The ONE builder that turns a resolved GameState into ``simulate_game`` kwargs,
-plus the venue park-factor resolver it depends on.
+"""Build one game's inputs: the ``simulate_game`` kwargs, the park factor and the managers.
+
+The ONE builder turns a resolved GameState into ``simulate_game`` kwargs. The venue
+park-factor resolver and the manager-profile reader it depends on live here too.
 
 ONE BUILDER
 -----------
-``api/routes/games.py`` imports :func:`sim_kwargs_from_state`, and so does every
-harness script, so the kwargs the API sends and the kwargs a harness sends
-cannot differ. A second copy drifts: a hand-written copy in
+:func:`build_sim_kwargs` (the API's path) calls :func:`sim_kwargs_from_state`, and
+so does every harness script, so the kwargs the API sends and the kwargs a harness
+sends cannot differ. A second copy drifts: a hand-written copy in
 ``scripts/sim_stats.py`` dropped the two defense maps and the park factor, and
 the harness read two identical no-ops as "no effect" (the one builder, SIM-449).
 
@@ -21,8 +20,8 @@ the ambiguity. It is a float subclass that equals 1.0, so every reader that only
 wants the number keeps working, but ``isinstance`` tells it apart from a
 resolved 1.0. The two states stay apart end to end:
 
-* :func:`api.routes.games._resolve_state_or_error` stamps the sentinel on EVERY
-  GameState it returns.
+* :func:`simulation.simulate_matchup.resolve_matchup_state` stamps the sentinel on
+  EVERY GameState it returns.
 * :func:`resolve_park_run_factor` returns a plain float only for a real row
   inside the sane 0.5-2.0 range. Every unavailable branch (no source, unknown
   venue, no row, a degenerate value, a query error) returns the sentinel
@@ -62,15 +61,6 @@ block above :class:`ParkFactorSource` gives the reasons for this design.
 The fallback is live only after an explicit prime. Nothing primes it in the unit
 lane, so a unit test that passes ``con=None`` still gets the unavailable sentinel
 and empty manager profiles, and never touches a file.
-
-WHY IT LIVES UNDER simulation/
-------------------------------
-``docker-compose.yml`` bind-mounts ``api/``, ``pipeline/``, ``similarity/``,
-``simulation/`` and ``db/`` into the app service. It does NOT mount ``scripts/``.
-A shared module under ``scripts/`` would need an image rebuild to reach the
-container, so the shared module lives under a mounted package.
-
-Owner: Backend Developer.
 """
 
 from __future__ import annotations
@@ -85,8 +75,8 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-#: The default sim DuckDB path. The API lifespan (``api/main.py``) and the
-#: play-pool sampler read the same env var, so a harness opens the same file.
+#: The sim DuckDB path when ``$BASEBALL_DUCKDB_PATH`` is unset. :func:`open_sim_duckdb`
+#: and :func:`prime_park_factor_source` read it, so the app and a harness open one file.
 DEFAULT_DUCKDB_PATH = "/data/baseball_sim.duckdb"
 
 
@@ -140,7 +130,7 @@ class _UnresolvedParkFactor(float):
 
 
 #: The park factor a GameState carries before anybody looks the venue up.
-#: :func:`api.routes.games._resolve_state_or_error` stamps it on every state it
+#: :func:`simulation.simulate_matchup.resolve_matchup_state` stamps it on every state it
 #: returns; :func:`sim_kwargs_from_state` refuses to build kwargs while it is there.
 UNRESOLVED_PARK_FACTOR: float = _UnresolvedParkFactor("nobody looked the venue up")
 
@@ -166,8 +156,8 @@ def park_factor_reason(value: Any) -> str | None:
 def mark_park_factor_unresolved(state: Any) -> None:
     """Stamp the unresolved sentinel on ``state``.
 
-    The state factory calls this. From this point the state cannot produce sim
-    kwargs until somebody resolves the venue factor onto it.
+    :func:`simulation.simulate_matchup.resolve_matchup_state` calls this. From this
+    point the state cannot produce sim kwargs until somebody resolves the venue factor.
     """
     state.park_run_factor = UNRESOLVED_PARK_FACTOR
 
@@ -246,12 +236,11 @@ def sim_kwargs_from_state(
     """Build the ``simulate_game`` kwargs from a resolved GameState.
 
     Pulls the lineup contract off the GameState's public fields (the same fields
-    ``lineup_resolver.build_game_state`` populated) into the ``sim_kwargs`` dict
+    ``resolve_lineup.build_game_state`` populated) into the ``sim_kwargs`` dict
     the BatchRunner / ``simulate_game`` consume.
 
-    This is the ONLY definition. ``api/routes/games.py`` and every harness script
-    import it, so the kwargs the API sends and the kwargs the validation harness
-    sends cannot differ.
+    This is the ONLY definition. :func:`build_sim_kwargs` (the API's path) and every
+    harness script call it, so the API and a harness send the same kwargs.
 
     Raises :class:`UnresolvedParkFactorError` when ``state`` still carries
     :data:`UNRESOLVED_PARK_FACTOR`. Prefer :func:`build_sim_kwargs`, which
@@ -777,7 +766,7 @@ async def build_sim_kwargs(
     """Resolve the park factor onto ``state``, then build the ``simulate_game`` kwargs.
 
     THE one entry point for the API: every route reaches it through
-    ``api.routes.games._resolved_sim_kwargs`` (the game routes and the betting
+    ``simulate_matchup.build_matchup_inputs`` (the game routes and the betting
     card). It also resolves both managers' tendency profiles, the season's
     manager league means and the backtest cutoff. With ``con=None`` the park
     factor and the manager profiles both come from the snapshot that
@@ -862,37 +851,23 @@ def open_sim_duckdb(path: str | None = None) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# The park-factor source, separate from replay persistence
+# The park-factor source: read once into memory, then closed
 #
-# Reading ``derived.park_factors`` is a READ of reference data from the sim
-# DuckDB. Replay persistence is a WRITE of a replay stream to its own file
-# (``REPLAY_DUCKDB_PATH``). The two concerns are unrelated, so the park-factor
-# source opens on its own, read-only, whatever REPLAY_PERSISTENCE_ENABLED says.
-# When one variable gated both, the default stack ran park-blind (the
-# park-factor source, SIM-453).
+# The prime reads ``derived.park_factors`` and the manager tables READ-ONLY into
+# dicts, then closes the file. Three reasons:
 #
-# The same open also reads the manager profiles. The API routes pass no
-# connection, so before the prime carried the manager tables every API run had
-# empty manager profiles, and the steal draw's manager weight was 1.0 for every
-# team while the lanes, which open their own connection, read the real
-# profiles (the manager profiles in the API's runs, SIM-575). A missing or
-# unreadable manager table never changes the park verdict: the run factors
-# stay available, and the manager snapshot is empty.
+# * A DuckDB writer needs the file to itself, read-only handles included. One handle
+#   kept open in the app blocked every rebuild (the rebuild while the app serves,
+#   SIM-524). The resolver re-reads the file when its mtime moves, at most once a
+#   minute; a failed re-read keeps the old snapshots.
+# * The source is reference data, not replay persistence, so it opens whatever
+#   ``REPLAY_PERSISTENCE_ENABLED`` says (the park-factor source, SIM-453).
+# * The API routes pass no connection, so the manager profiles ride the same read
+#   (the manager profiles in the API's runs, SIM-575). A missing manager table never
+#   changes the park verdict.
 #
-# The snapshots are process-wide, and they are live only after an explicit
-# prime, so the unit lane never touches a file and ``con=None`` there still
-# means "unavailable".
-#
-# THE FILE IS READ ONCE AND CLOSED. DuckDB lets a WRITER open the file only
-# when no other process holds it, read-only handles included. One read-only
-# handle kept open in the uvicorn server process blocked every rebuild (a
-# profile recompute, a pool rebuild, the nightly job) until somebody stopped
-# the app; ``/proc/<pid>/fd`` in the app container showed that one descriptor
-# (the rebuild while the app serves, SIM-524). The run factors are a few
-# thousand rows and the manager tables a few hundred, so the prime reads them
-# into dicts and closes the file. The park resolver re-reads the file when its
-# mtime changes, at most once a minute; a re-read that fails (a rebuild holds
-# the write lock) keeps both old snapshots.
+# The snapshots are process-wide and live only after an explicit prime, so the unit
+# lane never touches a file.
 # ---------------------------------------------------------------------------
 
 

@@ -1,8 +1,7 @@
-"""
-simulation/outputs/game_market_prices.py
-=======================================
-The simulator prices EVERY game market the book posts, not only the full-game
-moneyline, run line and total (the owner's ruling of 2026-09-12, SIM-421).
+"""The simulator's price of every game market the book posts.
+
+The simulator prices EVERY game market, not only the full-game moneyline, run line
+and total (the owner's ruling of 2026-09-12, SIM-421).
 
 WHY THIS EXISTS
 ---------------
@@ -105,7 +104,7 @@ class SegmentRuns:
     """Per-iteration run totals for every segment a game market settles on.
 
     Every array has length ``n`` (one entry per simulated game, in input
-    order). Build with one of the three constructors; do not populate by hand.
+    order). Build it with :meth:`from_inning_grids` or :meth:`from_official_grid`.
     """
 
     n: int

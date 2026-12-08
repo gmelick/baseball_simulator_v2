@@ -8,7 +8,7 @@ the module touches nothing. What they exercise is the PURE cell algebra that the
 whole measurement rests on (``simulation/draws/filter_cells.py``, which the script
 re-exports):
 
-  * :func:`score_band` — the -5..+5 clamp the sim loop applies (``sim_loop.py``)
+  * :func:`score_band` — the -5..+5 clamp the game loop applies (``play_game.py``)
     plus the 5-band split.
   * :func:`count_bucket` — the 12-bucket count map that the sampler's cell index
     shares.
@@ -109,7 +109,7 @@ def test_score_band_edges(score_diff: int, expected: int) -> None:
 def test_score_band_clamp_collapses_blowouts() -> None:
     """The clamp makes a 9-run deficit the same situation as a 5-run deficit.
 
-    That is the sim loop's own clamp (``sim_loop.py``): the sim compresses
+    That is the game loop's own clamp (``play_game.py``): the sim compresses
     everything beyond five runs onto the boundary. A measurement that skipped
     the clamp would spread those rows across bands the sampler never separates.
     """

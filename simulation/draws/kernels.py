@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import numpy as np
 
-#: The pitch-to-pitch engine's feature weights, in the pitch pool's
-#: ``_GEOM_COLS`` order (velo, ivb, hb, spin_rate, spin_axis, release_x,
-#: release_z, release_ext, plate_x, plate_z). A copy, so the sampler never
-#: imports FAISS; a unit test pins it to the engine's ``FEATURE_WEIGHTS``.
+#: The pitch-to-pitch engine's feature weights, in the pitch pool's column order
+#: (``bundle.select_columns._GEOM_COLS``: velo, ivb, hb, spin_rate, spin_axis,
+#: release_x, release_z, release_ext, plate_x, plate_z). A copy, so the sampler
+#: never imports FAISS; ``tests/unit/test_pitch_result_split.py`` pins it to the
+#: engine's ``FEATURE_WEIGHTS``.
 _PITCH_FEATURE_WEIGHTS = np.array(
     [1.20, 1.10, 1.00, 0.70, 0.50, 0.60, 0.60, 0.40, 0.90, 0.90], dtype=np.float32
 )

@@ -7,10 +7,11 @@ factorizes so its cost amortizes::
     w_i = f_pitcher[pid:season_i] * f_batter[bid:season_i]
           * f_situation(state, sit_i) * recency_i
 
-The pitcher factor is fixed for a half-inning; the batter factor and the
-situation kernel for a plate appearance. Each pitch is then one ``searchsorted``
-draw from the live count's CDF. A missing artifact or key leaves its factor
-neutral (1.0), so the sampler runs on a partial bundle.
+The pitcher factor holds while the pitcher, the batter hand, the season and the
+catcher stay the same. The batter factor and the situation kernel hold while
+the batter and the base-out state stay the same. Each pitch is then one
+``searchsorted`` draw from the live count's CDF. A missing artifact or key
+leaves its factor neutral (1.0), so the sampler runs on a partial bundle.
 
 :class:`FullPoolSampler` is one class, whole in this file. Its methods follow
 the order of a game: the constructor and the state each draw keeps, the shared
@@ -55,10 +56,13 @@ log = logging.getLogger("simulation.draws.sampler")
 class FullPoolSampler:
     """The similarity-weighted draws over one engine-artifact bundle.
 
-    Every switch, power and bandwidth defaults to the value that makes its
-    factor a no-op (a power of 1.0, a sigma of 0.0, a weight of 1.0), except
-    ``steal_pitch_class``, which defaults to on. The production factory sets
-    them from the ``SIM_*`` flags.
+    Every switch defaults to off, except ``steal_pitch_class``. Every kernel
+    with no switch of its own defaults to off (a sigma of 0.0, a mismatch
+    weight of 1.0), except ``platoon_off_weight`` (0.6), which the loop gates
+    by passing the pitcher's hand. The situation, steal-margin, change and
+    throw-geometry kernels are always on. A power defaults to 1.0 (the raw
+    score), or to 0.0 (off) for the manager-usage and reliever powers. The
+    production factory sets them from the ``SIM_*`` flags.
     """
 
     def __init__(
@@ -110,13 +114,13 @@ class FullPoolSampler:
 
     def _init_pitch(self) -> None:
         """The pitch draw's live matchup, its weights and the cell index."""
-        #: The live matchup: the batter hand, the half-inning base weight (the
-        #: pitcher factor times recency, cutoff applied) and the per-PA
-        #: count-bucket CDFs.
+        #: The live matchup: the batter hand, the matchup's base weight (the
+        #: pitcher factor times recency, cutoff applied; ``new_half_inning``
+        #: rebuilds it) and the per-PA count-bucket CDFs.
         self._hand: str | None = None
         self._base: np.ndarray | None = None
         self._bucket_cdf: list | None = None
-        #: The half-inning's pitcher factor; the result draw re-raises it.
+        #: The matchup's pitcher factor; the result draw re-raises it.
         self._f_pitcher_vec: np.ndarray | None = None
         #: The pitch draw's powers on the pitcher and batter factors (1.0 =
         #: the raw score). ``result_pitcher_power`` is absolute: the result
@@ -284,8 +288,8 @@ class FullPoolSampler:
         self.fence_stage = False
         self.fence_margin = 0.0
         #: Fence decisions: [0] over, [1] short, [2] the band, [3] passed (no
-        #: geometry, venue or direction), [4] a decision with no matching rows
-        #: (the rows stay), [5] not an air ball (also counted in [1]).
+        #: class, geometry, venue, direction or carry), [4] a decision with no
+        #: matching rows (the rows stay), [5] not an air ball (also counted in [1]).
         self.fence_counts = np.zeros(6, dtype=np.int64)
         #: The last decision of ``_fence_rows`` (None before the stage runs).
         self._fence_last_dec: int | None = None
@@ -447,15 +451,11 @@ class FullPoolSampler:
     def set_asof(self, ymd: int | None) -> None:
         """Refuse pool rows from after ``ymd`` (a YYYYMMDD integer).
 
-        The pools hold four seasons and the sampler draws from all of them.
-        Simulating a game played in April 2025 while the pool still offers plays
-        from that September is look-ahead — and a larger one than the batter
-        profiles carried, because it is the plays themselves. The cutoff is set
-        per game, so a backtest walking a season needs no rebuild.
-
-        Sparsity is not the worry it first looks like: the pool window keeps the
-        three completed seasons before the current one, so a cutoff anywhere in
-        the newest season still leaves roughly three quarters of the pool.
+        The pools hold four seasons. A game played in April 2025 must not draw
+        plays from that September: that is look-ahead in the plays themselves.
+        The cutoff is set per game, so a backtest that walks a season needs no
+        rebuild. A cutoff in the newest season still leaves about three
+        quarters of the pool.
         """
         if ymd != self.asof_ymd:
             self._asof_masks.clear()
@@ -553,8 +553,9 @@ class FullPoolSampler:
         return mean
 
     def _batter_matrix_on(self) -> bool:
-        """The batter matrix reaches the pitch draws: a power above 0 (0 turns
-        the factor off) and the bundle carrying the matrix."""
+        """The batter matrix reaches the pitch draws and the fielding draw: a
+        power above 0 (0 turns the factor off) and the bundle carrying the
+        matrix."""
         return (
             float(self.actor_power.get("batter", 1.0)) > 0.0
             and self._actor_matrix("batter") is not None
@@ -691,8 +692,9 @@ class FullPoolSampler:
 
     def _matrix_gather(self, name: str, live_key: str, emb_rows: np.ndarray) -> np.ndarray | None:
         """The live actor's matrix row gathered onto ``emb_rows`` (embedding
-        indices per pool row, -1 = absent), raised to the factor's power.
-        Neutral (1.0) where either side is unscored. None when the bundle has
+        indices per pool row, -1 = absent), raised to the factor's power. Ones
+        when the live actor is unscored. An unscored row reads 1.0 at power 1
+        and the mean scored weight at any other power. None when the bundle has
         no such matrix or the power is 0 (the caller leaves the actor neutral)."""
         power = float(self.actor_power.get(name, 1.0))
         if power <= 0.0:
@@ -727,11 +729,11 @@ class FullPoolSampler:
         rows: np.ndarray,
     ) -> np.ndarray | None:
         """The LIVE actor's engine score against each candidate row's actor,
-        read from the named score ``matrix`` and raised to its power
-        (:meth:`_matrix_gather`). ``emb_rows_all`` is the actor's embedding row
-        per pool row, ``rows`` the candidate rows. 1.0 (neutral) for a row
-        whose actor is unscored; None when there is no matrix or no embedding
-        (the actor stays neutral). The steal and advancement draws use it."""
+        read from the named score ``matrix`` and raised to its power by
+        :meth:`_matrix_gather`, which also sets an unscored row. ``emb_rows_all``
+        is the actor's embedding row per pool row, ``rows`` the candidate rows.
+        None when there is no matrix or no embedding (the actor stays neutral).
+        The steal and advancement draws use it."""
         if emb_rows_all is None or matrix is None:
             return None
         return self._matrix_gather(matrix, live_key, emb_rows_all[rows])
@@ -850,19 +852,20 @@ class FullPoolSampler:
         score_diff: int,
         manager_key: str | None = None,
     ) -> bool | None:
-        """Step 1 of the loop: does the manager change pitchers at this
-        plate-appearance boundary? ONE draw from the opportunity pool's hard
-        cell — (starter or reliever, a half-inning boundary or mid-inning, the
-        pitch-count bucket, times through the order), widened below
-        ``change_min_cell`` — weighted by recency, a Gaussian on the z-scored
-        soft columns (pitch count, batters faced, inning, outs, runners, the
-        fielding side's score margin; bandwidth ``change_sit_sigma``), the
-        current pitcher's similarity to each row's pitcher (the pitcher-sim
-        row, raised to ``change_pitcher_power``; a row whose pitcher has no
-        profile is neutral) and the live manager's usage similarity to each
-        row's manager (``manager_key``, :meth:`_change_manager_factor`). The
-        drawn row's ``changed`` flag IS the decision. None when the bundle
-        carries no pool: the loop then makes no change."""
+        """Does the manager change pitchers at this plate-appearance boundary?
+
+        ONE draw from the change pool's hard cell: starter or reliever, a
+        half-inning boundary or mid-inning, the pitch-count bucket and the times
+        through the order. A cell under ``change_min_cell`` rows widens
+        (:meth:`_change_rows`). The weights are recency; a Gaussian on the
+        z-scored soft columns (pitch count, batters faced, inning, outs, runners,
+        the fielding side's score margin; bandwidth ``change_sit_sigma``); the
+        current pitcher's similarity to each row's pitcher at
+        ``change_pitcher_power`` (a row without a profile is neutral); and the
+        live manager's usage similarity to each row's manager
+        (:meth:`_change_manager_factor`). The drawn row's ``changed`` flag IS
+        the decision. None when the bundle carries no pool: the loop then makes
+        no change."""
         pool = getattr(self.a, "change_pool", None)
         meta = self._change_meta()
         if pool is None or meta is None:
@@ -1492,9 +1495,10 @@ class FullPoolSampler:
 
     # ---- the matchup lifecycle -------------------------------------------
     def new_half_inning(self, hand: str, pitcher_key: str, catcher_key: str | None = None) -> None:
-        """Cache the half-inning base weight (the pitcher factor at the pitch
-        power, times recency, the cutoff applied) and stage the fielding
-        catcher for the receiving ratio."""
+        """Cache the matchup's base weight (the pitcher factor at the pitch
+        power, times recency, the cutoff applied) and stage the fielding catcher
+        for the receiving ratio. The loop calls it when the pitcher, the batter
+        hand, the season or the catcher changes, not once per half-inning."""
         self._hand = hand
         self._catcher_key = catcher_key
         pool = self.a.pools[hand]
@@ -1517,7 +1521,7 @@ class FullPoolSampler:
                 )
         elif q != 1.0:
             self._pitcher_neutral_adj = self._neutral_mean_pitcher(hand, pitcher_key, q)
-        # The cutoff rides on the half-inning base, so BOTH pitch paths (the
+        # The cutoff rides on the matchup's base, so BOTH pitch paths (the
         # cell index and the plain bucket draw) inherit it from the one place
         # they share.
         self._base = self._apply_asof((f_pitcher * pool.recency).astype(np.float32), pool)
@@ -1646,14 +1650,13 @@ class FullPoolSampler:
     def _subcell_rows(
         self, hand: str, rs: int, outs: int, band: int, side: int | None, cb: int
     ) -> tuple[np.ndarray, int]:
-        """The rows of one count sub-cell of the live PA cell, WIDENED by
-        decision #19's fixed ladder when the sub-cell holds fewer than
-        ``pitch_min_cell`` rows: level 1 unions the five score bands, level 2
-        the batting sides too, level 3 the twelve counts too. ``side`` None
-        means the live side is unknown — level 0 already unions the sides.
-        Returns ``(rows, level)``; cached per sub-cell (occupancy is a pool
-        fact, not a live-state fact). An empty level-3 cell raises: the
-        base-out cell is essential and never widens away."""
+        """The rows of one count sub-cell of the live PA cell. A sub-cell under
+        ``pitch_min_cell`` rows widens by the owner's fixed ladder (2026-08-10):
+        level 1 unions the five score bands, level 2 the batting sides too,
+        level 3 the twelve counts too. ``side`` None means the live side is
+        unknown, so level 0 already unions the sides. Returns ``(rows, level)``,
+        cached per sub-cell (occupancy is a pool fact). An empty level-3 cell
+        raises: the base-out cell is essential and never widens away."""
         meta = self._cell_meta(hand)
         n_side = meta["n_side"]
         order, off = meta["order"], meta["offsets"]
@@ -1707,10 +1710,12 @@ class FullPoolSampler:
         tto: int | None,
         bat_home: bool | None,
     ) -> None:
-        """The cell path of :meth:`new_plate_appearance`: the same
-        factors as the whole-pool path, evaluated on the live cell's rows only
-        and multiplied in the same order, so every in-cell weight is bit-
-        identical to the whole-pool path's weight for that row."""
+        """The cell path of :meth:`new_plate_appearance`: the same factors as
+        the whole-pool path, on the live cell's rows only, multiplied in the
+        same order. Three differ from the whole-pool path: the fatigue weight
+        normalizes over the sub-cell, the receiving ratio keeps each sub-cell's
+        taken total, and an unscored row's batter factor reads 1.0 at any
+        batter actor power."""
         hand = self._hand
         assert hand is not None and self._base is not None
         meta = self._pool_meta(hand)
@@ -1988,13 +1993,14 @@ class FullPoolSampler:
 
     def _result_inv_density(self, hand: str, key: tuple, rows: np.ndarray) -> np.ndarray:
         """The inverse local density of every candidate row under the result
-        kernel — each row's mean kernel value against a fixed random subset
-        of the candidate rows (a pool fact: cached per candidate set and
-        bandwidth; the subset is drawn from a generator seeded by the key, so
-        the sampler's own stream is untouched), raised to
-        ``result_density_power``. Floored at 5% of the median density so a
-        lone outlier gains at most 20× at power 1, normalized to a mean of 1;
-        a row without complete geometry is exactly neutral."""
+        kernel, raised to ``result_density_power`` and normalized to a mean of 1.
+
+        A row's density is its mean kernel value against a fixed subset of
+        :attr:`_RESULT_DENSITY_REFS` candidate rows. A generator seeded by the
+        key draws the subset, so the sampler's own stream is untouched. The
+        density is floored at 5% of the median, so a lone outlier gains at most
+        20x at power 1. A row without complete geometry is exactly neutral.
+        Cached per candidate set and bandwidth (a pool fact)."""
         meta = self._cell_meta(hand) if key[0] >= 0 else self._pool_meta(hand)
         cache = meta.setdefault("density", {})
         ckey = (key, float(self.result_pitch_sigma), float(self.result_density_power))
@@ -2071,9 +2077,9 @@ class FullPoolSampler:
         return wr
 
     def _result_draw(self, b: int, rows: np.ndarray, pitch_gi: int) -> int:
-        """Step 4: draw the RESULT row among the pitch draw's candidate rows
-        under :meth:`result_weights`. Falls back to the pitch row itself when
-        nothing can condition the draw."""
+        """Draw the RESULT row among the pitch draw's candidate rows under
+        :meth:`result_weights`. Falls back to the pitch row itself when nothing
+        can condition the draw."""
         wr = self.result_weights(b, rows, pitch_gi)
         if wr is None:
             return pitch_gi
@@ -2540,16 +2546,15 @@ class FullPoolSampler:
         venue_id: int | None,
         season: int | None,
     ) -> np.ndarray:
-        """Apply the band after the class filter and the fence stage: only for
-        a born AIR ball IN THE WALL ZONE (a line drive or a fly ball carrying
-        :attr:`wall_zone_distance` feet or more in the live air: the band is
-        for the wall play, not every fly ball) that the fence did NOT
-        call over (short, the band or passed; the stage's own decision when it
-        ran, else a fresh read without a counter) whose margin to the live
-        wall (its carry in the live air minus ``fence_at``) is finite.
-        Everything else is counted as skipped and the rows stay. A ball short
-        of the wall zone keeps the whole neighbourhood: for it the band would
-        only select parks by fence depth, which is not the wall play."""
+        """Apply the band after the class filter and the fence stage.
+
+        The band applies only to a born air ball in the wall zone (a line drive
+        or fly ball carrying :attr:`wall_zone_distance` feet or more in the live
+        air) that the fence did not call over. The fence decision is the
+        stage's own when it ran, else a fresh read with no counter. The ball's
+        margin to the live wall (its carry minus ``fence_at``) must be finite.
+        Every other ball counts as skipped and keeps the rows: for a ball short
+        of the wall zone the band would only select parks by fence depth."""
         cls = born.get("cls")
         if cls is None or int(cls) not in (2, 3) or venue_id is None:
             self.bb_margin_counts[2] += 1
@@ -3078,20 +3083,17 @@ class FullPoolSampler:
         cache: bool = True,
     ) -> np.ndarray:
         """The inverse local density of every candidate row under the born
-        kernel — each row's mean kernel value against a fixed random subset of
-        the candidate rows (cached per candidate set, bandwidth and power; the
-        subset comes from a generator seeded by the set, so the sampler's own
-        stream is untouched), floored at 5% of the median, raised to
-        ``bb_born_density_power`` and normalized to a mean of 1; a row with
-        incomplete features is exactly neutral. The candidate set is keyed by
-        its first and last row and its size, which names the nested sets of
-        the cell, the class filter and the fence stage. A margin-banded set is
-        one subset per born margin, so two banded sets can share that key and
-        differ inside: the caller passes ``cache=False`` for a banded set, and
-        the estimate then neither reads nor writes the cache. The key also
-        carries the born ball's class (the ruler) and the per-feature flag;
-        the estimate runs under the same ruler and exponent as
-        :meth:`_f_born_similarity`."""
+        kernel, floored at 5% of the median, raised to ``bb_born_density_power``
+        and normalized to a mean of 1. A row with incomplete features is exactly
+        neutral.
+
+        The estimate runs under :meth:`_f_born_similarity`'s ruler and exponent,
+        against :attr:`_BORN_DENSITY_REFS` rows that a generator seeded by the
+        set draws (the sampler's own stream is untouched). The cache key is the
+        set's first row, last row and size, plus the bandwidth, the power, the
+        class and the per-feature flag. That key names the nested sets of the
+        cell, the class filter and the fence stage. Two banded sets can share it
+        and differ inside, so the caller passes ``cache=False`` for a banded set."""
         store = meta.setdefault("born_density", {})
         cls_key = int(cls) if cls is not None and int(cls) > 0 else None
         key = (

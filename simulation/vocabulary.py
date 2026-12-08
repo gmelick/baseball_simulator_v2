@@ -111,10 +111,9 @@ def resolve_event_to_canonical(event: str | None) -> str | None:
     """Map any Statcast ``events`` string (or a canonical key) to its canonical
     outcome key.
 
-    Returns ``None`` for ``None``, the empty string, and unknown / non-terminal
-    tokens (e.g. the sim-loop's ``"in_progress"`` marker or the sampler's
-    ``"unknown"`` payload).  ``None`` signals that the token is outside the
-    vocabulary — a detectable condition, never a silent default.
+    Returns ``None`` for ``None``, the empty string, and an unknown or non-terminal
+    token (e.g. the loop's ``"in_progress"`` marker). ``None`` says the token is
+    outside the vocabulary: a condition a caller can detect, never a silent default.
     """
     if event is None:
         return None

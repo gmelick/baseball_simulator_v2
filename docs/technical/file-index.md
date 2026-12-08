@@ -1,4 +1,4 @@
-<!-- file-index-key: 0ffd629a3f7c6e49 -->
+<!-- file-index-key: ddb1b3d00afd81fa -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -11,22 +11,22 @@ Every source and config file in the repository, in the order of the [code review
 
 | Stage | Files | Lines |
 |---|--:|--:|
-| [1. The game's vocabulary](#stage-1) | 5 | 1,786 |
-| [2. One pitch: the loop](#stage-2) | 5 | 3,463 |
-| [3. The draws: the sampler](#stage-3) | 5 | 4,326 |
+| [1. The game's vocabulary](#stage-1) | 5 | 1,785 |
+| [2. One pitch: the loop](#stage-2) | 5 | 3,419 |
+| [3. The draws: the sampler](#stage-3) | 5 | 4,330 |
 | [4. The sampler's data: the bundle](#stage-4) | 26 | 4,643 |
 | [5. The similarity scores](#stage-5) | 30 | 14,161 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 78 | 15,338 |
-| [8. Running many games and reading the results](#stage-8) | 22 | 10,266 |
+| [8. Running many games and reading the results](#stage-8) | 22 | 10,175 |
 | [9. Odds and betting](#stage-9) | 8 | 4,858 |
 | [10. The API](#stage-10) | 41 | 13,634 |
 | [11. Game day: the live service](#stage-11) | 11 | 2,942 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,878 |
 | [14. Measurement and maintenance tools](#stage-14) | 52 | 24,500 |
-| [15. Tests and CI](#stage-15) | 316 | 122,976 |
-| **All** | **803** | **268,687** |
+| [15. Tests and CI](#stage-15) | 316 | 122,975 |
+| **All** | **803** | **268,554** |
 
 <a id="stage-1"></a>
 
@@ -37,10 +37,10 @@ The state of a game, the count machine, the constants and the flags every other 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`simulation/game_state.py`](../../simulation/game_state.py) | 776 | The game state and the play result: the data the simulation loop reads and writes. | 72: `test_game_state_contract.py`, `test_sim_jobs.py`, `test_api_games.py` +69 |
-| [`simulation/game/values.py`](../../simulation/game/values.py) | 290 | The loop's constants, value objects and count machine. | 21: `test_pool_chain.py`, `test_run_ledger.py`, `test_fence_stage.py` +18 |
-| [`simulation/vocabulary.py`](../../simulation/vocabulary.py) | 159 | The simulator's shared vocabularies and defensive run values. | 3: `test_run_resolution.py`, `test_validate_props.py`, `test_simulation_constants.py` |
+| [`simulation/game/values.py`](../../simulation/game/values.py) | 288 | The loop's constants, value objects and count machine. | 21: `test_pool_chain.py`, `test_run_ledger.py`, `test_fence_stage.py` +18 |
+| [`simulation/vocabulary.py`](../../simulation/vocabulary.py) | 158 | The simulator's shared vocabularies and defensive run values. | 3: `test_run_resolution.py`, `test_validate_props.py`, `test_simulation_constants.py` |
 | [`simulation/flags.py`](../../simulation/flags.py) | 544 | The registry of the `SIM_*` environment flags. | 2: `test_flag_registry.py`, `test_script_flag_names.py` |
-| [`simulation/__init__.py`](../../simulation/__init__.py) | 17 | simulation: set up a matchup, play its games, summarize the runs. | 3: `test_flag_registry.py`, `test_script_flag_names.py`, `test_bundle_worker_and_boot.py` |
+| [`simulation/__init__.py`](../../simulation/__init__.py) | 19 | simulation: set up a matchup, play its games, summarize the runs. | 3: `test_flag_registry.py`, `test_script_flag_names.py`, `test_bundle_worker_and_boot.py` |
 
 <a id="stage-2"></a>
 
@@ -50,9 +50,9 @@ The state machine that plays one pitch, one plate appearance and one game. The [
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/game/play_game.py`](../../simulation/game/play_game.py) | 2,898 | The pitch-by-pitch game loop: the state machine and the full-game driver. | 41: `test_run_ledger.py`, `test_steal_draw.py`, `bench_simulation.py` +38 |
-| [`simulation/game/box_score.py`](../../simulation/game/box_score.py) | 174 | The per-game box score and the result of one simulated game. | 20: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +17 |
-| [`simulation/game/run_value.py`](../../simulation/game/run_value.py) | 251 | simulation.game.run_value — the run value of one play from its two base-out states. | 4: `test_run_ledger.py`, `test_baseball_sniff.py`, `test_run_resolution.py` +1 |
+| [`simulation/game/play_game.py`](../../simulation/game/play_game.py) | 2,891 | The pitch-by-pitch game loop: the state machine and the full-game driver. | 41: `test_run_ledger.py`, `test_steal_draw.py`, `bench_simulation.py` +38 |
+| [`simulation/game/box_score.py`](../../simulation/game/box_score.py) | 179 | The per-game box score and the result of one simulated game. | 20: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +17 |
+| [`simulation/game/run_value.py`](../../simulation/game/run_value.py) | 209 | The run value of one play, from the base-out states before and after it. | 4: `test_run_ledger.py`, `test_baseball_sniff.py`, `test_run_resolution.py` +1 |
 | [`simulation/game/__init__.py`](../../simulation/game/__init__.py) | 9 | Step 10, play the games: one game, pitch by pitch. | 1: `test_pitcher_outs_credit.py` |
 | [`simulation/setup/start_from_play.py`](../../simulation/setup/start_from_play.py) | 131 | Start a simulated game at a plate appearance of the real game (the "what if"). | — |
 
@@ -64,9 +64,9 @@ Every decision is a similarity-weighted draw from a filtered pool of real plays.
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) | 3,407 | The full-pool similarity sampler: every draw of the simulator. | 28: `test_sampler_hot_path_cache.py`, `test_steal_draw.py`, `test_fence_stage.py` +25 |
-| [`simulation/draws/kernels.py`](../../simulation/draws/kernels.py) | 72 | The sampler's module-level helpers. | 1: `test_pitch_result_split.py` |
-| [`simulation/draws/filter_cells.py`](../../simulation/draws/filter_cells.py) | 193 | simulation/draws/filter_cells.py — the hard-filter cell algebra of the pitch draw. | 3: `test_flag_registry.py`, `test_pitch_cell_index.py`, `test_fatigue_kernel_scan.py` |
+| [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) | 3,409 | The full-pool similarity sampler: every draw of the simulator. | 28: `test_sampler_hot_path_cache.py`, `test_steal_draw.py`, `test_fence_stage.py` +25 |
+| [`simulation/draws/kernels.py`](../../simulation/draws/kernels.py) | 73 | The sampler's module-level helpers. | 1: `test_pitch_result_split.py` |
+| [`simulation/draws/filter_cells.py`](../../simulation/draws/filter_cells.py) | 194 | The hard-filter cells of the pitch draw: the cell algebra and the widening ladder. | 3: `test_flag_registry.py`, `test_pitch_cell_index.py`, `test_fatigue_kernel_scan.py` |
 | [`simulation/draws/__init__.py`](../../simulation/draws/__init__.py) | 9 | Step 10, play the games: every draw of the game loop. | 1: `test_pitch_cell_index.py` |
 | [`bundle/synthetic_bundle.py`](../../bundle/synthetic_bundle.py) | 645 | The in-memory engine-artifact bundle that every no-database path draws from. | 27: `test_synthetic_bundle.py`, `test_run_ledger.py`, `bench_simulation.py` +24 |
 
@@ -322,21 +322,21 @@ The worker pool and the code that turns 100 games into win odds, prop distributi
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`simulation/simulate_matchup.py`](../../simulation/simulate_matchup.py) | 267 | The one way in: a game id to a finished batch of simulated games. | 17: `test_simulate_matchup.py`, `test_sim_jobs.py`, `test_api_games.py` +14 |
-| [`simulation/setup/resolve_lineup.py`](../../simulation/setup/resolve_lineup.py) | 1,021 | simulation.setup.resolve_lineup — the lineup and substitution resolver. | 10: `test_api_games.py`, `test_api_betting.py`, `test_fielder_map.py` +7 |
-| [`simulation/setup/resolve_pen.py`](../../simulation/setup/resolve_pen.py) | 303 | The pen's facts from the official box score and the MLB API's per-game bullpen listing, for the pitching-change draw and the reliever draw. | 1: `test_bullpen_usage.py` |
-| [`simulation/setup/build_game_inputs.py`](../../simulation/setup/build_game_inputs.py) | 1,183 | The ONE builder that turns a resolved GameState into `simulate_game` kwargs, plus the venue park-factor resolver it depends on. | 16: `test_sim_jobs.py`, `test_sim_kwargs.py`, `test_pool_cutoff.py` +13 |
+| [`simulation/setup/resolve_lineup.py`](../../simulation/setup/resolve_lineup.py) | 998 | Resolve a game's lineups and substitutions into the GameState the loop starts from. | 10: `test_api_games.py`, `test_api_betting.py`, `test_fielder_map.py` +7 |
+| [`simulation/setup/resolve_pen.py`](../../simulation/setup/resolve_pen.py) | 301 | The pen's facts from the official box score and the MLB API's per-game bullpen listing. | 1: `test_bullpen_usage.py` |
+| [`simulation/setup/build_game_inputs.py`](../../simulation/setup/build_game_inputs.py) | 1,158 | Build one game's inputs: the `simulate_game` kwargs, the park factor and the managers. | 16: `test_sim_jobs.py`, `test_sim_kwargs.py`, `test_pool_cutoff.py` +13 |
 | [`simulation/setup/__init__.py`](../../simulation/setup/__init__.py) | 10 | Step 9, set up the matchup: everything a game needs before its first pitch. | 2: `test_bullpen_usage.py`, `test_bundle_worker_and_boot.py` |
-| [`simulation/make_workers.py`](../../simulation/make_workers.py) | 633 | The production machine factory for the batch runner. | 18: `test_ibb_rates.py`, `test_pool_cutoff.py`, `test_fence_stage.py` +15 |
-| [`simulation/run_batch.py`](../../simulation/run_batch.py) | 1,258 | The parallel Monte-Carlo batch runner. | 32: `test_sim_jobs.py`, `test_game_feed.py`, `test_api_games.py` +29 |
-| [`simulation/outputs/summarize_runs.py`](../../simulation/outputs/summarize_runs.py) | 371 | The aggregate of N simulated games of one matchup. | 15: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +12 |
-| [`simulation/outputs/linescore.py`](../../simulation/outputs/linescore.py) | 258 | The per-inning linescore and each team's runs / hits / errors (R/H/E). | 5: `test_linescore.py`, `test_inning_grid.py`, `test_api_game_card.py` +2 |
-| [`simulation/outputs/pitcher_decisions.py`](../../simulation/outputs/pitcher_decisions.py) | 333 | simulation.outputs.pitcher_decisions — the winning, losing and save pitchers of one game. | 4: `test_pitcher_decisions.py`, `test_play_pitcher_decisions.py`, `test_api_game_card.py` +1 |
-| [`simulation/outputs/prop_distributions.py`](../../simulation/outputs/prop_distributions.py) | 526 | The **prop-distribution aggregator**: one probability distribution per player and prop over the N games of a Monte-Carlo run. | 19: `test_prop_distributions.py`, `test_sim_jobs.py`, `test_api_games.py` +16 |
-| [`simulation/outputs/game_market_prices.py`](../../simulation/outputs/game_market_prices.py) | 395 | The simulator prices EVERY game market the book posts, not only the full-game moneyline, run line and total (the owner's ruling of 2026-09-12, SIM-421). | 5: `test_inning_grid.py`, `test_odds_readers.py`, `test_segment_edges.py` +2 |
-| [`simulation/outputs/win_probability.py`](../../simulation/outputs/win_probability.py) | 391 | The **calibrated game win probability**. | 10: `test_win_probability.py`, `test_api_betting.py`, `test_api_schemas.py` +7 |
+| [`simulation/make_workers.py`](../../simulation/make_workers.py) | 629 | The production machine factory for the batch runner. | 18: `test_ibb_rates.py`, `test_pool_cutoff.py`, `test_fence_stage.py` +15 |
+| [`simulation/run_batch.py`](../../simulation/run_batch.py) | 1,253 | The parallel Monte-Carlo batch runner. | 32: `test_sim_jobs.py`, `test_game_feed.py`, `test_api_games.py` +29 |
+| [`simulation/outputs/summarize_runs.py`](../../simulation/outputs/summarize_runs.py) | 368 | The aggregate of N simulated games of one matchup. | 15: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +12 |
+| [`simulation/outputs/linescore.py`](../../simulation/outputs/linescore.py) | 255 | The per-inning linescore and each team's runs, hits and errors (R/H/E). | 5: `test_linescore.py`, `test_inning_grid.py`, `test_api_game_card.py` +2 |
+| [`simulation/outputs/pitcher_decisions.py`](../../simulation/outputs/pitcher_decisions.py) | 326 | The winning, losing and save pitchers of one game. | 4: `test_pitcher_decisions.py`, `test_play_pitcher_decisions.py`, `test_api_game_card.py` +1 |
+| [`simulation/outputs/prop_distributions.py`](../../simulation/outputs/prop_distributions.py) | 511 | One probability distribution per player and prop over the N games of a run. | 19: `test_prop_distributions.py`, `test_sim_jobs.py`, `test_api_games.py` +16 |
+| [`simulation/outputs/game_market_prices.py`](../../simulation/outputs/game_market_prices.py) | 394 | The simulator's price of every game market the book posts. | 5: `test_inning_grid.py`, `test_odds_readers.py`, `test_segment_edges.py` +2 |
+| [`simulation/outputs/win_probability.py`](../../simulation/outputs/win_probability.py) | 389 | The calibrated game win probability. | 10: `test_win_probability.py`, `test_api_betting.py`, `test_api_schemas.py` +7 |
 | [`simulation/what_if.py`](../../simulation/what_if.py) | 179 | Managerial changes on a start state (the game page's "what if"). | 1: `test_game_page_whatif.py` |
 | [`simulation/outputs/record_plays.py`](../../simulation/outputs/record_plays.py) | 260 | Capture the ordered PlayResult stream of ONE game. | 10: `test_cache_codec.py`, `test_inning_grid.py`, `test_replay_store.py` +7 |
-| [`simulation/outputs/field_snapshots.py`](../../simulation/outputs/field_snapshots.py) | 524 | The data shapes of the field graphic, the play-by-play and the override. | 8: `test_sim_store.py`, `test_api_schemas.py`, `test_fielder_map.py` +5 |
+| [`simulation/outputs/field_snapshots.py`](../../simulation/outputs/field_snapshots.py) | 523 | The data shapes of the field graphic, the play-by-play and the override. | 8: `test_sim_store.py`, `test_api_schemas.py`, `test_fielder_map.py` +5 |
 | [`simulation/outputs/cache_codec.py`](../../simulation/outputs/cache_codec.py) | 72 | The JSON codec of the Redis sim cache. | 1: `test_cache_codec.py` |
 | [`simulation/outputs/__init__.py`](../../simulation/outputs/__init__.py) | 14 | Step 11, summarize the runs: what a batch of games becomes. | 3: `test_cache_codec.py`, `test_replay_store.py`, `test_projections_on_pool.py` |
 | [`simulation/prop_validation.py`](../../simulation/prop_validation.py) | 818 | Validate the simulator's PROBABILITY outputs against real outcomes, and FIT the win-probability reliability curve. | 3: `test_validate_props.py`, `test_boxscore_reader.py`, `test_accuracy_comparison_props.py` |
@@ -831,7 +831,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_live_pipeline_setup.py`](../../tests/unit/test_live_pipeline_setup.py) | 66 | What the live ingestion pipeline sets up at construction: the set of completed games a poll skips (hydrated from `raw.games` at boot), and a simulation callback that must be an async function. | — |
 | [`tests/unit/test_live_resimulate_cooldown.py`](../../tests/unit/test_live_resimulate_cooldown.py) | 37 | The live service's manual resimulate endpoint is rate limited: a Redis cooldown key per game, and an HTTP 429 envelope with `retry_after_seconds` while the key lives. | — |
 | [`tests/unit/test_live_run_lines.py`](../../tests/unit/test_live_run_lines.py) | 175 | The live betting pages price a run line by its shape. | — |
-| [`tests/unit/test_manager_decisions.py`](../../tests/unit/test_manager_decisions.py) | 251 | The manager decisions of the simulation loop's pre-pitch hook (`simulation/loop/manager.py`): the leverage index and the intentional walk. | — |
+| [`tests/unit/test_manager_decisions.py`](../../tests/unit/test_manager_decisions.py) | 251 | The manager decisions of the simulation loop's pre-pitch hook (`simulation/game/play_game.py`): the leverage index and the intentional walk. | — |
 | [`tests/unit/test_manager_defensive_subs.py`](../../tests/unit/test_manager_defensive_subs.py) | 168 | `defensive_sub` is a per-pitch column on `raw.pitches`, but how MANY pitch rows carry the flag is a property of the ETL parser, not of the manager: | — |
 | [`tests/unit/test_manager_draw.py`](../../tests/unit/test_manager_draw.py) | 652 | The manager decisions at the START of a plate appearance: the pitching change as a DRAW from an opportunity pool (the play-picker redesign plan: docs/audit/2026-09-08-sim523-play-picker-redesign-plan.md). | — |
 | [`tests/unit/test_manager_model.py`](../../tests/unit/test_manager_model.py) | 383 | The manager plumbing around the pitching-change draw: the **pitch count** and the **SIM_MANAGER gate** (the manager wiring in the production factory and the `simulate_game` passthrough). | — |
@@ -897,7 +897,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_replay_store.py`](../../tests/unit/test_replay_store.py) | 571 | The game page's linescore and play-by-play show a simulated game. | — |
 | [`tests/unit/test_rng_streams.py`](../../tests/unit/test_rng_streams.py) | 279 | Tests that the loop rng and the full-pool rng are INDEPENDENT streams. | — |
 | [`tests/unit/test_route_auth_coverage.py`](../../tests/unit/test_route_auth_coverage.py) | 319 | The API requires a login on every data route, in every environment. | — |
-| [`tests/unit/test_run_ledger.py`](../../tests/unit/test_run_ledger.py) | 717 | The run-value ledger is TOLD its two base-out states. | — |
+| [`tests/unit/test_run_ledger.py`](../../tests/unit/test_run_ledger.py) | 716 | The run-value ledger is TOLD its two base-out states. | — |
 | [`tests/unit/test_run_resolution.py`](../../tests/unit/test_run_resolution.py) | 232 | The Statcast events vocabulary and the RE24 run resolution. | — |
 | [`tests/unit/test_runner_run_credit.py`](../../tests/unit/test_runner_run_credit.py) | 383 | The per-runner R credit on a terminal pitch (the prop-market work, SIM-421). | — |
 | [`tests/unit/test_running_game_on_the_pitch.py`](../../tests/unit/test_running_game_on_the_pitch.py) | 1,134 | The running game on the pitch: the loop's order and its rules. | — |

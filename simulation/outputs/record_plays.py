@@ -2,7 +2,7 @@
 
 :func:`simulation.game.play_game.simulate_game` drives a
 :class:`~simulation.game.play_game.StateMachine` to a finished game but returns only
-a :class:`~simulation.game.play_game.GameSimResult`: the score, the innings, the
+a :class:`~simulation.game.box_score.GameSimResult`: the score, the innings, the
 final state and the box score. It does NOT carry the ordered per-pitch
 :class:`~simulation.game_state.PlayResult` list, because the summary path
 never needs it. The replay routes (/plays and /state) DO need that stream.
@@ -204,7 +204,7 @@ def record_game(
     :func:`simulate_game` (the two lineups, ``season``, ``pitcher_id``,
     ``bat_hand``, ``max_innings`` and the rest). A ``_``-prefixed key (e.g.
     ``_hit_rate``) is factory-only and stays out of the ``simulate_game`` call,
-    as in ``batch_runner._run_one``. The captured list is ready for
+    as in ``run_batch._run_one``. The captured list is ready for
     ``PlayByPlay.from_play_results(...)``.
 
     A fixed ``seed``, with the same ``factory_ref`` and ``sim_kwargs``,
@@ -214,7 +214,7 @@ def record_game(
 
     # The factory sees the WHOLE spec (so it can read its own ``_``-prefixed
     # settings); only the other keys go into simulate_game's fixed signature,
-    # the same convention as batch_runner._run_one.
+    # the same convention as run_batch._run_one.
     spec = GameSpec(machine_factory=factory_ref, sim_kwargs=kwargs)
     factory = _resolve_dotted(factory_ref)
     inner = factory(seed, spec)

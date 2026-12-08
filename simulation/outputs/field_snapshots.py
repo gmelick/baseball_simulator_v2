@@ -132,8 +132,7 @@ class FieldSnapshot:
     half: str  # "top" / "bottom"
     home_score: int
     away_score: int
-    #: The base-occupancy bitmask (the encoding of ``Bases.runners_state`` and
-    #: ``run_resolution``).
+    #: The base-occupancy bitmask (the encoding of ``Bases.runners_state``).
     runners_state: int = 0
 
     @property

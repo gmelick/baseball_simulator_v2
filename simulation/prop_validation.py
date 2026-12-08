@@ -431,7 +431,7 @@ _STRIKEOUT_EVENTS = frozenset({"strikeout", "strikeout_double_play"})
 #: `events` labels counted as a pitcher walk (the BB prop). The intentional
 #: walk (``intent_walk``, the Statcast spelling) COUNTS: the sim's manager
 #: issues one as a per-PA draw, its box line counts it as a walk
-#: (``StateMachine._BB_CANONICAL`` in ``simulation/loop/credit.py``), and the
+#: (``StateMachine._BB_CANONICAL`` in ``simulation/game/play_game.py``), and the
 #: official box score counts it too. The fallback's vocabulary matches both.
 #: ``raw.pitches`` carries no ``intent_walk`` row: an intentional walk is
 #: signalled, not thrown, so its rows live in ``raw.play_events``. The

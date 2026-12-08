@@ -1,13 +1,11 @@
-"""
-win_probability.py
-==================
-The **calibrated game win probability**.
+"""The calibrated game win probability.
 
 WHAT THIS IS
 ------------
-A Monte-Carlo run plays one matchup N times.  :class:`simulation.outputs.summarize_runs.GameSimSummary`
-exposes the RAW win frequencies (``home_win_pct`` / ``away_win_pct`` /
-``tie_pct``) and a confidence interval (CI) on each.  A raw frequency is the
+A Monte-Carlo run plays one matchup N times.
+:class:`simulation.outputs.summarize_runs.GameSimSummary` exposes the RAW win
+frequencies (``home_win_pct`` / ``away_win_pct`` / ``tie_pct``) and a confidence
+interval (CI) on each.  A raw frequency is the
 *base estimate* of the true win probability, but it is a poor probability for
 small N: 0/N collapses to a hard 0.0 and N/N to a hard 1.0.  Both are
 over-confident, and both break any consumer that takes ``log(p)`` (the
@@ -43,9 +41,9 @@ THE CALIBRATION METHOD
      Laplace / add-one.  The prior pulls the estimate toward 0.5 by an amount
      that vanishes as N grows, so a large-N estimate is close to the raw
      frequency.  A 0/N run stays at a small, nonzero ``alpha / (n + 2a)``
-     rather than a hard 0.0.  This is the same kind of shrinkage toward a prior
-     as the Empirical-Bayes ``N_PRIOR`` shrinkage of the similarity engines
-     (``similarity/similarity_calibration.py``).
+     rather than a hard 0.0.  The engines' ``N_PRIOR`` shrinkage
+     (``profiles/shrink_to_league.py``) is the same kind of pull, but toward the
+     league average; this one pulls toward 0.5.
 
   3. **Calibration-map hook (identity by default).**
      The smoothed probability passes through a :class:`CalibrationMap`, a
@@ -56,7 +54,7 @@ THE CALIBRATION METHOD
      :func:`simulation.prop_validation.fit_reliability_curve` fits that curve.
      This module only applies the fitted map; it does not fit one.
 
-  4. **Confidence interval (the results module's shape).**
+  4. **Confidence interval (the shape of the run summary's intervals).**
      The result carries a :class:`~simulation.outputs.summarize_runs.ConfidenceInterval` on the
      home win probability: the Wald (normal-approximation) interval on the
      reported probability (the smoothed proportion after the calibration map),

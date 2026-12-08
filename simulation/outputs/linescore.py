@@ -1,7 +1,4 @@
-"""
-linescore.py
-============
-The per-inning linescore and each team's runs / hits / errors (R/H/E).
+"""The per-inning linescore and each team's runs, hits and errors (R/H/E).
 
 The box-score surface and the frontend scoreboard show the classic baseball
 **linescore**: the per-inning runs grid plus each team's Runs / Hits / Errors
@@ -125,9 +122,9 @@ class InningLine:
 class Linescore:
     """The full linescore: per-inning run grid + team R/H/E totals.
 
-    ``innings`` is ordered 1..N (N >= 9 for extra innings, variable).  The team
-    totals are the row sums (runs = sum of the team's played half cells; hits +
-    errors counted from the play stream).
+    ``innings`` runs from inning 1 to the last inning with a play. The team totals
+    are the row sums (runs = the sum of the team's played half cells; hits and
+    errors are counted from the play stream).
     """
 
     innings: list[InningLine] = field(default_factory=list)
@@ -141,7 +138,7 @@ class Linescore:
 
     @property
     def n_innings(self) -> int:
-        """How many innings the game lasted (>= 9, more for extra innings)."""
+        """The innings on the grid: the last inning with a play."""
         return len(self.innings)
 
     @property
