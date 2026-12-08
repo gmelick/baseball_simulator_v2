@@ -13,7 +13,9 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-#: Which ground truth graded a game's props.
+#: The two sources a game's props can be graded on. The report counts games per
+#: source, so a reader sees how many games the official record graded and how
+#: many the fallback graded.
 GROUND_TRUTH_OFFICIAL = "official_boxscore"
 GROUND_TRUTH_EVENT_LABEL = "event_label"
 

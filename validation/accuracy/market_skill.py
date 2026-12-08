@@ -1,10 +1,10 @@
 """
-scripts/market_skill.py — SIM-548 §5.1: the per-market SKILL table of one
-production read, and the composite objective between two reads.
+The per-market SKILL table of one production read, and the composite objective
+between two reads (SIM-548 §5.1).
 
-Reads one or more ``scripts/accuracy_comparison.py`` JSON reports (several reports of
-the SAME configuration on disjoint game sets merge into one read — the 1,000-game
-baseline runs as four 250-game chunks) and prints, per market:
+Reads one or more ``validation/accuracy/accuracy_comparison.py`` JSON reports
+(several reports of the SAME configuration on disjoint game sets merge into one
+read — the 1,000-game baseline runs as four 250-game chunks) and prints, per market:
 
   n, games        the records and games that carry a closing line
   sim / mkt       the simulator's mean Brier score and the closing line's
@@ -40,9 +40,9 @@ zero leaves both the sum and the normaliser and is listed as excluded.
 Negative Z = the compared read is more accurate on the whole. The guard check
 lists every market worse beyond its range.
 
-    python scripts/market_skill.py results/sim548/sim548_accuracy_split.json \\
+    python -m validation.accuracy.market_skill results/sim548/sim548_accuracy_split.json \\
         results/sim548/sim548_baseline_2024_chunk2.json ... --json-out results/sim548/sim548_baseline_skill.json
-    python scripts/market_skill.py BASE.json --compare ARM.json
+    python -m validation.accuracy.market_skill BASE.json --compare ARM.json
 """
 
 from __future__ import annotations
@@ -103,8 +103,8 @@ GAME_MARKET_ORDER = [
 # ---------------------------------------------------------------------------
 
 
-#: The three report stamps that say which odds rows a report was
-#: graded against (``scripts/accuracy_comparison.py`` writes them into ``params``).
+#: The three report stamps that say which odds rows a report was graded against.
+#: ``validation/accuracy/accuracy_comparison.py`` writes them into ``params``.
 ODDS_ROW_KEYS: tuple[str, ...] = ("odds_row_version", "graded_book_preference", "benchmark_book")
 
 

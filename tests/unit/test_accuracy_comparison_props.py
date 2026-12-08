@@ -3,8 +3,8 @@ tests/unit/test_accuracy_comparison_props.py
 ========================================
 The backtest wiring for the fifteen prop markets (the prop-market work,
 SIM-421) and the official box-score ground truth (the owner's ruling to grade
-props on the box, SIM-545), in ``scripts/accuracy_comparison.py`` and
-``scripts/validate_props.py``.
+props on the box, SIM-545), in the accuracy comparison
+(``validation/accuracy/``) and ``validation/props/validate_props.py``.
 
 In plain words: the platform prices fifteen player-prop markets, and a prop
 can be graded only against what the player really did. The official box
@@ -34,30 +34,26 @@ from datetime import date
 import pytest
 from tests.script_loader import REPO
 
-from ingest.games.parse_box_score import parse_boxscore  # noqa: E402
-from simulation.outputs.prop_distributions import (  # noqa: E402
-    ALL_PROPS,
-    PropDistribution,
-    PropDistributionSet,
-)
+from ingest.games.parse_box_score import parse_boxscore
+from simulation.outputs.prop_distributions import ALL_PROPS, PropDistribution, PropDistributionSet
 from validation.accuracy import accuracy_comparison
-from validation.accuracy import replay as replay_mod  # noqa: E402
-from validation.accuracy.grading import (  # noqa: E402
+from validation.accuracy import replay as replay_mod
+from validation.accuracy.grading import (
     _fetch_prop_ground_truth,
     score_prop_accuracy,
 )
-from validation.accuracy.records import (  # noqa: E402
+from validation.accuracy.records import (
     BOXSCORE_SCORED_PROPS,
     EVENT_LABEL_SCORED_PROPS,
     PROP_VOCAB_MAP,
 )
-from validation.accuracy.replay import (  # noqa: E402
+from validation.accuracy.replay import (
     _Counters,
     _process_one_game,
     _score_one_game,
     _tally,
 )
-from validation.accuracy.report import (  # noqa: E402
+from validation.accuracy.report import (
     aggregate_accuracy_comparison,
     format_accuracy_comparison,
 )
@@ -69,7 +65,7 @@ from validation.props.ground_truth import (
     GROUND_TRUTH_OFFICIAL,
     fetch_official_boxscore,
 )
-from validation.props.prop_validation import (  # noqa: E402
+from validation.props.prop_validation import (
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
     DEFAULT_PROP_LINES,
@@ -646,7 +642,7 @@ async def test_score_one_game_has_no_source_when_props_are_off(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (f) scripts/validate_props.py: the same source choice, pairing every market
+# (f) validation/props/validate_props.py: the same source choice, pairing every market
 # ---------------------------------------------------------------------------
 
 

@@ -34,7 +34,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-import asyncpg  # noqa: E402
+import asyncpg
 
 from simulation.game.play_game import simulate_game  # noqa: E402
 from simulation.game_state import NO_PITCH  # noqa: E402

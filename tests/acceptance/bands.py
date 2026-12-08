@@ -266,22 +266,20 @@ probes count: BB includes intentional walks (595 in ``raw.play_events`` 2025; th
 probe counts both canonical walk classes); CS includes every scored class:
 pitch-steal CS, K+CS double plays, and 149 advancing pickoffs (Rule 9.07(h)).
 
-The nine box channels restate ``_MLB_2025`` from ``scripts/sim_stats.py``
+The nine box channels restate ``_MLB_2025`` from ``validation/sim_stats.py``
 verbatim, and ``home_win_pct`` restates ``_MLB_HOME_WIN_PCT`` from the same file.
 The citation names the constant, not a line.
 ``test_restated_mlb_constants_match_sim_stats`` parses that file and fails when a
 value drifts.
 
-⚠ ``scripts/`` is baked into the app image and is NOT bind-mounted (CLAUDE.md
-§2a). Run the lane in a container with ``-v "$PWD:/app"``, or the drift test reads
-whatever that file looked like when the image was last built. The REPO is the
-source of truth for a citation.
+⚠ Compose mounts ``validation/`` into the app container but not ``tests/``: the
+image holds an old copy of this file (CLAUDE.md §2a). Run the lane in a container
+with ``-v "$PWD:/app"``, or the drift test compares that old copy with the
+checkout's ``sim_stats.py``. The REPO is the source of truth for a citation.
 
-They are RESTATED, not imported, for three reasons. ``scripts/`` has no
-``__init__.py`` and is not bind-mounted into the app container, so a test that
-imports it binds to an image-baked copy. ``_MLB_2025`` is a private name in a CLI
-script whose module-level imports pull in asyncpg and the whole simulator. The
-lane needs four channels the dict does not carry, so restating gives one table
+They are RESTATED, not imported, for two reasons. ``_MLB_2025`` is a private name
+in a CLI tool whose module-level imports pull in asyncpg and the whole simulator.
+The lane needs four channels the dict does not carry, so restating gives one table
 with one provenance block instead of two imports and four loose literals.
 
 ``DP``, ``ROE`` and ``ROE_reached`` have no entry in ``_MLB_2025``. They come from
@@ -321,7 +319,7 @@ THE GAME SET AND WHY ITS ORDER MATTERS
 ======================================
 ``tests/acceptance/conftest.py`` holds the balanced 45-game set and slices
 ``[:n_games]`` when the operator shortens the run. The set as a whole is chosen on
-expectation (``scripts/balanced_game_set.py``), but the ORDER decides what a
+expectation (``validation/balanced_game_set.py``), but the ORDER decides what a
 shortened run measures: a set sorted by park factor would make every prefix a
 pitcher's (or a hitter's) park set.
 
@@ -405,7 +403,7 @@ BOX_CHANNELS: tuple[str, ...] = tuple(c for c in CHANNELS if c != "home_win_pct"
 
 
 # ---------------------------------------------------------------------------
-# Provenance — the constants this file restates from scripts/sim_stats.py
+# Provenance — the constants this file restates from validation/sim_stats.py
 # ---------------------------------------------------------------------------
 
 #: ``_MLB_2025`` restated verbatim (SIM-508, owner decision 2026-08-18: every
@@ -519,7 +517,7 @@ class Reference:
 #: ``detect_source`` names where each defect magnitude comes from, so a reader
 #: never has to guess whether a number was measured, documented or invented.
 REFERENCES: dict[str, Reference] = {
-    # --- the nine channels restated from scripts/sim_stats.py::_MLB_2025 ---
+    # --- the nine channels restated from validation/sim_stats.py::_MLB_2025 ---
     # SIM-508: every sd_ref below re-measured on the same 2025 games
     # (2026-08-18); every Rule-B floor recomputed as the tightest deviation
     # team-games resolves (11,295) against the 2025 spread and centre.
@@ -666,7 +664,7 @@ REFERENCES: dict[str, Reference] = {
             "SIM-484. Nothing reaches base on an error today: -100%."
         ),
     ),
-    # --- the home-field channel, restated from scripts/sim_stats.py::_MLB_HOME_WIN_PCT ---
+    # --- the home-field channel, restated from validation/sim_stats.py::_MLB_HOME_WIN_PCT ---
     "home_win_pct": Reference(
         RESTATED_MLB_HOME_WIN_PCT,
         f"{_SIM_STATS}::_MLB_HOME_WIN_PCT",
@@ -691,7 +689,7 @@ REFERENCES: dict[str, Reference] = {
 #: The regressed park run factor per acceptance game IN ITS OWN SEASON, read from
 #: ``derived.park_factors`` (``factor_type='R'``). SIM-523 (owner ruling 2026-09-09):
 #: the set is 45 games — three full-day slates (2024-09-04, 2025-09-28, 2026-06-10),
-#: every team three times — chosen by ``scripts/balanced_game_set.py`` so every graded
+#: every team three times — chosen by ``validation/balanced_game_set.py`` so every graded
 #: channel's actor-matched expectation sits within 0.6% of the pool's totals (the
 #: mean factor 0.9939). Before it: twelve 2024 games; the note below is history:
 #: 2024 park run factor per acceptance game, read from ``derived.park_factors``
@@ -1113,7 +1111,7 @@ def detection_power(margin: float) -> float:
 # THE WINDOW. Full seasons 2023-2026 (the owner's same-day ruling: the last
 # three completed seasons plus the current one; RECENCY_FLOOR_SEASONS = 4).
 # Every centre below was measured on that window by
-# ``scripts/pool_window_census.py`` (run 2026-08-20; the W1 block) and by the
+# ``validation/pool_window_census.py`` (run 2026-08-20; the W1 block) and by the
 # SIM-515 ``sim.ibb_rates`` build on the same seasons. Re-run the census and
 # restate these constants whenever the window moves — the derivation is one
 # command, and the source strings say exactly which number came from where.
@@ -1134,7 +1132,7 @@ def detection_power(margin: float) -> float:
 #: The pool window the centres were measured on. Restate with every window move.
 POOL_WINDOW = "full seasons 2023-2026 (SIM-516, owner ruling 2026-08-20)"
 
-_CENSUS = "scripts/pool_window_census.py (2026-08-20, the W1 block)"
+_CENSUS = "validation/pool_window_census.py (2026-08-20, the W1 block)"
 
 #: SIM-553 (2026-09-25): the four chain centres were restated after the pitch
 #: pool was rebuilt with a two-strike foul tip / foul bunt coded as strike
@@ -1143,7 +1141,7 @@ _CENSUS = "scripts/pool_window_census.py (2026-08-20, the W1 block)"
 #: (and the sim) lost 4.4% of strikeouts. The per-ball-in-play, steal and DP
 #: centres did not move and keep ``_CENSUS``.
 _CENSUS_SIM553 = (
-    "scripts/pool_window_census.py (2026-09-25, the W1 block, pitch pool sim553.1 — "
+    "validation/pool_window_census.py (2026-09-25, the W1 block, pitch pool sim553.1 — "
     "the chain over every pool row; label check vs real PAs K +0.09% BB -0.25% "
     "HBP +0.08% pitches +0.07%)"
 )

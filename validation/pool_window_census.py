@@ -1,6 +1,6 @@
 """
-scripts/pool_window_census.py — measure the three pool-window options + the
-pool-referenced frequency centres (the owner's questions of 2026-08-20).
+Measure the three pool-window options and the pool-referenced frequency centres
+(the owner's questions of 2026-08-20).
 
 WHAT THIS IS
 ============
@@ -20,7 +20,7 @@ This script measures, per window:
   * batted-ball (outcome-pool) volume, the per-BIP event mix (1B/2B/3B/HR/
     ROE), the per-cell DP-row rate, and the THINNEST hard-filter cells
     (stand x runners_state x outs — the batted-ball draw's hard filter, 24
-    cells per batting side, which never widens and RAISES on an empty cell);
+    cells per batter hand, which never widens and RAISES on an empty cell);
   * steal-opportunity volume, the thinnest (target, outs, balls, strikes)
     cells, attempt rate and safe share;
   * advancement-pool volume per decision.
@@ -59,9 +59,9 @@ The chain solver and the label check live in ``pools/check_pool_labels.py``.
 
 USAGE
 -----
-    python scripts/pool_window_census.py                  # all three windows
-    python scripts/pool_window_census.py --windows W1     # a subset
-    python scripts/pool_window_census.py --strict         # exit 1 on a label-check FAIL
+    python -m validation.pool_window_census                  # all three windows
+    python -m validation.pool_window_census --windows W1     # a subset
+    python -m validation.pool_window_census --strict         # exit 1 on a label-check FAIL
 
 Exit codes: 0 done; 1 ``--strict`` and a window's label check failed (a
 channel gap, or unequal plate-appearance counts) or could not run (Postgres
@@ -72,8 +72,8 @@ from __future__ import annotations
 
 import argparse
 
-from db.dsn import attach_pg  # noqa: E402
-from pools.check_pool_labels import (  # noqa: E402
+from db.dsn import attach_pg
+from pools.check_pool_labels import (
     LABEL_CHECK_TOLERANCE,
     format_gaps,
     format_label_check,

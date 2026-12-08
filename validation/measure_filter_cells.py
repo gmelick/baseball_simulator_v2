@@ -1,7 +1,5 @@
 #!/usr/bin/env python
 """
-scripts/measure_filter_cells.py
-===============================
 Measure how full the 2,880 hard-filter cells are (the filter-cell occupancy
 measurement, SIM-451).
 
@@ -158,16 +156,16 @@ The DuckDB connection is opened READ ONLY. This script cannot damage the pools.
 USAGE
 -----
     # In the app container (DuckDB at /data/..., Postgres at db:5432):
-    python scripts/measure_filter_cells.py
-    python scripts/measure_filter_cells.py --output docs/audit/sim451.json
-    python scripts/measure_filter_cells.py --half-inning-source duckdb
-    python scripts/measure_filter_cells.py --recent-seasons 5 --min-cells 25 100
+    python -m validation.measure_filter_cells
+    python -m validation.measure_filter_cells --output docs/audit/sim451.json
+    python -m validation.measure_filter_cells --half-inning-source duckdb
+    python -m validation.measure_filter_cells --recent-seasons 5 --min-cells 25 100
 
-    # From the host (scripts/ is NOT bind-mounted, docs/ must be mounted to keep
-    # the JSON; do NOT `docker compose build`):
+    # From the host (compose does not mount docs/: mount it to keep the JSON;
+    # do NOT `docker compose build`):
     MSYS_NO_PATHCONV=1 docker compose run --rm \
-      -v "$PWD:/app" -v "$PWD/docs:/app/docs" \
-      app python scripts/measure_filter_cells.py
+      -v "$PWD/docs:/app/docs" \
+      app python -m validation.measure_filter_cells
 
 EXIT CODES
 ----------
@@ -235,29 +233,29 @@ def last_n_seasons(con: Any, n: int) -> list[int]:
 # The cell definition (2,880 cells)
 # ---------------------------------------------------------------------------
 # The algebra lives in ``simulation/filter_cells.py``, so the sampler's cell
-# index and this measurement share ONE definition (``scripts/`` is not
-# importable from the container's ``simulation`` package). The names below are
+# index and this measurement share ONE definition (no production step imports
+# ``validation/``). The names below are
 # re-exported unchanged; ``tests/unit/test_filter_cells.py`` reads them
 # from this module and ``tests/unit/test_pitch_cell_index.py`` pins that they
 # ARE the module's objects.
 from simulation.draws.filter_cells import (  # noqa: E402
     _BASE_LABELS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    CELL_KEY_FORMULA,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    DEFAULT_MIN_CELLS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    N_BAND,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    N_BASE,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    N_CELLS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    N_COUNT,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    N_HOME,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    N_OUTS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    SCORE_BAND_EDGES,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    SCORE_BAND_LABELS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    SCORE_CLAMP,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
+    CELL_KEY_FORMULA,
+    DEFAULT_MIN_CELLS,
+    N_BAND,
+    N_BASE,
+    N_CELLS,
+    N_COUNT,
+    N_HOME,
+    N_OUTS,
+    SCORE_BAND_EDGES,
+    SCORE_BAND_LABELS,
+    SCORE_CLAMP,
     CellCoords,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
     _validate_score_band_edges,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
     cell_key,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
     count_bucket,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
-    decode_cell,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
+    decode_cell,
     score_band,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
 )
 

@@ -32,7 +32,7 @@ whole of the simulator's apparent lead over the line.
 The rule: a pair if and only if the away spread is the negative of the home
 spread (the pick'em 0 / 0 is a pair). Each separate bet is priced from its own
 price over the book's margin on the same game's two-way markets
-(:func:`accuracy.pricing.reference_margin`). The plan:
+(:func:`validation.accuracy.pricing.reference_margin`). The plan:
 ``docs/audit/2026-09-23-sim549-first-five-run-line-two-bets-plan.md``.
 """
 

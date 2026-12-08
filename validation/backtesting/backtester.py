@@ -1,6 +1,6 @@
 """Score predicted outcome distributions: calibration, accuracy and a walk-forward ablation.
 
-:mod:`similarity.backtesting.recency_walk_forward` scores scalar predictions
+:mod:`validation.backtesting.recency_walk_forward` scores scalar predictions
 with the mean absolute error and the root-mean-square error. This module
 scores a probability distribution over discrete outcomes, such as
 ``{"single": 0.31, "field_out": 0.55, ...}``, against the outcome that
@@ -8,12 +8,13 @@ happened.
 
 Offline only
 ------------
-No live code calls the functions here. Production imports only the two
-constants ``DEFAULT_N_BINS`` and ``OUTCOME_PROB_EPS``, into
-:mod:`simulation.prop_validation`. That module scores the binary events (a
-home win, an over) on a binary path of its own, because the multi-class
-confidence below does not score a binary event correctly. The functions here
-are tested and correct; "offline" describes their use, not their state.
+No live code calls the functions here. Outside the tests, one module imports
+from this one: :mod:`validation.props.prop_validation` takes the two constants
+``DEFAULT_N_BINS`` and ``OUTCOME_PROB_EPS``. That module scores the binary
+events (a home win, an over) on a binary path of its own, because the
+multi-class confidence below does not score a binary event correctly. The
+functions here are tested and correct; "offline" describes their use, not
+their state.
 
 What it computes
 ----------------

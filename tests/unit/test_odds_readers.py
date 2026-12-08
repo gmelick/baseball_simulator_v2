@@ -6,9 +6,9 @@ The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555:
 
 In plain words: the odds store holds one row per book,
 labelled ``book = 'bp:<id>'``. The accuracy comparison
-(``scripts/accuracy_comparison.py``) grades each market against ONE book: the first
-book on the preference list that has a row for the market, the same list on
-every game. The vendor's blend, the daily-fantasy apps, the exchanges and the
+(``validation/accuracy/accuracy_comparison.py``) grades each market against
+ONE book: the first book on the preference list that has a row for the market,
+the same list on every game. The vendor's blend, the daily-fantasy apps, the exchanges and the
 prediction markets are never graded. Beside the graded row the comparison
 keeps every sportsbook's closing row, and each record carries the best price a
 bettor could take at the graded line, with its book. The report carries a
@@ -52,13 +52,13 @@ from validation.accuracy import pair_accuracy as pair
 manager_probe = load_script("manager_probe")
 fatigue_probe = load_script("fatigue_probe")
 
-from betting.pricing import DEFAULT_ONE_SIDED_MARGIN  # noqa: E402
-from validation.accuracy import replay as replay_mod  # noqa: E402
-from validation.accuracy.grading import (  # noqa: E402
+from betting.pricing import DEFAULT_ONE_SIDED_MARGIN
+from validation.accuracy import replay as replay_mod
+from validation.accuracy.grading import (
     score_run_line_market,
     score_segment_market_accuracy,
 )
-from validation.accuracy.pricing import (  # noqa: E402
+from validation.accuracy.pricing import (
     BETTABLE_CLOSING,
     BETTABLE_GAME_CLOSES_SQL,
     BETTABLE_PROP_CLOSES_SQL,
@@ -75,13 +75,13 @@ from validation.accuracy.pricing import (  # noqa: E402
     odds_row_provenance,
     reference_margin,
 )
-from validation.accuracy.records import (  # noqa: E402
+from validation.accuracy.records import (
     BOXSCORE_SCORED_PROPS,
     AccuracyRecord,
     PropGroundTruth,
 )
-from validation.accuracy.replay import _process_one_game  # noqa: E402
-from validation.accuracy.report import (  # noqa: E402
+from validation.accuracy.replay import _process_one_game
+from validation.accuracy.report import (
     aggregate_accuracy_comparison,
     format_accuracy_comparison,
 )
@@ -1012,7 +1012,7 @@ def test_a_report_rescored_onto_the_graded_book_stays_apart_from_a_fresh_run(tmp
 
 
 # ---------------------------------------------------------------------------
-# The calibration layer's merge (scripts/calibrate_markets.py)
+# The calibration layer's merge (validation/accuracy/calibrate_markets.py)
 # ---------------------------------------------------------------------------
 
 

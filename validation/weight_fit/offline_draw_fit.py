@@ -1,7 +1,7 @@
 """
-scripts/offline_draw_fit.py — SIM-548 §5.2: the OFFLINE JOINT FIT of the pitch
-draws' weights against the real outcomes of held-out plays (v2, 2026-09-15,
-after the instruments' review).
+The OFFLINE JOINT FIT of the pitch draws' weights against the real outcomes of
+held-out plays (the accuracy fit, SIM-548 §5.2; v2, 2026-09-15, after the
+instruments' review).
 
 The idea. Replay real pitches through the simulator's own draw machinery — the
 same sampler, the same cell index and widening, the same weights — without
@@ -43,7 +43,7 @@ the pitch draw, :meth:`FullPoolSampler.result_weights` for the result draw). It
 re-implements no weight.
 
     MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" app \\
-        python scripts/offline_draw_fit.py --draw both --starts 120 \\
+        python -m validation.weight_fit.offline_draw_fit --draw both --starts 120 \\
         --checkpoint /app/results/sim548/sim548_offline.npz --json-out /app/results/sim548/sim548_offline.json
 """
 
@@ -61,11 +61,11 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-from simulation.make_workers import production_machine_factory  # noqa: E402
-from simulation.run_batch import GameSpec  # noqa: E402
-from validation.sim_stats import (  # noqa: E402
+from simulation.make_workers import production_machine_factory
+from simulation.run_batch import GameSpec
+from validation.sim_stats import (
     FACTORY_REF,
     open_sim_duckdb,
     resolve_state,

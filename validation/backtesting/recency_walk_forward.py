@@ -10,10 +10,10 @@ weights; it reads the ``recency_weight`` already on each row.
 
 Offline only
 ------------
-No live code calls this module. The production calibration of the win
-probability and the props runs on the binary path of
-:mod:`simulation.prop_validation`. The functions here are tested and correct;
-"offline" describes their use, not their state.
+No live code calls this module. The win-probability fit and the prop checks
+run on the binary path of :mod:`validation.props.prop_validation`. The
+functions here are tested and correct; "offline" describes their use, not
+their state.
 
 Design
 ------

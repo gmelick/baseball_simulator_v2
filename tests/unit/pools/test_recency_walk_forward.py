@@ -1,6 +1,6 @@
 """The recency walk-forward validation harness.
 
-The subject is ``similarity.backtesting.recency_walk_forward``. The harness
+The subject is ``validation.backtesting.recency_walk_forward``. The harness
 tests whether the ``recency_weight`` column improves the *out-of-sample* fit
 of a similarity-based outcome prediction. These tests build synthetic data two
 ways and check that:

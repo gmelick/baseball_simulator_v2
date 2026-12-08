@@ -1,5 +1,5 @@
 """
-scripts/fence_check.py — the certification of the outfield fence (SIM-478/479/480):
+The certification of the outfield fence (SIM-478/479/480):
 the fence stage's decision against every real air ball of the pool window, with the
 thresholds of the plan's §7 (docs/audit/2026-09-20-sim478-480-fence-certification-plan.md).
 
@@ -52,11 +52,11 @@ The checks (the plan's §7; the thresholds sit in ``THRESHOLDS``):
       fail the run.
 * B2  ``--lane``: the per-park read of a lane JSON (``tests/acceptance/conftest.py``
       writes it): per venue the sim's home runs per ball in play against the games'
-      actor-matched expectation (``scripts/balanced_game_set.py``), the residual against
+      actor-matched expectation (``validation/balanced_game_set.py``), the residual against
       the pool's own park home-run factor. Only a park with ``--min-games`` (default 3)
       games in the record enters the read. The standard error per park combines the
       sim's binomial error with the expectation's own sampling error
-      (``expectation_se``: the nine batters' and the starters' own sample sizes). The
+      (``expectation_se``: the eighteen batters' and the starters' own sample sizes). The
       verdict: no entering park beyond 3 combined standard errors; r over the entering
       parks is reported, not graded. ``bb_margin_counts`` in the record (the wall-margin
       band's counters) is read beside the fence counters, informational.
@@ -74,8 +74,8 @@ A1-A3 PASS, A4-A6 FAIL. The plan's §2 quotes the design probe for Camden (20.1%
 the clamped balls beyond -45 degrees; ``moved_walls`` keeps only the balls inside the
 grid, so the two selections differ and this script does not reproduce the probe's pair.
 
-    MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" \\
-        app python scripts/fence_check.py --json-out /tmp/check.json
+    MSYS_NO_PATHCONV=1 docker compose run --rm -T \\
+        app python -m validation.fence_check --json-out /tmp/check.json
     ... --geometry /path/to/trial/park_geometry.json         # a rebuilt document
     ... --lane /path/to/lane.json                            # the per-park read (B2)
 
@@ -93,7 +93,7 @@ import sys
 from dataclasses import asdict, dataclass
 from typing import Any
 
-import numpy as np  # noqa: E402
+import numpy as np
 
 from bundle.export_park_geometry import build_geometry_document, detect_moves, sector_line
 from bundle.read_documents import (
@@ -721,8 +721,8 @@ def expectation_se(rates: Any, season: int, lineup: dict[str, list]) -> float | 
     (``balanced_game_set._game_expectation``) from the actors' own sample sizes.
 
     The expectation is half the batters' side plus half the starters' side.
-    The batters' side is the mean of the nine batters' own rates, so its
-    error is the standard error of a mean of nine measured rates: each
+    The batters' side is the mean of the eighteen starting batters' own rates,
+    so its error is the standard error of a mean of measured rates: each
     batter's rate p_b was measured on n_b balls in play (the pool's
     recency-weighted count), with variance p_b(1 - p_b) / n_b; the mean's
     variance is their sum over n_bat squared. The starters' side weighs the
@@ -861,7 +861,7 @@ def counters_read(
     """The stage's own counters from a lane JSON (informational, the plan's
     D): [over, short, band, passed, no matching rows, not an air ball]; a
     ground ball counts in both [1] and [5]. Every share is over the AIR balls,
-    the denominator the harness's D read (``scripts/sim_stats.py``) grades,
+    the denominator the harness's D read (``validation/sim_stats.py``) grades,
     so the two readers of one lane agree. With ``bb_margin_counts`` (the
     wall-margin band's [applied, fallback (too few rows), skipped]) the read
     gains ``margin``: the three counts and the first two as shares of the

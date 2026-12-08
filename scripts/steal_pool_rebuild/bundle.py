@@ -80,7 +80,7 @@ def steal_pool_problem(pool_dir: str) -> str | None:
                     f"target {t} does not hold the manifest's {n:,} rows "
                     f"(meta {rows:,}, sit {shape[0]:,})"
                 )
-    except Exception as exc:  # noqa: BLE001 - any read failure means the pool is not whole
+    except Exception as exc:  # any read failure means the pool is not whole
         return f"it does not read whole ({type(exc).__name__}: {exc})"
     finally:
         mem.close()
@@ -95,7 +95,7 @@ def _has_classes(pool_dir: str) -> bool:
     mem = duckdb.connect()
     try:
         return "pitch_class" in _columns(mem, meta)
-    except Exception:  # noqa: BLE001 - an unreadable file carries nothing
+    except Exception:  # an unreadable file carries nothing
         return False
     finally:
         mem.close()

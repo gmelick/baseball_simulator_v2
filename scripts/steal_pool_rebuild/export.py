@@ -256,7 +256,7 @@ def band_centres() -> tuple[dict[str, float], str]:
         spec.loader.exec_module(mod)
         refs = mod.POOL_REFERENCES
         return {k: float(refs[k].centre) for k in FALLBACK_CENTRES}, str(path)
-    except Exception as exc:  # noqa: BLE001 - FALLBACK_CENTRES holds the 2026-09 values
+    except Exception as exc:  # FALLBACK_CENTRES holds the 2026-09 values
         return dict(FALLBACK_CENTRES), f"the script's copy ({type(exc).__name__}: {exc})"
 
 

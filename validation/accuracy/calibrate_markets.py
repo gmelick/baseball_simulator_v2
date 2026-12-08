@@ -1,7 +1,7 @@
 """
-scripts/calibrate_markets.py — SIM-548 §5.4 / §7: the per-market
-CALIBRATION LAYER — a map from the simulator's probability to a calibrated one,
-fitted on one set of games and validated on another it never saw.
+The per-market CALIBRATION LAYER (SIM-548 §5.4 / §7): a map from the simulator's
+probability to a calibrated one. The map is fitted on one set of games and
+validated on another set it never saw.
 
 The map corrects probabilities, never plays: the simulated game, its box score
 and its play-by-play are untouched. Per market the default map is the
@@ -27,7 +27,7 @@ gap to the closing line BEFORE and AFTER the map, on the fit set and on the
 CHECK set; the check set's reliability by bin after the map. A map earns its
 place only when it improves the CHECK set.
 
-    python scripts/calibrate_markets.py \\
+    python -m validation.accuracy.calibrate_markets \\
         --fit results/sim548/sim548_accuracy_split.json results/sim548/sim548_baseline_2024_chunk2.json \\
         --check results/sim548/sim548_baseline_2024_chunk3.json results/sim548/sim548_baseline_2024_chunk4.json \\
         --json-out results/sim548/sim548_market_calibration.json
@@ -62,9 +62,9 @@ DEFAULT_MIN_N = 150
 # ---------------------------------------------------------------------------
 
 
-#: The report stamps that say which odds rows a report was graded
-#: against (``scripts/accuracy_comparison.py`` writes them into ``params``). The same
-#: tuple as ``ODDS_ROW_KEYS`` in ``scripts/market_skill.py``.
+#: The report stamps that say which odds rows a report was graded against.
+#: ``validation/accuracy/accuracy_comparison.py`` writes them into ``params``. The
+#: same tuple as ``ODDS_ROW_KEYS`` in ``validation/accuracy/market_skill.py``.
 ODDS_ROW_KEYS: tuple[str, ...] = ("odds_row_version", "graded_book_preference", "benchmark_book")
 
 
@@ -76,7 +76,7 @@ def odds_row_key(params: dict[str, Any]) -> dict[str, Any]:
     report re-scored onto the graded book (it carries ``rescored_from``)
     re-prices its fixed-line records only, so its
     totals, run lines and props keep the old rows' prices. The same key as
-    ``scripts/market_skill.py`` builds for its merge."""
+    ``validation/accuracy/market_skill.py`` builds for its merge."""
     return {
         **{k: params.get(k) for k in ODDS_ROW_KEYS},
         "odds_rows_rescored": bool(params.get("rescored_from")),

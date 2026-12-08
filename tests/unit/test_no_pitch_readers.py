@@ -21,7 +21,7 @@ common, and pin one reader each:
   * the pitcher decisions read the whole stream;
   * the game driver's pitch count (``simulate_game``) counts thrown pitches;
   * the per-pitch trace (``scripts/trace_game.py``) counts thrown pitches;
-  * the smoke (``scripts/sim_stats.py``) records the flag it ran under;
+  * the smoke (``validation/sim_stats.py``) records the flag it ran under;
   * the flag itself: the factory reads ``SIM_STEAL_PITCH_CLASS`` (default on)
     into the sampler it builds, the compose file carries "1", and the unit
     lane leaves it unpinned.
@@ -473,7 +473,7 @@ def test_simulate_game_counts_thrown_pitches_only():
 
 
 # ---------------------------------------------------------------------------
-# The per-pitch trace (scripts/trace_game.py) and the smoke (scripts/sim_stats.py)
+# The per-pitch trace (scripts/trace_game.py) and the smoke (validation/sim_stats.py)
 # ---------------------------------------------------------------------------
 
 
@@ -489,11 +489,11 @@ def test_the_trace_summary_counts_thrown_pitches():
 
 def test_the_smoke_records_the_flag():
     """The smoke prints every flag in ``_REALISM_FLAGS``, so its record names
-    the order the running game ran in. Read by parsing: the script needs the
-    database to import."""
+    the order the running game ran in. Read by parsing: the module imports
+    asyncpg and the whole simulator at load."""
     path = _ROOT / "validation" / "sim_stats.py"
     if not path.is_file():
-        pytest.skip(f"{path} is not reachable (scripts/ is not bind-mounted)")
+        pytest.skip(f"{path} is not reachable")
     tree = ast.parse(path.read_text(encoding="utf-8"))
     flags = next(
         ast.literal_eval(node.value)

@@ -1,14 +1,16 @@
 #!/bin/sh
-# The 1,000-game accuracy baseline of production (the accuracy fit, SIM-548; the split ON at
-# 16 / 16 / 8 and the fatigue weight at 0.5 since 2026-09-14): the simulator's
-# Brier score against the closing line's, per market, on the first 1,000 Final
-# games of 2024 by game id at 100 iterations. Runs INSIDE the app container on
-# the compose environment. The first 250 games are already on record under the
-# identical configuration (results/sim548/sim548_accuracy_split.json — the same seeds
-# and bundle), so this script runs games 251-1000 as three 250-game chunks,
-# each writing its own report (a crash loses one chunk, not the run):
+# The accuracy baseline of production on games 251 to 1,000 of 2024 (the accuracy fit, SIM-548).
+# The games are the first 1,000 Final games of 2024 by game id, less the first 250.
+# The run scores the simulator's Brier score against the closing line's, per
+# market, at 100 iterations. It runs INSIDE the app container on the compose
+# environment and sets no flag of its own. It writes three 250-game chunks, each
+# to its own report (a crash loses one chunk, not the run):
 #   results/sim548/sim548_baseline_2024_chunk{2,3,4}.json
-# The skill table (validation/accuracy/market_skill.py) merges the four reports.
+# The first 250 games' report (results/sim548/sim548_accuracy_split.json) ran the
+# split at the powers 16 / 16 / 8. Since 2026-09-16 the compose file sets every
+# similarity power to 1, so a run today does not match that report. Without
+# --force, the skill table (validation/accuracy/market_skill.py) refuses to merge
+# reports whose provenance differs.
 #
 #   MSYS_NO_PATHCONV=1 docker compose run -d --rm --name sim548_baseline \
 #       -v "$PWD:/app" app sh validation/weight_fit/accuracy_baseline_1000.sh

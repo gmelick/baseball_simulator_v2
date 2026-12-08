@@ -1,5 +1,5 @@
 """
-scripts/running_game_replay.py — SIM-554: the running-game replay.
+The running-game replay (the running game on the pitch, SIM-554).
 
 THE QUESTION
 ============
@@ -18,7 +18,8 @@ in two families: seven on the two-step pitch draw production runs (the pitch,
 then its result), four on the single pitch draw:
 
   today                   three separate draws; the steal draw reads only the
-                          count (production today: a steal can land on any pitch)
+                          count (production before the running game on the
+                          pitch landed: a steal could land on any pitch)
   steal_reads_class       three separate draws; the steal draw reads the count
                           AND the class of the pitch that came out (plan v1)
   steal_first             the runner decides first, from the steal pool's count
@@ -72,13 +73,13 @@ The player profiles are the season's (not point-in-time); that leak is the same
 for every design. Pickoff labels are not scored.
 
     # one pass per season (all three base settings), resumable:
-    docker compose run --rm -T -v <worktree>/scripts:/app/scripts \\
+    docker compose run --rm -T -v <worktree>/validation:/app/validation \\
         -v <worktree>/simulation:/app/simulation app \\
-        python scripts/running_game_replay.py pass --season 2026 --games 100000 \\
+        python -m validation.running_game_replay pass --season 2026 --games 100000 \\
         --out "/app/results/sim554/sim554_replay_{season}_{config}.npz"
     # the report:
-    python scripts/running_game_replay.py report --tune-season 2025 --test-season 2026 \\
-        --dir /app/results --json-out /app/results/sim554/sim554_replay_report.json
+    python -m validation.running_game_replay report --tune-season 2025 --test-season 2026 \\
+        --dir /app/results/sim554 --json-out /app/results/sim554/sim554_replay_report.json
 """
 
 from __future__ import annotations
@@ -97,7 +98,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-import numpy as np  # noqa: E402
+import numpy as np
 
 CLASSES = ("ball", "called_strike", "swinging_strike", "foul", "in_play", "hit_by_pitch")
 CLS_IDX = {c: i for i, c in enumerate(CLASSES)}
@@ -828,7 +829,7 @@ def run_pass(
                 res = z["res"].copy()
                 done = int(z["done"])
                 print(f"  [{config}] checkpoint: {done} of {n} pitches already scored", flush=True)
-        except Exception as exc:  # noqa: BLE001 — a bad checkpoint is a fresh start
+        except Exception as exc:  # a bad checkpoint is a fresh start
             print(f"  [{config}] the checkpoint could not be read ({exc}); starting over")
     runner = Pass(fp, data, config, args.k, args.k_att)
     rng = np.random.default_rng(args.seed + sum(map(ord, config)) + done)

@@ -5,8 +5,9 @@
 # the split ON at its 2026-09-09 fit — the pitcher at power 16 in the pitch
 # draw and the result draw, the batter at power 8 in the result draw, the
 # pitch-to-pitch bandwidth 1.0 with the density correction — on the SAME 250
-# games, seeds and bundle as the baseline. The baseline is production with the
-# fatigue weight at 0.5: results/sim518/sim518_accuracy_tto05.json. Pair with
+# games and seeds as the baseline. The run reads the current bundle.
+# The baseline is production of 2026-09-14 (the split OFF, the fatigue weight
+# at 0.5): results/sim518/sim518_accuracy_tto05.json. Pair with
 # validation/accuracy/pair_accuracy.py (baseline first, this arm second).
 #
 #   MSYS_NO_PATHCONV=1 docker compose run -d --rm --name sim548_split \

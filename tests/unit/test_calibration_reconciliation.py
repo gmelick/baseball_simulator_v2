@@ -195,7 +195,7 @@ class TestBaserunnerKeepsDefaultOnDegenerate:
 # 5. validate_props ↔ raw.games column reconciliation
 # ===========================================================================
 def _load_validate_props():
-    """``scripts/validate_props.py`` as a fresh module."""
+    """The ``validation.props.validate_props`` module."""
     from validation.props import validate_props
 
     return validate_props

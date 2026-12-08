@@ -2,7 +2,7 @@
 ``docs/audit/2026-10-04-sim557-pitcher-outs-credit-plan.md``).
 
 Every out the game plays belongs to one pitcher's line.  The smoke harness
-``scripts/sim_stats.py`` reads the outs on the pitchers' lines against the outs
+``validation/sim_stats.py`` reads the outs on the pitchers' lines against the outs
 each game-simulation played.  The two numbers are an identity, so the check is
 the harness's one gate: a game-simulation where they differ exits the harness
 with code 1.

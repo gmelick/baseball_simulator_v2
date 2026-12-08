@@ -1,5 +1,5 @@
 """
-scripts/balanced_game_set.py — the BALANCED certifying game set (owner ruling 2026-09-09).
+The BALANCED certifying game set (owner ruling 2026-09-09).
 
 The certifying lane grades on a larger game set in which every team appears at
 least once, chosen so that every graded statistic is expected near league
@@ -24,8 +24,8 @@ Output: the game keys in a park-balanced order (extremes paired, as
 ``tests/acceptance/bands.py`` requires), each game's season and regressed park
 run factor, and the expectation table — ready to paste into ``bands.py``.
 
-    MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" \\
-        app python scripts/balanced_game_set.py --slates 3 --json-out /app/scripts/data/balanced_game_set.json
+    MSYS_NO_PATHCONV=1 docker compose run --rm -T \\
+        app python -m validation.balanced_game_set --slates 3 --json-out /app/validation/balanced_game_set.json
 """
 
 from __future__ import annotations
@@ -39,9 +39,9 @@ import sys
 from collections import defaultdict
 from typing import Any
 
-import asyncpg  # noqa: E402
-import duckdb  # noqa: E402
-import numpy as np  # noqa: E402
+import asyncpg
+import duckdb
+import numpy as np
 
 DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")
 SEASONS = (2023, 2024, 2025, 2026)

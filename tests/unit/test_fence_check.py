@@ -1,5 +1,5 @@
 """SIM-478/479/480 — the fence certification script's metrics on fixtures
-with KNOWN answers (``scripts/fence_check.py``).
+with KNOWN answers (``validation/fence_check.py``).
 
 No DuckDB, no Postgres, no network: the pure functions take numpy arrays
 and a geometry document. The 200-ball fixture (20 home runs, 180 kept
@@ -521,7 +521,7 @@ def test_park_table_needs_three_venues_for_r():
 def test_counters_read_keeps_the_six_entry_contract():
     # [over, short, band, passed, no matching rows, not an air ball]; a ground
     # ball counts in both [1] and [5]. Every share is over the air balls — the
-    # harness's denominator (``scripts/sim_stats.py``), so one lane reads the
+    # harness's denominator (``validation/sim_stats.py``), so one lane reads the
     # same no-matching-rows share in both scripts.
     c = fc.counters_read([90, 800, 0, 1, 3, 500])
     assert c["born"] == 891 and c["air"] == 391

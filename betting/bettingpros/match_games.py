@@ -1,8 +1,9 @@
 """The rules that match a BettingPros event to an MLB game.
 
-The module holds the MLB schedule read, the name key, the pure match rules and the error
-text of a read. The provider class in :mod:`betting.bettingpros.fetch_odds` makes the
-reads, keeps the caches and calls these functions.
+The module holds the time parse, the schedule parse, the name key and the pure rules that
+match a game to its BettingPros event. Nothing here reads the network or a cache. The
+provider class in :mod:`betting.bettingpros.fetch_odds` makes the reads, keeps the caches
+and calls these functions.
 """
 
 from __future__ import annotations

@@ -3,7 +3,8 @@
 The module holds BettingPros' market ids, the first-five rules, the pure functions that
 turn a market's selections into rows, and the provider class. The class holds every step
 that reads its settings, its caches or the network: the reads, the caches, the game
-match, the offers and the first-five checks.
+match, the offers and the first-five checks. The API root and the error text of a failed
+read sit beside the class.
 """
 
 from __future__ import annotations
@@ -511,6 +512,7 @@ _V = TypeVar("_V")
 # ---------------------------------------------------------------------------
 
 
+#: The BettingPros v3 API root.
 _BP_BASE = "https://api.bettingpros.com/v3"
 
 
@@ -574,7 +576,6 @@ class BettingProsOddsProvider:
         self._max_retries: int = self.DEFAULT_MAX_RETRIES
         self._retry_wait_s: float = self.DEFAULT_RETRY_WAIT_S
         self.set_retry_policy(max_retries, retry_wait_s)
-        # Not _sleep: the census probe's subclass uses that name for its rate limit.
         self._retry_sleep: Callable[[float], None] = sleep or time.sleep
         self.read_failures = 0
 
@@ -702,8 +703,8 @@ class BettingProsOddsProvider:
         A West-Coast night game passes midnight UTC, so ``gameDate`` names the
         next day's slate.
 
-        The meta comes from the played schedule entry (:func:`_read_schedule`).
-        The same read fills ``_game_schedule_cache``. A found game stays
+        The meta comes from the played schedule entry (:func:`_parse_schedule`).
+        The same parse fills ``_game_schedule_cache``. A found game stays
         cached for the process lifetime. A failure returns ``None`` and stays
         for one time-to-live. A read that raised counts in ``read_failures``.
         """

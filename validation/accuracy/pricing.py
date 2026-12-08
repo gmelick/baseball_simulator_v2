@@ -502,7 +502,7 @@ def _implied(american: float) -> float:
 # The margin that prices a one-sided bet
 # ---------------------------------------------------------------------------
 #
-# A run line the book lists as two separate bets (see accuracy.grading) prices
+# A run line the book lists as two separate bets (see validation.accuracy.grading) prices
 # each bet from its own price over the book's margin on the same game's two-way
 # markets. Here "margin" means a two-way market's two implied probabilities added
 # up: about 1.05, never below 1. DEFAULT_ONE_SIDED_MARGIN (1.05, the last-resort

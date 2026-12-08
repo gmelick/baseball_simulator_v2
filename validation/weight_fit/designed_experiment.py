@@ -1,6 +1,6 @@
 """
-scripts/designed_experiment.py — SIM-548 §5.3: the DESIGNED EXPERIMENT on the full
-simulator. The script runs a set of arms of the accuracy comparison in
+The DESIGNED EXPERIMENT on the full simulator (the accuracy fit, SIM-548 §5.3).
+The script runs a set of arms of the accuracy comparison in
 sequence, pairs them against the design's baseline, and reads the result as a
 response surface.
 
@@ -17,15 +17,15 @@ and one triple). The read fits ONE column per alias group and names the group
 Two kinds of extra arm join the factorial runs:
 
 * ``--baseline-repeats N`` runs production (every factor at its low level)
-  under N different seeds. Their seeds start at ``base_seed + 1000``, so no
-  repeat shares the factorial runs' seed. The spread of the per-market Brier
-  across the repeats is the noise floor.
+  under N different seeds: ``base_seed + 100000 + c × iterations``, so no
+  repeat shares an iteration seed with the factorial runs or another repeat.
+  The spread of the per-market Brier across the repeats is the noise floor.
 * ``--centre-arms N`` runs N true centre points (every factor at its mid
-  level) under seeds ``base_seed + 2000 + c``. They need a mid level on every
-  factor. The curvature is mean(factorial corners) − mean(centre arms); without
-  centre arms the curvature is None.
+  level) under seeds ``base_seed + 200000 + c × iterations``. They need a mid
+  level on every factor. The curvature is mean(factorial corners) − mean(centre
+  arms); without centre arms the curvature is None.
 
-Each arm is one ``scripts/accuracy_comparison.py`` run on the same game list and the
+Each arm is one ``validation/accuracy/accuracy_comparison.py`` run on the same game list and the
 same bundle, with the arm's environment settings exported. An arm whose report
 exists is skipped (the run resumes). Then the read, per market on THAT
 market's common games (the games present in every loaded arm): the main
@@ -36,12 +36,12 @@ its own noise) and the surface's best corner.
 
     # generate + run inside the app container
     MSYS_NO_PATHCONV=1 docker compose run -d --rm --name designed_experiment \\
-        -v "$PWD:/app" app python scripts/designed_experiment.py \\
+        -v "$PWD:/app" app python -m validation.weight_fit.designed_experiment \\
         --factors '{"SIM_PITCH_PITCHER_POWER": ["16", "8"], "SIM_RESULT_BATTER_POWER": ["8", "4"]}' \\
-        --game-pks-file scripts/data/games_2024_design.txt --out-dir /app/results/designed_experiment
+        --game-pks-file validation/weight_fit/games_2024_design.txt --out-dir /app/results/designed_experiment
 
     # read existing reports only
-    python scripts/designed_experiment.py --analyze-only --out-dir results/designed_experiment
+    python -m validation.weight_fit.designed_experiment --analyze-only --out-dir results/designed_experiment
 """
 
 from __future__ import annotations

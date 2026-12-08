@@ -1,11 +1,11 @@
-"""Every ``SIM_*`` name the operational scripts use is a registered flag
-(``simulation/flags.py``).
+"""Every ``SIM_*`` name the tools of ``scripts/`` and ``validation/`` use is a
+registered flag (``simulation/flags.py``).
 
-A script reads a flag through the registry's readers, or records its raw value
-in a report's provenance (``accuracy.selection._flag_as_set``, the flag list of
-``scripts/sim_stats.py``). Either way, a misspelt or retired name reads as unset
-and nothing fails, so this test fails instead. The probes in ``scripts/probes/``
-are one-off tools and stay out of the check.
+A tool reads a flag through the registry's readers, or records its raw value
+in a report's provenance (``validation.accuracy.selection._flag_as_set``, the
+flag list of ``validation/sim_stats.py``). Either way, a misspelt or retired
+name reads as unset and nothing fails, so this test fails instead. The probes
+in ``scripts/probes/`` are one-off tools and stay out of the check.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def test_the_scripts_name_only_registered_flags() -> None:
             if not flags.is_registered(name):
                 unregistered.setdefault(name, []).append(str(path.relative_to(REPO)))
     assert not unregistered, (
-        "these SIM_* names in scripts/ are not registered flags; add each to "
+        "these SIM_* names in scripts/ or validation/ are not registered flags; add each to "
         f"simulation/flags.py or fix the spelling: {unregistered}"
     )
 

@@ -202,7 +202,7 @@ DELETED_FLAGS: tuple[str, ...] = ()
 #: The balanced certifying set (owner ruling 2026-09-09): 45 games from three
 #: full-day slates, every team three times, chosen so every graded channel's
 #: actor-matched expectation sits within 0.6% of the pool's totals
-#: (``scripts/balanced_game_set.py``). Iterations cut noise; they do nothing about
+#: (``validation/balanced_game_set.py``). Iterations cut noise; they do nothing about
 #: a biased matchup set, which is why the set is chosen by expectation.
 #:
 #: THE ORDER IS LOAD-BEARING. The fixture slices ``[:n_games]``, so a shortened
@@ -373,7 +373,7 @@ def preconditions(production_flags: dict[str, str]) -> None:
                 await conn.close()
 
         asyncio.run(_probe())
-    except Exception as exc:  # noqa: BLE001 -- report ANY connect failure verbatim
+    except Exception as exc:  # report ANY connect failure verbatim
         # An unset DSN raises inside the probe; name the host only when set (SIM-443b).
         where = os.environ.get("BASEBALL_DB_DSN", "").rsplit("@", 1)[-1] or "BASEBALL_DB_DSN"
         missing.append(f"Postgres at {where} ({exc!r})")
@@ -434,7 +434,7 @@ class AcceptanceRun:
     #: ``season``, ``iters``, the game's home runs / hits / runs summed over
     #: both teams and every iteration, and its balls in play / plate
     #: appearances (the ``pool_counts`` deltas). The certification script's
-    #: per-park read (``scripts/fence_check.py --lane``) joins it.
+    #: per-park read (``validation/fence_check.py --lane``) joins it.
     per_game: list[dict[str, Any]] = field(default_factory=list)
     #: The fence stage's own counters (``FullPoolSampler.fence_counts``:
     #: over, short, band, passed, no matching rows, not an air ball), read once
@@ -798,7 +798,7 @@ def acceptance_run(production_flags: dict[str, str], preconditions: None) -> Acc
             # The venue itself, for the fence stage. Without it the
             # stage PASSES every air ball (``fence_counts[3]``) and the lane
             # grades the fence lines inactive. The harness resolves it the
-            # same way (``scripts/sim_stats.py``).
+            # same way (``validation/sim_stats.py``).
             venue = await resolve_venue_id(conn, int(game_pk))
             if venue is not None:
                 state.park = str(venue)

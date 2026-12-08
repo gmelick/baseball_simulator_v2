@@ -50,8 +50,8 @@ def bundle_provenance(calibration_path: str) -> dict[str, Any]:
     """What the run's probabilities were built from: the bundle manifests'
     timestamps, the calibration file's hash and the flags that pick each arm.
 
-    ``scripts/pair_accuracy.py`` pairs two reports only when these match. A
-    missing file reads as ``None`` instead of failing the run.
+    ``validation/accuracy/pair_accuracy.py`` pairs two reports only when these
+    match. A missing file reads as ``None`` instead of failing the run.
     """
     import hashlib
 

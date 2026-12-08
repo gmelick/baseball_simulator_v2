@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
-scripts/validate_props.py
-=========================
+validation/props/validate_props.py
+==================================
 Validate the simulator's win probabilities + prop PMFs (probability mass
 functions: the probability of each count) against REAL completed-game
 outcomes, write a validation report, and (optionally) fit the win-probability
@@ -22,7 +22,7 @@ For each completed ("Final") game in the requested seasons:
      H/HR/TB, pitcher K/BB only).
 
 It then scores those (prediction, actual) pairs with
-``simulation.prop_validation`` — win-prob ECE (expected calibration error: the
+``validation.props.prop_validation`` — win-prob ECE (expected calibration error: the
 mean gap between the predicted and the observed rate)/Brier/log-loss + the fitted
 reliability curve + per-prop over/under calibration + PMF coverage — writes a
 ``PropValidationReport`` JSON, and, when ``--write-calibration`` is set, writes the
@@ -37,9 +37,9 @@ never the derivation: owner decision 2026-09-12, SIM-545):
   * **The official box score** (``raw.game_player_stats``, one row per player
     who appeared; ``--official-boxscore``, the default). It pairs EVERY market
     the platform prices — batter H, HR, TB, RBI, 1B, 2B, 3B, R, SB, HRR;
-    pitcher K, BB, ER, OUTS, H_ALLOWED — through ``simulation.prop_validation.
-    real_props_from_boxscore_rows``. A player who did not play is absent, so
-    his PMF is never paired against a guessed zero.
+    pitcher K, BB, ER, OUTS, H_ALLOWED — through
+    ``validation.props.prop_validation.real_props_from_boxscore_rows``. A player
+    who did not play is absent, so his PMF is never paired against a guessed zero.
   * **The event-label fallback** (``raw.pitches.events`` — the SAME
     pitch-by-pitch table the similarity engines are built from), used for a
     game with no box-score rows, or for every game under
@@ -56,11 +56,12 @@ smoke run) — the win-prob reliability curve does not depend on the props.
 
 USAGE
 -----
-    # In the app container (Postgres at db:5432, DuckDB at /data/...):
-    python scripts/validate_props.py --seasons 2023 2024 --iterations 100
-    python scripts/validate_props.py --seasons 2024 --max-games 200 --write-calibration
-    python scripts/validate_props.py --seasons 2024 --no-props      # win-prob only
-    python scripts/validate_props.py --seasons 2024 --no-official-boxscore  # event label only
+    # From the repository root, in the app container (Postgres at db:5432,
+    # DuckDB at /data/...):
+    python -m validation.props.validate_props --seasons 2023 2024 --iterations 100
+    python -m validation.props.validate_props --seasons 2024 --max-games 200 --write-calibration
+    python -m validation.props.validate_props --seasons 2024 --no-props  # win-prob only
+    python -m validation.props.validate_props --seasons 2024 --no-official-boxscore  # event label only
 
     # Via the Makefile wrapper:
     make validate-props FLAGS="--seasons 2024 --write-calibration"
@@ -68,11 +69,11 @@ USAGE
 PARK FACTORS
 ------------
 Each replay resolves the game's venue run park factor from the sim DuckDB before it
-simulates, through ``simulation.setup.build_game_inputs.build_sim_kwargs``. A park-blind replay
-fits the win-probability reliability curve on a simulator production does not
-serve. The job therefore REFUSES to start when the sim DuckDB will not open (exit
-code 2), because a neutral 1.0 is indistinguishable from a real neutral park. Pass
-``--allow-neutral-parks`` to override it for a plumbing smoke test.
+simulates, through ``simulation.setup.build_game_inputs.resolve_park_factor_onto_state``. A
+park-blind replay fits the win-probability reliability curve on a simulator
+production does not serve. The job therefore REFUSES to start when the sim DuckDB
+will not open (exit code 2), because a neutral 1.0 is indistinguishable from a real
+neutral park. Pass ``--allow-neutral-parks`` to override it for a plumbing smoke test.
 
 This is an OFFLINE validation/fitting job (it replays real sims, so it is slow —
 use ``--max-games`` to cap a smoke run). It never serves a request; the API only
@@ -96,7 +97,7 @@ from validation.props.ground_truth import (
     fetch_official_boxscore,
     fetch_pa_events,
 )
-from validation.props.prop_validation import (  # noqa: E402
+from validation.props.prop_validation import (
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
     DERIVABLE_BATTER_PROPS,

@@ -1,5 +1,5 @@
 """
-scripts/sim_stats.py — the scaled Monte-Carlo box-score harness.
+The scaled Monte-Carlo box-score harness.
 
 WHAT THIS IS
 ============
@@ -15,28 +15,30 @@ reads a calibration needs:
     played (the script's one gate: it exits 1 on a difference).
 
 The default is 200 iterations per game (up to thousands), so a per-channel move
-is readable above the noise. The harness reads the DuckDB file read-only, so it
-runs while a nightly build holds the write lock. The ``--json-out`` record keeps
+is readable above the noise. The harness opens the DuckDB file read-only. While
+a nightly build holds the write lock, the open fails: the run then uses a neutral
+park factor of 1.0 and says so. The ``--json-out`` record keeps
 the per-game series, the park factors and the flag set behind the numbers.
 
 USAGE
 -----
     # Sandbox run — 4 games × 200 sims (~3-5 minutes, 1.6k total sims)
-    python scripts/sim_stats.py --iters 200 744795 661032 564734 825108
+    python -m validation.sim_stats --iters 200 744795 661032 564734 825108
 
     # Tight calibration read — 1000 sims per game
-    python scripts/sim_stats.py --iters 1000 744795 661032 564734 825108
+    python -m validation.sim_stats --iters 1000 744795 661032 564734 825108
 
     # Machine-readable for downstream analysis
-    python scripts/sim_stats.py --iters 500 --json-out stats.json 744795 ...
+    python -m validation.sim_stats --iters 500 --json-out stats.json 744795 ...
 
     # Toggle the home-field draw weight for an A/B read (0.0 = hard conditioning)
-    SIM_HOME_OFF_WEIGHT=1.0 python scripts/sim_stats.py --iters 500 ...   # off
-    SIM_HOME_OFF_WEIGHT=0.0 python scripts/sim_stats.py --iters 500 ...   # production
+    SIM_HOME_OFF_WEIGHT=1.0 python -m validation.sim_stats --iters 500 ...   # off
+    SIM_HOME_OFF_WEIGHT=0.0 python -m validation.sim_stats --iters 500 ...   # production
 
-    # The run PRINTS the park factor and the defense-map sizes it actually
-    # passed, so a neutral no-op can never read as a measured "no effect".
-    SIM_PARK_FACTOR=1 python scripts/sim_stats.py --iters 400 744795 ...
+    # The park kernel's bandwidth (production 0.02; 0 = off). The run PRINTS the
+    # park factor and the defense-map sizes it passed, so a neutral no-op can
+    # never read as a measured "no effect".
+    SIM_PARK_KERNEL_SIGMA=0.02 python -m validation.sim_stats --iters 400 744795 ...
 """
 
 from __future__ import annotations
@@ -50,13 +52,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-import asyncpg  # noqa: E402
+import asyncpg
 
-from simulation.game.box_score import BoxScore  # noqa: E402
-from simulation.game.play_game import simulate_game  # noqa: E402
-from simulation.make_workers import production_machine_factory  # noqa: E402
-from simulation.run_batch import GameSpec  # noqa: E402
-from simulation.setup.build_game_inputs import (  # noqa: E402
+from simulation.game.box_score import BoxScore
+from simulation.game.play_game import simulate_game
+from simulation.make_workers import production_machine_factory
+from simulation.run_batch import GameSpec
+from simulation.setup.build_game_inputs import (
     open_sim_duckdb,
     resolve_manager_profiles_onto_state,
     resolve_park_run_factor,
@@ -91,9 +93,10 @@ _MLB_2025 = {
 #: target, SIM-508).
 _MLB_HOME_WIN_PCT = 0.5428
 
-#: Every env flag that changes what the sim does (each a registered flag of
-#: ``simulation/flags.py``). The harness prints all of them, so an operator reads
-#: a result against the exact configuration that produced it.
+#: The ``SIM_*`` flags the harness prints and records, so an operator reads a
+#: result against its configuration. Each is a registered flag of
+#: ``simulation/flags.py``. The list is not every model flag: it leaves out the
+#: fatigue bandwidths, the pitch cell index, the change draw and most actor powers.
 _REALISM_FLAGS = (
     "SIM_MANAGER",
     "SIM_BB_PLATOON",
@@ -425,7 +428,7 @@ def _fence_counter_summary(counts: Any) -> tuple[str, dict[str, Any]]:
     A five-entry array (an older sampler) has no sixth counter: the summary
     treats every short ball as an air ball and says so. Every share, the
     no-matching-rows share included, is over the air balls; the check
-    script's ``counters_read`` (``scripts/fence_check.py``) uses the
+    script's ``counters_read`` (``validation/fence_check.py``) uses the
     same denominator, so one lane reads the same number in both.
     """
     c = [int(x) for x in (counts if counts is not None else [])]

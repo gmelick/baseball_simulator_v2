@@ -5,7 +5,7 @@ Validate prop PMFs (a probability for each count) and fit the
 win-probability reliability curve over synthetic, deterministic outcomes;
 derive real prop actuals from per-PA ``events``.
 
-Covers ``simulation.prop_validation``:
+Covers ``validation.props.prop_validation``:
 
   1. Binary calibration metrics (win prob / over-under are binary events):
      calibrated → ~0 ECE (expected calibration error, the mean gap between the
@@ -22,7 +22,7 @@ Covers ``simulation.prop_validation``:
   5. Report JSON round-trip + the aggregator/curve write-back.
   6. Real prop actuals from ``raw.pitches.events`` (the event-label fallback
      for a game with no official box-score rows) + pairing with sim PMFs.
-  7. ``scripts/validate_props.py`` contract guards: they lock the script's
+  7. ``validation/props/validate_props.py`` contract guards: they lock the script's
      seams to the batch runner and the per-game results without a live DB.
 
 All synthetic — no DB, no engines, no FAISS. A fixed RNG seed pins the numbers.
@@ -480,7 +480,7 @@ class TestPairPropsForValidation:
 
 
 # ===========================================================================
-# 7. scripts/validate_props.py contract guards
+# 7. validation/props/validate_props.py contract guards
 #    (they lock the script's seams to the batch runner and the per-game
 #    results without a live DB).
 # ===========================================================================

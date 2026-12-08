@@ -1,6 +1,6 @@
 """Tests of the historical-replay harness and its chi-squared goodness-of-fit.
 
-The harness is :mod:`simulation.validation.replay_chi_squared`: the validation
+The harness is :mod:`validation.replay_chi_squared`: the validation
 spine's end-to-end check.
 
 WHAT THESE TESTS COVER

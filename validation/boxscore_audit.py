@@ -1,7 +1,5 @@
 #!/usr/bin/env python
 """
-scripts/boxscore_audit.py
-================================
 The validation study for the official box-score ground truth: how far each
 per-player total the platform derives from ``raw.pitches`` sits from the
 official box score. Its read is the evidence for the owner decision to grade
@@ -35,8 +33,8 @@ ER from ``earned_runs_on_pitch``, OUTS from
 
 USAGE (the orchestrator runs this; it is read-only against the database)
 ------------------------------------------------------------------------
-    python scripts/boxscore_audit.py --seasons 2024 --max-games 500
-    python scripts/boxscore_audit.py --game-pks 746437 746438
+    python -m validation.boxscore_audit --seasons 2024 --max-games 500
+    python -m validation.boxscore_audit --game-pks 746437 746438
 
 The SQL builders and the comparison are pure functions, unit-tested on
 hand-built rows in ``tests/unit/test_boxscore_reader.py``.
@@ -52,14 +50,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from db.dsn import require_dsn  # noqa: E402
-from db.statcast_codes import sql_outs_recorded, sql_steal_success  # noqa: E402
+from db.dsn import require_dsn
+from db.statcast_codes import sql_outs_recorded, sql_steal_success
 from pools.check_pool_labels import _STRIKEOUT_EVENTS
 from validation.props.prop_validation import (
     _HIT_EVENTS,
     _WALK_EVENTS,
     real_props_from_boxscore_rows,
-)  # noqa: E402
+)
 
 log = logging.getLogger("boxscore_audit")
 
@@ -238,7 +236,7 @@ def official_totals(
     """The official totals keyed like :func:`derive_totals`, via the shared reader.
 
     Groups the rows by game and runs
-    :func:`simulation.prop_validation.real_props_from_boxscore_rows` per game,
+    :func:`validation.props.prop_validation.real_props_from_boxscore_rows` per game,
     so the audit grades the SAME reader the validation lanes use.
     """
     by_game: dict[int, list[Mapping[str, Any]]] = {}

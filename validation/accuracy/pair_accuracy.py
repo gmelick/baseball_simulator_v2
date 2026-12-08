@@ -1,9 +1,9 @@
 """
-scripts/pair_accuracy.py — SIM-518: pair two accuracy-comparison reports.
+Pair two accuracy-comparison reports (SIM-518).
 
-The sim-vs-closing-line accuracy comparison (scripts/accuracy_comparison.py, SIM-538)
-scores the simulator's probability against what happened, next to the
-market's. To learn whether a model change helped, run the comparison TWICE
+The sim-vs-closing-line accuracy comparison
+(validation/accuracy/accuracy_comparison.py, SIM-538) scores the simulator's
+probability against what happened, next to the market's. To learn whether a model change helped, run the comparison TWICE
 on the same games, seeds and frozen artifact bundle — the OFF arm and the ON
 arm — and read the PAIRED per-record difference of the sim's own score
 (ON minus OFF; negative = the ON arm was more accurate). This script does
@@ -24,7 +24,7 @@ that pairing (plan: docs/audit/2026-09-12-sim518-fit-plan.md §6):
     write the deep-start game list the 500-iteration subset run reads
     (``--write-deep-start-list``).
 
-    python scripts/pair_accuracy.py /data/clv_off.json /data/clv_tto05.json \\
+    python -m validation.accuracy.pair_accuracy /data/clv_off.json /data/clv_tto05.json \\
         --dsn "$BASEBALL_DB_DSN" --json-out /data/sim518_pair.json
 """
 
@@ -41,7 +41,7 @@ from typing import Any
 import numpy as np
 
 from validation.accuracy import confidence
-from validation.props.prop_validation import OUTCOME_PROB_EPS  # noqa: E402
+from validation.props.prop_validation import OUTCOME_PROB_EPS
 
 DEPTH_EDGES: tuple[int, ...] = (75, 100)
 DEPTH_LABELS: tuple[str, ...] = ("<75", "75-99", "100+")
@@ -53,8 +53,8 @@ DEFAULT_ALPHA = 0.05
 DEFAULT_BOOTSTRAP = 2000
 #: A start of at least this many real pitches is a DEEP start (the subset run).
 DEEP_START_PITCHES = 90
-#: The report stamps that say which odds rows a report was graded against
-#: (``scripts/accuracy_comparison.py`` writes them into ``params``).
+#: The report stamps that say which odds rows a report was graded against.
+#: ``validation/accuracy/accuracy_comparison.py`` writes them into ``params``.
 ODDS_ROW_KEYS: tuple[str, ...] = ("odds_row_version", "graded_book_preference", "benchmark_book")
 
 

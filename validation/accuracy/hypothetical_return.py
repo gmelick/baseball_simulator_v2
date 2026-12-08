@@ -16,7 +16,7 @@ the simulator favours, at the CLOSING price, and reports two numbers per market:
 When the two agree, the model behaves as it says it does; a large, steady gap
 means its confidence does not turn into real outcomes, which the accuracy score
 alone shows less plainly. The realized return's interval and minimum sample use
-the game-clustered statistics of :mod:`accuracy.confidence`: several bets of one
+the game-clustered statistics of :mod:`validation.accuracy.confidence`: several bets of one
 game are one independent trial. ``report["hypothetical_return"]["certified"]`` is
 always ``False``, a machine-readable marker for a reader of the JSON who never
 sees the console's caveat.
@@ -35,7 +35,7 @@ WHAT THIS DOES NOT CLAIM
   variable at its simplest to isolate one question: was the disagreement worth
   anything. "1 unit" is not a dollar amount; multiply by a stake to read it as one.
 * That 0.02 is the right disagreement to select on. It is the approximate floor
-  of the minimum sample size (:mod:`accuracy.confidence`), used for the same
+  of the minimum sample size (:mod:`validation.accuracy.confidence`), used for the same
   reason (no measured edge magnitude exists yet). Shrunk by
   :data:`DETECTION_MARGIN`, it also serves as the realized return's minimum
   detectable effect (:func:`_return_row_for`): a probability-scale constant on a
@@ -189,7 +189,7 @@ class ReturnComparisonRow:
     (:class:`ReturnRecord`); ``mean_realized_return`` and ``total_realized_return``
     do, and are the numbers to read. ``realized_return_ci_low`` / ``_ci_high`` and
     ``min_n_recommended`` / ``underpowered`` use the game-clustered statistics of
-    :mod:`accuracy.confidence` (:func:`_bootstrap_mean_ci`,
+    :mod:`validation.accuracy.confidence` (:func:`_bootstrap_mean_ci`,
     :func:`_minimum_observations_clustered`).
     """
 

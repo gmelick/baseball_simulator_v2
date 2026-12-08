@@ -2,17 +2,18 @@
 The instruments of the joint-fit plan (the accuracy fit, SIM-548), on synthetic
 inputs (no DB, no bundle):
 
-  * the market skill table (scripts/market_skill.py): Brier, base rate,
+  * the market skill table (validation/accuracy/market_skill.py): Brier, base rate,
     AUC, bias and the overround exclusion on a toy market;
-  * the calibration layer (scripts/calibrate_markets.py): the logistic
+  * the calibration layer (validation/accuracy/calibrate_markets.py): the logistic
     map recovers a known shift and shrink, a wrong-way market collapses to the
     base rate, and a map is written only when the check set says it helped;
-  * the designed experiment (scripts/designed_experiment.py): the fractional
-    factorial is balanced, orthogonal and of resolution IV, and the read
-    recovers a planted main effect from synthetic reports;
-  * the offline joint fit (scripts/offline_draw_fit.py): the jar it reads is
-    the sampler's own — the weights it takes off the count bucket's CDF equal
-    the weights the split's result draw starts from, on the synthetic bundle.
+  * the designed experiment (validation/weight_fit/designed_experiment.py): the
+    fractional factorial is balanced, orthogonal and of resolution IV, and the
+    read recovers a planted main effect from synthetic reports;
+  * the offline joint fit (validation/weight_fit/offline_draw_fit.py): the jar
+    it reads is the sampler's own — the weights it takes off the count bucket's
+    CDF equal the weights the split's result draw starts from, on the synthetic
+    bundle.
 """
 
 from __future__ import annotations

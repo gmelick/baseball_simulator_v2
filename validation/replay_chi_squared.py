@@ -59,9 +59,8 @@ from simulation.game_state import GameState
 #
 # The per-pitch and in-play mixes of the baseball sniff tests (SIM-324).
 # Through the count machine they give about 8-9% walks, 22% strikeouts and
-# 3.85 pitches per plate appearance, and about 4.4 runs a team-game. The
-# harness keeps its own copy, so a caller can build a reference from the same
-# model without importing a test module.
+# 3.85 pitches per plate appearance, and about 4.4 runs a team-game. The two
+# dicts repeat the league models of ``bundle/synthetic_bundle.py`` value for value.
 
 LEAGUE_PITCH_MODEL: dict[str, float] = {
     "ball": 0.332,

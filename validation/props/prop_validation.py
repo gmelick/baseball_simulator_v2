@@ -1,6 +1,6 @@
 """
-simulation/prop_validation.py
-=============================
+validation/props/prop_validation.py
+===================================
 Validate the simulator's PROBABILITY outputs against real outcomes, and FIT the
 win-probability reliability curve.
 
@@ -15,7 +15,7 @@ reliability curve that ``CalibrationReport.reliability_curve`` carries: the
 curve the win-prob ``CalibrationMap`` is built from.  A reliability curve maps
 each predicted probability to the rate at which the event really happened.
 
-The similarity backtester (:mod:`similarity.backtesting.backtester`) has the
+The backtester (:mod:`validation.backtesting.backtester`) has the
 MULTI-CLASS metrics over a discrete-outcome distribution: the expected
 calibration error (ECE), the Brier score and the log-loss.  A win probability
 and an over/under are BINARY events (home won? went over?).  The multi-class
@@ -55,7 +55,8 @@ WHAT IT PROVIDES
    (:data:`BOXSCORE_BATTER_PROPS` / :data:`BOXSCORE_PITCHER_PROPS`).
    :func:`real_props_from_pa_events` reads the ``raw.pitches`` event labels and
    covers H / HR / TB and K / BB only; it is the FALLBACK for a game that has
-   no box-score rows.
+   no box-score rows. :mod:`validation.props.ground_truth` fetches the rows
+   both read.
 
 DETERMINISM
 -----------
@@ -659,7 +660,7 @@ class PropValidationReport:
 
     JSON round-trippable (``to_json`` / ``from_json``) like ``CalibrationReport``.
     The ``winprob_reliability_curve`` is the artifact the ``CalibrationReport``
-    (``similarity/fit_constants/run_fit.py``) consumes; see
+    (``similarity/calibration/report.py``) consumes; see
     :func:`reliability_curve_for_calibration_report`.
     """
 
@@ -728,9 +729,9 @@ def build_validation_report(
     """Assemble a :class:`PropValidationReport` from collected predictions + actuals.
 
     This is the pure, deterministic core the orchestration script
-    (``scripts/validate_props.py``) calls once it has run the sims and gathered the
-    realized outcomes — kept here (not in the script) so it is unit-testable with
-    synthetic inputs and never needs a DB.
+    (``validation/props/validate_props.py``) calls once it has run the sims and
+    gathered the realized outcomes. It sits here, not in the script, so it is
+    unit-testable with synthetic inputs and never needs a DB.
 
     Parameters
     ----------

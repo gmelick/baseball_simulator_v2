@@ -68,7 +68,7 @@ log = logging.getLogger("accuracy_comparison")
 DEFAULT_DSN = os.environ.get("BASEBALL_DB_DSN", "")
 DEFAULT_DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")
 #: The fitted reliability curve the live API applies at boot (the default of
-#: ``scripts/validate_props.py``).
+#: ``validation/props/validate_props.py``).
 DEFAULT_CALIBRATION_PATH = os.environ.get("CALIBRATION_REPORT_PATH", "/data/calibration.json")
 
 #: The production machine factory (a dotted ref), the one the API serves with.
@@ -111,7 +111,7 @@ def _replay_game(state, n_iter: int, base_seed: int | None) -> tuple[list, list]
     and the per-iteration inning grids ``(home_by_inning, away_by_inning)`` the
     segment markets are priced from.
 
-    It is the ``record_game_plays`` seam of ``scripts/validate_props.py``: it
+    It is the ``record_game_plays`` seam of ``validation/props/validate_props.py``: it
     builds the live machine from the production factory ref and the state's sim
     kwargs, and runs ``simulate_game`` at each derived seed
     (``derive_seed(base_seed, i)``), keeping each iteration's ``GameSimResult``
@@ -413,7 +413,7 @@ def _worker_lazy_init(
         ``--allow-neutral-parks``, the escape hatch :func:`run` honours;
       * ``(d)`` the worker's own win-probability calibration map, best-effort: a
         missing or corrupt report falls back to :data:`IDENTITY_CALIBRATION`, as
-        ``api/app/main.py`` does at boot.
+        ``api/startup.py`` does at boot.
 
     The setup is ATOMIC. It builds the loop, the pool and the DuckDB connection
     into locals and publishes them to the module globals only when all three
@@ -525,9 +525,8 @@ def _process_one_game(game_pk: int, params: dict[str, Any]) -> dict[str, Any]:
     "park_run_factor": float, "ground_truth_source": str | None}``, each record
     as ``AccuracyRecord.to_jsonable()``. The parent turns the dicts back into
     records and folds ``status`` and ``ground_truth_source`` into the run
-    counters. Plain dicts keep the process boundary independent of how the
-    package is named in the worker. A failed game's payload carries no
-    ``ground_truth_source``: it graded nothing.
+    counters. A failed game's payload carries no ``ground_truth_source``: it
+    graded nothing.
 
     A game with BAD DATA logs and gives no records (status ``"unresolved"``); it
     never raises out, so one bad game never sinks the run. A BROKEN PROCESS

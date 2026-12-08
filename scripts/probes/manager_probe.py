@@ -69,21 +69,21 @@ for _p in (str(_ROOT), str(_ROOT / "scripts")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-from betting.markets import (  # noqa: E402
+from betting.markets import (
     STORED_BOOK_FILTER_SQL,
     bettable_labels,
     graded_book_labels,
     graded_row_order_sql,
 )
-from simulation.game.box_score import BoxScore  # noqa: E402
-from simulation.game.play_game import simulate_game  # noqa: E402
-from simulation.game.values import times_through_order  # noqa: E402
-from simulation.game_state import Team  # noqa: E402
-from simulation.make_workers import production_machine_factory  # noqa: E402
-from simulation.run_batch import GameSpec  # noqa: E402
-from validation.sim_stats import (  # noqa: E402
+from simulation.game.box_score import BoxScore
+from simulation.game.play_game import simulate_game
+from simulation.game.values import times_through_order
+from simulation.game_state import Team
+from simulation.make_workers import production_machine_factory
+from simulation.run_batch import GameSpec
+from validation.sim_stats import (
     FACTORY_REF,
     open_sim_duckdb,
     resolve_state,
@@ -309,7 +309,7 @@ async def _box_reference(seasons: list[int]) -> dict[str, Any]:
     team-game, the starters' pitches (mean, SD) and outs."""
     try:
         conn = await _pg_connect()
-    except Exception as exc:  # noqa: BLE001 — the reference is optional
+    except Exception as exc:  # the reference is optional
         print(
             f"  box reference unavailable ({type(exc).__name__}: {exc}); the 2024 constants stand in"
         )
@@ -367,7 +367,7 @@ async def _k_lines(game_pks: list[int]) -> dict[tuple[int, int], float]:
     SIM-555: the graded book's line (:data:`K_LINES_SQL`)."""
     try:
         conn = await _pg_connect()
-    except Exception as exc:  # noqa: BLE001 — the line is optional
+    except Exception as exc:  # the line is optional
         print(f"  strikeout lines unavailable ({type(exc).__name__}: {exc})")
         return {}
     try:

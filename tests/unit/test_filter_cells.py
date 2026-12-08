@@ -1,7 +1,7 @@
 """
 tests/unit/test_filter_cells.py
 ======================================
-Unit tests for the filter-cell measurement (``scripts/measure_filter_cells.py``).
+Unit tests for the filter-cell measurement (``validation/measure_filter_cells.py``).
 
 These run with NO database. The script imports ``duckdb`` lazily, so importing
 the module touches nothing. What they exercise is the PURE cell algebra that the
@@ -917,7 +917,7 @@ def _run_script(duckdb_path: str, output: str) -> subprocess.CompletedProcess[st
     A subprocess is the only honest way to read an exit code. It also proves the
     module is importable on its own.
     """
-    return subprocess.run(  # noqa: S603 - fixed argv, no shell
+    return subprocess.run(  # fixed argv, no shell
         [
             sys.executable,
             "-m",
@@ -1028,7 +1028,7 @@ def test_duckdb_is_absent_from_a_clean_import() -> None:
               if "bundle.load_bundle" in sys.modules else "NO_ENGINE_ARTIFACTS")
         """
     )
-    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+    result = subprocess.run(  # fixed argv, no shell
         [sys.executable, "-c", probe],
         capture_output=True,
         text=True,

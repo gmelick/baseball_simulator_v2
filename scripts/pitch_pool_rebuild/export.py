@@ -257,7 +257,7 @@ def _copy_coding(rollback_dir: str, moves: tuple[list[int], list[str]]) -> str:
             ).fetchone()
             f, o, n = row if row is not None else (0, 0, 0)
             found, n_old, n_new = found + int(f), n_old + int(o), n_new + int(n)
-    except Exception as exc:  # noqa: BLE001 - the rollback text must still print
+    except Exception as exc:  # the rollback text must still print
         return f"NOT READ ({type(exc).__name__}: {exc}); read the copy before you roll back"
     finally:
         mem.close()

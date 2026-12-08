@@ -2,7 +2,7 @@
 
 Pure functions, no live data:
 
-* ``scripts/sim_stats.py`` ``_fence_counter_summary`` (the one report line and
+* ``validation/sim_stats.py`` ``_fence_counter_summary`` (the one report line and
   the JSON record) on a six-entry and a five-entry counter array,
   ``_fence_d_read`` (the D thresholds of §7 of the fence certification plan,
   SIM-478), and ``_margin_counter_summary`` (the wall-margin band's line and

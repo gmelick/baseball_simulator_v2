@@ -144,7 +144,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.append(_SCRIPTS_DIR)
 
-from pitch_pool_rebuild.checks import (  # noqa: E402
+from pitch_pool_rebuild.checks import (
     _check_got_away,
     _check_label,
     _check_metadata,
@@ -154,7 +154,7 @@ from pitch_pool_rebuild.checks import (  # noqa: E402
     _rollback,
     _window_moves,
 )
-from pitch_pool_rebuild.common import (  # noqa: E402
+from pitch_pool_rebuild.common import (
     ALL_SEASONS_EXPECTED_MOVES,
     ART_DIR,
     BACKUP_SUFFIX,
@@ -172,14 +172,14 @@ from pitch_pool_rebuild.common import (  # noqa: E402
     _pool_counts,
     _raw_code_rows_sql,
 )
-from pitch_pool_rebuild.export import (  # noqa: E402
+from pitch_pool_rebuild.export import (
     _backup_bundle,
     _export,
     _print_next_steps,
     _print_rollback,
     _roundtrip,
 )
-from pitch_pool_rebuild.preflight import _preflight  # noqa: E402
+from pitch_pool_rebuild.preflight import _preflight
 
 from db.dsn import attach_pg  # noqa: E402
 from db.statcast_codes import STRIKE_THREE_FOUL_TYPES
@@ -388,7 +388,7 @@ def _rebuild(args: argparse.Namespace, t0: float) -> int:
     _log("=== 4. bundle copy + pitch-pool export ===")
     try:
         rollback_dir = _backup_bundle(art_dir, backup_dir, args.force_backup)
-    except Exception as exc:  # noqa: BLE001 - the bundle is untouched; say so and stop
+    except Exception as exc:  # the bundle is untouched; say so and stop
         _log(f"  the copy failed: {type(exc).__name__}: {exc}")
         _log(
             "SIM-553 REBUILD FAILED at the bundle copy: sim.pitch_pool is rebuilt (committed); the "
@@ -481,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.time()
     try:
         return _check_only(args) if args.check_only else _rebuild(args, t0)
-    except Exception as exc:  # noqa: BLE001 - one FAILED line, then the traceback
+    except Exception as exc:  # one FAILED line, then the traceback
         traceback.print_exc(file=sys.stdout)
         _log(
             f"SIM-553 {'CHECK-ONLY' if args.check_only else 'REBUILD'} FAILED: {type(exc).__name__}: {exc}"

@@ -1,4 +1,4 @@
-"""Pairing two accuracy-comparison reports (scripts/pair_accuracy.py).
+"""Pairing two accuracy-comparison reports (validation/accuracy/pair_accuracy.py).
 
 Pins three things: a report pair whose bundle, calibration file, seed or
 game list differs is refused; records pair on the full (game, market,

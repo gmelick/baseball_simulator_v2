@@ -158,7 +158,8 @@ class PropGroundTruth:
 
     batter_actuals: dict[int, dict[str, int]]
     pitcher_actuals: dict[int, dict[str, int]]
-    #: :data:`GROUND_TRUTH_OFFICIAL` or :data:`GROUND_TRUTH_EVENT_LABEL`.
+    #: ``GROUND_TRUTH_OFFICIAL`` or ``GROUND_TRUTH_EVENT_LABEL``, both of
+    #: :mod:`validation.props.ground_truth`.
     source: str
     #: :data:`BOXSCORE_SCORED_PROPS` or :data:`EVENT_LABEL_SCORED_PROPS`.
     scorable_props: frozenset[str]
@@ -234,7 +235,7 @@ class AccuracyRecord:
     #: The simulator's probability before the calibration map, where a map
     #: applies (the moneyline, through the win-probability reliability curve):
     #: the decisive home-win share of the iterations. The per-market calibration
-    #: layer (``scripts/calibrate_markets.py``) fits on this value, never on the
+    #: layer (``validation/accuracy/calibrate_markets.py``) fits on this value, never on the
     #: mapped one. ``None`` where no map applies.
     sim_prob_raw: float | None = None
     #: The best price a bettor could take on the reference side at the closing

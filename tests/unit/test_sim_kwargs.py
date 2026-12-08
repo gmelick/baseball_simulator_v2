@@ -601,7 +601,7 @@ def test_resolving_call_count_is_pinned(rel_path):
     )
 
 
-#: The callers outside the API's state factory. ``scripts/sim_stats.py`` and the
+#: The callers outside the API's state factory. ``validation/sim_stats.py`` and the
 #: acceptance lane build their GameState with ``resolve_game_state``, so they never
 #: carry the sentinel and the builder cannot reject them. They resolve by hand
 #: instead, and this guard reads their source to confirm they do.
@@ -644,7 +644,7 @@ def _load_script(name: str):
 
 
 def _replay_stage():
-    """The accuracy comparison's replay stage (``scripts/accuracy/replay.py``)."""
+    """The accuracy comparison's replay stage (``validation/accuracy/replay.py``)."""
     _load_script("accuracy_comparison")
     from validation.accuracy import replay
 
@@ -930,8 +930,9 @@ _CLAUDE_MD_GAP_SECTION = "## 11. "
 def _repo_file_or_skip(rel_path: str) -> Path:
     """A repo-root file, or a skip naming why it is unreachable.
 
-    ``docker-compose.yml`` bind-mounts only the program folders, so a repo-ROOT
-    file is absent when this suite runs in the app container with no other mount. The make test targets mount the whole
+    ``docker-compose.yml`` mounts the program folders, not the repository root,
+    so a repo-ROOT file is absent when this suite runs in the app container with
+    no other mount. The make test targets mount the whole
     checkout over /app, and CI runs the unit lane on the host checkout, so every
     one of these guards executes there. The skip reason says which situation you
     are in, so a skipped guard is never mistaken for a passing one.
@@ -1052,7 +1053,7 @@ async def _pre_fix_resolve_park_run_factor(pool, con, game_pk, season):
             return 1.0
         f = float(res[0])
         return f if 0.5 <= f <= 2.0 else 1.0
-    except Exception:  # noqa: BLE001
+    except Exception:
         return 1.0
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
-scripts/accuracy_comparison.py
-==============================
+validation/accuracy/accuracy_comparison.py
+==========================================
 The sim-vs-closing-line accuracy comparison: the platform's validation of the
 simulator against the market.
 
@@ -22,8 +22,8 @@ simulator has a probability only once both lineups post, after the lines open,
 and because nearly every game has a closing line while a matched opening line is
 often missing. The plan: ``docs/audit/2026-09-10-sim536-541-market-accuracy-plan.md``.
 
-The stages live in the package ``scripts/accuracy/`` (its ``__init__`` lists them);
-this file is the command line.
+The stages live in the package ``validation/accuracy/`` (its ``__init__`` lists
+them). This file is the command line.
 
 WHAT THIS DOES NOT CLAIM
 ------------------------
@@ -40,7 +40,7 @@ WHAT THIS DOES NOT CLAIM
 * That a bucket mixing several markets or players of one game (the "overall"
   row; a prop bucket such as K or H) holds as many independent trials as rows.
   Those rows share one game's park, bullpen and script, so the interval resamples
-  GAMES (``accuracy/confidence.py``). It is honest about the number of games
+  GAMES (``validation/accuracy/confidence.py``). It is honest about the number of games
   behind it, but a bucket built from a few busy games still carries less
   information than the same row count spread over as many games.
 
@@ -50,25 +50,25 @@ THE MARKETS
   (home at ``home_spread``; a run line listed as two separate bets also scores the
   away bet at ``away_spread``, key ``runline_away``), and the twelve segment and
   team markets (the first-five and first-inning run lines scored the same way).
-* Props: the fifteen markets of ``accuracy.records.PROP_VOCAB_MAP``, every one on a
-  game graded by the official box score, and K/BB/H/HR/TB alone on a game graded
-  by the event-label fallback (``accuracy/grading.py``).
+* Props: the fifteen markets of ``validation.accuracy.records.PROP_VOCAB_MAP``,
+  every one on a game graded by the official box score, and K/BB/H/HR/TB alone on
+  a game graded by the event-label fallback (``validation/accuracy/grading.py``).
 
 Each record scores a FIXED reference side (home, or over), never the model's own
-pick. Each market is graded against one book (``accuracy/pricing.py``).
+pick. Each market is graded against one book (``validation/accuracy/pricing.py``).
 
 HOW IT REUSES THE PLATFORM'S SEAMS
 ----------------------------------
 * The replay: ``_resolve_state_or_error`` resolves a game's lineup into a
   GameState, and ``record_game_plays`` replays N iterations under the production
   factory ref (the path of ``api/routes/betting.py`` and
-  ``scripts/validate_props.py``). The results build a ``GameSimSummary``, a
+  ``validation/props/validate_props.py``). The results build a ``GameSimSummary``, a
   ``WinProbability`` and a ``PropDistributionSet``.
 * The de-vig and the edge math: ``betting.pricing`` (``moneyline_edge_report``,
   ``samples_over_under_edge_report``, ``prop_edge_report``,
   ``run_line_bet_cover_prob``, ``devig``, ``devig_one_sided``), fed the
   CLOSING quote.
-* The scoring rules: ``simulation.prop_validation.binary_brier`` and
+* The scoring rules: ``validation.props.prop_validation.binary_brier`` and
   ``binary_log_loss``, once with the simulator's probabilities and once with the
   market's, over the same outcomes.
 * The park factor: ``resolve_park_factor_onto_state`` resolves the venue's run
@@ -82,21 +82,22 @@ HOW IT REUSES THE PLATFORM'S SEAMS
   ``CalibrationMap.from_report``; the identity map without a report), so the
   moneyline scores the probability production serves.
 
-The record builders (``accuracy/grading.py``) and the tables
-(``accuracy/report.py``, ``accuracy/hypothetical_return.py``) are pure; the readers
-and the replay touch the database and the simulator.
+The record builders (``validation/accuracy/grading.py``) and the tables
+(``validation/accuracy/report.py``, ``validation/accuracy/hypothetical_return.py``)
+are pure. The readers and the replay touch the database and the simulator.
 
 MINIMUM SAMPLE SIZE
 -------------------
 Every row states the fewest observations it needs before its result means
-anything. ``accuracy/confidence.py`` holds the method and what it does not claim.
+anything. ``validation/accuracy/confidence.py`` holds the method and what it does
+not claim.
 
 HYPOTHETICAL DOLLAR RETURN
 --------------------------
 ``--report-hypothetical-return`` adds a companion table: a 1-unit bet at the
 closing price on every disagreement of at least ``--edge-threshold``. It is a
-diagnostic, NOT a certified betting edge; ``accuracy/hypothetical_return.py`` holds
-its scope and the reasons.
+diagnostic, NOT a certified betting edge. ``validation/accuracy/hypothetical_return.py``
+holds its scope and the reasons.
 
 EXIT CODES
 ----------
@@ -105,19 +106,21 @@ measured nothing never exits 0: a silent no-op must not read like a healthy run.
 
 USAGE
 -----
-    # In the app container (Postgres at db:5432, DuckDB at /data/...):
-    python scripts/accuracy_comparison.py --seasons 2024 --max-games 50 --iterations 100
-    python scripts/accuracy_comparison.py --seasons 2023 2024 --markets game
-    python scripts/accuracy_comparison.py --seasons 2024 --markets props
+    # From the repository root, in the app container (Postgres at db:5432,
+    # DuckDB at /data/...):
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 --max-games 50 --iterations 100
+    python -m validation.accuracy.accuracy_comparison --seasons 2023 2024 --markets game
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 --markets props
     # full season, 6 games at once (the across-games parallel mode):
-    python scripts/accuracy_comparison.py --seasons 2024 --workers 6 --iterations 100
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 --workers 6 --iterations 100
     # the serial path (no pool; the reference of a byte-identical check):
-    python scripts/accuracy_comparison.py --seasons 2024 --max-games 2 --workers 1
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 --max-games 2 --workers 1
     # ALSO print the hypothetical dollar return (opt-in):
-    python scripts/accuracy_comparison.py --seasons 2024 --report-hypothetical-return
-    python scripts/accuracy_comparison.py --seasons 2024 --report-hypothetical-return --edge-threshold 0.05
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 --report-hypothetical-return
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 \\
+        --report-hypothetical-return --edge-threshold 0.05
     # grade against the vendor's blend instead (a second benchmark):
-    python scripts/accuracy_comparison.py --seasons 2024 --benchmark-book bp:0
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 --benchmark-book bp:0
 """
 
 from __future__ import annotations
@@ -129,26 +132,26 @@ import logging
 import os
 from typing import Any
 
-from db.dsn import dsn_label, require_dsn  # noqa: E402
-from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap  # noqa: E402
-from validation.accuracy.confidence import (  # noqa: E402
+from db.dsn import dsn_label, require_dsn
+from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
+from validation.accuracy.confidence import (
     DEFAULT_ALPHA,
     DEFAULT_BOOTSTRAP_SAMPLES,
     DETECTION_MARGIN,
     MIN_DETECTABLE_EDGE,
 )
-from validation.accuracy.grading import (  # noqa: E402
+from validation.accuracy.grading import (
     RUN_LINE_SCORING_VERSION,
     market_shape_tally,
     warn_market_shapes,
 )
-from validation.accuracy.hypothetical_return import (  # noqa: E402
+from validation.accuracy.hypothetical_return import (
     DEFAULT_RETURN_EDGE_THRESHOLD,
     aggregate_hypothetical_return,
     format_hypothetical_return,
 )
-from validation.accuracy.pricing import odds_row_provenance, resolve_benchmark_book  # noqa: E402
-from validation.accuracy.replay import (  # noqa: E402
+from validation.accuracy.pricing import odds_row_provenance, resolve_benchmark_book
+from validation.accuracy.replay import (
     _FACTORY_REF,
     DEFAULT_CALIBRATION_PATH,
     DEFAULT_DSN,
@@ -158,11 +161,11 @@ from validation.accuracy.replay import (  # noqa: E402
     _run_parallel,
     _run_serial,
 )
-from validation.accuracy.report import (  # noqa: E402
+from validation.accuracy.report import (
     aggregate_accuracy_comparison,
     format_accuracy_comparison,
 )
-from validation.accuracy.selection import (  # noqa: E402
+from validation.accuracy.selection import (
     _fetch_final_games,
     _read_game_pks_file,
     bundle_provenance,
@@ -376,7 +379,7 @@ async def run(args: argparse.Namespace) -> int:
         "bootstrap_samples": int(args.bootstrap_samples),
         "bootstrap_seed": int(args.bootstrap_seed),
         # The minimum-sample-size settings, so a reader of the report knows what
-        # "underpowered" was measured against (accuracy/confidence.py).
+        # "underpowered" was measured against (validation/accuracy/confidence.py).
         "min_detectable_edge": MIN_DETECTABLE_EDGE,
         "detection_margin": DETECTION_MARGIN,
         "base_alpha": DEFAULT_ALPHA,

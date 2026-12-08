@@ -2,8 +2,8 @@
 table the run prints.
 
 Each row compares the simulator's Brier score and log loss with the closing
-line's, paired on the same observations (see ``scripts/accuracy_comparison.py``
-for the method). The aggregation is pure: no database, no simulator. Its interval
+line's, paired on the same observations (see
+``validation/accuracy/accuracy_comparison.py`` for the method). The aggregation is pure: no database, no simulator. Its interval
 uses a seeded bootstrap, so a rerun gives the same numbers.
 """
 
@@ -44,7 +44,7 @@ class AccuracyComparisonRow:
 
     ``brier_min_n`` and ``log_loss_min_n`` are the fewest paired OBSERVATIONS at
     which the row's own game-clustered spread clears the minimum-detectable-edge
-    floor at ``alpha_used`` (:mod:`accuracy.confidence`). ``min_n_recommended`` is
+    floor at ``alpha_used`` (:mod:`validation.accuracy.confidence`). ``min_n_recommended`` is
     the larger of the two, the number to check ``n`` against. They are ``inf``
     with too few observations or distinct games to measure a spread.
     ``underpowered`` is True while ``n`` is below ``min_n_recommended``.
