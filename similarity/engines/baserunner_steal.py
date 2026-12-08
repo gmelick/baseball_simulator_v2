@@ -81,7 +81,6 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.check_scores import run_generic_diagnostics
 from similarity.engines.kernel import (
     Kernel,
     fit_zscore_measured,
@@ -772,20 +771,3 @@ class BaserunnerStealSimilarityEngine:
 
     def profile_ids(self) -> list[tuple[int, int]]:
         return list(self._profiles.keys())
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = BaserunnerStealSimilarityEngine(
-        duckdb_path="../../db/schemas/baseball_simulator.duckdb"
-    )
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    report = run_generic_diagnostics(
-        engine,
-        sub_score_names=["tendency_score", "lead_score", "success_score"],
-        n_query_samples=50,
-        engine_name="BaserunnerSteal",
-    )
-    print(report)

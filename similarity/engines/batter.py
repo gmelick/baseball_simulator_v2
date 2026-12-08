@@ -69,7 +69,6 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.check_scores import run_batter_diagnostics
 from similarity.engines.kernel import (
     Kernel,
     fit_zscore,
@@ -283,10 +282,6 @@ BATS_PENALTY_SAME = 1.00  # L↔L, R↔R, S↔S
 # half of his own rate (α = 0.5). At the 100-PA minimum α is already 0.95, so
 # the shrinkage is light.
 EB_N_PRIOR = 5
-
-# The minimum sample, in plate appearances. The profile computor flags a
-# batter-season under it (below_minimum_sample), and the profile load skips it.
-MIN_BATTER_PA = 100
 
 #: How many columns the profile query returns BEFORE the physical block.
 #: Computed, not typed, so a feature added to any group above moves the boundary
@@ -1308,14 +1303,3 @@ class BatterSimilarityEngine:
 
     def profile_ids(self) -> list[tuple[int, int]]:
         return list(self._profiles.keys())
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = BatterSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    report = run_batter_diagnostics(engine, n_query_samples=50)
-    print(report)
-    results = engine.query(592450, 2025)

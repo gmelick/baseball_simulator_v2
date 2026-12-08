@@ -1,4 +1,4 @@
-<!-- file-index-key: c0f3c84b95a8a8b5 -->
+<!-- file-index-key: 43c8da9ce0d9f863 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -15,7 +15,7 @@ Every source and config file in the repository, in the order of the [code review
 | [2. One pitch: the loop](#stage-2) | 5 | 3,419 |
 | [3. The draws: the sampler](#stage-3) | 5 | 4,330 |
 | [4. The sampler's data: the bundle](#stage-4) | 27 | 4,659 |
-| [5. The similarity scores](#stage-5) | 30 | 14,369 |
+| [5. The similarity scores](#stage-5) | 30 | 14,272 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 78 | 15,338 |
 | [8. Running many games and reading the results](#stage-8) | 22 | 10,175 |
@@ -25,8 +25,8 @@ Every source and config file in the repository, in the order of the [code review
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,877 |
 | [14. Measurement and maintenance tools](#stage-14) | 51 | 24,203 |
-| [15. Tests and CI](#stage-15) | 318 | 123,256 |
-| **All** | **805** | **268,758** |
+| [15. Tests and CI](#stage-15) | 319 | 123,299 |
+| **All** | **806** | **268,704** |
 
 <a id="stage-1"></a>
 
@@ -115,17 +115,17 @@ The eleven engines that score how alike two players or two situations are, and t
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`similarity/engines/kernel.py`](../../similarity/engines/kernel.py) | 203 | The weighted kernel every profile engine scores a sub-score with, and the z-score it reads. | 17: `test_similarity_kernel.py`, `test_weighted_rbf_kernel.py`, `bench_simulation.py` +14 |
-| [`similarity/engines/pitcher.py`](../../similarity/engines/pitcher.py) | 1,331 | The pitcher similarity engine: how alike two pitcher-seasons are. | 10: `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py`, `test_pitcher_similarity_contract.py` +7 |
+| [`similarity/engines/pitcher.py`](../../similarity/engines/pitcher.py) | 1,319 | The pitcher similarity engine: how alike two pitcher-seasons are. | 10: `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py`, `test_pitcher_similarity_contract.py` +7 |
 | [`similarity/engines/arsenal_cache.py`](../../similarity/engines/arsenal_cache.py) | 432 | The cache of pairwise arsenal distances for the pitcher engine. | 3: `test_arsenal_cache_vectorized.py`, `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py` |
-| [`similarity/engines/batter.py`](../../similarity/engines/batter.py) | 1,321 | Batter-to-batter similarity: one score in [0, 1] between two batter-seasons. | 4: `test_batter_similarity.py`, `test_batter_physical_features.py`, `test_engine_build_smoke.py` +1 |
-| [`similarity/engines/fielder.py`](../../similarity/engines/fielder.py) | 1,544 | The fielder engine: how alike two fielders are at one position. | 5: `test_fielder_similarity.py`, `test_fielder_oaa_jump_model.py`, `test_engine_build_smoke.py` +2 |
-| [`similarity/engines/catcher.py`](../../similarity/engines/catcher.py) | 743 | The catcher engine: how alike two catcher-seasons are behind the plate. | 5: `test_catcher_engine_throwing.py`, `test_catcher_similarity_scores.py`, `test_engine_build_smoke.py` +2 |
-| [`similarity/engines/baserunner_steal.py`](../../similarity/engines/baserunner_steal.py) | 791 | The steal-runner engine: how alike two runner-seasons are as base stealers. | 6: `test_baserunner_steal_engine.py`, `test_baserunner_steal_scores.py`, `test_lead_distance.py` +3 |
-| [`similarity/engines/pitcher_steal.py`](../../similarity/engines/pitcher_steal.py) | 602 | The pitcher-hold engine: how alike two pitcher-seasons are at holding runners. | 4: `test_pitcher_steal_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +1 |
-| [`similarity/engines/baserunner.py`](../../similarity/engines/baserunner.py) | 805 | The extra-base runner engine: how alike two runner-seasons are on the bases. | 5: `test_baserunner_extra_base_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +2 |
-| [`similarity/engines/manager.py`](../../similarity/engines/manager.py) | 673 | Manager-to-manager similarity: one score in [0, 1] between two manager-seasons. | 5: `test_manager_similarity.py`, `test_manager_usage_score.py`, `test_engine_regression.py` +2 |
+| [`similarity/engines/batter.py`](../../similarity/engines/batter.py) | 1,305 | Batter-to-batter similarity: one score in [0, 1] between two batter-seasons. | 4: `test_batter_similarity.py`, `test_batter_physical_features.py`, `test_engine_build_smoke.py` +1 |
+| [`similarity/engines/fielder.py`](../../similarity/engines/fielder.py) | 1,532 | The fielder engine: how alike two fielders are at one position. | 5: `test_fielder_similarity.py`, `test_fielder_oaa_jump_model.py`, `test_engine_build_smoke.py` +2 |
+| [`similarity/engines/catcher.py`](../../similarity/engines/catcher.py) | 717 | The catcher engine: how alike two catcher-seasons are behind the plate. | 5: `test_catcher_engine_throwing.py`, `test_catcher_similarity_scores.py`, `test_engine_build_smoke.py` +2 |
+| [`similarity/engines/baserunner_steal.py`](../../similarity/engines/baserunner_steal.py) | 773 | The steal-runner engine: how alike two runner-seasons are as base stealers. | 6: `test_baserunner_steal_engine.py`, `test_baserunner_steal_scores.py`, `test_lead_distance.py` +3 |
+| [`similarity/engines/pitcher_steal.py`](../../similarity/engines/pitcher_steal.py) | 586 | The pitcher-hold engine: how alike two pitcher-seasons are at holding runners. | 4: `test_pitcher_steal_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +1 |
+| [`similarity/engines/baserunner.py`](../../similarity/engines/baserunner.py) | 790 | The extra-base runner engine: how alike two runner-seasons are on the bases. | 5: `test_baserunner_extra_base_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +2 |
+| [`similarity/engines/manager.py`](../../similarity/engines/manager.py) | 653 | Manager-to-manager similarity: one score in [0, 1] between two manager-seasons. | 5: `test_manager_similarity.py`, `test_manager_usage_score.py`, `test_engine_regression.py` +2 |
 | [`similarity/engines/pitch_pitch.py`](../../similarity/engines/pitch_pitch.py) | 515 | The pitch-to-pitch similarity engine: the nearest real pitches to a pitch. | 3: `test_pitch_pitch_engine.py`, `test_engine_build_smoke.py`, `test_engine_calibration_regression.py` |
-| [`similarity/engines/situation.py`](../../similarity/engines/situation.py) | 772 | The situation engine: the historical plate appearances nearest a game state. | 4: `test_situation_similarity.py`, `test_situation_engine_queries.py`, `test_situation_metadata_store.py` +1 |
+| [`similarity/engines/situation.py`](../../similarity/engines/situation.py) | 740 | The situation engine: the historical plate appearances nearest a game state. | 4: `test_situation_similarity.py`, `test_situation_engine_queries.py`, `test_situation_metadata_store.py` +1 |
 | [`similarity/engines/batted_ball.py`](../../similarity/engines/batted_ball.py) | 520 | Batted-ball-to-batted-ball similarity: a nearest-neighbor search over FAISS. | 3: `test_batted_ball_engine.py`, `test_engine_build_smoke.py`, `test_engine_calibration_regression.py` |
 | [`similarity/engines/arsenal_distance.py`](../../similarity/engines/arsenal_distance.py) | 151 | The W₂ distance between two pitchers' pitch mixtures. | 6: `test_similarity_kernel.py`, `test_engine_build_smoke.py`, `test_pitcher_similarity.py` +3 |
 | [`similarity/fit_constants/run_fit.py`](../../similarity/fit_constants/run_fit.py) | 348 | Fit + persist a `CalibrationReport` over the real DuckDB profiles and (optionally) check that it lands every engine's median similarity near the 0.50 target. | 1: `test_fit_all_engines.py` |
@@ -140,7 +140,7 @@ The eleven engines that score how alike two players or two situations are, and t
 | [`similarity/fit_constants/manager.py`](../../similarity/fit_constants/manager.py) | 69 | The manager engine's calibration: the usage, aggression and platoon sigmas. | 1: `test_manager_usage_score.py` |
 | [`similarity/fit_constants/pitcher.py`](../../similarity/fit_constants/pitcher.py) | 114 | The pitcher engine's calibration: the command sigma, the prior and the arsenal anchor. | 1: `test_calibration_reconciliation.py` |
 | [`similarity/fit_constants/pitcher_steal.py`](../../similarity/fit_constants/pitcher_steal.py) | 68 | The pitcher steal-prevention engine's calibration: the outcome and hold sigmas. | 1: `test_lead_distance.py` |
-| [`similarity/check_scores.py`](../../similarity/check_scores.py) | 821 | The sanity checks on a built similarity engine's scores. | 1: `test_baserunner_steal_scores.py` |
+| [`similarity/check_scores.py`](../../similarity/check_scores.py) | 891 | The sanity checks on a built similarity engine's scores. | 2: `test_check_scores_command.py`, `test_baserunner_steal_scores.py` |
 | [`similarity/backtesting/__init__.py`](../../similarity/backtesting/__init__.py) | 46 | Offline validation harnesses: walk-forward backtests on in-memory data. | — |
 | [`similarity/backtesting/backtester.py`](../../similarity/backtesting/backtester.py) | 540 | Score predicted outcome distributions: calibration, accuracy and a walk-forward ablation. | 1: `test_probabilistic_backtester.py` |
 | [`similarity/backtesting/recency_walk_forward.py`](../../similarity/backtesting/recency_walk_forward.py) | 334 | A walk-forward check of the recency weight on a k-nearest-neighbour prediction. | 1: `test_recency_walk_forward.py` |
@@ -785,6 +785,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_catcher_engine_throwing.py`](../../tests/unit/test_catcher_engine_throwing.py) | 301 | Tests of the catcher engine's throwing and deterrence sub-scores. | — |
 | [`tests/unit/test_catcher_similarity_scores.py`](../../tests/unit/test_catcher_similarity_scores.py) | 144 | The catcher similarity engine's scores: range, symmetry, self-exclusion, the four defensive sub-scores and the empirical-Bayes prior. | — |
 | [`tests/unit/test_check_file_integrity.py`](../../tests/unit/test_check_file_integrity.py) | 150 | Unit tests for `scripts/check_file_integrity.py`, the file-integrity guard. | — |
+| [`tests/unit/test_check_scores_command.py`](../../tests/unit/test_check_scores_command.py) | 43 | The score check's command, `python -m similarity.check_scores <engine>` (SIM-647 part 5). | — |
 | [`tests/unit/test_db_dsn.py`](../../tests/unit/test_db_dsn.py) | 116 | SIM-443b — the connection-string reader has no default password. | — |
 | [`tests/unit/test_db_introspect.py`](../../tests/unit/test_db_introspect.py) | 93 | The existence probe (`db/introspect.py`), on a real in-memory DuckDB. | — |
 | [`tests/unit/test_designed_experiment.py`](../../tests/unit/test_designed_experiment.py) | 275 | The designed-experiment runner (scripts/designed_experiment.py), on synthetic reports (no DB, no bundle). | — |

@@ -199,10 +199,6 @@ EB_N_PRIOR = 5
 # (enforce_min_cluster_size).
 MIN_CLUSTER_SIZE = 30
 
-# The minimum sample of a profile, as in profiles/constants.py. The engine
-# loads only the profiles that the computor marks at or above it.
-MIN_PITCHER_PITCHES = 200
-
 
 def arsenal_scale_from_gamma(gamma: float, median_w2: float) -> float:
     """Convert the calibrator's squared-form ``arsenal_gamma`` into the
@@ -1321,11 +1317,3 @@ class PitcherSimilarityEngine:
     def arsenal_cache_size(self) -> int:
         """The number of cached W₂ distances."""
         return self._arsenal_cache.size
-
-
-# ============================================================================
-# A manual build run
-# ============================================================================
-if __name__ == "__main__":
-    engine = PitcherSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])

@@ -17,8 +17,8 @@ import numpy as np
 
 from bundle.write_files import _savez_plain
 from similarity.check_concentration import (
-    _FIELDER_POSITION_NAMES,
     CONCENTRATION_MAX_RATIO,
+    FIELDER_POSITION_NAMES,
     concentration_report,
 )
 
@@ -192,7 +192,7 @@ def build_actor_sim_matrices(
         log.info("actor_sim[%s]: %d x %d", name, len(index), len(index))
     if not only or any(n.startswith("fielder_") for n in only):
         feng = _engine("fielder")
-        for pos in _FIELDER_POSITION_NAMES.values():
+        for pos in FIELDER_POSITION_NAMES.values():
             if only and f"fielder_{pos}" not in only:
                 continue
             keys = sorted(k for k in feng._profiles if k[1] == pos and int(k[2]) in season_set)

@@ -17,7 +17,7 @@ from profiles.sql import sql_seasons
 from simulation.vocabulary import FIELD_POSITION_NAMES
 
 #: The fielder matrices' positions: scorekeeping numbers 3 to 9 and their names.
-_FIELDER_POSITION_NAMES: dict[int, str] = {
+FIELDER_POSITION_NAMES: dict[int, str] = {
     num: name for num, name in FIELD_POSITION_NAMES.items() if num >= 3
 }
 
@@ -147,7 +147,7 @@ def concentration_report(
     fid = np.ma.filled(bb["fielder_player_id"], 0).astype(np.int64)
     fpos = np.ma.filled(bb["fielded_by_position"], 0).astype(np.int64)
     pid = np.ma.filled(bb["pitcher_id"], 0).astype(np.int64)
-    for pnum, pos in _FIELDER_POSITION_NAMES.items():
+    for pnum, pos in FIELDER_POSITION_NAMES.items():
         index, mat = _load(f"fielder_{pos}")
         if index is None:
             continue

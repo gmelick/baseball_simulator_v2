@@ -68,7 +68,6 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.check_scores import run_generic_diagnostics
 from similarity.engines.kernel import (
     Kernel,
     fit_zscore,
@@ -152,11 +151,6 @@ RBF_SIGMA_DETERRENCE = 1.0000  # one standard deviation in z-score units
 # the fielder engine's prior. Over called pitches it shrinks little: α is
 # already 0.95 at 300.
 EB_N_PRIOR = 15
-
-# The engine does not read this constant. The loader keeps the rows the table
-# does not flag below_minimum_sample; the computor flags a catcher who faced
-# fewer than 10 steal attempts.
-MIN_PITCHES_RECEIVED = 300
 
 
 # ============================================================================
@@ -721,23 +715,3 @@ class CatcherSimilarityEngine:
 
     def profile_ids(self) -> list[tuple[int, int]]:
         return list(self._profiles.keys())
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = CatcherSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    report = run_generic_diagnostics(
-        engine,
-        sub_score_names=[
-            "framing_score",
-            "blocking_score",
-            "throwing_score",
-            "deterrence_score",
-        ],
-        n_query_samples=50,
-        engine_name="Catcher",
-    )
-    print(report)

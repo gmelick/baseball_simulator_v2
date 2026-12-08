@@ -58,7 +58,6 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.check_scores import run_baserunner_diagnostics
 from similarity.engines.kernel import (
     Kernel,
     fit_zscore_measured,
@@ -148,10 +147,6 @@ _NAN_WHEN_MISSING = frozenset({"xb_attempt_rate_above_expected"})
 _NAN_WHEN_MISSING_MASK = np.array(
     [f in _NAN_WHEN_MISSING for f, _ in AGGRESSION_FEATURES], dtype=bool
 )
-
-# The computor's minimum of extra-base chances. The engine does not read this
-# constant: the loader filters on the table's below_minimum_sample flag.
-MIN_ADVANCEMENT_OPPS = 20
 
 
 # ============================================================================
@@ -793,13 +788,3 @@ class BaserunnerSimilarityEngine:
 
     def profile_ids(self) -> list[tuple[int, int]]:
         return list(self._profiles.keys())
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = BaserunnerSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    report = run_baserunner_diagnostics(engine, n_query_samples=50)
-    print(report)

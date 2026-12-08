@@ -67,7 +67,6 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.check_scores import run_fielder_diagnostics
 from similarity.engines.kernel import (
     Kernel,
     fit_zscore,
@@ -1531,14 +1530,3 @@ class FielderSimilarityEngine:
     def profile_ids_for_position(self, position: str) -> list[tuple[int, str, int]]:
         """Every profile key at one position."""
         return [k for k in self._profiles if k[1] == position]
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = FielderSimilarityEngine(duckdb_path="../../db/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    results = engine.query(592743, "SS", 2018, 25)
-    report = run_fielder_diagnostics(engine, n_query_samples=50)
-    print(report)
