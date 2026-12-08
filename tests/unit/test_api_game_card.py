@@ -49,10 +49,10 @@ from api.schemas import (
 from api.serialization import to_jsonable
 from db import sim_store
 from simulation.game_state import GameState, Half, PlayResult
-from simulation.linescore import linescore_from_plays
-from simulation.pitcher_decisions import decisions_from_plays
+from simulation.outputs.linescore import linescore_from_plays
+from simulation.outputs.pitcher_decisions import decisions_from_plays
 
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------
@@ -230,8 +230,8 @@ class TestSchemaConverters:
         json.dumps(from_dc.model_dump())  # numpy-free
 
     def test_boxscore_card_from_prop_set_exposes_means(self):
-        from simulation.prop_distributions import PropDistributionSet
-        from simulation.results import BoxScore
+        from simulation.game.box_score import BoxScore
+        from simulation.outputs.prop_distributions import PropDistributionSet
 
         # Two games: a pitcher (id 1) with 5 then 7 K, a batter (id 2) with 1 then 2 H.
         boxes = []

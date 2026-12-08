@@ -245,7 +245,7 @@ def last_n_seasons(con: Any, n: int) -> list[int]:
 # re-exported unchanged; ``tests/unit/test_filter_cells.py`` reads them
 # from this module and ``tests/unit/test_pitch_cell_index.py`` pins that they
 # ARE the module's objects.
-from simulation.filter_cells import (  # noqa: E402
+from simulation.draws.filter_cells import (  # noqa: E402
     _BASE_LABELS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
     CELL_KEY_FORMULA,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report
     DEFAULT_MIN_CELLS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report

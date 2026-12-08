@@ -32,9 +32,9 @@ from bundle.synthetic_bundle import (
     synthetic_artifacts,
     synthetic_sampler,
 )
+from simulation.game.play_game import StateMachine, simulate_game
+from simulation.game.values import EVENT_STRIKEOUT
 from simulation.game_state import Bases, GameState
-from simulation.loop.values import EVENT_STRIKEOUT
-from simulation.sim_loop import StateMachine, simulate_game
 
 AWAY = list(range(101, 110))
 HOME = list(range(201, 210))

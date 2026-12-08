@@ -3,7 +3,7 @@ test_simulate_game_driver.py
 ======================
 The **full-game driver** ``simulate_game()`` and its game-level loop control
 (regulation / walk-off / extra innings / ghost runner / deterministic seeding)
-in ``simulation/sim_loop.py``.
+in ``simulation/game/play_game.py``.
 
 These tests run with NO live DuckDB: the driver is fed the production
 :class:`StateMachine` over the in-memory synthetic bundle, so every pitch and
@@ -26,11 +26,11 @@ import numpy as np
 import pytest
 
 from bundle.synthetic_bundle import fixed_play_artifacts, league_artifacts, synthetic_sampler
-from simulation.batch_runner import _inplay_model_for
+from simulation.game.box_score import GameSimResult
+from simulation.game.play_game import StateMachine, simulate_game
+from simulation.game.values import REGULATION_INNINGS
 from simulation.game_state import Bases, GameState, Half, Team
-from simulation.loop.boxscore import GameSimResult
-from simulation.loop.values import REGULATION_INNINGS
-from simulation.sim_loop import StateMachine, simulate_game
+from simulation.run_batch import _inplay_model_for
 
 SEASON = 2024
 PITCHER = 477132

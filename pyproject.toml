@@ -96,7 +96,7 @@ omit = [
     "api/middleware.py",
     "api/startup.py",
     "api/state.py",
-    "simulation/production_factory.py",
+    "simulation/make_workers.py",
     "api/routes/games.py",
     "api/routes/games_feed.py",
     "api/routes/games_models.py",

@@ -141,11 +141,11 @@ _DRAW_SITES = 5  # pitch base, batted ball, manager change, steal, advancement
 
 
 def _sampler_source() -> str:
-    """The sampler's source: its constructor module and every mixin module."""
+    """The sampler's source: the one file that holds the whole class."""
     from pathlib import Path
 
     sim = Path(__file__).resolve().parents[3] / "simulation"
-    files = [sim / "full_pool_sampler.py", *sorted((sim / "sampler").glob("*.py"))]
+    files = [sim / "draws" / "sampler.py"]
     return "\n".join(f.read_text(encoding="utf-8") for f in files)
 
 
@@ -200,7 +200,7 @@ async def test_the_cutoff_is_the_day_BEFORE_the_game() -> None:
     very plays it is predicting."""
     import datetime as dt
 
-    from simulation.sim_kwargs import resolve_asof_ymd
+    from simulation.setup.build_game_inputs import resolve_asof_ymd
 
     got = await resolve_asof_ymd(_FakePool(dt.date(2025, 4, 15)), 777001)
     assert got == 20250414
@@ -209,7 +209,7 @@ async def test_the_cutoff_is_the_day_BEFORE_the_game() -> None:
 @pytest.mark.asyncio
 async def test_an_unknown_game_yields_no_cutoff() -> None:
     """No cutoff means "draw from everything", which is right for a live game."""
-    from simulation.sim_kwargs import resolve_asof_ymd
+    from simulation.setup.build_game_inputs import resolve_asof_ymd
 
     assert await resolve_asof_ymd(_FakePool(None), 777001) is None
     assert await resolve_asof_ymd(None, 777001) is None
@@ -220,7 +220,7 @@ def test_the_factory_reads_the_cutoff_as_a_factory_only_key() -> None:
     ``simulate_game`` never sees (the factory-only key convention)."""
     from pathlib import Path
 
-    src = (Path(__file__).resolve().parents[3] / "simulation" / "production_factory.py").read_text(
+    src = (Path(__file__).resolve().parents[3] / "simulation" / "make_workers.py").read_text(
         encoding="utf-8"
     )
     assert '"_asof_ymd"' in src
@@ -238,9 +238,9 @@ def test_a_cutoff_less_request_clears_a_prior_games_cutoff(monkeypatch) -> None:
     reuses the SAME sampler across two factory calls -- exactly like the real
     per-worker cache -- and proves the second call's missing cutoff clears the
     first call's cutoff rather than leaving it in place."""
-    import simulation.production_factory as pf
+    import simulation.make_workers as pf
     from bundle.synthetic_bundle import synthetic_sampler
-    from simulation.batch_runner import GameSpec
+    from simulation.run_batch import GameSpec
 
     shared_sampler = synthetic_sampler()
     monkeypatch.setattr(pf, "_build_full_pool_sampler", lambda spec, seed: shared_sampler)
@@ -260,9 +260,9 @@ def test_a_new_cutoff_replaces_a_prior_games_cutoff(monkeypatch) -> None:
     """The companion case: two BACKTEST games in a row, each with its own real
     cutoff. The second game's cutoff must fully replace the first's, never
     merge or stack with it."""
-    import simulation.production_factory as pf
+    import simulation.make_workers as pf
     from bundle.synthetic_bundle import synthetic_sampler
-    from simulation.batch_runner import GameSpec
+    from simulation.run_batch import GameSpec
 
     shared_sampler = synthetic_sampler()
     monkeypatch.setattr(pf, "_build_full_pool_sampler", lambda spec, seed: shared_sampler)
@@ -277,8 +277,8 @@ def test_a_new_cutoff_replaces_a_prior_games_cutoff(monkeypatch) -> None:
 def test_build_sim_kwargs_passes_the_cutoff_through() -> None:
     from pathlib import Path
 
-    src = (Path(__file__).resolve().parents[3] / "simulation" / "sim_kwargs.py").read_text(
-        encoding="utf-8"
-    )
+    src = (
+        Path(__file__).resolve().parents[3] / "simulation" / "setup" / "build_game_inputs.py"
+    ).read_text(encoding="utf-8")
     assert 'kwargs["_asof_ymd"] = asof' in src
     assert "resolve_asof_ymd" in src

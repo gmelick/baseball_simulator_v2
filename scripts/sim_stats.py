@@ -57,19 +57,20 @@ if str(_ROOT) not in sys.path:
 
 import asyncpg  # noqa: E402
 
-from simulation.batch_runner import GameSpec  # noqa: E402
-from simulation.lineup_resolver import resolve_game_state  # noqa: E402
-from simulation.production_factory import production_machine_factory  # noqa: E402
-from simulation.sim_kwargs import (  # noqa: E402
+from simulation.game.box_score import BoxScore  # noqa: E402
+from simulation.game.play_game import simulate_game  # noqa: E402
+from simulation.make_workers import production_machine_factory  # noqa: E402
+from simulation.run_batch import GameSpec  # noqa: E402
+from simulation.setup.build_game_inputs import (  # noqa: E402
     open_sim_duckdb,
     resolve_manager_profiles_onto_state,
     resolve_park_run_factor,
     resolve_venue_id,
     sim_kwargs_from_state,
 )
-from simulation.sim_loop import BoxScore, simulate_game  # noqa: E402
+from simulation.setup.resolve_lineup import resolve_game_state  # noqa: E402
 
-_FACTORY = "simulation.production_factory:production_machine_factory"
+_FACTORY = "simulation.make_workers:production_machine_factory"
 
 # The MLB-2025 per-team per-game baseline (the calibration target, SIM-508,
 # owner decision 2026-08-18): THIS PROJECT'S OWN ingested 2025 season, 2,430

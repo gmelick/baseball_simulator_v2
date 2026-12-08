@@ -2,7 +2,7 @@
 test_play_snapshots.py
 ======================
 The field/baserunner state and pitch-level play-by-play snapshot contracts in
-``simulation.snapshots``.
+``simulation.outputs.field_snapshots``.
 
 These build the four contracts from plainly-constructed GameState / PlayResult /
 summary objects (no loop run, no DB, no API) and assert:
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import pytest
 
 from simulation.game_state import Bases, GameState, Half, PlayResult
-from simulation.snapshots import (
+from simulation.outputs.field_snapshots import (
     DEFENSE_POSITIONS,
     OVERRIDE_METRIC_FIELDS,
     FieldSnapshot,
@@ -288,7 +288,8 @@ def test_override_delta_custom_metric_subset():
 
 def test_override_delta_works_with_real_gamesimsummary():
     """Cross-consistency: build deltas from two real GameSimSummary objects."""
-    from simulation.results import GameSimResult, GameSimSummary
+    from simulation.game.box_score import GameSimResult
+    from simulation.outputs.summarize_runs import GameSimSummary
 
     def _summary(scores):
         results = [

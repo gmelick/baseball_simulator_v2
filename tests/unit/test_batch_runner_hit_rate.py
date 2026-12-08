@@ -5,11 +5,11 @@ The batch runner's underscore-prefix convention for ``sim_kwargs``.
 
 THE CONVENTION
 --------------
-:func:`simulation.batch_runner.rng_driven_machine_factory` reads
+:func:`simulation.run_batch.rng_driven_machine_factory` reads
 ``spec.sim_kwargs["_hit_rate"]`` to set the hit-on-contact share of its
-synthetic bundle.  :func:`simulation.batch_runner._run_one` splats the same
+synthetic bundle.  :func:`simulation.run_batch._run_one` splats the same
 ``sim_kwargs`` into ``simulate_game(machine, seed=seed, **...)``, and
-:func:`simulation.sim_loop.simulate_game` has a FIXED signature (no
+:func:`simulation.game.play_game.simulate_game` has a FIXED signature (no
 ``**kwargs``).  So ``_``-prefixed keys are FACTORY-ONLY: ``_run_one`` filters
 them out of the splat (the factory still sees them via the whole ``spec``).
 An unfiltered ``_hit_rate`` would raise ``TypeError: simulate_game() got an
@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from simulation.batch_runner import (
+from simulation.run_batch import (
     BatchRunner,
     GameSpec,
     InMemoryCache,
@@ -39,7 +39,7 @@ from simulation.batch_runner import (
     _run_one,
 )
 
-FACTORY = "simulation.batch_runner:rng_driven_machine_factory"
+FACTORY = "simulation.run_batch:rng_driven_machine_factory"
 AWAY_LINEUP = list(range(101, 110))
 HOME_LINEUP = list(range(201, 210))
 
@@ -104,7 +104,7 @@ class TestHitRateActuallyTunes:
         # share of the synthetic bundle's batted-ball pool.  Assert the knob bites
         # where it is actually consumed: a higher _hit_rate yields more hits from
         # the batted-ball draw.
-        from simulation.batch_runner import rng_driven_machine_factory
+        from simulation.run_batch import rng_driven_machine_factory
 
         def hits_over_n(hit_rate: float, n: int = 400) -> int:
             fp = rng_driven_machine_factory(2024, _spec(_hit_rate=hit_rate)).full_pool_sampler

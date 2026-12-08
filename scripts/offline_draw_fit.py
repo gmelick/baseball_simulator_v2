@@ -69,8 +69,8 @@ for p in (str(_ROOT), str(_ROOT / "scripts")):
 import numpy as np  # noqa: E402
 from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state  # noqa: E402
 
-from simulation.batch_runner import GameSpec  # noqa: E402
-from simulation.production_factory import production_machine_factory  # noqa: E402
+from simulation.make_workers import production_machine_factory  # noqa: E402
+from simulation.run_batch import GameSpec  # noqa: E402
 
 OUTCOMES = ("ball", "called_strike", "swinging_strike", "foul", "in_play", "hit_by_pitch")
 OUT_IDX = {o: i for i, o in enumerate(OUTCOMES)}

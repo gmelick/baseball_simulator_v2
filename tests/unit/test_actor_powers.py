@@ -25,8 +25,8 @@ import pytest
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import HandPool
 from similarity.build_score_tables import concentration_share
-from simulation.full_pool_sampler import FullPoolSampler
-from simulation.production_factory import apply_result_split_env
+from simulation.draws.sampler import FullPoolSampler
+from simulation.make_workers import apply_result_split_env
 
 _SEASON = 2024
 _LIVE = "100:2024"

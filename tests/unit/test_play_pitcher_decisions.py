@@ -43,16 +43,16 @@ from bundle.synthetic_bundle import (
     synthetic_artifacts,
     synthetic_sampler,
 )
-from simulation.batch_runner import GameSpec, rng_driven_machine_factory
+from simulation.game.play_game import StateMachine, simulate_game
+from simulation.game.values import EVENT_INTENTIONAL_WALK
 from simulation.game_state import NO_PITCH, Bases, GameState, Half, PlayResult, Team
-from simulation.loop.values import EVENT_INTENTIONAL_WALK
-from simulation.pitcher_decisions import (
+from simulation.outputs.pitcher_decisions import (
     STARTER_WIN_MIN_OUTS,
     _side_pitcher_outs,
     decisions_from_plays,
 )
-from simulation.play_recorder import RecordingMachine
-from simulation.sim_loop import StateMachine, simulate_game
+from simulation.outputs.record_plays import RecordingMachine
+from simulation.run_batch import GameSpec, rng_driven_machine_factory
 
 SEASON = 2024
 HOME_SP = 100

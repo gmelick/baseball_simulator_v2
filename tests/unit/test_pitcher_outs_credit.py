@@ -34,13 +34,13 @@ import numpy as np
 from bundle.load_bundle import EngineArtifacts
 from bundle.synthetic_bundle import fixed_play_artifacts, synthetic_sampler
 from bundle.worker_pools import StealPool
-from simulation import sim_loop
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game import play_game as sim_loop
+from simulation.game.box_score import BoxScore
+from simulation.game.play_game import StateMachine
+from simulation.game.values import STEAL_CAUGHT, StealResolution
 from simulation.game_state import NO_PITCH, Bases, GameState, Half, PlayResult, Team
-from simulation.loop.boxscore import BoxScore
-from simulation.loop.values import STEAL_CAUGHT, StealResolution
-from simulation.prop_distributions import PITCHER_PROPS, PropDistributionSet
-from simulation.sim_loop import StateMachine
+from simulation.outputs.prop_distributions import PITCHER_PROPS, PropDistributionSet
 
 SEASON = 2024
 PITCHER = 477132  # the home side's pitcher: he works the top half
@@ -350,18 +350,16 @@ class TestEveryOutLandsOnThePitchersLine:
         source = Path(inspect.getfile(sim_loop)).read_text(encoding="utf-8")
         # Text check: split at the recorder. Its body holds one box-line write.
         head, sep, tail = source.partition("def _record_outs")
-        assert sep, "sim_loop.py has no _record_outs"
+        assert sep, "play_game.py has no _record_outs"
         body = tail.split("\n    def ", 1)[0]
         assert body.count(".outs_recorded +=") == 1
         assert "_box_line(" in body
         # Structure check: every write to an ``outs_recorded`` attribute in the
-        # state machine's source, its core module and every mixin module of
-        # ``simulation/loop/``. The play result's counter
+        # state machine's source, which is one file. The play result's counter
         # (``result.outs_recorded``) is the play stream's, written beside the
         # recorder's call in the run ledger. Every other write is a box line's,
         # and there must be one, in ``_record_outs``.
-        loop_dir = Path(inspect.getfile(sim_loop)).parent / "loop"
-        sources = [source] + [p.read_text(encoding="utf-8") for p in sorted(loop_dir.glob("*.py"))]
+        sources = [source]
         box_writes: list[str] = []
         result_writes: list[str] = []
         for tree in map(ast.parse, sources):

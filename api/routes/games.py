@@ -104,31 +104,12 @@ from api.serialization import to_jsonable
 from betting.pricing import MarketSide, OddsQuote
 from betting.pricing import prop_edge_report as _prop_edge_report
 from db import sim_store
-from simulation.batch_runner import BatchRunner, GameSpec
 from simulation.flags import read_str
-from simulation.linescore import linescore_from_plays
-from simulation.lineup_resolver import (
-    LineupIncompleteError,
-    LineupNotIngestedError,
-    LineupResolutionError,
-    build_defense_map_for_state,
-    resolve_game_state,
-    resolve_lineup,
-)
-from simulation.pitcher_decisions import decisions_from_plays
-from simulation.play_recorder import RecordedGame
-from simulation.production_factory import (
+from simulation.make_workers import (
     _default_bullpen_for_spec,
     placeholder_reliever_number,
 )
-from simulation.prop_distributions import ALL_PROPS, PropDistributionSet
-from simulation.sim_kwargs import (
-    build_sim_kwargs as _build_sim_kwargs,
-)
-from simulation.sim_kwargs import (
-    mark_park_factor_unresolved,
-)
-from simulation.snapshots import (
+from simulation.outputs.field_snapshots import (
     FieldSnapshot,
     OverrideDelta,
     PlayByPlay,
@@ -136,6 +117,25 @@ from simulation.snapshots import (
     PlayerRef,
     StateAtPitch,
     thrown_pitches,
+)
+from simulation.outputs.linescore import linescore_from_plays
+from simulation.outputs.pitcher_decisions import decisions_from_plays
+from simulation.outputs.prop_distributions import ALL_PROPS, PropDistributionSet
+from simulation.outputs.record_plays import RecordedGame
+from simulation.run_batch import BatchRunner, GameSpec
+from simulation.setup.build_game_inputs import (
+    build_sim_kwargs as _build_sim_kwargs,
+)
+from simulation.setup.build_game_inputs import (
+    mark_park_factor_unresolved,
+)
+from simulation.setup.resolve_lineup import (
+    LineupIncompleteError,
+    LineupNotIngestedError,
+    LineupResolutionError,
+    build_defense_map_for_state,
+    resolve_game_state,
+    resolve_lineup,
 )
 
 log = logging.getLogger("api.routes.games")
@@ -158,7 +158,7 @@ router.include_router(games_runs.router)
 #: default, or sets ``app.state.sim_factory_ref``, to the no-DB factory
 #: ``"simulation.batch_runner:rng_driven_machine_factory"``. The string is part
 #: of the result and prop-set cache keys.
-PRODUCTION_FACTORY_REF = "simulation.production_factory:production_machine_factory"
+PRODUCTION_FACTORY_REF = "simulation.make_workers:production_machine_factory"
 
 
 def resolve_factory_ref(request: Request) -> str:
@@ -866,7 +866,7 @@ async def start_simulation_run(game_pk: int, request: Request, body: SimRunReque
     ),
 )
 async def start_what_if(game_pk: int, request: Request, body: WhatIfRequest) -> WhatIfStarted:
-    from simulation.whatif import IllegalChange, apply_changes, describe_changes
+    from simulation.what_if import IllegalChange, apply_changes, describe_changes
 
     jobs = _get_sim_jobs(request)
     base_ss = await _start_state(request, game_pk, body.at_bat)

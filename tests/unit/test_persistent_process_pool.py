@@ -2,7 +2,7 @@
 test_persistent_process_pool.py
 =======================
 The **persistent (warm) ProcessPool + shared-memory lifecycle** of
-:class:`simulation.batch_runner.BatchRunner` for the long-lived API.
+:class:`simulation.run_batch.BatchRunner` for the long-lived API.
 
 WHAT THE RUNNER DOES
 --------------------
@@ -37,18 +37,18 @@ from multiprocessing import shared_memory
 import numpy as np
 import pytest
 
-from simulation.batch_runner import (
+from simulation.outputs.summarize_runs import GameSimSummary
+from simulation.run_batch import (
     BatchRunner,
     GameSpec,
     InMemoryCache,
     NullCache,
     default_max_workers,
 )
-from simulation.results import GameSimSummary
 
 # The picklable no-DB factory + a lineup so games progress and end (mirrors
 # test_batch_runner.py's always-on path).
-FACTORY = "simulation.batch_runner:rng_driven_machine_factory"
+FACTORY = "simulation.run_batch:rng_driven_machine_factory"
 AWAY_LINEUP = list(range(101, 110))
 HOME_LINEUP = list(range(201, 210))
 

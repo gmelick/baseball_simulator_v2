@@ -19,11 +19,11 @@ from pathlib import Path
 import pytest
 
 from ingest.mlb.game_feed import PlateAppearanceNotFound, parse_plays, state_at_pa
-from simulation.batch_runner import GameSpec, rng_driven_machine_factory
+from simulation.game.play_game import simulate_game
 from simulation.game_state import GameState
-from simulation.sim_kwargs import sim_kwargs_from_state
-from simulation.sim_loop import simulate_game
-from simulation.whatif import IllegalChange, apply_changes, describe_changes
+from simulation.run_batch import GameSpec, rng_driven_machine_factory
+from simulation.setup.build_game_inputs import sim_kwargs_from_state
+from simulation.what_if import IllegalChange, apply_changes, describe_changes
 
 FEED = json.loads(
     (
@@ -305,7 +305,7 @@ def test_a_game_started_mid_way_keeps_the_real_runs(seed: int) -> None:
 def test_no_ghost_runner_is_added_in_the_half_the_game_starts_in(
     seed: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import simulation.sim_loop as loop
+    import simulation.game.play_game as loop
 
     placed: list[tuple[int, int]] = []
     real = loop._place_ghost_runner
@@ -391,7 +391,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     app.state.league_feed = _Feed()
     app.state.pg_pool = _PgPool()
     app.state.sim_cache = None
-    app.state.sim_factory_ref = "simulation.batch_runner:rng_driven_machine_factory"
+    app.state.sim_factory_ref = "simulation.run_batch:rng_driven_machine_factory"
     app.state.sim_jobs = sj.SimJobRegistry(_RunTable(), concurrency=1)
     with TestClient(app) as c:
         yield c
@@ -540,7 +540,7 @@ def test_the_resolver_takes_the_callers_rows_when_the_table_is_empty() -> None:
     import asyncio
 
     from api.routes.games import _feed_lineup_rows
-    from simulation.lineup_resolver import LineupNotIngestedError, resolve_lineup
+    from simulation.setup.resolve_lineup import LineupNotIngestedError, resolve_lineup
 
     with pytest.raises(LineupNotIngestedError):
         asyncio.run(resolve_lineup(_EmptyLineupConn(), 824381))
@@ -553,7 +553,7 @@ def test_the_resolver_takes_the_callers_rows_when_the_table_is_empty() -> None:
 
 def test_a_what_if_runs_on_a_started_game_with_no_stored_lineup(client, monkeypatch) -> None:
     import api.routes.games as games_mod
-    from simulation.lineup_resolver import LineupNotIngestedError
+    from simulation.setup.resolve_lineup import LineupNotIngestedError
 
     seen: list = []
 
@@ -571,7 +571,7 @@ def test_a_what_if_runs_on_a_started_game_with_no_stored_lineup(client, monkeypa
 
 def test_a_what_if_still_answers_503_when_the_feed_has_no_lineup(client, monkeypatch) -> None:
     import api.routes.games as games_mod
-    from simulation.lineup_resolver import LineupNotIngestedError
+    from simulation.setup.resolve_lineup import LineupNotIngestedError
 
     async def resolve(conn, game_pk, **kw):
         raise LineupNotIngestedError("no raw.game_lineups rows")

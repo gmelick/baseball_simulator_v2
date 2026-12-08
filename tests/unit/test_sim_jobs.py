@@ -21,12 +21,12 @@ from fastapi.testclient import TestClient
 import api.routes.games as games_mod
 import api.sim_jobs as sj
 from api.auth import require_auth
-from simulation.batch_runner import BatchRunner, GameSpec, NullCache
 from simulation.game_state import GameState
-from simulation.prop_distributions import PropDistributionSet
-from simulation.sim_kwargs import sim_kwargs_from_state
+from simulation.outputs.prop_distributions import PropDistributionSet
+from simulation.run_batch import BatchRunner, GameSpec, NullCache
+from simulation.setup.build_game_inputs import sim_kwargs_from_state
 
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 def _state() -> GameState:

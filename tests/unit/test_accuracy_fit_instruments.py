@@ -420,7 +420,7 @@ def test_offline_fit_reads_the_same_weights_the_result_draw_starts_from():
     and result_weights returns a finite weight per candidate row."""
     from bundle.load_bundle import EngineArtifacts
     from bundle.worker_pools import HandPool
-    from simulation.full_pool_sampler import FullPoolSampler
+    from simulation.draws.sampler import FullPoolSampler
 
     n = 8
     fast = np.array([95.0, 15.0, 5.0, 2300.0, 200.0, -1.0, 6.0, 6.5, 0.0, 2.5], dtype=np.float32)

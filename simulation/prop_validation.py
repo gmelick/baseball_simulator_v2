@@ -6,9 +6,9 @@ win-probability reliability curve.
 
 WHY THIS EXISTS
 ---------------
-:mod:`simulation.prop_distributions` turns a Monte-Carlo run into per-player
+:mod:`simulation.outputs.prop_distributions` turns a Monte-Carlo run into per-player
 prop probability mass functions (PMFs: ``P(K >= 6.5)`` etc.);
-:mod:`simulation.win_probability` turns it into a home/away win probability.
+:mod:`simulation.outputs.win_probability` turns it into a home/away win probability.
 Both are *uncalibrated model probabilities* until something checks them against
 what actually happened.  This module does that check.  It also fits the
 reliability curve that ``CalibrationReport.reliability_curve`` carries: the
@@ -78,7 +78,7 @@ from numpy.typing import NDArray
 from similarity.backtesting.backtester import DEFAULT_N_BINS, OUTCOME_PROB_EPS
 
 if TYPE_CHECKING:
-    from simulation.prop_distributions import PropDistribution
+    from simulation.outputs.prop_distributions import PropDistribution
 
 __all__ = [
     "binary_reliability_curve",
@@ -456,7 +456,7 @@ DERIVABLE_PITCHER_PROPS: tuple[str, ...] = ("K", "BB")
 #: market the platform prices. Order is not significant: these tuples
 #: feed pairing (:func:`pair_props_for_validation`) and set membership (the
 #: backtest's scored-prop set) only. The display order lives in
-#: ``simulation/prop_distributions.py`` (``BATTER_PROPS`` / ``PITCHER_PROPS``).
+#: ``simulation/outputs/prop_distributions.py`` (``BATTER_PROPS`` / ``PITCHER_PROPS``).
 #: 1B = H - 2B - 3B - HR; HRR = R + H + RBI (hits + runs + RBI, one market);
 #: OUTS = outs recorded; H_ALLOWED = hits allowed by the pitcher.
 BOXSCORE_BATTER_PROPS: tuple[str, ...] = (
@@ -611,7 +611,7 @@ def pair_props_for_validation(
     """Pair this game's sim prop PMFs with the realized per-player prop totals.
 
     For every (player, prop) that BOTH the sim PMF set (``pset``, a
-    :class:`~simulation.prop_distributions.PropDistributionSet`) and the realized
+    :class:`~simulation.outputs.prop_distributions.PropDistributionSet`) and the realized
     actuals contain, appends ``(PropDistribution, actual_value)`` onto
     ``prop_pairs_by_line[(prop, line)]`` (accumulated across games). A player/prop
     absent from the PMF set (e.g. a reliever the projected lineup didn't include)

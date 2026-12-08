@@ -6,7 +6,7 @@ The shared ``simulate_game`` kwargs builder + the park-factor resolver.
 THE ONE BUILDER
 ---------------
 Every caller that turns a GameState into ``simulate_game`` kwargs uses the one
-builder in ``simulation.sim_kwargs``. A private copy of the builder can drop a
+builder in ``simulation.setup.build_game_inputs``. A private copy of the builder can drop a
 key. A copy without ``home_defense``, ``away_defense`` and ``park_run_factor``
 silently turns off the fielder factor and the park kernel, and every A/B read
 of either then reports "no effect".
@@ -43,7 +43,7 @@ import pytest
 from tests.script_loader import load_script
 
 from simulation.game_state import GameState
-from simulation.sim_kwargs import (
+from simulation.setup.build_game_inputs import (
     SIM_KWARG_KEYS,
     UNRESOLVED_PARK_FACTOR,
     ParkFactorSource,
@@ -649,13 +649,13 @@ class _ClosableCon(_FakeCon):
 
 
 def _no_duckdb(monkeypatch):
-    import simulation.sim_kwargs as sk
+    import simulation.setup.build_game_inputs as sk
 
     monkeypatch.setattr(sk, "open_sim_duckdb", lambda *_a, **_k: None)
 
 
 def _fake_duckdb(monkeypatch):
-    import simulation.sim_kwargs as sk
+    import simulation.setup.build_game_inputs as sk
 
     monkeypatch.setattr(sk, "open_sim_duckdb", lambda *_a, **_k: _ClosableCon(1.18))
 
@@ -1028,7 +1028,7 @@ async def _pre_fix_resolve_park_run_factor(pool, con, game_pk, season):
     """A copy, in behaviour, of the resolver without the sentinel.
 
     Every failure branch returns a PLAIN 1.0. The copy matches real code from
-    ``simulation/sim_kwargs.py``, so the instrument is proved against that code
+    ``simulation/setup/build_game_inputs.py``, so the instrument is proved against that code
     and not against a guess about it.
     """
     if con is None:
@@ -1107,7 +1107,7 @@ def test_the_sentinel_survives_a_pickle_round_trip():
 
 
 async def test_an_unavailable_source_logs_at_WARNING(caplog):
-    caplog.set_level("WARNING", logger="simulation.sim_kwargs")
+    caplog.set_level("WARNING", logger="simulation.setup.build_game_inputs")
     await resolve_park_run_factor(_FakePool(15), None, 777, 2024)
 
     warnings = [r for r in caplog.records if r.levelname == "WARNING"]
@@ -1118,7 +1118,7 @@ async def test_an_unavailable_source_logs_at_WARNING(caplog):
 
 async def test_the_warning_is_deduplicated_by_cause(caplog):
     """One line per CAUSE. A 2,378-game backtest must not print 2,378 copies."""
-    caplog.set_level("WARNING", logger="simulation.sim_kwargs")
+    caplog.set_level("WARNING", logger="simulation.setup.build_game_inputs")
     for game_pk in range(20):
         await resolve_park_run_factor(_FakePool(15), None, game_pk, 2024)
     assert len([r for r in caplog.records if "no park-factor source" in r.getMessage()]) == 1
@@ -1132,7 +1132,7 @@ def test_the_park_blind_build_is_never_implicit(caplog):
     with pytest.raises(UnresolvedParkFactorError):
         sim_kwargs_from_state(state)
 
-    caplog.set_level("WARNING", logger="simulation.sim_kwargs")
+    caplog.set_level("WARNING", logger="simulation.setup.build_game_inputs")
     kw = sim_kwargs_from_state(state, allow_unavailable_park_factor=True)
     assert kw["park_run_factor"] == 1.0
     assert type(kw["park_run_factor"]) is float
@@ -1163,7 +1163,7 @@ async def test_the_REAL_route_on_a_stack_with_no_sim_duckdb(monkeypatch, caplog)
       * the log says so at WARNING.
     """
     g = _stub_resolve_game_state(monkeypatch)
-    caplog.set_level("WARNING", logger="simulation.sim_kwargs")
+    caplog.set_level("WARNING", logger="simulation.setup.build_game_inputs")
     pool = _FakePool(680)  # a real 2024 venue: its factor is 0.8726, not 1.0
     request = _StubRequest(None)  # no analytics connection on app.state
 
@@ -1240,7 +1240,7 @@ class _PrimedCon:
 
 
 def _prime_with(monkeypatch, con):
-    import simulation.sim_kwargs as sk
+    import simulation.setup.build_game_inputs as sk
 
     monkeypatch.setattr(sk, "open_sim_duckdb", lambda *_a, **_k: con)
 
@@ -1288,7 +1288,7 @@ async def test_the_primed_source_serves_a_route_that_passes_con_None(monkeypatch
 
 def _manager_values(steal_rate: float) -> tuple[float, ...]:
     """One manager-season's tendency values, with the steal-order rate set."""
-    from simulation.sim_kwargs import MANAGER_TENDENCY_COLUMNS
+    from simulation.setup.build_game_inputs import MANAGER_TENDENCY_COLUMNS
 
     return tuple(
         steal_rate if c == "steal_order_rate_per_1b_opp" else 0.5 for c in MANAGER_TENDENCY_COLUMNS
@@ -1303,7 +1303,7 @@ async def test_the_REAL_route_with_no_connection_carries_both_managers_profiles(
     season's manager league means, so the steal draw's manager weight is not flat.
     """
     import api.routes.games as g
-    from simulation.sim_kwargs import MANAGER_TENDENCY_COLUMNS
+    from simulation.setup.build_game_inputs import MANAGER_TENDENCY_COLUMNS
 
     con = _PrimedCon(
         2952,

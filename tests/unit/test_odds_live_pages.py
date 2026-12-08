@@ -39,7 +39,7 @@ from betting.pricing import (
 )
 from simulation.game_state import GameState
 
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 def _imp(a: float) -> float:

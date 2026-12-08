@@ -81,7 +81,7 @@ def pin_bundle_version(link: str | None = None) -> tuple[str, str | None]:
 
 def duckdb_writer_free(path: str | None = None) -> bool:
     """True when a read-only open of the statistics DuckDB succeeds (or it is absent)."""
-    from simulation.sim_kwargs import DEFAULT_DUCKDB_PATH, open_sim_duckdb
+    from simulation.setup.build_game_inputs import DEFAULT_DUCKDB_PATH, open_sim_duckdb
 
     path = path or os.environ.get("BASEBALL_DUCKDB_PATH") or DEFAULT_DUCKDB_PATH
     if not os.path.exists(path):

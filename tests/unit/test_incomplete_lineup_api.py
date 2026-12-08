@@ -20,10 +20,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.routes.games as games_mod
-import simulation.lineup_resolver as lr
+import simulation.setup.resolve_lineup as lr
 from api.routes.games import router as games_router
 from simulation.game_state import Half
-from simulation.lineup_resolver import (
+from simulation.setup.resolve_lineup import (
     LineupIncompleteError,
     LineupNotIngestedError,
     LineupResolutionError,
@@ -184,7 +184,7 @@ def _app() -> FastAPI:
     app.include_router(games_router)
     app.state.pg_pool = _Pool()
     app.state.sim_cache = None
-    app.state.sim_factory_ref = "simulation.batch_runner:rng_driven_machine_factory"
+    app.state.sim_factory_ref = "simulation.run_batch:rng_driven_machine_factory"
     return app
 
 

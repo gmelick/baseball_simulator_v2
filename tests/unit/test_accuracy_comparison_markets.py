@@ -28,7 +28,7 @@ from accuracy.records import (  # noqa: E402
     trust_label,
 )
 
-from simulation.prop_distributions import ALL_PROPS  # noqa: E402
+from simulation.outputs.prop_distributions import ALL_PROPS  # noqa: E402
 
 #: The 15-market odds vocabulary that the ``raw.prop_odds`` CHECK constraint
 #: enforces (migration 0022): the original seven plus the eight more markets

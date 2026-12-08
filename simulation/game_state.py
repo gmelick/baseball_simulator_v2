@@ -9,8 +9,8 @@ the run value, the batted ball, the fielding, the runners' movements and the
 running-game outcomes.
 
 This module holds the data shapes, their invariant guards and a few small
-mutators. The loop that drives them lives in ``simulation.sim_loop`` and
-``simulation.loop``; the run value comes from ``simulation.run_resolution``.
+mutators. The loop that drives them lives in ``simulation.game.play_game`` and
+``simulation.loop``; the run value comes from ``simulation.game.run_value``.
 ``docs/technical/sim-loop-cheat-sheet.md`` describes the loop on one page.
 
 The count, outs and score guards are light. The base-state guards are not:
@@ -18,7 +18,7 @@ The count, outs and score guards are light. The base-state guards are not:
 invariants, because the loop relies on them as correctness checks.
 
 The base bitmask (``Bases.runners_state``) uses the encoding of
-``simulation.run_resolution`` and ``derived.run_expectancy_matrix``::
+``simulation.game.run_value`` and ``derived.run_expectancy_matrix``::
 
     bit0 = 1B, bit1 = 2B, bit2 = 3B   (0=empty 1=1B 2=2B 3=1B+2B 4=3B 5=1B+3B
                                         6=2B+3B 7=loaded)
@@ -89,7 +89,7 @@ class Bases:
     Each slot holds the **runner's player id** (an int), or ``None`` when the
     base is empty, so the advancement draws can move each runner by name.
     :attr:`runners_state` derives the 3-bit occupancy mask that the run
-    expectancy lookup (``simulation.run_resolution``) reads.
+    expectancy lookup (``simulation.game.run_value``) reads.
 
     The encoding of :attr:`runners_state` matches run_resolution and the
     database: ``bit0=1B, bit1=2B, bit2=3B``.
@@ -421,7 +421,7 @@ class GameState:
     park: str | None = None  # the venue id as a digit string; the fence stage reads it
     # The venue's regressed run park factor for this game (``derived.park_factors``,
     # ``factor_type='R'``), centred near 1.0: above 1 a hitter's park, below 1 a
-    # pitcher's park. ``simulation.sim_kwargs`` resolves it once per game and
+    # pitcher's park. ``simulation.setup.build_game_inputs`` resolves it once per game and
     # writes it here; the worker has no database, so the state carries it as a
     # number. The fielding draw's park kernel reads it (``SIM_PARK_KERNEL_SIGMA``;
     # 0 = off). 1.0 is neutral. The API's state factory stamps
@@ -558,7 +558,7 @@ class GameState:
         """Credit ``runs`` to a team (the current offense by default).
 
         This commits the whole runs that scored.  The run *value* (the change
-        in run expectancy) comes from ``simulation.run_resolution`` and lives
+        in run expectancy) comes from ``simulation.game.run_value`` and lives
         on ``PlayResult.runs``."""
         if runs < 0:
             raise ValueError("add_runs(runs) requires runs >= 0.")
@@ -655,7 +655,7 @@ class PlayResult:
     It carries the pitch outcome, the event, the run value and its provenance,
     the batted ball, the fielding, the runners' movements, the running-game
     outcomes and the committed next state.  The run value comes from
-    ``simulation.run_resolution``, so no reader re-derives it.
+    ``simulation.game.run_value``, so no reader re-derives it.
     """
 
     # ---- the pitch outcome ---------------------------------------------------
@@ -673,7 +673,7 @@ class PlayResult:
     # ---- the run value and its provenance ------------------------------------
     #: The run *value* of the play: the run expectancy (RE24) after, minus the
     #: run expectancy before, plus the runs that scored. Computed by
-    #: ``simulation.run_resolution.resolve_runs``; the loop never re-derives it.
+    #: ``simulation.game.run_value.resolve_runs``; the loop never re-derives it.
     runs: float = 0.0
     #: How ``runs`` was resolved: always "re24_delta"
     #: (``run_resolution.RunResolution.method``).

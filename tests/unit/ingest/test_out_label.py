@@ -93,7 +93,7 @@ class TestVocabularyComplete:
     def test_no_alias_forms(self):
         """The vocabulary is the RAW Statcast form. The canonical aliases
         (sacrifice_fly, ground_into_double_play, ...) belong to
-        simulation/constants.py, not here."""
+        simulation/vocabulary.py, not here."""
         for alias in ("sacrifice_fly", "sacrifice_hit", "ground_into_double_play"):
             assert alias not in PLAY_OUTS_BY_EVENT
 

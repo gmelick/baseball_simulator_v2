@@ -48,7 +48,7 @@ bench_simulation.py:
 THE NO-DB CAVEAT — what the sandbox figure means (and does not)
 ---------------------------------------------------------------
 This bench sets the factory-ref seam (``app.state.sim_factory_ref``) to the
-no-DB ``simulation.batch_runner:rng_driven_machine_factory``, the same seam the
+no-DB ``simulation.run_batch:rng_driven_machine_factory``, the same seam the
 unit tests use. That factory builds the production ``StateMachine`` over the
 small in-memory synthetic bundle. A monkeypatched ``resolve_game_state``
 returns a fixed small GameState. So the bench runs with NO live Postgres or
@@ -110,7 +110,7 @@ SINGLE_N_ITERATIONS = 1
 #: The no-DB, picklable rng factory. The bench sets the endpoint's
 #: ``app.state.sim_factory_ref`` to it, so /simulate runs a REAL batch of the
 #: production loop over the in-memory synthetic bundle (fast, no DuckDB).
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 #: A stable game_pk for the benched requests.
 BENCH_GAME_PK = 745001

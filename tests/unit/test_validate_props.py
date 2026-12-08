@@ -33,7 +33,8 @@ from __future__ import annotations
 import numpy as np
 from tests.script_loader import load_script
 
-from simulation.prop_distributions import PropDistribution
+from simulation.outputs.prop_distributions import PropDistribution
+from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
 from simulation.prop_validation import (
     DEFAULT_PROP_LINES,
     DERIVABLE_BATTER_PROPS,
@@ -53,7 +54,6 @@ from simulation.prop_validation import (
     validate_prop_over_under,
     write_reliability_curve_to_calibration_report,
 )
-from simulation.win_probability import IDENTITY_CALIBRATION, CalibrationMap
 
 # ---------------------------------------------------------------------------
 # Synthetic generators
@@ -400,9 +400,9 @@ class TestRealPropsFromEvents:
         # same set, seen through the Statcast alias table: every label the
         # fallback counts is a walk on the sim's line, and every walk the
         # sim's line counts has a Statcast label the fallback recognises.
-        from simulation.constants import STATCAST_EVENT_ALIASES
+        from simulation.game.play_game import StateMachine
         from simulation.prop_validation import _WALK_EVENTS
-        from simulation.sim_loop import StateMachine
+        from simulation.vocabulary import STATCAST_EVENT_ALIASES
 
         canonical = {STATCAST_EVENT_ALIASES[label] for label in _WALK_EVENTS}
         assert canonical == set(StateMachine._BB_CANONICAL)
@@ -494,7 +494,7 @@ class TestValidateScriptContract:
         # machine_factory= argument fails in unit CI.
         import inspect
 
-        from simulation.batch_runner import BatchRunner
+        from simulation.run_batch import BatchRunner
 
         params = inspect.signature(BatchRunner.__init__).parameters
         assert "cache" in params
@@ -507,7 +507,7 @@ class TestValidateScriptContract:
         # contract so a refactor can't silently break the collector.
         import inspect
 
-        from simulation.play_recorder import record_game_plays
+        from simulation.outputs.record_plays import record_game_plays
 
         params = inspect.signature(record_game_plays).parameters
         for kw in ("factory_ref", "seed", "sim_kwargs"):

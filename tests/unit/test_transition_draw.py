@@ -28,10 +28,10 @@ import pytest
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import AdvancementPool, BattedBallPool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game.play_game import StateMachine
+from simulation.game.values import FieldingSignal
 from simulation.game_state import Bases, GameState, Half, PlayResult
-from simulation.loop.values import FieldingSignal
-from simulation.sim_loop import StateMachine
 
 # ---------------------------------------------------------------------------
 # Helpers

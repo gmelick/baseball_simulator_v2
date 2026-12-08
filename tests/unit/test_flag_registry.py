@@ -131,8 +131,8 @@ def test_the_actor_powers_keep_their_names() -> None:
 
 
 def test_the_registry_defaults_match_the_code_constants() -> None:
-    from simulation.filter_cells import DEFAULT_MIN_CELL
-    from simulation.production_factory import DEFAULT_SIT_SIGMA
+    from simulation.draws.filter_cells import DEFAULT_MIN_CELL
+    from simulation.make_workers import DEFAULT_SIT_SIGMA
 
     assert flags.FLAGS["SIM_PITCH_MIN_CELL"].default == DEFAULT_MIN_CELL
     assert flags.FLAGS["SIM_SIT_SIGMA"].default == DEFAULT_SIT_SIGMA

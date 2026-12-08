@@ -49,7 +49,7 @@ def _default_game_context(seasons: list[int]) -> tuple[dict, dict, dict] | None:
         )
         return None
     try:
-        from pipeline.bullpen_usage import fetch_game_context_sync
+        from simulation.setup.resolve_pen import fetch_game_context_sync
 
         return fetch_game_context_sync(dsn, seasons)
     except Exception as exc:  # noqa: BLE001 — the pool still builds, degraded

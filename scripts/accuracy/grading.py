@@ -64,7 +64,7 @@ from betting.pricing import (
     run_line_is_pair,
     samples_over_under_edge_report,
 )
-from simulation.game_market_distributions import (
+from simulation.outputs.game_market_prices import (
     SegmentRuns,
     market_outcome,
     market_probability,

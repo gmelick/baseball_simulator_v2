@@ -58,9 +58,12 @@ from accuracy.report import (  # noqa: E402
 )
 from accuracy.selection import bundle_provenance  # noqa: E402
 
-from simulation.prop_distributions import PropDistribution, PropDistributionSet  # noqa: E402
-from simulation.results import ConfidenceInterval, GameSimSummary  # noqa: E402
-from simulation.win_probability import TieHandling, WinProbability  # noqa: E402
+from simulation.outputs.prop_distributions import (  # noqa: E402
+    PropDistribution,
+    PropDistributionSet,
+)
+from simulation.outputs.summarize_runs import ConfidenceInterval, GameSimSummary  # noqa: E402
+from simulation.outputs.win_probability import TieHandling, WinProbability  # noqa: E402
 
 #: Each ground-truth source grades its own prop set (``BOXSCORE_SCORED_PROPS``,
 #: ``EVENT_LABEL_SCORED_PROPS``). The scorer takes the set of the game it scores.
@@ -499,7 +502,7 @@ async def test_run_stamps_the_report_and_writes_the_shape_tally(monkeypatch, tmp
     the shape tally, even on an empty slate."""
     import json
 
-    import simulation.sim_kwargs as sk
+    import simulation.setup.build_game_inputs as sk
 
     class _NoDuck:
         def execute(self, *_a, **_k):
@@ -999,7 +1002,7 @@ async def test_score_one_game_skips_when_the_cutoff_cannot_be_resolved(monkeypat
     confirms that the game is skipped (status "unresolved", no records) and
     that the replay (_replay_game) is NEVER reached."""
     import api.routes.games as games_mod
-    import simulation.sim_kwargs as sim_kwargs_mod
+    import simulation.setup.build_game_inputs as sim_kwargs_mod
 
     fake_state = object()  # opaque -- never touched if the skip works
 

@@ -5,7 +5,7 @@ Unit tests for the filter-cell measurement (``scripts/measure_filter_cells.py``)
 
 These run with NO database. The script imports ``duckdb`` lazily, so importing
 the module touches nothing. What they exercise is the PURE cell algebra that the
-whole measurement rests on (``simulation/filter_cells.py``, which the script
+whole measurement rests on (``simulation/draws/filter_cells.py``, which the script
 re-exports):
 
   * :func:`score_band` — the -5..+5 clamp the sim loop applies (``sim_loop.py``)

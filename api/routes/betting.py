@@ -66,8 +66,8 @@ from api.routes.games import (
 from api.schemas import BetSignalModel, EdgeReportModel
 from betting.markets import GAME_MARKET_KIND, GAME_MARKET_SEGMENT, GAME_MARKET_TYPES
 from betting.pricing import BetSignalConfig, bet_signals_from_edges
-from simulation.batch_runner import GameSpec
-from simulation.win_probability import IDENTITY_CALIBRATION, WinProbability, win_probability
+from simulation.outputs.win_probability import IDENTITY_CALIBRATION, WinProbability, win_probability
+from simulation.run_batch import GameSpec
 
 log = logging.getLogger("api.routes.betting")
 
@@ -286,7 +286,7 @@ async def _actual_result(request: Request, game_pk: int) -> tuple[Any, dict[str,
     The stored grid when the nightly load has the game; else the league feed's
     linescore (a game that ended today). None before the game is final.
     """
-    from simulation.game_market_distributions import SegmentRuns
+    from simulation.outputs.game_market_prices import SegmentRuns
 
     pool = getattr(request.app.state, "pg_pool", None)
     if pool is not None:
@@ -330,7 +330,7 @@ async def _actual_result(request: Request, game_pk: int) -> tuple[Any, dict[str,
 
 def _grade(actual: Any, label: str, side: str, line: float | None) -> str | None:
     """(pure) "won" / "lost" / "push" for one side of one market on the real final."""
-    from simulation.game_market_distributions import market_outcome
+    from simulation.outputs.game_market_prices import market_outcome
 
     market = _MARKET_OF_LABEL.get(label)
     if market is None:

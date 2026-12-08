@@ -36,7 +36,7 @@ from simulation.game_state import GameState
 
 # The no-DB, picklable factory. The app's factory ref points here, so /edges and
 # /signals run a real batch over the in-memory synthetic bundle, with no DuckDB.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +259,7 @@ def test_edges_no_pool_is_503():
 
 
 def test_edges_unknown_game_is_404(monkeypatch):
-    from simulation.lineup_resolver import LineupResolutionError
+    from simulation.setup.resolve_lineup import LineupResolutionError
 
     async def _raise(conn, game_pk, **kwargs):
         raise LineupResolutionError(f"game_pk={game_pk} not found")
@@ -367,7 +367,7 @@ def test_edges_uses_calibration_map_from_app_state(patch_resolver):
     ~0.5 the identity map would give.  Uses a fixed base_seed for
     determinism and requests moneyline-only so the home sim_prob is unambiguous.
     """
-    from simulation.win_probability import CalibrationMap
+    from simulation.outputs.win_probability import CalibrationMap
 
     # A map that clamps all sim probabilities to 0.1 regardless of the raw value.
     biased_map = CalibrationMap(fn=lambda _p: 0.1, name="away-bias-test")

@@ -2,7 +2,7 @@
 test_game_sim_summary.py
 ======================
 The **multi-iteration aggregation contract**
-:class:`simulation.results.GameSimSummary`.
+:class:`simulation.outputs.summarize_runs.GameSimSummary`.
 
 These tests build N synthetic per-game :class:`GameSimResult`s (no loop run, no
 DB/FAISS) and assert the aggregation contract:
@@ -13,7 +13,7 @@ DB/FAISS) and assert the aggregation contract:
   * ``simulated_at`` is a timezone-aware UTC timestamp;
   * the confidence intervals are sane (contain the point estimate and narrow as
     N grows);
-  * :class:`GameSimResult` is re-exported from ``simulation.results`` (one import
+  * :class:`GameSimResult` is re-exported from ``simulation.outputs.summarize_runs`` (one import
     home for downstream consumers).
 """
 
@@ -25,13 +25,14 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 
-from simulation.game_state import GameState
+from simulation.game.box_score import GameSimResult
 
-# GameSimResult is defined in simulation/loop/boxscore.py; confirm results.py
+# GameSimResult is defined in simulation/game/box_score.py; confirm results.py
 # re-exports the SAME object so a consumer importing from either place gets one
 # type.
-from simulation.loop.boxscore import GameSimResult as _LoopGameSimResult
-from simulation.results import ConfidenceInterval, GameSimResult, GameSimSummary
+from simulation.game.box_score import GameSimResult as _LoopGameSimResult
+from simulation.game_state import GameState
+from simulation.outputs.summarize_runs import ConfidenceInterval, GameSimSummary
 
 
 def _state() -> GameState:

@@ -92,7 +92,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from db.dsn import require_dsn  # noqa: E402
-from simulation.prop_distributions import PropDistributionSet  # noqa: E402
+from simulation.outputs.prop_distributions import PropDistributionSet  # noqa: E402
 from simulation.prop_validation import (  # noqa: E402
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
@@ -118,7 +118,7 @@ DEFAULT_OUTPUT = os.environ.get("PROP_VALIDATION_PATH", "/data/prop_validation.j
 DEFAULT_DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")
 
 #: The production machine factory (dotted ref) — the SAME one the API serves with.
-_FACTORY_REF = "simulation.production_factory:production_machine_factory"
+_FACTORY_REF = "simulation.make_workers:production_machine_factory"
 
 
 async def _fetch_final_games(dsn: str, seasons: list[int], max_games: int | None) -> list[dict]:
@@ -295,9 +295,9 @@ def _collect_game_results(state, n_iter: int, base_seed: int | None) -> list:
     park-blind replay fits the reliability curve on a simulator production does
     not serve.
     """
-    from simulation.batch_runner import derive_seed
-    from simulation.play_recorder import record_game_plays
-    from simulation.sim_kwargs import sim_kwargs_from_state as _sim_kwargs_from_state
+    from simulation.outputs.record_plays import record_game_plays
+    from simulation.run_batch import derive_seed
+    from simulation.setup.build_game_inputs import sim_kwargs_from_state as _sim_kwargs_from_state
 
     sim_kwargs = _sim_kwargs_from_state(state)
     results = []
@@ -322,8 +322,8 @@ def _close_quietly(con) -> None:
 
 async def run(args: argparse.Namespace) -> int:
     from api.routes.games import _resolve_state_or_error
-    from simulation.sim_kwargs import open_sim_duckdb, resolve_park_factor_onto_state
-    from simulation.win_probability import win_probability
+    from simulation.outputs.win_probability import win_probability
+    from simulation.setup.build_game_inputs import open_sim_duckdb, resolve_park_factor_onto_state
 
     seasons = sorted({int(s) for s in args.seasons}, reverse=True)
     log.info("SIM-407 validation over seasons %s (iterations=%d).", seasons, args.iterations)

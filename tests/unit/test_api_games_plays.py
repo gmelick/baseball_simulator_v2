@@ -39,7 +39,7 @@ from simulation.game_state import GameState
 
 # The no-DB, picklable factory. The app's factory ref points here, so /simulate
 # (and the recorded representative game) run over the in-memory synthetic bundle.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +137,7 @@ def _sample_snapshots() -> list[dict]:
 
     Each item has the jsonable dict shape that the route hands store_state_snapshots."""
     from api.serialization import to_jsonable
-    from simulation.snapshots import StateAtPitch
+    from simulation.outputs.field_snapshots import StateAtPitch
 
     snaps = []
     seq = 0

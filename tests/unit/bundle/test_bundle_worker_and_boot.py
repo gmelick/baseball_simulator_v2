@@ -20,8 +20,8 @@ from bundle.read_documents import (
     ibb_rates_from_rows,
     venue_run_factors_from_rows,
 )
-from simulation import production_factory as pf
-from simulation import sim_kwargs as sk
+from simulation import make_workers as pf
+from simulation.setup import build_game_inputs as sk
 
 duckdb = pytest.importorskip("duckdb")
 

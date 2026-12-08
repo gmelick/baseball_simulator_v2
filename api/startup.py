@@ -82,7 +82,7 @@ async def load_calibration(app: FastAPI) -> None:
     corrupt report leaves the engines on their defaults and the map at
     ``IDENTITY_CALIBRATION``; it never stops the boot.
     """
-    from simulation.win_probability import IDENTITY_CALIBRATION, CalibrationMap
+    from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
 
     calibration_report = await asyncio.to_thread(load_calibration_report)
     app.state.calibration_report = calibration_report
@@ -273,7 +273,7 @@ async def build_sim_runner(app: FastAPI) -> None:
     not, each worker loads the bundle itself and fails at its first game with
     no bundle (there is no fallback simulator).
     """
-    from simulation.batch_runner import BatchRunner, default_max_workers, make_cache
+    from simulation.run_batch import BatchRunner, default_max_workers, make_cache
 
     sim_cache = getattr(app.state, "sim_cache", None) or make_cache()
     # SIM_RUNNER_WORKERS unset gives None: BatchRunner.resolve_max_workers()

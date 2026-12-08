@@ -636,7 +636,7 @@ def fixed_play_artifacts(
 
 def synthetic_sampler(artifacts: EngineArtifacts | None = None, seed: int | None = 0, **kw):
     """A :class:`FullPoolSampler` over ``artifacts`` (the league bundle by default)."""
-    from simulation.full_pool_sampler import FullPoolSampler
+    from simulation.draws.sampler import FullPoolSampler
 
     return FullPoolSampler(
         artifacts if artifacts is not None else league_artifacts(),

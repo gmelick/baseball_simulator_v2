@@ -1,4 +1,4 @@
-"""Tests of the per-inning linescore and the team R/H/E in simulation.linescore.
+"""Tests of the per-inning linescore and the team R/H/E in simulation.outputs.linescore.
 
 The tests build small synthetic ``PlayResult`` streams from plain ``GameState``
 next-states (no loop run, no database, no API) and assert:
@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 
 from simulation.game_state import GameState, Half, PlayResult
-from simulation.linescore import (
+from simulation.outputs.linescore import (
     HIT_EVENTS,
     InningLine,
     Linescore,

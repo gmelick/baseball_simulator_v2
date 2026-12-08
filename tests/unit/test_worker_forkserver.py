@@ -19,7 +19,7 @@ import multiprocessing
 
 import pytest
 
-import simulation.batch_runner as br
+import simulation.run_batch as br
 
 
 def test_default_context_is_forkserver_when_available():

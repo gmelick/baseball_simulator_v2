@@ -45,8 +45,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from simulation import flags
-from simulation.game_market_distributions import SegmentRuns
-from simulation.win_probability import IDENTITY_CALIBRATION, CalibrationMap
+from simulation.outputs.game_market_prices import SegmentRuns
+from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
 
 from .grading import (
     SEGMENT_MARKET_TYPES,
@@ -71,7 +71,7 @@ DEFAULT_DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim
 DEFAULT_CALIBRATION_PATH = os.environ.get("CALIBRATION_REPORT_PATH", "/data/calibration.json")
 
 #: The production machine factory (a dotted ref), the one the API serves with.
-_FACTORY_REF = "simulation.production_factory:production_machine_factory"
+_FACTORY_REF = "simulation.make_workers:production_machine_factory"
 
 #: The default worker count: six games at once. Each worker holds its own sampler
 #: cache, so the count is a memory budget as well as a core budget.
@@ -124,10 +124,10 @@ def _replay_game(state, n_iter: int, base_seed: int | None) -> tuple[list, list]
     carries ``UNRESOLVED_PARK_FACTOR``, and ``sim_kwargs_from_state`` raises on it
     instead of replaying park-blind.
     """
-    from simulation.batch_runner import derive_seed
-    from simulation.linescore import linescore_from_plays
-    from simulation.play_recorder import record_game_plays
-    from simulation.sim_kwargs import sim_kwargs_from_state as _sim_kwargs_from_state
+    from simulation.outputs.linescore import linescore_from_plays
+    from simulation.outputs.record_plays import record_game_plays
+    from simulation.run_batch import derive_seed
+    from simulation.setup.build_game_inputs import sim_kwargs_from_state as _sim_kwargs_from_state
 
     sim_kwargs = _sim_kwargs_from_state(state)
     results = []
@@ -195,14 +195,14 @@ async def _score_one_game(
     so the records are the same wherever this runs.
     """
     from api.routes.games import _resolve_state_or_error
-    from simulation.prop_distributions import PropDistributionSet
-    from simulation.results import GameSimSummary
-    from simulation.sim_kwargs import (
+    from simulation.outputs.prop_distributions import PropDistributionSet
+    from simulation.outputs.summarize_runs import GameSimSummary
+    from simulation.outputs.win_probability import win_probability
+    from simulation.setup.build_game_inputs import (
         resolve_asof_ymd,
         resolve_manager_profiles_onto_state,
         resolve_park_factor_onto_state,
     )
-    from simulation.win_probability import win_probability
 
     # Read the odds first: a game with no odds rows is skipped as 'no_odds'.
     game_odds = (
@@ -438,7 +438,7 @@ def _worker_lazy_init(
     try:
         # (a) warm the full-pool sampler cache once for this worker (best-effort).
         try:
-            from simulation.production_factory import warm_worker_cache
+            from simulation.make_workers import warm_worker_cache
 
             warm_worker_cache(None)
         except Exception:  # noqa: BLE001 — a failed warm → the first game builds it
@@ -452,7 +452,7 @@ def _worker_lazy_init(
         pool = loop.run_until_complete(asyncpg.create_pool(dsn, min_size=1, max_size=2))
 
         # (c) this worker's own read-only sim DuckDB.
-        from simulation.sim_kwargs import open_sim_duckdb
+        from simulation.setup.build_game_inputs import open_sim_duckdb
 
         duck = open_sim_duckdb(duckdb_path)
         if duck is None and not allow_neutral_parks:
@@ -541,7 +541,7 @@ def _process_one_game(game_pk: int, params: dict[str, Any]) -> dict[str, Any]:
       * anything :func:`_is_process_broken` recognises (a dead Postgres, an
         exhausted connection limit, an ``ImportError``), for the same reason.
     """
-    from simulation.sim_kwargs import UnresolvedParkFactorError
+    from simulation.setup.build_game_inputs import UnresolvedParkFactorError
 
     dsn = str(params.get("dsn", DEFAULT_DSN))
     duckdb_path = str(params.get("duckdb", DEFAULT_DUCKDB_PATH))
@@ -708,7 +708,7 @@ def _run_parallel(
     """
     from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, as_completed
 
-    from simulation.sim_kwargs import UnresolvedParkFactorError
+    from simulation.setup.build_game_inputs import UnresolvedParkFactorError
 
     worker_params: dict[str, Any] = {
         "do_game": do_game,

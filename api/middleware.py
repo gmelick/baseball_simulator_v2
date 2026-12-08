@@ -35,7 +35,7 @@ class ParkFactorSourceMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         # The module's live verdict first, so the header follows a re-read (a
         # boot during a rebuild recovers its park factors later).
-        from simulation.sim_kwargs import park_factor_source_status
+        from simulation.setup.build_game_inputs import park_factor_source_status
 
         source = park_factor_source_status() or getattr(
             request.app.state, "park_factor_source", None

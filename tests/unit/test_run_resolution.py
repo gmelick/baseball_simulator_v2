@@ -13,17 +13,17 @@ from __future__ import annotations
 
 import unittest
 
-from simulation.constants import (
-    CANONICAL_OUTCOME_KEYS,
-    STATCAST_EVENT_ALIASES,
-    resolve_event_to_canonical,
-)
-from simulation.run_resolution import (
+from simulation.game.run_value import (
     OUTS_PER_INNING,
     RE24_MATRIX,
     re24_from_rows,
     re24_value,
     resolve_runs,
+)
+from simulation.vocabulary import (
+    CANONICAL_OUTCOME_KEYS,
+    STATCAST_EVENT_ALIASES,
+    resolve_event_to_canonical,
 )
 
 STATCAST_TERMINAL_EVENTS = [

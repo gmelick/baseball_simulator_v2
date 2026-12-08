@@ -83,8 +83,8 @@ from pipeline.live.live_ingestion_pipeline import (
     connection_manager,
     ws_router,
 )
-from simulation.batch_runner import InMemoryCache
 from simulation.game_state import GameState
+from simulation.run_batch import InMemoryCache
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DUCK_MIGRATIONS = (
@@ -98,7 +98,7 @@ DUCK_MIGRATIONS = (
 # The no-DB, picklable rng factory -- the production factory ref is swapped to
 # this so the whole flow runs a real batch of the production loop over the
 # in-memory synthetic bundle, with no DuckDB file.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------

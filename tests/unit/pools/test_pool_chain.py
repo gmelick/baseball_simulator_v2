@@ -30,8 +30,8 @@ import numpy as np
 import pytest
 
 from pools import check_pool_labels as pc
+from simulation.game.values import EVENT_HIT_BY_PITCH, EVENT_STRIKEOUT, EVENT_WALK, advance_count
 from simulation.game_state import PITCH_OUTCOMES
-from simulation.loop.values import EVENT_HIT_BY_PITCH, EVENT_STRIKEOUT, EVENT_WALK, advance_count
 
 # ---------------------------------------------------------------------------
 # The oracle: the original solver, verbatim
