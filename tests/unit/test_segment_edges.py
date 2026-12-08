@@ -40,7 +40,7 @@ from tests.bp_recorded import GAME_92857, GAME_99026, Recorded92857, Recorded990
 
 import api.routes.betting_pricing as pricing
 import api.routes.betting_stored_odds as stored_odds
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes import betting as betting_routes
 from api.routes.betting import router as betting_router
 from betting.markets import GAME_MARKET_KIND, GAME_MARKET_NAMES, GAME_MARKET_TYPES
@@ -568,7 +568,7 @@ def test_legacy_markets_unchanged(monkeypatch):
     async def _resolve(conn, game_pk, **kwargs):
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _resolve)
     app = FastAPI()
     app.include_router(betting_router)
     app.state.pg_pool = _StubPool()

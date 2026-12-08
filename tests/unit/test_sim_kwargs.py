@@ -42,6 +42,7 @@ from types import SimpleNamespace
 import pytest
 from tests.script_loader import load_script
 
+import simulation.simulate_matchup as matchup_mod
 from simulation.game_state import GameState
 from simulation.setup.build_game_inputs import (
     SIM_KWARG_KEYS,
@@ -127,9 +128,10 @@ def test_api_route_reuses_the_shared_builder():
     """
     import api.routes.games as g
 
-    assert g._build_sim_kwargs is build_sim_kwargs
-    assert not hasattr(g, "_sim_kwargs_from_state")
-    assert not hasattr(g, "_resolve_park_run_factor")
+    assert matchup_mod.build_sim_kwargs is build_sim_kwargs
+    for module in (g, matchup_mod):
+        assert not hasattr(module, "_sim_kwargs_from_state")
+        assert not hasattr(module, "_resolve_park_run_factor")
 
 
 # --- the park-factor resolver (two-source venue -> factor lookup) ------------
@@ -444,7 +446,7 @@ class _StubRequest:
 
 
 def _stub_resolve_game_state(monkeypatch):
-    """Make ``api.routes.games.resolve_game_state`` return a bare GameState.
+    """Make the set-up step's ``resolve_game_state`` return a bare GameState.
 
     The lineup resolver needs a live Postgres. The code under test here is the
     sentinel stamping in ``_resolve_state_or_error``, not the lineup SQL, so the
@@ -455,7 +457,7 @@ def _stub_resolve_game_state(monkeypatch):
     async def _fake(_conn, _game_pk, *_a, **_k):
         return _bare_state()
 
-    monkeypatch.setattr(g, "resolve_game_state", _fake)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake)
     return g
 
 
@@ -515,7 +517,7 @@ async def test_the_pre_fix_and_post_fix_kwargs_actually_differ(monkeypatch):
 # top, so a new park-blind call site fails CI even if no test ever exercises it.
 # ===========================================================================
 
-#: The four modules that turn an API-resolved GameState into sim kwargs, with the
+#: The five modules that turn an API-resolved GameState into sim kwargs, with the
 #: number of BARE builder calls and RESOLVING calls each one makes.
 #:
 #: A bare builder call is legitimate ONLY inside a sync replay whose async caller
@@ -523,10 +525,15 @@ async def test_the_pre_fix_and_post_fix_kwargs_actually_differ(monkeypatch):
 #: replay runs in a worker thread with no event loop. Both counts are pinned, so
 #: adding a call site of either kind is a deliberate edit here, not silent drift.
 _SIM_KWARGS_CALL_SITES: dict[str, dict[str, int]] = {
-    # The routes -> _resolved_sim_kwargs -> build_sim_kwargs. No bare call at all.
-    # The eight resolving calls include the sample-game route, the run job's
-    # POST /simulate and the what-if's POST /what-if.
+    # The routes -> _resolved_sim_kwargs -> build_matchup_inputs. No bare call at
+    # all. The eight resolving calls: six routes call _resolved_sim_kwargs (the
+    # sample-game route, the run job's POST /simulate and the what-if's POST
+    # /what-if among them), _resolved_sim_kwargs calls build_matchup_inputs, and
+    # GET /simulate calls simulate_matchup.
     "api/routes/games.py": {"bare": 0, "resolving": 8},
+    # The set-up step: build_matchup_inputs -> build_sim_kwargs, and
+    # simulate_matchup -> build_matchup_inputs.
+    "simulation/simulate_matchup.py": {"bare": 0, "resolving": 2},
     # _summary_and_winprob -> _resolved_sim_kwargs.
     "api/routes/betting.py": {"bare": 0, "resolving": 1},
     # _score_one_game resolves; _replay_game builds in the worker thread.
@@ -545,6 +552,8 @@ _RESOLVING_NAMES = frozenset(
         "_build_sim_kwargs",
         "_resolved_sim_kwargs",
         "resolve_park_factor_onto_state",
+        "build_matchup_inputs",
+        "simulate_matchup",
     }
 )
 
@@ -1324,7 +1333,7 @@ async def test_the_REAL_route_with_no_connection_carries_both_managers_profiles(
         s.home_manager_id, s.away_manager_id = 11, 22
         return s
 
-    monkeypatch.setattr(g, "resolve_game_state", _fake)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake)
     pool = _FakePool(680)
     request = _StubRequest(None)  # no analytics connection on app.state
 

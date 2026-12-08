@@ -25,6 +25,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
 from db import sim_store
 from simulation.game_state import GameState
@@ -335,7 +336,7 @@ def patch_resolver(monkeypatch):
     async def _fake(conn, game_pk, **kwargs):
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake)
 
 
 class TestTheSampleGameRoute:

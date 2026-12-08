@@ -60,7 +60,6 @@ from api.routes.games import (
     _build_runner,
     _resolve_state_or_error,
     _resolved_sim_kwargs,
-    _run_batch,
     resolve_factory_ref,
 )
 from api.schemas import BetSignalModel, EdgeReportModel
@@ -68,6 +67,7 @@ from betting.markets import GAME_MARKET_KIND, GAME_MARKET_SEGMENT, GAME_MARKET_T
 from betting.pricing import BetSignalConfig, bet_signals_from_edges
 from simulation.outputs.win_probability import IDENTITY_CALIBRATION, WinProbability, win_probability
 from simulation.run_batch import GameSpec
+from simulation.simulate_matchup import run_matchup as _run_batch
 
 log = logging.getLogger("api.routes.betting")
 

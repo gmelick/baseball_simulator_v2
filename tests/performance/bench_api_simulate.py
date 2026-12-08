@@ -80,7 +80,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
 from simulation.game_state import GameState
 
@@ -209,14 +209,14 @@ def _build_app(*, pool, cache=None, factory_ref=NO_DB_FACTORY_REF) -> FastAPI:
 
 @pytest.fixture
 def patch_resolver(monkeypatch):
-    """Monkeypatch resolve_game_state (as imported into the games module) to
+    """Monkeypatch resolve_game_state (as imported into simulation.simulate_matchup) to
     return a fixed small GameState — no live Postgres/DuckDB. Mirrors
     test_api_games.patch_resolver."""
 
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _small_game_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
     return _fake_resolve_game_state
 
 

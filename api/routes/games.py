@@ -24,26 +24,22 @@ game (``games_feed``) and the run reads (``games_runs``). Their models live in
 prefix, tag and login apply to its routes, so the OpenAPI contract does not
 depend on the module a route lives in.
 
-THE FACTORY SEAM
-----------------
-A simulated game needs a ``StateMachine`` factory. The production factory
-builds a sampler over the engine-artifact bundle, which a unit test does not
-have. So :func:`resolve_factory_ref` picks the dotted factory ref in this order:
+THE SIMULATION
+--------------
+The simulation itself lives in :mod:`simulation.simulate_matchup`, the one way
+in: set up the matchup, play the games, summarize the runs. A route keeps the
+request and the response. Three helpers here read the request for it:
 
-    1. ``request.app.state.sim_factory_ref``   (an override on the app)
-    2. ``$SIM_MACHINE_FACTORY_REF``            (an override in the environment)
-    3. :data:`PRODUCTION_FACTORY_REF`           (the production default)
-
-A unit test sets the first, or patches the third, to the no-DB factory
-``simulation.batch_runner:rng_driven_machine_factory``.
-
-EVERY ROUTE RESOLVES THE PARK FACTOR
-------------------------------------
-:func:`_resolve_state_or_error` marks the park factor of every game state as
-unresolved, and :func:`_resolved_sim_kwargs` looks the venue's factor up before
-it builds the sim kwargs. A route that skipped the lookup would raise at build
-time instead of running a park-blind simulation (the park-factor resolution,
-SIM-452).
+* :func:`resolve_factory_ref` passes ``app.state.sim_factory_ref`` (a test sets
+  it to the no-DB factory ``simulation.run_batch:rng_driven_machine_factory``)
+  to ``machine_factory_ref``, which falls back to ``$SIM_MACHINE_FACTORY_REF``,
+  then to the production factory.
+* :func:`_resolve_state_or_error` resolves the game's state and maps the lineup
+  resolver's errors to a 503 or a 404.
+* :func:`_resolved_sim_kwargs` builds the sim kwargs on ``app.state.sim_duckdb``.
+  Every state carries the unresolved park-factor mark, and the build looks the
+  venue's factor up, so no route runs a park-blind simulation (the park-factor
+  resolution, SIM-452).
 
 CACHING
 -------
@@ -67,7 +63,6 @@ import dataclasses
 import logging
 import secrets
 import threading
-import time
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
@@ -104,7 +99,6 @@ from api.serialization import to_jsonable
 from betting.pricing import MarketSide, OddsQuote
 from betting.pricing import prop_edge_report as _prop_edge_report
 from db import sim_store
-from simulation.flags import read_str
 from simulation.make_workers import (
     _default_bullpen_for_spec,
     placeholder_reliever_number,
@@ -120,22 +114,24 @@ from simulation.outputs.field_snapshots import (
 )
 from simulation.outputs.linescore import linescore_from_plays
 from simulation.outputs.pitcher_decisions import decisions_from_plays
-from simulation.outputs.prop_distributions import ALL_PROPS, PropDistributionSet
+from simulation.outputs.prop_distributions import ALL_PROPS
 from simulation.outputs.record_plays import RecordedGame
 from simulation.run_batch import BatchRunner, GameSpec
-from simulation.setup.build_game_inputs import (
-    build_sim_kwargs as _build_sim_kwargs,
-)
-from simulation.setup.build_game_inputs import (
-    mark_park_factor_unresolved,
-)
 from simulation.setup.resolve_lineup import (
     LineupIncompleteError,
     LineupNotIngestedError,
     LineupResolutionError,
     build_defense_map_for_state,
-    resolve_game_state,
     resolve_lineup,
+)
+from simulation.simulate_matchup import (
+    apply_roster_override,
+    build_matchup_inputs,
+    machine_factory_ref,
+    resolve_matchup_state,
+    run_matchup,
+    run_matchup_props,
+    simulate_matchup,
 )
 
 log = logging.getLogger("api.routes.games")
@@ -150,30 +146,17 @@ router.include_router(games_runs.router)
 
 
 # ---------------------------------------------------------------------------
-# The factory seam and the app.state accessors
+# The request's part of a simulation: the factory, the stores, the runner
 # ---------------------------------------------------------------------------
-
-#: The production machine factory's dotted ref. It builds a sampler over the
-#: engine-artifact bundle, which a unit test does not have; a test patches this
-#: default, or sets ``app.state.sim_factory_ref``, to the no-DB factory
-#: ``"simulation.batch_runner:rng_driven_machine_factory"``. The string is part
-#: of the result and prop-set cache keys.
-PRODUCTION_FACTORY_REF = "simulation.make_workers:production_machine_factory"
 
 
 def resolve_factory_ref(request: Request) -> str:
     """The machine factory's dotted ref for this request.
 
     The order: ``app.state.sim_factory_ref``, then ``$SIM_MACHINE_FACTORY_REF``,
-    then :data:`PRODUCTION_FACTORY_REF` (the module docstring, THE FACTORY SEAM).
+    then the production factory (``simulate_matchup.machine_factory_ref``).
     """
-    override = getattr(request.app.state, "sim_factory_ref", None)
-    if override:
-        return str(override)
-    env_ref = read_str("SIM_MACHINE_FACTORY_REF")
-    if env_ref:
-        return env_ref
-    return PRODUCTION_FACTORY_REF
+    return machine_factory_ref(getattr(request.app.state, "sim_factory_ref", None))
 
 
 def _get_sim_duckdb(request: Request) -> Any:
@@ -236,10 +219,10 @@ def _build_runner(request: Request) -> BatchRunner:
 # ---------------------------------------------------------------------------
 # The game state and its sim kwargs
 #
-# ``_resolved_sim_kwargs`` is the one way a route gets sim kwargs. It looks the
-# venue's park factor up first (the park-factor resolution, SIM-452), then both
-# managers' profiles (the manager profiles in the API's runs, SIM-575). The
-# builder itself lives in ``simulation/sim_kwargs.py``.
+# ``_resolved_sim_kwargs`` is the one way a route gets sim kwargs. The set-up
+# step (``simulate_matchup.build_matchup_inputs``) looks the venue's park factor
+# up first (the park-factor resolution, SIM-452), then both managers' profiles
+# (the manager profiles in the API's runs, SIM-575).
 # ---------------------------------------------------------------------------
 
 
@@ -250,7 +233,7 @@ async def _resolved_sim_kwargs(
     then build the sim kwargs.
 
     Every route uses this. ``_resolve_state_or_error`` marks the factor as
-    unresolved, and ``simulation.sim_kwargs.build_sim_kwargs`` replaces the mark
+    unresolved, and ``simulate_matchup.build_matchup_inputs`` replaces the mark
     with the looked-up factor. A route that called the bare builder instead
     would raise ``UnresolvedParkFactorError``.
 
@@ -261,57 +244,32 @@ async def _resolved_sim_kwargs(
     unresolved sentinel (it equals 1.0), the manager profiles stay empty, and
     ``build_sim_kwargs`` builds the kwargs anyway with a WARNING.
     """
-    return await _build_sim_kwargs(
-        state,
-        pool=pool,
-        con=_get_sim_duckdb(request),
-        game_pk=int(game_pk),
-    )
+    return await build_matchup_inputs(state, pool, game_pk, con=_get_sim_duckdb(request))
 
 
-def _apply_override(base_kwargs: dict[str, Any], override: RosterOverride) -> dict[str, Any]:
-    """Return a copy of ``base_kwargs`` with the override's set fields applied.
+def _lineup_http_error(exc: LineupResolutionError) -> HTTPException:
+    """The answer to a lineup the resolver refused.
 
-    The order:
-
-    1. A full lineup (``home_lineup`` / ``away_lineup``) replaces that side's
-       batting order.
-    2. The ``substitutions`` apply left to right to the lineup that step 1
-       left. A ``batting_order`` outside the lineup is skipped, so one bad slot
-       does not stop the rest of the override.
-    3. The pitcher and the bat hand apply last.
-
-    Only a field the caller set (not None) replaces the baseline value, so an
-    override of the pitcher alone leaves both lineups as they were.
+    ``LineupNotIngestedError`` (the game exists, its lineup is not published
+    yet) and ``LineupIncompleteError`` (the game exists, its lineup rows do not
+    make a playable game: a side with no pitcher, an empty batting order) are a
+    503 with ``Retry-After: 900``. A later lineup publish or the box backfill
+    fills the gap; the game is not missing (the incomplete-lineup answer,
+    SIM-559). Any other ``LineupResolutionError`` (the game is not in
+    ``raw.games``) is a 404.
     """
-    kw = dict(base_kwargs)
-
-    # Step 1: full-lineup replacements.
-    if override.home_lineup is not None:
-        kw["home_lineup"] = [int(x) for x in override.home_lineup]
-    if override.away_lineup is not None:
-        kw["away_lineup"] = [int(x) for x in override.away_lineup]
-
-    # Step 2: the single-player substitutions.
-    if override.substitutions:
-        home_lineup = list(kw.get("home_lineup") or [])
-        away_lineup = list(kw.get("away_lineup") or [])
-        for sub in override.substitutions:
-            slot = int(sub.batting_order) - 1  # 1-indexed → 0-indexed
-            if sub.side == "home" and 0 <= slot < len(home_lineup):
-                home_lineup[slot] = int(sub.player_id)
-            elif sub.side == "away" and 0 <= slot < len(away_lineup):
-                away_lineup[slot] = int(sub.player_id)
-            # A slot outside the lineup is skipped.
-        kw["home_lineup"] = home_lineup
-        kw["away_lineup"] = away_lineup
-
-    # Step 3: the pitcher and the bat hand.
-    if override.pitcher_id is not None:
-        kw["pitcher_id"] = int(override.pitcher_id)
-    if override.bat_hand is not None:
-        kw["bat_hand"] = str(override.bat_hand)
-    return kw
+    if isinstance(exc, (LineupNotIngestedError, LineupIncompleteError)):
+        # Transient: the lineup is not published yet, or its rows do not yet
+        # make a playable game. Suggest a retry in 15 minutes.
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+            headers={"Retry-After": "900"},
+        )
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=str(exc),
+    )
 
 
 async def _resolve_state_or_error(
@@ -319,70 +277,15 @@ async def _resolve_state_or_error(
 ) -> Any:
     """Resolve a game's GameState from its lineup; map a failure to an HTTP error.
 
-    The function acquires a connection from the pool (asyncpg's ``async with
-    pool.acquire()``); a pool that IS a connection (the mock-pool test idiom) is
-    used directly. ``fallback_rows`` are lineup rows to use when the table has
-    none (the what-if builds them from the league feed).
-
-    The errors:
-
-    * ``LineupNotIngestedError`` (the game exists, its lineup is not published
-      yet) is a 503 with ``Retry-After: 900``.
-    * ``LineupIncompleteError`` (the game exists, its lineup rows do not make a
-      playable game: a side with no pitcher, an empty batting order) is the
-      same 503. A later lineup publish or the box backfill fills the gap; the
-      game is not missing (the incomplete-lineup answer, SIM-559).
-    * ``LineupResolutionError`` (the game is not in ``raw.games``) is a 404.
-
-    Every state it returns carries the unresolved park-factor mark. Every
-    sim-kwargs call site gets its state here, so a caller that skips the venue
-    lookup raises ``UnresolvedParkFactorError`` at build time instead of running
-    a park-blind simulation that reports success.
+    The set-up step (``simulate_matchup.resolve_matchup_state``) resolves the
+    state and marks its park factor unresolved. ``fallback_rows`` are lineup
+    rows to use when the table has none (the what-if builds them from the
+    league feed). A refused lineup is a 503 or a 404 (:func:`_lineup_http_error`).
     """
-    acquire = getattr(pool, "acquire", None)
     try:
-        if acquire is not None:
-            async with pool.acquire() as conn:
-                state = await resolve_game_state(conn, game_pk, fallback_rows=fallback_rows)
-        else:
-            # The pool itself exposes fetch / fetchrow (a mock pool or a connection).
-            state = await resolve_game_state(pool, game_pk, fallback_rows=fallback_rows)
-        mark_park_factor_unresolved(state)
-        return state
-    except (LineupNotIngestedError, LineupIncompleteError) as exc:
-        # Transient: the lineup is not published yet, or its rows do not yet
-        # make a playable game. Suggest a retry in 15 minutes.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-            headers={"Retry-After": "900"},
-        ) from exc
+        return await resolve_matchup_state(pool, game_pk, fallback_rows=fallback_rows)
     except LineupResolutionError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-
-
-def _run_batch(
-    runner: BatchRunner,
-    spec: GameSpec,
-    *,
-    n_iterations: int,
-    base_seed: int | None,
-    use_cache: bool,
-):
-    """Run the Monte-Carlo batch (sync; the route runs it in a worker thread).
-
-    The wrapper lets the route ``await asyncio.to_thread(...)`` the batch, so
-    the event loop stays free while the games run.
-    """
-    return runner.run(
-        spec,
-        n_iterations=n_iterations,
-        base_seed=base_seed,
-        use_cache=use_cache,
-    )
+        raise _lineup_http_error(exc) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -717,26 +620,23 @@ async def simulate_game_endpoint(
     use_cache: bool = Query(True, description="Consult/populate the sim-result cache"),
 ) -> SimulateResponse:
     pool = _get_pool(request)
-    state = await _resolve_state_or_error(pool, game_pk)
-
-    factory_ref = resolve_factory_ref(request)
-    # The venue's park factor resolves before the kwargs build.
-    spec = GameSpec(
-        machine_factory=factory_ref,
-        sim_kwargs=await _resolved_sim_kwargs(request, pool, state, game_pk),
-    )
-    runner = _build_runner(request)
-
-    # The batch is CPU-bound: a worker thread runs it, so the event loop stays free.
-    _t0 = time.perf_counter()
-    batch = await asyncio.to_thread(
-        _run_batch,
-        runner,
-        spec,
-        n_iterations=n_iterations,
-        base_seed=base_seed,
-        use_cache=use_cache,
-    )
+    # The one way in: set up the matchup, play the games (in a worker thread,
+    # so the event loop stays free), summarize the runs.
+    try:
+        run = await simulate_matchup(
+            pool,
+            game_pk,
+            runner=_build_runner(request),
+            factory_ref=resolve_factory_ref(request),
+            con=_get_sim_duckdb(request),
+            n_iterations=n_iterations,
+            base_seed=base_seed,
+            use_cache=use_cache,
+        )
+    except LineupResolutionError as exc:
+        raise _lineup_http_error(exc) from exc
+    spec, batch = run.spec, run.batch
+    factory_ref = str(spec.machine_factory)
     # The batch's wall-clock time feeds the baseball_sim_latency_seconds gauge.
     # A cache hit ran no games, so it records nothing; a failure never breaks
     # the response.
@@ -744,7 +644,7 @@ async def simulate_game_endpoint(
         try:
             from api.routes.metrics import record_sim_latency
 
-            record_sim_latency(request.app.state, time.perf_counter() - _t0)
+            record_sim_latency(request.app.state, run.batch_seconds)
         except Exception:  # noqa: BLE001
             pass
 
@@ -1016,7 +916,7 @@ async def simulate_with_override_endpoint(
 
     # One resolved park factor serves the baseline and the override.
     base_kwargs = await _resolved_sim_kwargs(request, pool, state, game_pk)
-    override_kwargs = _apply_override(base_kwargs, override)
+    override_kwargs = apply_roster_override(base_kwargs, override)
 
     baseline_spec = GameSpec(machine_factory=factory_ref, sim_kwargs=base_kwargs)
     override_spec = GameSpec(machine_factory=factory_ref, sim_kwargs=override_kwargs)
@@ -1024,7 +924,7 @@ async def simulate_with_override_endpoint(
     # Both batches run at the same base seed, so the roster change is the only
     # difference between the two summaries.
     baseline_batch = await asyncio.to_thread(
-        _run_batch,
+        run_matchup,
         runner,
         baseline_spec,
         n_iterations=n_iterations,
@@ -1032,7 +932,7 @@ async def simulate_with_override_endpoint(
         use_cache=use_cache,
     )
     override_batch = await asyncio.to_thread(
-        _run_batch,
+        run_matchup,
         runner,
         override_spec,
         n_iterations=n_iterations,
@@ -1329,23 +1229,6 @@ async def get_game_card(
 # ===========================================================================
 
 
-def _build_prop_set(
-    *,
-    runner: BatchRunner,
-    spec: GameSpec,
-    n_iterations: int,
-    base_seed: int | None,
-) -> PropDistributionSet:
-    """Build the run's :class:`PropDistributionSet` on the batch runner.
-
-    The runner fans the N games out to its worker pool, the pool ``/simulate``
-    uses, and caches a seeded set. So the projections card and every prop the
-    user then clicks read one run (the projections on the worker pool,
-    SIM-560). Sync and CPU-bound; the caller runs it in a worker thread.
-    """
-    return runner.run_prop_set(spec, n_iterations=n_iterations, base_seed=base_seed)
-
-
 @dataclasses.dataclass
 class _PlayerTag:
     """Where one player sits in the simulated game.
@@ -1504,7 +1387,7 @@ async def get_game_boxscore(
     # failure never breaks the card; with the replay store off it returns at once.
     pset, _run_id = await asyncio.gather(
         asyncio.to_thread(
-            _build_prop_set,
+            run_matchup_props,
             runner=_build_runner(request),
             spec=spec,
             n_iterations=n_iterations,
@@ -1598,7 +1481,7 @@ async def get_player_prop_edge(
             sim_kwargs=await _resolved_sim_kwargs(request, pool, state, game_pk),
         )
         pset = await asyncio.to_thread(
-            _build_prop_set,
+            run_matchup_props,
             runner=_build_runner(request),
             spec=spec,
             n_iterations=n_iterations,
@@ -1669,6 +1552,5 @@ async def get_player_prop_edge(
 
 __all__ = [
     "router",
-    "PRODUCTION_FACTORY_REF",
     "resolve_factory_ref",
 ]

@@ -251,6 +251,7 @@ STAGES: list[tuple[int, str, str, list[str]]] = [
         "The worker pool and the code that turns 100 games into win odds, prop "
         "distributions and market prices.",
         [
+            "simulation/simulate_matchup.py",
             "simulation/setup/resolve_lineup.py",
             "simulation/setup/resolve_pen.py",
             "simulation/setup/build_game_inputs.py",

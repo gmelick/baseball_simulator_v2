@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+import simulation.simulate_matchup as matchup_mod
 from ingest.mlb.game_feed import PlateAppearanceNotFound, parse_plays, state_at_pa
 from simulation.game.play_game import simulate_game
 from simulation.game_state import GameState
@@ -369,7 +370,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     async def fake_resolve(conn, game_pk, **kw):
         return _base_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", fake_resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", fake_resolve)
 
     class _PgPool:
         async def fetchval(self, *a):
@@ -552,7 +553,6 @@ def test_the_resolver_takes_the_callers_rows_when_the_table_is_empty() -> None:
 
 
 def test_a_what_if_runs_on_a_started_game_with_no_stored_lineup(client, monkeypatch) -> None:
-    import api.routes.games as games_mod
     from simulation.setup.resolve_lineup import LineupNotIngestedError
 
     seen: list = []
@@ -563,20 +563,19 @@ def test_a_what_if_runs_on_a_started_game_with_no_stored_lineup(client, monkeypa
             raise LineupNotIngestedError("no raw.game_lineups rows")
         return _base_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", resolve)
     resp = client.post("/api/games/824381/what-if", json={"at_bat": 52, "n_iterations": 10})
     assert resp.status_code == 202, resp.text
     assert seen[0] is None and len(seen[1]) >= 20
 
 
 def test_a_what_if_still_answers_503_when_the_feed_has_no_lineup(client, monkeypatch) -> None:
-    import api.routes.games as games_mod
     from simulation.setup.resolve_lineup import LineupNotIngestedError
 
     async def resolve(conn, game_pk, **kw):
         raise LineupNotIngestedError("no raw.game_lineups rows")
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", resolve)
     resp = client.post("/api/games/824381/what-if", json={"at_bat": 52, "n_iterations": 10})
     assert resp.status_code == 503
     assert "no raw.game_lineups rows" in resp.text

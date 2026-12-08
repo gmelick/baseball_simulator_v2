@@ -23,6 +23,7 @@ the advancement draws. The module-level helpers live in
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import numpy as np
 
@@ -2310,6 +2311,16 @@ class FullPoolSampler:
                     return line
         return max(groups, key=lambda g: g[1])[2]
 
+    @staticmethod
+    def _sector_index(pg: dict, spray: Any, n_sectors: int) -> Any:
+        """The sector of a field-side spray angle on the geometry document's
+        grid: ``floor((spray - spray_min) / sector_deg)``, held to
+        ``0 .. n_sectors - 1``. ``spray`` is one finite float64 angle or an
+        array of them; the answer has the same shape. The fence stage and the
+        wall-margin band both read the sector here."""
+        s = (spray - float(pg.get("spray_min", -45.0))) / float(pg.get("sector_deg", 10))
+        return np.clip(np.floor(s).astype(np.int64), 0, n_sectors - 1)
+
     def fence_at(
         self, venue_id: int | None, spray: float | None, season: int | None = None
     ) -> float | None:
@@ -2324,8 +2335,7 @@ class FullPoolSampler:
         n = int(pg.get("n_sectors", 0))
         if n <= 0:
             return None
-        s = (float(spray) - float(pg.get("spray_min", -45.0))) / float(pg.get("sector_deg", 10))
-        sec = int(min(max(int(np.floor(s)), 0), n - 1))
+        sec = int(self._sector_index(pg, np.float64(spray), n))
         league = pg.get("league") or []
         line = self._fence_line(pg, venue_id, season)
         f = line[sec] if line is not None and sec < len(line) else None
@@ -2502,8 +2512,9 @@ class FullPoolSampler:
             dist = np.asarray(pool.hit_dist, dtype=np.float64)
             season = np.asarray(pool.season, dtype=np.int64)
             ok = (venue > 0) & np.isfinite(spray) & np.isfinite(dist) & (dist > 0.0)
-            s_idx = (spray - float(pg.get("spray_min", -45.0))) / float(pg.get("sector_deg", 10))
-            sec = np.clip(np.floor(np.where(ok, s_idx, 0.0)).astype(np.int64), 0, n_sec - 1)
+            # A row with no usable spray reads sector 0; no fence lookup reads it.
+            spray_min = float(pg.get("spray_min", -45.0))
+            sec = self._sector_index(pg, np.where(ok, spray, spray_min), n_sec)
             league = np.full(n_sec, np.nan, dtype=np.float64)
             for i, f in enumerate(list(pg.get("league") or [])[:n_sec]):
                 league[i] = float(f) if f is not None else np.nan

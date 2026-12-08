@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 import api.routes.games as games_mod
 import api.sim_jobs as sj
+import simulation.simulate_matchup as matchup_mod
 from api.auth import require_auth
 from simulation.game_state import GameState
 from simulation.outputs.prop_distributions import PropDistributionSet
@@ -333,7 +334,7 @@ def app_and_pool(monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI, _Pool]:
     async def fake_resolve(conn: Any, game_pk: int, **kw: Any) -> GameState:
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", fake_resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", fake_resolve)
 
     class _PgPool:
         async def fetchval(self, *a: Any) -> None:

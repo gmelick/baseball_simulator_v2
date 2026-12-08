@@ -41,7 +41,7 @@ import duckdb
 import numpy as np
 import pytest
 
-import pools.pool_metadata as pool_meta
+import pools.record_builds as pool_meta
 import profiles.sql as profile_sql
 from bundle.export_batted_ball_pool import build_battedball_pool_artifact
 from bundle.export_pitch_pool import build_pitch_pool_artifact

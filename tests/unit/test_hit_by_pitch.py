@@ -19,7 +19,7 @@ import inspect
 import duckdb
 import numpy as np
 
-import pools.pool_metadata as pool_meta
+import pools.record_builds as pool_meta
 import profiles.sql as profile_sql
 from profiles import build_profiles as ppc
 from simulation.game.play_game import StateMachine

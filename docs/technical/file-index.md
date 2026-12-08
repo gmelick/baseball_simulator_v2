@@ -1,4 +1,4 @@
-<!-- file-index-key: 4a8d3718bd27579d -->
+<!-- file-index-key: 0ffd629a3f7c6e49 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -13,20 +13,20 @@ Every source and config file in the repository, in the order of the [code review
 |---|--:|--:|
 | [1. The game's vocabulary](#stage-1) | 5 | 1,789 |
 | [2. One pitch: the loop](#stage-2) | 5 | 3,468 |
-| [3. The draws: the sampler](#stage-3) | 5 | 4,333 |
+| [3. The draws: the sampler](#stage-3) | 5 | 4,344 |
 | [4. The sampler's data: the bundle](#stage-4) | 26 | 4,643 |
 | [5. The similarity scores](#stage-5) | 30 | 14,161 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 78 | 15,338 |
-| [8. Running many games and reading the results](#stage-8) | 21 | 10,006 |
+| [8. Running many games and reading the results](#stage-8) | 22 | 10,273 |
 | [9. Odds and betting](#stage-9) | 8 | 4,858 |
-| [10. The API](#stage-10) | 41 | 13,752 |
+| [10. The API](#stage-10) | 41 | 13,634 |
 | [11. Game day: the live service](#stage-11) | 11 | 2,942 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,878 |
-| [14. Measurement and maintenance tools](#stage-14) | 52 | 24,499 |
-| [15. Tests and CI](#stage-15) | 314 | 122,642 |
-| **All** | **800** | **268,225** |
+| [14. Measurement and maintenance tools](#stage-14) | 52 | 24,500 |
+| [15. Tests and CI](#stage-15) | 316 | 122,976 |
+| **All** | **803** | **268,720** |
 
 <a id="stage-1"></a>
 
@@ -36,7 +36,7 @@ The state of a game, the count machine, the constants and the flags every other 
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/game_state.py`](../../simulation/game_state.py) | 779 | The game state and the play result: the data the simulation loop reads and writes. | 71: `test_game_state_contract.py`, `test_sim_jobs.py`, `test_api_games.py` +68 |
+| [`simulation/game_state.py`](../../simulation/game_state.py) | 779 | The game state and the play result: the data the simulation loop reads and writes. | 72: `test_game_state_contract.py`, `test_sim_jobs.py`, `test_api_games.py` +69 |
 | [`simulation/game/values.py`](../../simulation/game/values.py) | 290 | The loop's constants, value objects and count machine. | 21: `test_pool_chain.py`, `test_run_ledger.py`, `test_fence_stage.py` +18 |
 | [`simulation/vocabulary.py`](../../simulation/vocabulary.py) | 159 | The simulator's shared vocabularies and defensive run values. | 3: `test_run_resolution.py`, `test_validate_props.py`, `test_simulation_constants.py` |
 | [`simulation/flags.py`](../../simulation/flags.py) | 544 | The registry of the `SIM_*` environment flags. | 2: `test_flag_registry.py`, `test_script_flag_names.py` |
@@ -64,7 +64,7 @@ Every decision is a similarity-weighted draw from a filtered pool of real plays.
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) | 3,414 | The full-pool similarity sampler: every draw of the simulator. | 27: `test_sampler_hot_path_cache.py`, `test_steal_draw.py`, `test_fence_stage.py` +24 |
+| [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) | 3,425 | The full-pool similarity sampler: every draw of the simulator. | 28: `test_sampler_hot_path_cache.py`, `test_steal_draw.py`, `test_fence_stage.py` +25 |
 | [`simulation/draws/kernels.py`](../../simulation/draws/kernels.py) | 72 | The sampler's module-level helpers. | 1: `test_pitch_result_split.py` |
 | [`simulation/draws/filter_cells.py`](../../simulation/draws/filter_cells.py) | 193 | simulation/draws/filter_cells.py — the hard-filter cell algebra of the pitch draw. | 3: `test_flag_registry.py`, `test_pitch_cell_index.py`, `test_fatigue_kernel_scan.py` |
 | [`simulation/draws/__init__.py`](../../simulation/draws/__init__.py) | 9 | Step 10, play the games: every draw of the game loop. | 1: `test_pitch_cell_index.py` |
@@ -79,7 +79,7 @@ The nightly build that exports the pools and the score matrices the sampler read
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`bundle/build_bundle.py`](../../bundle/build_bundle.py) | 160 | Run the bundle build, steps 1 to 4: the nightly entry point. | — |
-| [`bundle/find_version.py`](../../bundle/find_version.py) | 75 | Find the bundle: the version link, the version folders and the in-use marks. | 1: `test_bundle_versions.py` |
+| [`bundle/find_version.py`](../../bundle/find_version.py) | 75 | Find the bundle: the version link, the version folders and the in-use marks. | 2: `test_bundle_versions.py`, `test_api_main_wiring.py` |
 | [`bundle/stage_version.py`](../../bundle/stage_version.py) | 62 | Build step 1: copy the current version into a new folder to build into, or discard it. | 1: `test_bundle_versions.py` |
 | [`bundle/select_columns.py`](../../bundle/select_columns.py) | 84 | Build step 2: the column readers the exports share. | 1: `test_pitch_result_split.py` |
 | [`bundle/write_files.py`](../../bundle/write_files.py) | 32 | Build step 2: the writers of the bundle files, the npz arrays and the JSON documents. | 3: `test_bundle_no_pickle.py`, `test_pitcher_sim_matrix.py`, `test_engine_artifacts_shared_memory.py` |
@@ -93,16 +93,16 @@ The nightly build that exports the pools and the score matrices the sampler read
 | [`bundle/export_actor_embeddings.py`](../../bundle/export_actor_embeddings.py) | 105 | Build step 2: export the actor embeddings, each player-season's metrics vector. | 2: `test_profile_data_additions.py`, `test_engine_artifacts_realism.py` |
 | [`bundle/export_park_geometry.py`](../../bundle/export_park_geometry.py) | 708 | Build step 2: export park_geometry.json, each park's fence by spray sector and the carry model. | 2: `test_fence_stage.py`, `test_park_geometry_builder.py` |
 | [`bundle/export_catcher_receiving.py`](../../bundle/export_catcher_receiving.py) | 165 | Build step 2: export the catcher receiving document, each catcher-season's framing and blocking. | 1: `test_receiving_ratio.py` |
-| [`bundle/export_reference_tables.py`](../../bundle/export_reference_tables.py) | 56 | Build step 2: export the intentional-walk rates and the venue run factors into the bundle. | — |
+| [`bundle/export_reference_tables.py`](../../bundle/export_reference_tables.py) | 56 | Build step 2: export the intentional-walk rates and the venue run factors into the bundle. | 1: `test_bundle_worker_and_boot.py` |
 | [`bundle/publish_version.py`](../../bundle/publish_version.py) | 42 | Build step 3: point the bundle link at a finished version in one step. | 1: `test_bundle_versions.py` |
 | [`bundle/prune_versions.py`](../../bundle/prune_versions.py) | 73 | Build step 4: delete the old versions; keep the newest three and any version in use. | 1: `test_bundle_versions.py` |
 | [`bundle/load_bundle.py`](../../bundle/load_bundle.py) | 210 | Run the bundle load, steps 1 to 3: `EngineArtifacts.load` in the parent and every worker. | 32: `test_steal_draw.py`, `test_fence_stage.py`, `test_relief_draw.py` +29 |
 | [`bundle/take_shared_views.py`](../../bundle/take_shared_views.py) | 75 | Load step 1: take each array from the shared view the parent published, else from the file. | 1: `test_take_shared_views.py` |
 | [`bundle/read_pools.py`](../../bundle/read_pools.py) | 416 | Load step 2: read the five pools of the bundle into the worker's pool objects. | — |
 | [`bundle/read_scores.py`](../../bundle/read_scores.py) | 102 | Load step 2: read the score matrices and the actor embeddings of the bundle. | — |
-| [`bundle/read_documents.py`](../../bundle/read_documents.py) | 165 | Load step 2: read the bundle's documents, and the lookups the draws apply to them. | 4: `test_fence_check.py`, `test_fence_stage.py`, `test_receiving_ratio.py` +1 |
+| [`bundle/read_documents.py`](../../bundle/read_documents.py) | 165 | Load step 2: read the bundle's documents, and the lookups the draws apply to them. | 5: `test_fence_check.py`, `test_fence_stage.py`, `test_receiving_ratio.py` +2 |
 | [`bundle/worker_pools.py`](../../bundle/worker_pools.py) | 360 | Load step 3: the pool classes a worker draws from, and the arrays the workers share. | 30: `test_steal_draw.py`, `test_fence_stage.py`, `test_relief_draw.py` +27 |
-| [`bundle/__init__.py`](../../bundle/__init__.py) | 35 | Package the pools and the score tables into the versioned bundle, and load it in each worker. | 1: `test_bundle_worker_and_boot.py` |
+| [`bundle/__init__.py`](../../bundle/__init__.py) | 35 | Package the pools and the score tables into the versioned bundle, and load it in each worker. | — |
 | [`pools/check_pool_labels.py`](../../pools/check_pool_labels.py) | 481 | Check the pitch pool's labels: solve its count chain and compare it with real plate appearances. | 2: `test_pool_chain.py`, `test_pool_label_check.py` |
 
 <a id="stage-5"></a>
@@ -321,12 +321,13 @@ The worker pool and the code that turns 100 games into win odds, prop distributi
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`simulation/setup/resolve_lineup.py`](../../simulation/setup/resolve_lineup.py) | 1,021 | simulation.setup.resolve_lineup — the lineup and substitution resolver. | 9: `test_api_games.py`, `test_api_betting.py`, `test_fielder_map.py` +6 |
+| [`simulation/simulate_matchup.py`](../../simulation/simulate_matchup.py) | 267 | The one way in: a game id to a finished batch of simulated games. | 17: `test_simulate_matchup.py`, `test_sim_jobs.py`, `test_api_games.py` +14 |
+| [`simulation/setup/resolve_lineup.py`](../../simulation/setup/resolve_lineup.py) | 1,021 | simulation.setup.resolve_lineup — the lineup and substitution resolver. | 10: `test_api_games.py`, `test_api_betting.py`, `test_fielder_map.py` +7 |
 | [`simulation/setup/resolve_pen.py`](../../simulation/setup/resolve_pen.py) | 303 | The pen's facts from the official box score and the MLB API's per-game bullpen listing, for the pitching-change draw and the reliever draw. | 1: `test_bullpen_usage.py` |
-| [`simulation/setup/build_game_inputs.py`](../../simulation/setup/build_game_inputs.py) | 1,183 | The ONE builder that turns a resolved GameState into `simulate_game` kwargs, plus the venue park-factor resolver it depends on. | 15: `test_sim_jobs.py`, `test_sim_kwargs.py`, `test_pool_cutoff.py` +12 |
+| [`simulation/setup/build_game_inputs.py`](../../simulation/setup/build_game_inputs.py) | 1,183 | The ONE builder that turns a resolved GameState into `simulate_game` kwargs, plus the venue park-factor resolver it depends on. | 16: `test_sim_jobs.py`, `test_sim_kwargs.py`, `test_pool_cutoff.py` +13 |
 | [`simulation/setup/__init__.py`](../../simulation/setup/__init__.py) | 10 | Step 9, set up the matchup: everything a game needs before its first pitch. | 2: `test_bullpen_usage.py`, `test_bundle_worker_and_boot.py` |
 | [`simulation/make_workers.py`](../../simulation/make_workers.py) | 633 | The production machine factory for the batch runner. | 18: `test_ibb_rates.py`, `test_pool_cutoff.py`, `test_fence_stage.py` +15 |
-| [`simulation/run_batch.py`](../../simulation/run_batch.py) | 1,262 | The parallel Monte-Carlo batch runner. | 31: `test_sim_jobs.py`, `test_game_feed.py`, `test_api_games.py` +28 |
+| [`simulation/run_batch.py`](../../simulation/run_batch.py) | 1,262 | The parallel Monte-Carlo batch runner. | 32: `test_sim_jobs.py`, `test_game_feed.py`, `test_api_games.py` +29 |
 | [`simulation/outputs/summarize_runs.py`](../../simulation/outputs/summarize_runs.py) | 374 | The aggregate of N simulated games of one matchup. | 15: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +12 |
 | [`simulation/outputs/linescore.py`](../../simulation/outputs/linescore.py) | 258 | The per-inning linescore and each team's runs / hits / errors (R/H/E). | 5: `test_linescore.py`, `test_inning_grid.py`, `test_api_game_card.py` +2 |
 | [`simulation/outputs/pitcher_decisions.py`](../../simulation/outputs/pitcher_decisions.py) | 333 | simulation.outputs.pitcher_decisions — the winning, losing and save pitchers of one game. | 4: `test_pitcher_decisions.py`, `test_play_pitcher_decisions.py`, `test_api_game_card.py` +1 |
@@ -380,7 +381,7 @@ The FastAPI app: its boot, the login, the routes the frontend calls and the run 
 | [`api/bundle_watch.py`](../../api/bundle_watch.py) | 143 | The app picks up a nightly rebuild by restarting itself. | 2: `test_bundle_versions.py`, `test_bundle_worker_and_boot.py` |
 | [`api/routes/__init__.py`](../../api/routes/__init__.py) | 12 | The API's routers. | 8: `test_segment_edges.py`, `test_backup_age_gauge.py`, `test_game_type_filter.py` +5 |
 | [`api/routes/_common.py`](../../api/routes/_common.py) | 112 | The small helpers that several route modules share. | 2: `test_api_data_health.py`, `test_read_only_routes.py` |
-| [`api/routes/games.py`](../../api/routes/games.py) | 1,674 | The game routes (prefix `/api/games`) and the simulation seam they share. | 22: `test_api_games.py`, `test_api_games_plays.py`, `test_sim_jobs.py` +19 |
+| [`api/routes/games.py`](../../api/routes/games.py) | 1,556 | The game routes (prefix `/api/games`) and the simulation seam they share. | 18: `test_api_games.py`, `test_api_games_plays.py`, `test_sim_jobs.py` +15 |
 | [`api/routes/games_slate.py`](../../api/routes/games_slate.py) | 650 | The day slate and the status card of one game. | 2: `test_api_games.py`, `test_slate_endpoint.py` |
 | [`api/routes/games_feed.py`](../../api/routes/games_feed.py) | 397 | The real game: the league's per-game feed and the live service's stored state. | 2: `test_game_feed.py`, `test_api_games.py` |
 | [`api/routes/games_runs.py`](../../api/routes/games_runs.py) | 172 | The reads of a game's simulation runs (the durable `sim.sim_runs` rows). | — |
@@ -629,7 +630,7 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/accuracy_split_arm.sh`](../../scripts/accuracy_split_arm.sh) | 24 | The pitch / pitch-result split as one paired accuracy arm (the accuracy fit, SIM-548). | — |
 | [`scripts/boxscore_audit.py`](../../scripts/boxscore_audit.py) | 475 | The validation study for the official box-score ground truth: how far each per-player total the platform derives from `raw.pitches` sits from the official box score. | 1: `test_boxscore_reader.py` |
 | [`scripts/check_file_integrity.py`](../../scripts/check_file_integrity.py) | 176 | The file-integrity guard: it catches a `.py` file that a file bridge truncated or filled with NUL bytes. | 1: `test_check_file_integrity.py` |
-| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 858 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
+| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 859 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
 | [`scripts/export_openapi.py`](../../scripts/export_openapi.py) | 45 | Export the FastAPI OpenAPI schema to `frontend/openapi.json`. | — |
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
 | [`scripts/measure_filter_cells.py`](../../scripts/measure_filter_cells.py) | 1,363 | Measure how full the 2,880 hard-filter cells are (the filter-cell occupancy measurement, SIM-451). | 2: `test_filter_cells.py`, `test_pitch_cell_index.py` |
@@ -663,7 +664,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/acceptance/test_production_bands.py`](../../tests/acceptance/test_production_bands.py) | 720 | The acceptance lane (SIM-450): the PRODUCTION simulator against reference rates. | — |
 | [`tests/unit/bundle/test_bundle_no_pickle.py`](../../tests/unit/bundle/test_bundle_no_pickle.py) | 134 | The engine-artifact bundle loads without a pickle (SIM-565). | — |
 | [`tests/unit/bundle/test_bundle_versions.py`](../../tests/unit/bundle/test_bundle_versions.py) | 201 | SIM-563 — the engine-artifact bundle is published as a version behind a link. | — |
-| [`tests/unit/bundle/test_bundle_worker_and_boot.py`](../../tests/unit/bundle/test_bundle_worker_and_boot.py) | 304 | The workers read only the bundle, and the app restarts on a new bundle version. | — |
+| [`tests/unit/bundle/test_bundle_worker_and_boot.py`](../../tests/unit/bundle/test_bundle_worker_and_boot.py) | 310 | The workers read only the bundle, and the app restarts on a new bundle version. | — |
 | [`tests/unit/bundle/test_engine_artifacts_realism.py`](../../tests/unit/bundle/test_engine_artifacts_realism.py) | 341 | SIM-411 / SIM-413 / SIM-425b — the batted-ball-artifact realism-column plumbing. | — |
 | [`tests/unit/bundle/test_engine_artifacts_shared_memory.py`](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py) | 385 | The EngineArtifacts shared-memory publish/attach contract. | — |
 | [`tests/unit/bundle/test_park_geometry_builder.py`](../../tests/unit/bundle/test_park_geometry_builder.py) | 873 | The fence certification (SIM-478/479/480; the plan at docs/audit/2026-09-20-sim478-480-fence-certification-plan.md, §4 and §5.1): the version-2 park-geometry builder's pure pieces on toy numpy balls (no DuckDB), and t... | — |
@@ -799,6 +800,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_fence_check.py`](../../tests/unit/test_fence_check.py) | 847 | SIM-478/479/480 — the fence certification script's metrics on fixtures with KNOWN answers (`scripts/fence_check.py`). | — |
 | [`tests/unit/test_fence_counters.py`](../../tests/unit/test_fence_counters.py) | 223 | The fence counters in the harness and the acceptance lane's JSON record. | — |
 | [`tests/unit/test_fence_season_groups.py`](../../tests/unit/test_fence_season_groups.py) | 285 | The fence stage reads a version-2 park geometry (the fence certification, SIM-478/480): an eleven-sector grid (spray -55 to +55 degrees) and, per venue, SEASON GROUPS keyed `"FIRST-LAST"` (a fence that moved gets a ne... | — |
+| [`tests/unit/test_fence_sector_index.py`](../../tests/unit/test_fence_sector_index.py) | 79 | The sampler's one sector helper equals the two copies it replaced. | — |
 | [`tests/unit/test_fence_stage.py`](../../tests/unit/test_fence_stage.py) | 594 | Tests of the PARK GEOMETRY, the CARRY model and the FENCE STAGE. | — |
 | [`tests/unit/test_fielder_map.py`](../../tests/unit/test_fielder_map.py) | 403 | The per-position fielder map: the builder in `simulation/setup/resolve_lineup.py` that turns a resolved lineup into the `{defensive-slot name: player_id}` map `FieldSnapshot.from_game_state` consumes. | — |
 | [`tests/unit/test_fielder_oaa_jump_model.py`](../../tests/unit/test_fielder_oaa_jump_model.py) | 1,086 | Savant's per-position outs above average (OAA) and the outfield jump in the fielder model and its calibration. | — |
@@ -809,13 +811,13 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_flag_registry.py`](../../tests/unit/test_flag_registry.py) | 138 | The `SIM_*` flag registry (`simulation/flags.py`). | — |
 | [`tests/unit/test_foul_tip_strike_three.py`](../../tests/unit/test_foul_tip_strike_three.py) | 301 | A two-strike foul tip or foul bunt is strike three in the pitch pool. | — |
 | [`tests/unit/test_game_page_grading.py`](../../tests/unit/test_game_page_grading.py) | 51 | The game page's betting box: each side graded on the real final. | — |
-| [`tests/unit/test_game_page_whatif.py`](../../tests/unit/test_game_page_whatif.py) | 582 | The game page's "what if": the real plays, the state at a plate appearance, managerial changes, and simulating the rest of the game from that point. | — |
+| [`tests/unit/test_game_page_whatif.py`](../../tests/unit/test_game_page_whatif.py) | 581 | The game page's "what if": the real plays, the state at a plate appearance, managerial changes, and simulating the rest of the game from that point. | — |
 | [`tests/unit/test_game_sim_summary.py`](../../tests/unit/test_game_sim_summary.py) | 255 | The **multi-iteration aggregation contract** :class:`simulation.outputs.summarize_runs.GameSimSummary`. | — |
 | [`tests/unit/test_game_state_contract.py`](../../tests/unit/test_game_state_contract.py) | 297 | Tests of the `GameState` / `PlayResult` dataclass contract. | — |
 | [`tests/unit/test_game_type_filter.py`](../../tests/unit/test_game_type_filter.py) | 492 | The Data Lab reads the regular season alone by default (the Data Lab game-type filter, SIM-572). | — |
 | [`tests/unit/test_historical_odds_load.py`](../../tests/unit/test_historical_odds_load.py) | 242 | SIM-435 — unit tests for (1) the BettingPros provider's CLOSING-line parsing and (2) the historical-odds loader (betting/historical_loader.py). | — |
 | [`tests/unit/test_hit_by_pitch.py`](../../tests/unit/test_hit_by_pitch.py) | 132 | Tests that a hit by pitch (HBP) is its own pitch outcome, never a walk. | — |
-| [`tests/unit/test_incomplete_lineup_api.py`](../../tests/unit/test_incomplete_lineup_api.py) | 238 | A known game whose lineup rows do not make a playable game answers 503, not 404. | — |
+| [`tests/unit/test_incomplete_lineup_api.py`](../../tests/unit/test_incomplete_lineup_api.py) | 240 | A known game whose lineup rows do not make a playable game answers 503, not 404. | — |
 | [`tests/unit/test_inning_grid.py`](../../tests/unit/test_inning_grid.py) | 273 | The inning grid on the per-game result and the cached summary. | — |
 | [`tests/unit/test_invalid_state_detection.py`](../../tests/unit/test_invalid_state_detection.py) | 450 | The **invalid-state detection harness** for the simulation loop. | — |
 | [`tests/unit/test_lead_distance.py`](../../tests/unit/test_lead_distance.py) | 1,538 | Tests of lead distance in the stolen-base and baserunning models. | — |
@@ -882,7 +884,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_pool_index_prune.py`](../../tests/unit/test_pool_index_prune.py) | 144 | Unit test for migration 0005, which prunes the DuckDB sim-pool indexes. | — |
 | [`tests/unit/test_pool_index_reconcile.py`](../../tests/unit/test_pool_index_reconcile.py) | 213 | Unit test for migration 0006, which reconciles the DuckDB sim-pool indexes to the play-pool query contract (SIM-111, section 6.2) and adds `stand`-bearing composites. | — |
 | [`tests/unit/test_probabilistic_backtester.py`](../../tests/unit/test_probabilistic_backtester.py) | 324 | The calibration and accuracy metrics of the probabilistic backtester. | — |
-| [`tests/unit/test_projections_on_pool.py`](../../tests/unit/test_projections_on_pool.py) | 369 | The game page's projections run on the worker pool and name each player. | — |
+| [`tests/unit/test_projections_on_pool.py`](../../tests/unit/test_projections_on_pool.py) | 370 | The game page's projections run on the worker pool and name each player. | — |
 | [`tests/unit/test_prop_distributions.py`](../../tests/unit/test_prop_distributions.py) | 326 | The **prop-distribution aggregator** :mod:`simulation.outputs.prop_distributions`. | — |
 | [`tests/unit/test_prop_wrappers.py`](../../tests/unit/test_prop_wrappers.py) | 382 | The seven prop markets beyond the eight core props in :mod:`simulation.outputs.prop_distributions` (the fifteen prop markets, SIM-421). | — |
 | [`tests/unit/test_published_lineup_writer.py`](../../tests/unit/test_published_lineup_writer.py) | 392 | SIM-519 Part B — the published-lineup writer. | — |
@@ -892,7 +894,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_receiving_ratio.py`](../../tests/unit/test_receiving_ratio.py) | 402 | Tests of the catcher RECEIVING ratio on taken pitches, which ships OFF. | — |
 | [`tests/unit/test_relief_draw.py`](../../tests/unit/test_relief_draw.py) | 701 | Tests of each team's real manager for the pitching change. | — |
 | [`tests/unit/test_replay_chi_squared.py`](../../tests/unit/test_replay_chi_squared.py) | 348 | Tests of the historical-replay harness and its chi-squared goodness-of-fit. | — |
-| [`tests/unit/test_replay_store.py`](../../tests/unit/test_replay_store.py) | 570 | The game page's linescore and play-by-play show a simulated game. | — |
+| [`tests/unit/test_replay_store.py`](../../tests/unit/test_replay_store.py) | 571 | The game page's linescore and play-by-play show a simulated game. | — |
 | [`tests/unit/test_rng_streams.py`](../../tests/unit/test_rng_streams.py) | 279 | Tests that the loop rng and the full-pool rng are INDEPENDENT streams. | — |
 | [`tests/unit/test_route_auth_coverage.py`](../../tests/unit/test_route_auth_coverage.py) | 319 | The API requires a login on every data route, in every environment. | — |
 | [`tests/unit/test_run_ledger.py`](../../tests/unit/test_run_ledger.py) | 717 | The run-value ledger is TOLD its two base-out states. | — |
@@ -907,13 +909,14 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_segment_edges.py`](../../tests/unit/test_segment_edges.py) | 725 | The twelve segment and team markets on /edges and /signals. | — |
 | [`tests/unit/test_segment_markets.py`](../../tests/unit/test_segment_markets.py) | 606 | The simulator prices every game market the book posts. | — |
 | [`tests/unit/test_shared_memory_attach.py`](../../tests/unit/test_shared_memory_attach.py) | 285 | The **shared-memory zero-copy ATTACH** of the read-only payload (the engine-artifact arrays) into worker processes: :func:`simulation.run_batch.publish_shared_arrays` (parent) + :func:`~simulation.run_batch._worker_in... | — |
-| [`tests/unit/test_sim_jobs.py`](../../tests/unit/test_sim_jobs.py) | 419 | The simulation run jobs: the runner's chunked job, the registry and the routes. | 1: `test_game_page_whatif.py` |
-| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,497 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
+| [`tests/unit/test_sim_jobs.py`](../../tests/unit/test_sim_jobs.py) | 420 | The simulation run jobs: the runner's chunked job, the registry and the routes. | 1: `test_game_page_whatif.py` |
+| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,506 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
 | [`tests/unit/test_sim_store.py`](../../tests/unit/test_sim_store.py) | 467 | SIM-356 -- unit tests for db/sim_store.py (durable sim-result + pitch-snapshot persistence) and its two migrations (Alembic 0014 / DuckDB 0008). | — |
 | [`tests/unit/test_similarity_endpoint.py`](../../tests/unit/test_similarity_endpoint.py) | 561 | The pitcher similarity explorer endpoint (api/routes/similarity.py). | — |
 | [`tests/unit/test_similarity_explorer_adapters.py`](../../tests/unit/test_similarity_explorer_adapters.py) | 81 | The Similarity Explorer's engine adapters (`api/routes/similarity_explorer.py`). | — |
 | [`tests/unit/test_simulate_game_driver.py`](../../tests/unit/test_simulate_game_driver.py) | 353 | The **full-game driver** `simulate_game()` and its game-level loop control (regulation / walk-off / extra innings / ghost runner / deterministic seeding) in `simulation/game/play_game.py`. | — |
 | [`tests/unit/test_simulate_game_requires_lineup.py`](../../tests/unit/test_simulate_game_requires_lineup.py) | 127 | `simulate_game` refuses a game with no batting order BEFORE the first pitch. | — |
+| [`tests/unit/test_simulate_matchup.py`](../../tests/unit/test_simulate_matchup.py) | 236 | The one way in (`simulation/simulate_matchup.py`): a game id to a finished batch. | — |
 | [`tests/unit/test_simulation_constants.py`](../../tests/unit/test_simulation_constants.py) | 125 | Unit tests for the constants module (`simulation/vocabulary.py`). | — |
 | [`tests/unit/test_situation_engine_queries.py`](../../tests/unit/test_situation_engine_queries.py) | 250 | The situation engine's KDTree queries (a KDTree is a search tree over the situation features): k results sorted by distance, batch queries equal to single ones, and the feature vector. | — |
 | [`tests/unit/test_situation_metadata_store.py`](../../tests/unit/test_situation_metadata_store.py) | 396 | The columnar metadata store of the situation engine. | — |

@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
 from betting.pricing import (
     DEFAULT_ONE_SIDED_MARGIN,
@@ -126,7 +126,7 @@ def client(monkeypatch):
     async def _resolve(conn, game_pk, **kwargs):
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _resolve)
     app = FastAPI()
     app.include_router(betting_router)
     app.state.pg_pool = _FakePool()

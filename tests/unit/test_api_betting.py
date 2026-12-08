@@ -30,7 +30,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
 from simulation.game_state import GameState
 
@@ -93,13 +93,13 @@ def _build_app(*, pool, factory_ref=NO_DB_FACTORY_REF) -> FastAPI:
 
 @pytest.fixture
 def patch_resolver(monkeypatch):
-    """Monkeypatch resolve_game_state (as imported into the games module) so the
+    """Monkeypatch resolve_game_state (as imported into simulation.simulate_matchup) so the
     betting router's reused sim seam runs without a live Postgres/DuckDB."""
 
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _small_game_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
     return _fake_resolve_game_state
 
 
@@ -264,7 +264,7 @@ def test_edges_unknown_game_is_404(monkeypatch):
     async def _raise(conn, game_pk, **kwargs):
         raise LineupResolutionError(f"game_pk={game_pk} not found")
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _raise)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _raise)
     app = _build_app(pool=_FakePool())
     client = TestClient(app)
     resp = client.get("/api/betting/games/999999/edges?n_iterations=5")
