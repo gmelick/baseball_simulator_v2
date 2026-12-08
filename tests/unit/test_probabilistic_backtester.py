@@ -35,7 +35,7 @@ import unittest
 
 import numpy as np
 
-from similarity.backtesting.backtester import (
+from validation.backtesting.backtester import (
     OUTCOME_PROB_EPS,
     brier_score,
     evaluate_distributions,

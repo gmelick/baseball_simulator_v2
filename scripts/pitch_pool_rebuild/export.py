@@ -597,7 +597,7 @@ def _print_next_steps() -> None:
     _log("  5. the census on the pool window, strict (exit 1 on a label-check FAIL):")
     _log(
         '       MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" '
-        "app python scripts/pool_window_census.py --windows W1 --strict"
+        "app python -m validation.pool_window_census --windows W1 --strict"
     )
     _log(
         "     then restate the four band centres (K_PA, BB_PA, HBP_PA, PITCHES_PA) in "
@@ -621,7 +621,7 @@ def _print_next_steps() -> None:
     )
     _log(
         '       MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" '
-        "app python scripts/balanced_game_set.py --slates 3 "
+        "app python -m validation.balanced_game_set --slates 3 "
         "--json-out /app/results/sim553/sim553_game_set_after.json"
     )
     _log(
@@ -630,6 +630,6 @@ def _print_next_steps() -> None:
     )
     _log(
         '       MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" '
-        "app python scripts/sim_stats.py --json-out /app/results/sim553/sim553_smoke_after.json "
+        "app python -m validation.sim_stats --json-out /app/results/sim553/sim553_smoke_after.json "
         f"{_smoke_games()}"
     )

@@ -56,12 +56,12 @@ import textwrap
 
 import numpy as np
 import pytest
-from tests.script_loader import REPO, load_script, script_path
+from tests.script_loader import REPO
 
 import pools.choose_seasons as artifacts_common
+from validation import measure_filter_cells
 
-measure_filter_cells = load_script("measure_filter_cells")
-_MODULE_PATH = str(script_path("measure_filter_cells"))
+_MODULE_PATH = str(REPO / "validation" / "measure_filter_cells.py")
 _REPO_ROOT = str(REPO)
 
 mfc = measure_filter_cells
@@ -920,7 +920,8 @@ def _run_script(duckdb_path: str, output: str) -> subprocess.CompletedProcess[st
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
         [
             sys.executable,
-            _MODULE_PATH,
+            "-m",
+            "validation.measure_filter_cells",
             "--duckdb",
             duckdb_path,
             "--half-inning-source",

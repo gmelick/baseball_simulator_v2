@@ -13,9 +13,8 @@ import json
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-pair = load_script("pair_accuracy")
+from validation.accuracy import pair_accuracy as pair
 
 
 def _prov(**over: object) -> dict:

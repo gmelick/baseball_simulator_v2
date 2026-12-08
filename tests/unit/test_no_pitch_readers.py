@@ -491,7 +491,7 @@ def test_the_smoke_records_the_flag():
     """The smoke prints every flag in ``_REALISM_FLAGS``, so its record names
     the order the running game ran in. Read by parsing: the script needs the
     database to import."""
-    path = _ROOT / "scripts" / "sim_stats.py"
+    path = _ROOT / "validation" / "sim_stats.py"
     if not path.is_file():
         pytest.skip(f"{path} is not reachable (scripts/ is not bind-mounted)")
     tree = ast.parse(path.read_text(encoding="utf-8"))

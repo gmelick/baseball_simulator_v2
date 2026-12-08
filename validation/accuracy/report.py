@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 
 from betting.markets import book_display_name, book_label
-from simulation.prop_validation import OUTCOME_PROB_EPS, binary_brier, binary_log_loss
+from validation.props.prop_validation import OUTCOME_PROB_EPS, binary_brier, binary_log_loss
 
 from .confidence import (
     DEFAULT_ALPHA,

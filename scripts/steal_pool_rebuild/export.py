@@ -342,7 +342,7 @@ def print_next_steps() -> None:
         "  5. the running-game census of the design's run book (both arms on the balanced "
         "45 games x 20): the census tool is no longer in the tree; git history holds it"
     )
-    _log("  6. the ten-game smoke (scripts/sim_stats.py, 10 x 50): no collapse")
+    _log("  6. the ten-game smoke (validation/sim_stats.py, 10 x 50): no collapse")
     _log(
         "  7. the lane (45 x 130, tests/acceptance/test_production_bands.py); "
         "update the steal centres in tests/acceptance/bands.py first if the lines above say MOVED"

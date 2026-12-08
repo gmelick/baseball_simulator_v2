@@ -32,28 +32,7 @@ import types
 from datetime import date
 
 import pytest
-from tests.script_loader import REPO, load_script
-
-accuracy_comparison = load_script("accuracy_comparison")
-validate_props = load_script("validate_props")
-
-from accuracy import grading as grading_mod  # noqa: E402
-from accuracy import replay as replay_mod  # noqa: E402
-from accuracy.grading import (  # noqa: E402
-    _OFFICIAL_BOXSCORE_SQL,
-    _fetch_official_boxscore,
-    _fetch_prop_ground_truth,
-    score_prop_accuracy,
-)
-from accuracy.records import (  # noqa: E402
-    BOXSCORE_SCORED_PROPS,
-    EVENT_LABEL_SCORED_PROPS,
-    GROUND_TRUTH_EVENT_LABEL,
-    GROUND_TRUTH_OFFICIAL,
-    PROP_VOCAB_MAP,
-)
-from accuracy.replay import _Counters, _process_one_game, _score_one_game, _tally  # noqa: E402
-from accuracy.report import aggregate_accuracy_comparison, format_accuracy_comparison  # noqa: E402
+from tests.script_loader import REPO
 
 from ingest.games.parse_box_score import parse_boxscore  # noqa: E402
 from simulation.outputs.prop_distributions import (  # noqa: E402
@@ -61,7 +40,34 @@ from simulation.outputs.prop_distributions import (  # noqa: E402
     PropDistribution,
     PropDistributionSet,
 )
-from simulation.prop_validation import (  # noqa: E402
+from validation.accuracy import accuracy_comparison
+from validation.accuracy import grading as grading_mod  # noqa: E402
+from validation.accuracy import replay as replay_mod  # noqa: E402
+from validation.accuracy.grading import (  # noqa: E402
+    _OFFICIAL_BOXSCORE_SQL,
+    _fetch_official_boxscore,
+    _fetch_prop_ground_truth,
+    score_prop_accuracy,
+)
+from validation.accuracy.records import (  # noqa: E402
+    BOXSCORE_SCORED_PROPS,
+    EVENT_LABEL_SCORED_PROPS,
+    GROUND_TRUTH_EVENT_LABEL,
+    GROUND_TRUTH_OFFICIAL,
+    PROP_VOCAB_MAP,
+)
+from validation.accuracy.replay import (  # noqa: E402
+    _Counters,
+    _process_one_game,
+    _score_one_game,
+    _tally,
+)
+from validation.accuracy.report import (  # noqa: E402
+    aggregate_accuracy_comparison,
+    format_accuracy_comparison,
+)
+from validation.props import validate_props
+from validation.props.prop_validation import (  # noqa: E402
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
     DEFAULT_PROP_LINES,
@@ -699,7 +705,7 @@ def test_validate_props_flag_defaults_on():
 
 
 def test_validate_props_summary_prints_the_per_source_counts():
-    from simulation.prop_validation import PropValidationReport
+    from validation.props.prop_validation import PropValidationReport
 
     text = validate_props._summary_text(
         PropValidationReport(),

@@ -30,7 +30,7 @@ addopts = [
 [tool.ruff]
 target-version = "py313"
 line-length    = 100
-src            = ["api", "live", "similarity", "simulation", "betting", "db", "tests"]
+src            = ["api", "live", "similarity", "simulation", "betting", "db", "validation", "tests"]
 
 # Markdown is prose, not source. Ruff 0.16 began formatting Python code blocks
 # INSIDE .md files, which would rewrite (a) illustrative snippets in README /
@@ -57,7 +57,7 @@ ignore = ["E501", "B008", "B904", "SIM102", "SIM103", "SIM105", "SIM108", "SIM11
 "scripts/**" = ["E402"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["api", "live", "similarity", "simulation", "betting", "bundle", "db", "ingest", "operations", "pools", "profiles"]
+known-first-party = ["api", "live", "similarity", "simulation", "betting", "bundle", "db", "ingest", "operations", "pools", "profiles", "validation"]
 
 [tool.mypy]
 python_version         = "3.13"

@@ -85,15 +85,10 @@ import argparse
 import asyncio
 import logging
 import os
-import sys
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
 
 from db.dsn import require_dsn  # noqa: E402
 from simulation.outputs.prop_distributions import PropDistributionSet  # noqa: E402
-from simulation.prop_validation import (  # noqa: E402
+from validation.props.prop_validation import (  # noqa: E402
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
     DERIVABLE_BATTER_PROPS,

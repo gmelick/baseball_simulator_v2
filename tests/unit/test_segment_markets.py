@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from tests.script_loader import scripts_on_path
 
 from betting.markets import FULL_GAME_MARKET_TYPES, GAME_MARKET_TYPES
 from betting.pricing import DEFAULT_ONE_SIDED_MARGIN, run_line_is_pair
@@ -29,18 +28,15 @@ from simulation.outputs.game_market_prices import (
     side_probabilities,
     total_probabilities,
 )
-
-scripts_on_path()
-
-from accuracy.grading import (  # noqa: E402
+from validation.accuracy.grading import (  # noqa: E402
     ONE_SIDED_LINE_Z,
     SEGMENT_MARKET_TYPES,
     market_shape_tally,
     score_segment_market_accuracy,
     warn_market_shapes,
 )
-from accuracy.pricing import reference_margin  # noqa: E402
-from accuracy.records import AccuracyRecord, trust_label  # noqa: E402
+from validation.accuracy.pricing import reference_margin  # noqa: E402
+from validation.accuracy.records import AccuracyRecord, trust_label  # noqa: E402
 
 # Four hand-built games: (home_cells, away_cells), nine innings each.
 #   game A: away 1st-inning run, home wins 5-3; F1 away 1, home 0; F5 home 3, away 2

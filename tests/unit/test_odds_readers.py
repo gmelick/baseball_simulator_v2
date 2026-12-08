@@ -44,17 +44,21 @@ from betting.markets import (
     bettable_labels,
     graded_book_labels,
 )
+from validation.accuracy import accuracy_comparison as bt
+from validation.accuracy import calibrate_markets as calib
+from validation.accuracy import market_skill as skill
+from validation.accuracy import pair_accuracy as pair
 
-bt = load_script("accuracy_comparison")
-skill = load_script("market_skill")
-calib = load_script("calibrate_markets")
-pair = load_script("pair_accuracy")
 manager_probe = load_script("manager_probe")
 fatigue_probe = load_script("fatigue_probe")
 
-from accuracy import replay as replay_mod  # noqa: E402
-from accuracy.grading import score_run_line_market, score_segment_market_accuracy  # noqa: E402
-from accuracy.pricing import (  # noqa: E402
+from betting.pricing import DEFAULT_ONE_SIDED_MARGIN  # noqa: E402
+from validation.accuracy import replay as replay_mod  # noqa: E402
+from validation.accuracy.grading import (  # noqa: E402
+    score_run_line_market,
+    score_segment_market_accuracy,
+)
+from validation.accuracy.pricing import (  # noqa: E402
     BETTABLE_CLOSING,
     BETTABLE_GAME_CLOSES_SQL,
     BETTABLE_PROP_CLOSES_SQL,
@@ -71,16 +75,17 @@ from accuracy.pricing import (  # noqa: E402
     odds_row_provenance,
     reference_margin,
 )
-from accuracy.records import (  # noqa: E402
+from validation.accuracy.records import (  # noqa: E402
     BOXSCORE_SCORED_PROPS,
     GROUND_TRUTH_OFFICIAL,
     AccuracyRecord,
     PropGroundTruth,
 )
-from accuracy.replay import _process_one_game  # noqa: E402
-from accuracy.report import aggregate_accuracy_comparison, format_accuracy_comparison  # noqa: E402
-
-from betting.pricing import DEFAULT_ONE_SIDED_MARGIN  # noqa: E402
+from validation.accuracy.replay import _process_one_game  # noqa: E402
+from validation.accuracy.report import (  # noqa: E402
+    aggregate_accuracy_comparison,
+    format_accuracy_comparison,
+)
 
 # The book ids the tests use (BettingPros' ids).
 BLEND = "bp:0"

@@ -7,10 +7,10 @@
 # pitch-to-pitch bandwidth 1.0 with the density correction — on the SAME 250
 # games, seeds and bundle as the baseline. The baseline is production with the
 # fatigue weight at 0.5: results/sim518/sim518_accuracy_tto05.json. Pair with
-# scripts/pair_accuracy.py (baseline first, this arm second).
+# validation/accuracy/pair_accuracy.py (baseline first, this arm second).
 #
 #   MSYS_NO_PATHCONV=1 docker compose run -d --rm --name sim548_split \
-#       -e SIM427_MAX_GAMES=250 -v "$PWD:/app" app sh scripts/accuracy_split_arm.sh
+#       -e SIM427_MAX_GAMES=250 -v "$PWD:/app" app sh validation/weight_fit/accuracy_split_arm.sh
 set -u
 ITERS="${SIM427_ITERS:-100}"
 WORKERS="${SIM427_WORKERS:-5}"
@@ -19,6 +19,6 @@ cd /app || exit 1
 LOG=/app/results/sim548/sim548_accuracy_split.log
 echo "split arm start $(date -u +%FT%TZ) iters=$ITERS workers=$WORKERS max_games=$MAXG fatigue_tto=${SIM_FATIGUE_TTO_SIGMA:-unset}" > "$LOG"
 SIM_PITCH_RESULT_SPLIT=1 SIM_PITCH_PITCHER_POWER=16 SIM_RESULT_PITCHER_POWER=16 SIM_RESULT_BATTER_POWER=8 \
-  python scripts/accuracy_comparison.py --seasons 2024 --iterations "$ITERS" --workers "$WORKERS" --max-games "$MAXG" \
+  python -m validation.accuracy.accuracy_comparison --seasons 2024 --iterations "$ITERS" --workers "$WORKERS" --max-games "$MAXG" \
     --output /app/results/sim548/sim548_accuracy_split.json > /app/results/sim548/sim548_accuracy_split.run.log 2>&1
 echo "split arm exit $? $(date -u +%FT%TZ)" >> "$LOG"

@@ -58,12 +58,9 @@ from typing import Any
 
 import numpy as np
 
-_ROOT = Path(__file__).resolve().parent.parent
-for p in (str(_ROOT), str(_ROOT / "scripts")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+_ROOT = Path(__file__).resolve().parents[2]
 
-from market_skill import load_reports  # noqa: E402
+from validation.accuracy.market_skill import load_reports  # noqa: E402
 
 #: Generators for the 2^(k-p) fractions, k = 5 (resolution V) and 6 (resolution IV).
 #: k <= 4 runs the full factorial.
@@ -195,7 +192,8 @@ def run_arm(
     env.update({k: str(v) for k, v in arm["env"].items()})
     cmd = [
         sys.executable,
-        str(_ROOT / "scripts" / "accuracy_comparison.py"),
+        "-m",
+        "validation.accuracy.accuracy_comparison",
         "--seasons",
         seasons,
         "--iterations",
@@ -238,7 +236,7 @@ def _per_game_market_brier(
         cell = out.setdefault(m, {}).setdefault(g, [0.0, 0])
         cell[0] += b
         cell[1] += 1
-    return {m: {g: (v[0], v[1]) for g, v in d.items()} for m, d in out.items()}
+    return {m: {g: (v[0], int(v[1])) for g, v in d.items()} for m, d in out.items()}
 
 
 def alias_groups(X: np.ndarray, names: list[str]) -> tuple[list[str], list[np.ndarray], list[str]]:

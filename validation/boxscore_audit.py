@@ -48,18 +48,13 @@ import argparse
 import asyncio
 import logging
 import os
-import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
-
 from db.dsn import require_dsn  # noqa: E402
 from db.statcast_codes import sql_outs_recorded, sql_steal_success  # noqa: E402
-from simulation.prop_validation import real_props_from_boxscore_rows  # noqa: E402
+from validation.props.prop_validation import real_props_from_boxscore_rows  # noqa: E402
 
 log = logging.getLogger("boxscore_audit")
 

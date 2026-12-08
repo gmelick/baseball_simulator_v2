@@ -192,7 +192,7 @@ calibrate: _require_env_file
 ## FLAGS="--seasons 2024 --max-games 50".  Typical full run:
 ## FLAGS="--seasons 2023 2024 --iterations 100 --write-calibration".
 validate-props: _require_env_file
-	docker compose run --rm app python scripts/validate_props.py $(FLAGS)
+	docker compose run --rm app python -m validation.props.validate_props $(FLAGS)
 
 ## Offline (SIM-435): backfill OPENING + CLOSING odds for Final games into
 ## raw.game_odds / raw.prop_odds so the accuracy comparison has closing lines
@@ -272,7 +272,7 @@ format:
 ## Mypy: static type checking (same config as CI Job 2)
 type-check:
 	docker compose run --rm -v "$(CURDIR):/app" app \
-	  mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports \
+	  mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ validation/ --ignore-missing-imports \
 	       --python-version 3.13
 
 # ---------------------------------------------------------------------------

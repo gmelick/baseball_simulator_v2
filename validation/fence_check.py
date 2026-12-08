@@ -91,13 +91,7 @@ import math
 import os
 import sys
 from dataclasses import asdict, dataclass
-from pathlib import Path
 from typing import Any
-
-_ROOT = Path(__file__).resolve().parent.parent
-for _p in (str(_ROOT), str(_ROOT / "scripts")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 import numpy as np  # noqa: E402
 
@@ -1116,7 +1110,8 @@ def lane_expectations(
     Postgres) and its standard error (``expectation_se``), as two maps by
     game_pk."""
     import asyncpg
-    from balanced_game_set import PoolRates, _dsn, _game_expectation, _lineups
+
+    from validation.balanced_game_set import PoolRates, _dsn, _game_expectation, _lineups
 
     pks = sorted({int(g["game_pk"]) for g in per_game})
 

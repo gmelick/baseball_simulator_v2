@@ -438,7 +438,7 @@ DERIVED_2025: dict[str, float] = {
     "ROE_reached": 0.2078,
 }
 
-_SIM_STATS = "scripts/sim_stats.py"
+_SIM_STATS = "validation/sim_stats.py"
 
 
 @dataclass(frozen=True, slots=True)

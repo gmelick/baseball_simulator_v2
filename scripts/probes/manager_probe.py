@@ -70,7 +70,6 @@ for _p in (str(_ROOT), str(_ROOT / "scripts")):
         sys.path.insert(0, _p)
 
 import numpy as np  # noqa: E402
-from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state  # noqa: E402
 
 from betting.markets import (  # noqa: E402
     STORED_BOOK_FILTER_SQL,
@@ -84,6 +83,12 @@ from simulation.game.values import times_through_order  # noqa: E402
 from simulation.game_state import Team  # noqa: E402
 from simulation.make_workers import production_machine_factory  # noqa: E402
 from simulation.run_batch import GameSpec  # noqa: E402
+from validation.sim_stats import (  # noqa: E402
+    _FACTORY,
+    _resolve,
+    open_sim_duckdb,
+    sim_kwargs_from_state,
+)
 
 
 def _load_scan_module() -> Any:
@@ -459,7 +464,7 @@ def _pool_reference(fp: Any, manager_ids: list[int]) -> dict[str, Any]:
 def run(args: argparse.Namespace) -> int:
     arm = Arm.parse(args.arm)
     os.environ["SIM_BULLPEN_SOURCE"] = arm.pen  # the resolver's switch (this process only)
-    set_path = _ROOT / "scripts" / "data" / "balanced_game_set.json"
+    set_path = _ROOT / "validation" / "balanced_game_set.json"
     if args.game_pks:
         game_pks = [int(g) for g in args.game_pks]
         seasons = sorted({int(s) for s in (args.seasons or [2024])})

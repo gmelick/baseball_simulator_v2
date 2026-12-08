@@ -1,4 +1,4 @@
-<!-- file-index-key: 5a9e1141834685e0 -->
+<!-- file-index-key: 300a7d8131acd370 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -15,18 +15,18 @@ Every source and config file in the repository, in the order of the [code review
 | [2. One pitch: the loop](#stage-2) | 5 | 3,419 |
 | [3. The draws: the sampler](#stage-3) | 5 | 4,330 |
 | [4. The sampler's data: the bundle](#stage-4) | 27 | 4,659 |
-| [5. The similarity scores](#stage-5) | 30 | 14,246 |
+| [5. The similarity scores](#stage-5) | 27 | 13,326 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 82 | 16,365 |
-| [8. Running many games and reading the results](#stage-8) | 22 | 10,175 |
+| [8. Running many games and reading the results](#stage-8) | 19 | 8,832 |
 | [9. Odds and betting](#stage-9) | 9 | 5,200 |
 | [10. The API](#stage-10) | 44 | 13,631 |
 | [11. Game day: the live service](#stage-11) | 6 | 1,548 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
-| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,877 |
-| [14. Measurement and maintenance tools](#stage-14) | 51 | 24,203 |
-| [15. Tests and CI](#stage-15) | 319 | 123,293 |
-| **All** | **809** | **268,647** |
+| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,882 |
+| [14. Measurement and maintenance tools](#stage-14) | 59 | 26,388 |
+| [15. Tests and CI](#stage-15) | 319 | 123,281 |
+| **All** | **811** | **268,562** |
 
 <a id="stage-1"></a>
 
@@ -141,9 +141,6 @@ The eleven engines that score how alike two players or two situations are, and t
 | [`similarity/fit_constants/pitcher.py`](../../similarity/fit_constants/pitcher.py) | 114 | The pitcher engine's calibration: the command sigma, the prior and the arsenal anchor. | 1: `test_calibration_reconciliation.py` |
 | [`similarity/fit_constants/pitcher_steal.py`](../../similarity/fit_constants/pitcher_steal.py) | 68 | The pitcher steal-prevention engine's calibration: the outcome and hold sigmas. | 1: `test_lead_distance.py` |
 | [`similarity/check_scores.py`](../../similarity/check_scores.py) | 891 | The sanity checks on a built similarity engine's scores. | 2: `test_check_scores_command.py`, `test_baserunner_steal_scores.py` |
-| [`similarity/backtesting/__init__.py`](../../similarity/backtesting/__init__.py) | 46 | Offline validation harnesses: walk-forward backtests on in-memory data. | — |
-| [`similarity/backtesting/backtester.py`](../../similarity/backtesting/backtester.py) | 540 | Score predicted outcome distributions: calibration, accuracy and a walk-forward ablation. | 1: `test_probabilistic_backtester.py` |
-| [`similarity/backtesting/recency_walk_forward.py`](../../similarity/backtesting/recency_walk_forward.py) | 334 | A walk-forward check of the recency weight on a k-nearest-neighbour prediction. | 1: `test_recency_walk_forward.py` |
 
 <a id="stage-6"></a>
 
@@ -344,9 +341,6 @@ The worker pool and the code that turns 100 games into win odds, prop distributi
 | [`simulation/outputs/field_snapshots.py`](../../simulation/outputs/field_snapshots.py) | 523 | The data shapes of the field graphic, the play-by-play and the override. | 8: `test_sim_store.py`, `test_api_schemas.py`, `test_fielder_map.py` +5 |
 | [`simulation/outputs/cache_codec.py`](../../simulation/outputs/cache_codec.py) | 72 | The JSON codec of the Redis sim cache. | 1: `test_cache_codec.py` |
 | [`simulation/outputs/__init__.py`](../../simulation/outputs/__init__.py) | 14 | Step 11, summarize the runs: what a batch of games becomes. | 3: `test_cache_codec.py`, `test_replay_store.py`, `test_projections_on_pool.py` |
-| [`simulation/prop_validation.py`](../../simulation/prop_validation.py) | 818 | Validate the simulator's PROBABILITY outputs against real outcomes, and FIT the win-probability reliability curve. | 3: `test_validate_props.py`, `test_boxscore_reader.py`, `test_accuracy_comparison_props.py` |
-| [`simulation/validation/__init__.py`](../../simulation/validation/__init__.py) | 36 | The end-to-end check of the simulator's run distribution. | — |
-| [`simulation/validation/replay_chi_squared.py`](../../simulation/validation/replay_chi_squared.py) | 489 | The historical-replay harness: a chi-squared goodness-of-fit (GOF) test of the simulator's runs per team-game. | 1: `test_replay_chi_squared.py` |
 | [`db/sim_store.py`](../../db/sim_store.py) | 925 | The durable store of the sim results and the pitch snapshots (SIM-356). | 5: `test_sim_store.py`, `test_replay_store.py`, `test_api_game_card.py` +2 |
 
 <a id="stage-9"></a>
@@ -534,8 +528,8 @@ How the services run, what runs every night, and how the data is backed up. The 
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`docker-compose.yml`](../../docker-compose.yml) | 809 | MLB Baseball Simulation Platform — Docker Compose | — |
-| [`Dockerfile`](../../Dockerfile) | 185 | MLB Baseball Simulation Platform — Dockerfile | — |
+| [`docker-compose.yml`](../../docker-compose.yml) | 813 | MLB Baseball Simulation Platform — Docker Compose | — |
+| [`Dockerfile`](../../Dockerfile) | 186 | MLB Baseball Simulation Platform — Dockerfile | — |
 | [`Makefile`](../../Makefile) | 329 | MLB Baseball Simulation Platform — Makefile | — |
 | [`.env.example`](../../.env.example) | 263 | MLB Baseball Simulation Platform — Environment Variables | — |
 | [`.env.staging.example`](../../.env.staging.example) | 132 | MLB Baseball Simulation Platform — STAGING environment template | — |
@@ -592,27 +586,40 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`scripts/sim_stats.py`](../../scripts/sim_stats.py) | 667 | scripts/sim_stats.py — the scaled Monte-Carlo box-score harness. | 2: `test_fence_counters.py`, `test_smoke_outs_gate.py` |
-| [`scripts/balanced_game_set.py`](../../scripts/balanced_game_set.py) | 383 | scripts/balanced_game_set.py — the BALANCED certifying game set (owner ruling 2026-09-09). | — |
-| [`scripts/accuracy_comparison.py`](../../scripts/accuracy_comparison.py) | 605 | The sim-vs-closing-line accuracy comparison: the platform's validation of the simulator against the market. | 4: `test_accuracy_comparison.py`, `test_accuracy_comparison_props.py`, `test_odds_readers.py` +1 |
-| [`scripts/accuracy/__init__.py`](../../scripts/accuracy/__init__.py) | 21 | The stages of the sim-vs-closing-line accuracy comparison. | 4: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_accuracy_comparison.py` +1 |
-| [`scripts/accuracy/confidence.py`](../../scripts/accuracy/confidence.py) | 249 | How far a row of a report can be trusted: the cluster bootstrap interval and the stated minimum sample size. | 3: `test_accuracy_comparison.py`, `test_accuracy_minimum_sample.py`, `test_accuracy_hypothetical_return.py` |
-| [`scripts/accuracy/grading.py`](../../scripts/accuracy/grading.py) | 763 | What really happened, and one accuracy record per priced market. | 4: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` +1 |
-| [`scripts/accuracy/hypothetical_return.py`](../../scripts/accuracy/hypothetical_return.py) | 369 | The hypothetical dollar return: an opt-in companion table (`--report-hypothetical-return`) that shows a probability disagreement in money. | 1: `test_accuracy_hypothetical_return.py` |
-| [`scripts/accuracy/pricing.py`](../../scripts/accuracy/pricing.py) | 573 | The closing prices: the graded book's row of each market, the best price a bettor could take, and the margin that prices a one-sided bet. | 3: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` |
-| [`scripts/accuracy/records.py`](../../scripts/accuracy/records.py) | 262 | The accuracy record, and the market vocabulary every stage shares. | 7: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` +4 |
-| [`scripts/accuracy/replay.py`](../../scripts/accuracy/replay.py) | 787 | Each game's replay and scoring, in one process or across a pool of worker processes. | 4: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_accuracy_comparison.py` +1 |
-| [`scripts/accuracy/report.py`](../../scripts/accuracy/report.py) | 368 | The accuracy table: the records rolled into one row per market, and the text table the run prints. | 4: `test_odds_readers.py`, `test_accuracy_comparison.py`, `test_accuracy_minimum_sample.py` +1 |
-| [`scripts/accuracy/selection.py`](../../scripts/accuracy/selection.py) | 200 | The game selection: which games a run scores, and the frozen inputs it scores them with. | 1: `test_accuracy_comparison.py` |
-| [`scripts/pair_accuracy.py`](../../scripts/pair_accuracy.py) | 410 | scripts/pair_accuracy.py — SIM-518: pair two accuracy-comparison reports. | 3: `test_pair_accuracy.py`, `test_odds_readers.py`, `test_accuracy_fit_instruments.py` |
-| [`scripts/designed_experiment.py`](../../scripts/designed_experiment.py) | 544 | scripts/designed_experiment.py — SIM-548 §5.3: the DESIGNED EXPERIMENT on the full simulator. | 2: `test_designed_experiment.py`, `test_accuracy_fit_instruments.py` |
-| [`scripts/designed_experiment_run.sh`](../../scripts/designed_experiment_run.sh) | 37 | The designed experiment on the full simulator (the accuracy fit, SIM-548; the review's §4 design): four factors as a full 2^4 — the pitch draw's pitcher power 16 / 4, the result draw's pitcher power 16 / 4, the result... | — |
-| [`scripts/fence_check.py`](../../scripts/fence_check.py) | 1,441 | scripts/fence_check.py — the certification of the outfield fence (SIM-478/479/480): the fence stage's decision against every real air ball of the pool window, with the thresholds of the plan's §7 (docs/audit/2026-09-2... | 1: `test_fence_check.py` |
-| [`scripts/pool_window_census.py`](../../scripts/pool_window_census.py) | 299 | scripts/pool_window_census.py — measure the three pool-window options + the pool-referenced frequency centres (the owner's questions of 2026-08-20). | — |
-| [`scripts/validate_props.py`](../../scripts/validate_props.py) | 611 | Validate the simulator's win probabilities + prop PMFs (probability mass functions: the probability of each count) against REAL completed-game outcomes, write a validation report, and (optionally) fit the win-probabil... | 3: `test_validate_props.py`, `test_accuracy_comparison_props.py`, `test_calibration_reconciliation.py` |
-| [`scripts/calibrate_markets.py`](../../scripts/calibrate_markets.py) | 565 | scripts/calibrate_markets.py — SIM-548 §5.4 / §7: the per-market CALIBRATION LAYER — a map from the simulator's probability to a calibrated one, fitted on one set of games and validated on another it never saw. | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
-| [`scripts/market_skill.py`](../../scripts/market_skill.py) | 629 | scripts/market_skill.py — SIM-548 §5.1: the per-market SKILL table of one production read, and the composite objective between two reads. | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
-| [`scripts/offline_draw_fit.py`](../../scripts/offline_draw_fit.py) | 1,059 | scripts/offline_draw_fit.py — SIM-548 §5.2: the OFFLINE JOINT FIT of the pitch draws' weights against the real outcomes of held-out plays (v2, 2026-09-15, after the instruments' review). | — |
+| [`validation/__init__.py`](../../validation/__init__.py) | 6 | Step 14: measure the model. | 7: `test_fence_check.py`, `test_filter_cells.py`, `test_fence_counters.py` +4 |
+| [`validation/sim_stats.py`](../../validation/sim_stats.py) | 662 | scripts/sim_stats.py — the scaled Monte-Carlo box-score harness. | 2: `test_fence_counters.py`, `test_smoke_outs_gate.py` |
+| [`validation/balanced_game_set.py`](../../validation/balanced_game_set.py) | 378 | scripts/balanced_game_set.py — the BALANCED certifying game set (owner ruling 2026-09-09). | — |
+| [`validation/accuracy/accuracy_comparison.py`](../../validation/accuracy/accuracy_comparison.py) | 597 | The sim-vs-closing-line accuracy comparison: the platform's validation of the simulator against the market. | 4: `test_accuracy_comparison.py`, `test_accuracy_comparison_props.py`, `test_odds_readers.py` +1 |
+| [`validation/accuracy/__init__.py`](../../validation/accuracy/__init__.py) | 21 | The stages of the sim-vs-closing-line accuracy comparison. | 8: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_pair_accuracy.py` +5 |
+| [`validation/accuracy/calibrate_markets.py`](../../validation/accuracy/calibrate_markets.py) | 565 | scripts/calibrate_markets.py — SIM-548 §5.4 / §7: the per-market CALIBRATION LAYER — a map from the simulator's probability to a calibrated one, fitted on one set of games and validated on another it never saw. | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
+| [`validation/accuracy/confidence.py`](../../validation/accuracy/confidence.py) | 249 | How far a row of a report can be trusted: the cluster bootstrap interval and the stated minimum sample size. | 3: `test_accuracy_comparison.py`, `test_accuracy_minimum_sample.py`, `test_accuracy_hypothetical_return.py` |
+| [`validation/accuracy/grading.py`](../../validation/accuracy/grading.py) | 763 | What really happened, and one accuracy record per priced market. | 4: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` +1 |
+| [`validation/accuracy/hypothetical_return.py`](../../validation/accuracy/hypothetical_return.py) | 369 | The hypothetical dollar return: an opt-in companion table (`--report-hypothetical-return`) that shows a probability disagreement in money. | 1: `test_accuracy_hypothetical_return.py` |
+| [`validation/accuracy/market_skill.py`](../../validation/accuracy/market_skill.py) | 629 | scripts/market_skill.py — SIM-548 §5.1: the per-market SKILL table of one production read, and the composite objective between two reads. | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
+| [`validation/accuracy/pair_accuracy.py`](../../validation/accuracy/pair_accuracy.py) | 402 | scripts/pair_accuracy.py — SIM-518: pair two accuracy-comparison reports. | 3: `test_pair_accuracy.py`, `test_odds_readers.py`, `test_accuracy_fit_instruments.py` |
+| [`validation/accuracy/pricing.py`](../../validation/accuracy/pricing.py) | 573 | The closing prices: the graded book's row of each market, the best price a bettor could take, and the margin that prices a one-sided bet. | 3: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` |
+| [`validation/accuracy/records.py`](../../validation/accuracy/records.py) | 262 | The accuracy record, and the market vocabulary every stage shares. | 7: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` +4 |
+| [`validation/accuracy/replay.py`](../../validation/accuracy/replay.py) | 787 | Each game's replay and scoring, in one process or across a pool of worker processes. | 4: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_accuracy_comparison.py` +1 |
+| [`validation/accuracy/report.py`](../../validation/accuracy/report.py) | 368 | The accuracy table: the records rolled into one row per market, and the text table the run prints. | 4: `test_odds_readers.py`, `test_accuracy_comparison.py`, `test_accuracy_minimum_sample.py` +1 |
+| [`validation/accuracy/selection.py`](../../validation/accuracy/selection.py) | 203 | The game selection: which games a run scores, and the frozen inputs it scores them with. | 1: `test_accuracy_comparison.py` |
+| [`validation/weight_fit/designed_experiment.py`](../../validation/weight_fit/designed_experiment.py) | 542 | scripts/designed_experiment.py — SIM-548 §5.3: the DESIGNED EXPERIMENT on the full simulator. | 2: `test_designed_experiment.py`, `test_accuracy_fit_instruments.py` |
+| [`validation/weight_fit/__init__.py`](../../validation/weight_fit/__init__.py) | 1 | The designed experiment that fits the weights together (SIM-548). | 2: `test_designed_experiment.py`, `test_accuracy_fit_instruments.py` |
+| [`validation/weight_fit/accuracy_baseline_1000.sh`](../../validation/weight_fit/accuracy_baseline_1000.sh) | 28 | The 1,000-game accuracy baseline of production (the accuracy fit, SIM-548; the split ON at 16 / 16 / 8 and the fatigue weight at 0.5 since 2026-09-14): the simulator's Brier score against the closing line's, per marke... | — |
+| [`validation/weight_fit/accuracy_split_arm.sh`](../../validation/weight_fit/accuracy_split_arm.sh) | 24 | The pitch / pitch-result split as one paired accuracy arm (the accuracy fit, SIM-548). | — |
+| [`validation/weight_fit/designed_experiment_run.sh`](../../validation/weight_fit/designed_experiment_run.sh) | 37 | The designed experiment on the full simulator (the accuracy fit, SIM-548; the review's §4 design): four factors as a full 2^4 — the pitch draw's pitcher power 16 / 4, the result draw's pitcher power 16 / 4, the result... | — |
+| [`validation/weight_fit/offline_draw_fit.py`](../../validation/weight_fit/offline_draw_fit.py) | 1,059 | scripts/offline_draw_fit.py — SIM-548 §5.2: the OFFLINE JOINT FIT of the pitch draws' weights against the real outcomes of held-out plays (v2, 2026-09-15, after the instruments' review). | — |
+| [`validation/fence_check.py`](../../validation/fence_check.py) | 1,436 | scripts/fence_check.py — the certification of the outfield fence (SIM-478/479/480): the fence stage's decision against every real air ball of the pool window, with the thresholds of the plan's §7 (docs/audit/2026-09-2... | 1: `test_fence_check.py` |
+| [`validation/pool_window_census.py`](../../validation/pool_window_census.py) | 293 | scripts/pool_window_census.py — measure the three pool-window options + the pool-referenced frequency centres (the owner's questions of 2026-08-20). | — |
+| [`validation/props/validate_props.py`](../../validation/props/validate_props.py) | 606 | Validate the simulator's win probabilities + prop PMFs (probability mass functions: the probability of each count) against REAL completed-game outcomes, write a validation report, and (optionally) fit the win-probabil... | 3: `test_validate_props.py`, `test_accuracy_comparison_props.py`, `test_calibration_reconciliation.py` |
+| [`validation/props/__init__.py`](../../validation/props/__init__.py) | 1 | The prop validation and the win-probability reliability curve. | 3: `test_validate_props.py`, `test_accuracy_comparison_props.py`, `test_calibration_reconciliation.py` |
+| [`validation/props/prop_validation.py`](../../validation/props/prop_validation.py) | 818 | Validate the simulator's PROBABILITY outputs against real outcomes, and FIT the win-probability reliability curve. | 3: `test_validate_props.py`, `test_boxscore_reader.py`, `test_accuracy_comparison_props.py` |
+| [`validation/backtesting/__init__.py`](../../validation/backtesting/__init__.py) | 46 | Offline validation harnesses: walk-forward backtests on in-memory data. | — |
+| [`validation/backtesting/backtester.py`](../../validation/backtesting/backtester.py) | 540 | Score predicted outcome distributions: calibration, accuracy and a walk-forward ablation. | 1: `test_probabilistic_backtester.py` |
+| [`validation/backtesting/recency_walk_forward.py`](../../validation/backtesting/recency_walk_forward.py) | 334 | A walk-forward check of the recency weight on a k-nearest-neighbour prediction. | 1: `test_recency_walk_forward.py` |
+| [`validation/boxscore_audit.py`](../../validation/boxscore_audit.py) | 470 | The validation study for the official box-score ground truth: how far each per-player total the platform derives from `raw.pitches` sits from the official box score. | 1: `test_boxscore_reader.py` |
+| [`validation/measure_filter_cells.py`](../../validation/measure_filter_cells.py) | 1,358 | Measure how full the 2,880 hard-filter cells are (the filter-cell occupancy measurement, SIM-451). | 2: `test_filter_cells.py`, `test_pitch_cell_index.py` |
+| [`validation/replay_chi_squared.py`](../../validation/replay_chi_squared.py) | 489 | The historical-replay harness: a chi-squared goodness-of-fit (GOF) test of the simulator's runs per team-game. | 1: `test_replay_chi_squared.py` |
+| [`validation/running_game_replay.py`](../../validation/running_game_replay.py) | 1,466 | scripts/running_game_replay.py — SIM-554: the running-game replay. | 1: `test_running_game_replay.py` |
 | [`scripts/rebuild_pitch_pool.py`](../../scripts/rebuild_pitch_pool.py) | 493 | scripts/rebuild_pitch_pool.py — the pitch-pool rebuild on the foul-tip coding (SIM-553), end to end. | — |
 | [`scripts/pitch_pool_rebuild/__init__.py`](../../scripts/pitch_pool_rebuild/__init__.py) | 8 | The steps of the pitch-pool rebuild (`scripts/rebuild_pitch_pool.py`). | — |
 | [`scripts/pitch_pool_rebuild/checks.py`](../../scripts/pitch_pool_rebuild/checks.py) | 403 | Step 3, the checks a to e inside the rebuild's transaction, the rollback and the restore. | — |
@@ -629,19 +636,14 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/steal_pool_rebuild/pickoffs.py`](../../scripts/steal_pool_rebuild/pickoffs.py) | 145 | Step 1: the snapshot, and the pickoff rows counted from the play records (never from the builder's SQL). | — |
 | [`scripts/steal_pool_rebuild/preflight.py`](../../scripts/steal_pool_rebuild/preflight.py) | 206 | Step 0, the pre-flight: every reason the write path must not start. | 1: `test_steal_pool_rebuild.py` |
 | [`scripts/behaviour_fingerprint.py`](../../scripts/behaviour_fingerprint.py) | 546 | Prove that a refactor leaves the simulator's output unchanged. | — |
-| [`scripts/accuracy_baseline_1000.sh`](../../scripts/accuracy_baseline_1000.sh) | 28 | The 1,000-game accuracy baseline of production (the accuracy fit, SIM-548; the split ON at 16 / 16 / 8 and the fatigue weight at 0.5 since 2026-09-14): the simulator's Brier score against the closing line's, per marke... | — |
-| [`scripts/accuracy_split_arm.sh`](../../scripts/accuracy_split_arm.sh) | 24 | The pitch / pitch-result split as one paired accuracy arm (the accuracy fit, SIM-548). | — |
-| [`scripts/boxscore_audit.py`](../../scripts/boxscore_audit.py) | 475 | The validation study for the official box-score ground truth: how far each per-player total the platform derives from `raw.pitches` sits from the official box score. | 1: `test_boxscore_reader.py` |
 | [`scripts/check_file_integrity.py`](../../scripts/check_file_integrity.py) | 176 | The file-integrity guard: it catches a `.py` file that a file bridge truncated or filled with NUL bytes. | 1: `test_check_file_integrity.py` |
-| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 858 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
+| [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 855 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
 | [`scripts/export_openapi.py`](../../scripts/export_openapi.py) | 45 | Export the FastAPI OpenAPI schema to `frontend/openapi.json`. | — |
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
-| [`scripts/measure_filter_cells.py`](../../scripts/measure_filter_cells.py) | 1,363 | Measure how full the 2,880 hard-filter cells are (the filter-cell occupancy measurement, SIM-451). | 2: `test_filter_cells.py`, `test_pitch_cell_index.py` |
-| [`scripts/running_game_replay.py`](../../scripts/running_game_replay.py) | 1,472 | scripts/running_game_replay.py — SIM-554: the running-game replay. | 1: `test_running_game_replay.py` |
 | [`scripts/trace_game.py`](../../scripts/trace_game.py) | 183 | scripts/trace_game.py — a per-pitch trace of one simulated game. | — |
 | [`scripts/probes/fatigue_kernel_scan.py`](../../scripts/probes/fatigue_kernel_scan.py) | 748 | scripts/probes/fatigue_kernel_scan.py — SIM-518: the OFFLINE fatigue-kernel scan. | 1: `test_fatigue_kernel_scan.py` |
-| [`scripts/probes/fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) | 584 | scripts/probes/fatigue_probe.py — SIM-518: the IN-LOOP fatigue probe (plan §5.2). | 1: `test_odds_readers.py` |
-| [`scripts/probes/manager_probe.py`](../../scripts/probes/manager_probe.py) | 917 | scripts/probes/manager_probe.py — SIM-427: the manager probe (plan part 4f). | 1: `test_odds_readers.py` |
+| [`scripts/probes/fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) | 589 | scripts/probes/fatigue_probe.py — SIM-518: the IN-LOOP fatigue probe (plan §5.2). | 1: `test_odds_readers.py` |
+| [`scripts/probes/manager_probe.py`](../../scripts/probes/manager_probe.py) | 922 | scripts/probes/manager_probe.py — SIM-427: the manager probe (plan part 4f). | 1: `test_odds_readers.py` |
 | [`scripts/probes/steal_weight_volume_probe.py`](../../scripts/probes/steal_weight_volume_probe.py) | 1,161 | scripts/probes/steal_weight_volume_probe.py — why the steal draw's look-alike weights lower the number of steal attempts, and what restores it. | 1: `test_steal_weight_volume_probe.py` |
 
 <a id="stage-15"></a>
@@ -653,7 +655,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`tests/conftest.py`](../../tests/conftest.py) | 373 | Root test configuration: shared fixtures and pytest hooks. | — |
-| [`tests/script_loader.py`](../../tests/script_loader.py) | 60 | Load a script from `scripts/` as a module, for a test. | 26: `test_sim_kwargs.py`, `test_filter_cells.py`, `test_odds_readers.py` +23 |
+| [`tests/script_loader.py`](../../tests/script_loader.py) | 60 | Load a script from `scripts/` as a module, for a test. | 10: `test_filter_cells.py`, `test_odds_readers.py`, `test_boxscore_reader.py` +7 |
 | [`tests/__init__.py`](../../tests/__init__.py) | 1 | Package marker. | — |
 | [`tests/regression/__init__.py`](../../tests/regression/__init__.py) | 10 | Package marker. | — |
 | [`tests/regression/conftest.py`](../../tests/regression/conftest.py) | 323 | Fixtures that build deterministic synthetic similarity engines for the regression gate (the engine invariant tests). | — |
@@ -739,12 +741,12 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/profiles/test_profile_index_recreate.py`](../../tests/unit/profiles/test_profile_index_recreate.py) | 89 | Unit tests for the SIM-419 hardening of the DuckDB profile-rebuild index recreate. | — |
 | [`tests/unit/profiles/test_shrink_to_league.py`](../../tests/unit/profiles/test_shrink_to_league.py) | 315 | The thin-sample rule has one copy, and that copy keeps every value the old copies gave (SIM-665). | — |
 | [`tests/unit/profiles/test_write_temp_tables.py`](../../tests/unit/profiles/test_write_temp_tables.py) | 59 | The temp-table writer and the placeholders that the season aggregates read. | — |
-| [`tests/unit/test_accuracy_comparison.py`](../../tests/unit/test_accuracy_comparison.py) | 1,163 | Unit tests for the sim-vs-closing-line accuracy comparison (`scripts/accuracy_comparison.py`). | — |
-| [`tests/unit/test_accuracy_comparison_markets.py`](../../tests/unit/test_accuracy_comparison_markets.py) | 111 | Unit tests for the plain data in `scripts/accuracy/records.py`: the 15-market prop vocabulary map (the original seven plus the eight of the prop-market work, SIM-421) and the market trust labels. | — |
-| [`tests/unit/test_accuracy_comparison_props.py`](../../tests/unit/test_accuracy_comparison_props.py) | 714 | The backtest wiring for the fifteen prop markets (the prop-market work, SIM-421) and the official box-score ground truth (the owner's ruling to grade props on the box, SIM-545), in `scripts/accuracy_comparison.py` and... | — |
-| [`tests/unit/test_accuracy_fit_instruments.py`](../../tests/unit/test_accuracy_fit_instruments.py) | 463 | The instruments of the joint-fit plan (the accuracy fit, SIM-548), on synthetic inputs (no DB, no bundle): | — |
-| [`tests/unit/test_accuracy_hypothetical_return.py`](../../tests/unit/test_accuracy_hypothetical_return.py) | 406 | Unit tests for the hypothetical dollar return, an OPT-IN companion report to the accuracy comparison in `scripts/accuracy_comparison.py`. | — |
-| [`tests/unit/test_accuracy_minimum_sample.py`](../../tests/unit/test_accuracy_minimum_sample.py) | 547 | Unit tests for the stated MINIMUM SAMPLE SIZE of the accuracy reports that need one (`scripts/accuracy/confidence.py`): the sim-vs-closing-line accuracy comparison and the hypothetical dollar return. | — |
+| [`tests/unit/test_accuracy_comparison.py`](../../tests/unit/test_accuracy_comparison.py) | 1,166 | Unit tests for the sim-vs-closing-line accuracy comparison (`scripts/accuracy_comparison.py`). | — |
+| [`tests/unit/test_accuracy_comparison_markets.py`](../../tests/unit/test_accuracy_comparison_markets.py) | 106 | Unit tests for the plain data in `scripts/accuracy/records.py`: the 15-market prop vocabulary map (the original seven plus the eight of the prop-market work, SIM-421) and the market trust labels. | — |
+| [`tests/unit/test_accuracy_comparison_props.py`](../../tests/unit/test_accuracy_comparison_props.py) | 720 | The backtest wiring for the fifteen prop markets (the prop-market work, SIM-421) and the official box-score ground truth (the owner's ruling to grade props on the box, SIM-545), in `scripts/accuracy_comparison.py` and... | — |
+| [`tests/unit/test_accuracy_fit_instruments.py`](../../tests/unit/test_accuracy_fit_instruments.py) | 465 | The instruments of the joint-fit plan (the accuracy fit, SIM-548), on synthetic inputs (no DB, no bundle): | — |
+| [`tests/unit/test_accuracy_hypothetical_return.py`](../../tests/unit/test_accuracy_hypothetical_return.py) | 404 | Unit tests for the hypothetical dollar return, an OPT-IN companion report to the accuracy comparison in `scripts/accuracy_comparison.py`. | — |
+| [`tests/unit/test_accuracy_minimum_sample.py`](../../tests/unit/test_accuracy_minimum_sample.py) | 544 | Unit tests for the stated MINIMUM SAMPLE SIZE of the accuracy reports that need one (`scripts/accuracy/confidence.py`): the sim-vs-closing-line accuracy comparison and the hypothetical dollar return. | — |
 | [`tests/unit/test_actor_matrices.py`](../../tests/unit/test_actor_matrices.py) | 624 | The nightly ACTOR SCORE MATRICES and the sampler factors that read them (the play-picker redesign plan: docs/audit/2026-09-08-sim523-play-picker-redesign-plan.md). | — |
 | [`tests/unit/test_actor_powers.py`](../../tests/unit/test_actor_powers.py) | 446 | SIM-523 part F — the FIT's knobs (plan: docs/audit/2026-09-08-sim523-play-picker- redesign-plan.md, part F). | — |
 | [`tests/unit/test_api_auth.py`](../../tests/unit/test_api_auth.py) | 113 | The CORS allowlist and the latency middleware of `api/app/auth.py`. | — |
@@ -779,11 +781,11 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_betting_load.py`](../../tests/unit/test_betting_load.py) | 431 | The one load path (SIM-645): `betting/load_odds_to_db.py` fetches, keeps, checks and writes. | — |
 | [`tests/unit/test_bettingpros_provider.py`](../../tests/unit/test_bettingpros_provider.py) | 534 | Unit tests for the SIM-405 BettingPros odds provider. | — |
 | [`tests/unit/test_boxscore_extended.py`](../../tests/unit/test_boxscore_extended.py) | 533 | The extended per-player box score: the batting fields `b2` (doubles), `b3` (triples), `r` (runs scored) and `sb` (stolen bases), the pitching fields `h_allowed` and `r_allowed`, and the exact total-bases formula of `p... | — |
-| [`tests/unit/test_boxscore_reader.py`](../../tests/unit/test_boxscore_reader.py) | 486 | The official box-score ground truth (SIM-545): the reader `real_props_from_boxscore_rows` on rows parsed from the real captured payload, the `pair_props_for_validation` prop-tuple keyword, and the audit script's deriv... | — |
+| [`tests/unit/test_boxscore_reader.py`](../../tests/unit/test_boxscore_reader.py) | 485 | The official box-score ground truth (SIM-545): the reader `real_props_from_boxscore_rows` on rows parsed from the real captured payload, the `pair_props_for_validation` prop-tuple keyword, and the audit script's deriv... | — |
 | [`tests/unit/test_bullpen_usage.py`](../../tests/unit/test_bullpen_usage.py) | 127 | SIM-427 — the pen's facts from the box (`simulation/setup/resolve_pen.py`). | — |
 | [`tests/unit/test_cache_codec.py`](../../tests/unit/test_cache_codec.py) | 331 | tests/unit/test_cache_codec.py -- the Redis cache stores JSON, never a pickle. | — |
 | [`tests/unit/test_calibration_fit_and_apply.py`](../../tests/unit/test_calibration_fit_and_apply.py) | 462 | Tests of how a fitted `CalibrationReport` reaches the engines. | — |
-| [`tests/unit/test_calibration_reconciliation.py`](../../tests/unit/test_calibration_reconciliation.py) | 234 | The similarity calibrator and the `validate_props` script against the live DuckDB / Postgres schema. | — |
+| [`tests/unit/test_calibration_reconciliation.py`](../../tests/unit/test_calibration_reconciliation.py) | 235 | The similarity calibrator and the `validate_props` script against the live DuckDB / Postgres schema. | — |
 | [`tests/unit/test_calibration_report_json.py`](../../tests/unit/test_calibration_report_json.py) | 329 | The calibration report's JSON form, the win-probability map and the engine build. | — |
 | [`tests/unit/test_catcher_engine_throwing.py`](../../tests/unit/test_catcher_engine_throwing.py) | 301 | Tests of the catcher engine's throwing and deterrence sub-scores. | — |
 | [`tests/unit/test_catcher_similarity_scores.py`](../../tests/unit/test_catcher_similarity_scores.py) | 144 | The catcher similarity engine's scores: range, symmetry, self-exclusion, the four defensive sub-scores and the empirical-Bayes prior. | — |
@@ -791,7 +793,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_check_scores_command.py`](../../tests/unit/test_check_scores_command.py) | 43 | The score check's command, `python -m similarity.check_scores <engine>` (SIM-647 part 5). | — |
 | [`tests/unit/test_db_dsn.py`](../../tests/unit/test_db_dsn.py) | 116 | SIM-443b — the connection-string reader has no default password. | — |
 | [`tests/unit/test_db_introspect.py`](../../tests/unit/test_db_introspect.py) | 93 | The existence probe (`db/introspect.py`), on a real in-memory DuckDB. | — |
-| [`tests/unit/test_designed_experiment.py`](../../tests/unit/test_designed_experiment.py) | 275 | The designed-experiment runner (scripts/designed_experiment.py), on synthetic reports (no DB, no bundle). | — |
+| [`tests/unit/test_designed_experiment.py`](../../tests/unit/test_designed_experiment.py) | 274 | The designed-experiment runner (scripts/designed_experiment.py), on synthetic reports (no DB, no bundle). | — |
 | [`tests/unit/test_docs_alembic_head.py`](../../tests/unit/test_docs_alembic_head.py) | 58 | Doc guard: the Alembic head the living docs cite is the newest migration on disk. | — |
 | [`tests/unit/test_docs_duckdb_version.py`](../../tests/unit/test_docs_duckdb_version.py) | 66 | Doc guard: the DuckDB schema version the living docs cite is the one on disk. | — |
 | [`tests/unit/test_docs_file_index.py`](../../tests/unit/test_docs_file_index.py) | 64 | Doc guard: the file index lists every source file in its review stage. | — |
@@ -801,8 +803,8 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_engine_calibration_regression.py`](../../tests/unit/test_engine_calibration_regression.py) | 325 | The sigma fit of the RBF kernel on three engines' feature matrices, and the FAISS lookup of the two nearest-neighbour engines. | — |
 | [`tests/unit/test_fatigue_kernel_scan.py`](../../tests/unit/test_fatigue_kernel_scan.py) | 165 | The arithmetic of the offline fatigue-kernel scan (scripts/probes/fatigue_kernel_scan.py). | — |
 | [`tests/unit/test_fence_carry_and_margin.py`](../../tests/unit/test_fence_carry_and_margin.py) | 780 | Tests of the fence certification's three amendments on the fielding draw. | — |
-| [`tests/unit/test_fence_check.py`](../../tests/unit/test_fence_check.py) | 847 | SIM-478/479/480 — the fence certification script's metrics on fixtures with KNOWN answers (`scripts/fence_check.py`). | — |
-| [`tests/unit/test_fence_counters.py`](../../tests/unit/test_fence_counters.py) | 223 | The fence counters in the harness and the acceptance lane's JSON record. | — |
+| [`tests/unit/test_fence_check.py`](../../tests/unit/test_fence_check.py) | 838 | SIM-478/479/480 — the fence certification script's metrics on fixtures with KNOWN answers (`scripts/fence_check.py`). | — |
+| [`tests/unit/test_fence_counters.py`](../../tests/unit/test_fence_counters.py) | 221 | The fence counters in the harness and the acceptance lane's JSON record. | — |
 | [`tests/unit/test_fence_season_groups.py`](../../tests/unit/test_fence_season_groups.py) | 285 | The fence stage reads a version-2 park geometry (the fence certification, SIM-478/480): an eleven-sector grid (spray -55 to +55 degrees) and, per venue, SEASON GROUPS keyed `"FIRST-LAST"` (a fence that moved gets a ne... | — |
 | [`tests/unit/test_fence_sector_index.py`](../../tests/unit/test_fence_sector_index.py) | 79 | The sampler's one sector helper equals the two copies it replaced. | — |
 | [`tests/unit/test_fence_stage.py`](../../tests/unit/test_fence_stage.py) | 594 | Tests of the PARK GEOMETRY, the CARRY model and the FENCE STAGE. | — |
@@ -811,7 +813,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_fielder_similarity.py`](../../tests/unit/test_fielder_similarity.py) | 1,350 | The fielder-to-fielder similarity engine, similarity/engines/fielder.py. | — |
 | [`tests/unit/test_fielding_and_baserunning_steps.py`](../../tests/unit/test_fielding_and_baserunning_steps.py) | 351 | The loop's **fielding** step and its **baserunning + steals** step (:class:`simulation.game.play_game.StateMachine`), plus the dropped-third-strike edge. | — |
 | [`tests/unit/test_fielding_draw.py`](../../tests/unit/test_fielding_draw.py) | 546 | The FIELDING draw's filters and weights (plan: docs/audit/2026-09-08-sim523-play-picker-redesign-plan.md, part C). | — |
-| [`tests/unit/test_filter_cells.py`](../../tests/unit/test_filter_cells.py) | 1,047 | Unit tests for the filter-cell measurement (`scripts/measure_filter_cells.py`). | — |
+| [`tests/unit/test_filter_cells.py`](../../tests/unit/test_filter_cells.py) | 1,048 | Unit tests for the filter-cell measurement (`scripts/measure_filter_cells.py`). | — |
 | [`tests/unit/test_fit_all_engines.py`](../../tests/unit/test_fit_all_engines.py) | 82 | `fit_all_engines`, the one call of `make calibrate`'s fit (SIM-647 part 5). | — |
 | [`tests/unit/test_flag_registry.py`](../../tests/unit/test_flag_registry.py) | 138 | The `SIM_*` flag registry (`simulation/flags.py`). | — |
 | [`tests/unit/test_foul_tip_strike_three.py`](../../tests/unit/test_foul_tip_strike_three.py) | 301 | A two-strike foul tip or foul bunt is strike three in the pitch pool. | — |
@@ -843,7 +845,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_manager_profile_snapshot.py`](../../tests/unit/test_manager_profile_snapshot.py) | 461 | Tests that the API's runs read each manager's profile from the boot snapshot. | — |
 | [`tests/unit/test_manager_similarity.py`](../../tests/unit/test_manager_similarity.py) | 129 | The manager similarity engine's scores: range, symmetry, the three sub-scores, the usage weight and the empirical-Bayes prior. | — |
 | [`tests/unit/test_manager_usage_score.py`](../../tests/unit/test_manager_usage_score.py) | 86 | The manager profile's USAGE columns: computed from real pitching changes, never NULL placeholders, and carried through the engine and the calibrator. | — |
-| [`tests/unit/test_market_calibration.py`](../../tests/unit/test_market_calibration.py) | 255 | The calibration layer's fit and the composite objective (no DB, no bundle): | — |
+| [`tests/unit/test_market_calibration.py`](../../tests/unit/test_market_calibration.py) | 253 | The calibration layer's fit and the composite objective (no DB, no bundle): | — |
 | [`tests/unit/test_matchup_weight_cache.py`](../../tests/unit/test_matchup_weight_cache.py) | 341 | The full-pool weight cache has THREE lifetimes, not one. | — |
 | [`tests/unit/test_metrics_endpoint.py`](../../tests/unit/test_metrics_endpoint.py) | 216 | The Prometheus metrics route (`api/routes/metrics.py`) and the monitoring config. | — |
 | [`tests/unit/test_migration_chain.py`](../../tests/unit/test_migration_chain.py) | 40 | The first eleven Alembic migrations form one unbroken chain: each names the one before it as its `down_revision`. | — |
@@ -863,13 +865,13 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_odds_provider_ingestion.py`](../../tests/unit/test_odds_provider_ingestion.py) | 419 | SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence) | — |
 | [`tests/unit/test_odds_provider_pin.py`](../../tests/unit/test_odds_provider_pin.py) | 88 | The test lane holds no vendor key (SIM-567, SIM-645). | — |
 | [`tests/unit/test_odds_provider_retry.py`](../../tests/unit/test_odds_provider_retry.py) | 696 | SIM-555 (2026-10-01) — the BettingPros provider retries a transient read failure and counts every failed read it catches. | — |
-| [`tests/unit/test_odds_readers.py`](../../tests/unit/test_odds_readers.py) | 1,057 | The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555: `docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md` §5.5, §7). | — |
+| [`tests/unit/test_odds_readers.py`](../../tests/unit/test_odds_readers.py) | 1,062 | The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555: `docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md` §5.5, §7). | — |
 | [`tests/unit/test_odds_vocabulary.py`](../../tests/unit/test_odds_vocabulary.py) | 802 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
 | [`tests/unit/test_odds_writers.py`](../../tests/unit/test_odds_writers.py) | 1,030 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
 | [`tests/unit/test_openapi_snapshot.py`](../../tests/unit/test_openapi_snapshot.py) | 188 | The frontend's API snapshot matches the API (the API snapshot rule, SIM-573). | — |
 | [`tests/unit/test_outfield_arm_model.py`](../../tests/unit/test_outfield_arm_model.py) | 1,052 | Tests of the fielder engine's outfield arm group and its calibration. | — |
 | [`tests/unit/test_outs_identity.py`](../../tests/unit/test_outs_identity.py) | 306 | Every out on a pitcher's line: the identity over whole games. | — |
-| [`tests/unit/test_pair_accuracy.py`](../../tests/unit/test_pair_accuracy.py) | 174 | Pairing two accuracy-comparison reports (scripts/pair_accuracy.py). | — |
+| [`tests/unit/test_pair_accuracy.py`](../../tests/unit/test_pair_accuracy.py) | 173 | Pairing two accuracy-comparison reports (scripts/pair_accuracy.py). | — |
 | [`tests/unit/test_park_factor_snapshot.py`](../../tests/unit/test_park_factor_snapshot.py) | 220 | Tests that the app holds no handle on the statistics DuckDB file. | — |
 | [`tests/unit/test_persistent_process_pool.py`](../../tests/unit/test_persistent_process_pool.py) | 286 | The **persistent (warm) ProcessPool + shared-memory lifecycle** of :class:`simulation.run_batch.BatchRunner` for the long-lived API. | — |
 | [`tests/unit/test_pitch_cell_index.py`](../../tests/unit/test_pitch_cell_index.py) | 433 | The pitch-draw CELL INDEX (plan: docs/audit/2026-09-04-sim467-518-plan.md §5). | — |
@@ -909,13 +911,13 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_running_game_replay.py`](../../tests/unit/test_running_game_replay.py) | 281 | The running-game replay's arithmetic, on synthetic inputs (no DB, no bundle). | — |
 | [`tests/unit/test_sampler_hot_path_cache.py`](../../tests/unit/test_sampler_hot_path_cache.py) | 166 | tests/unit/test_sampler_hot_path_cache.py — the sampler's per-PA hot-path cache. | — |
 | [`tests/unit/test_schema_pitch_indexes.py`](../../tests/unit/test_schema_pitch_indexes.py) | 114 | The indexes on `raw.pitches`, in the canonical schema and in their migrations: the composite situation index (the situation similarity engine), the (pitcher, season) clean-row index (the profile computor's hot path),... | — |
-| [`tests/unit/test_script_flag_names.py`](../../tests/unit/test_script_flag_names.py) | 67 | Every `SIM_*` name the operational scripts use is a registered flag (`simulation/flags.py`). | — |
+| [`tests/unit/test_script_flag_names.py`](../../tests/unit/test_script_flag_names.py) | 68 | Every `SIM_*` name the operational scripts use is a registered flag (`simulation/flags.py`). | — |
 | [`tests/unit/test_secrets_baseline.py`](../../tests/unit/test_secrets_baseline.py) | 79 | The secrets baseline: `.env.example` documents the required variables, `.gitignore` keeps `.env` out of git, `python-dotenv` is a requirement, the API refuses to boot without its variables, CI rejects a committed `.en... | — |
 | [`tests/unit/test_segment_edges.py`](../../tests/unit/test_segment_edges.py) | 725 | The twelve segment and team markets on /edges and /signals. | — |
-| [`tests/unit/test_segment_markets.py`](../../tests/unit/test_segment_markets.py) | 606 | The simulator prices every game market the book posts. | — |
+| [`tests/unit/test_segment_markets.py`](../../tests/unit/test_segment_markets.py) | 602 | The simulator prices every game market the book posts. | — |
 | [`tests/unit/test_shared_memory_attach.py`](../../tests/unit/test_shared_memory_attach.py) | 285 | The **shared-memory zero-copy ATTACH** of the read-only payload (the engine-artifact arrays) into worker processes: :func:`simulation.run_batch.publish_shared_arrays` (parent) + :func:`~simulation.run_batch._worker_in... | — |
 | [`tests/unit/test_sim_jobs.py`](../../tests/unit/test_sim_jobs.py) | 420 | The simulation run jobs: the runner's chunked job, the registry and the routes. | 1: `test_game_page_whatif.py` |
-| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,505 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
+| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,506 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
 | [`tests/unit/test_sim_store.py`](../../tests/unit/test_sim_store.py) | 467 | SIM-356 -- unit tests for db/sim_store.py (durable sim-result + pitch-snapshot persistence) and its two migrations (Alembic 0014 / DuckDB 0008). | — |
 | [`tests/unit/test_similarity_endpoint.py`](../../tests/unit/test_similarity_endpoint.py) | 561 | The pitcher similarity explorer endpoint (api/routes/similarity/similarity.py). | — |
 | [`tests/unit/test_similarity_explorer_adapters.py`](../../tests/unit/test_similarity_explorer_adapters.py) | 81 | The Similarity Explorer's engine adapters (`api/routes/similarity/similarity_explorer.py`). | — |
@@ -931,7 +933,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_situational_decisions.py`](../../tests/unit/test_situational_decisions.py) | 135 | Whole games with and without a manager profile complete validly. | — |
 | [`tests/unit/test_slate_card_odds.py`](../../tests/unit/test_slate_card_odds.py) | 189 | The card-odds route (`api/routes/betting_card.py`). | — |
 | [`tests/unit/test_slate_endpoint.py`](../../tests/unit/test_slate_endpoint.py) | 394 | The schedule-driven slate route and the /status card (`api/routes/slate.py`). | — |
-| [`tests/unit/test_smoke_outs_gate.py`](../../tests/unit/test_smoke_outs_gate.py) | 267 | The outs check in the smoke harness (tests 29 and 30 of the pitcher-outs plan, `docs/audit/2026-10-04-sim557-pitcher-outs-credit-plan.md`). | — |
+| [`tests/unit/test_smoke_outs_gate.py`](../../tests/unit/test_smoke_outs_gate.py) | 266 | The outs check in the smoke harness (tests 29 and 30 of the pitcher-outs plan, `docs/audit/2026-10-04-sim557-pitcher-outs-credit-plan.md`). | — |
 | [`tests/unit/test_sql_console_pool.py`](../../tests/unit/test_sql_console_pool.py) | 239 | The SQL console and the assistant run only on the read-only pool. | — |
 | [`tests/unit/test_sql_safety.py`](../../tests/unit/test_sql_safety.py) | 575 | The read-only SQL guard of `api/routes/data_lab/sql_safety.py`. | — |
 | [`tests/unit/test_starter_resolution.py`](../../tests/unit/test_starter_resolution.py) | 438 | Tests that each side's starting pitcher comes from the official box, and that a game with a missing starter is refused (the real starter on both sides, SIM-558). | — |
@@ -947,7 +949,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_transition_pool.py`](../../tests/unit/test_transition_pool.py) | 752 | SIM-510 — transition columns on sim.outcome_pool + the advancement opportunity pool. | — |
 | [`tests/unit/test_trusted_proxy.py`](../../tests/unit/test_trusted_proxy.py) | 167 | The rate limiter behind nginx counts a request against the real client's address. | — |
 | [`tests/unit/test_uncaught_strike_three.py`](../../tests/unit/test_uncaught_strike_three.py) | 220 | SIM-517 part A — the uncaught-strike-3 slice of the catcher receiving profile (`profiles.fill_late_columns.compute_catcher_uncaught_k3`). | — |
-| [`tests/unit/test_validate_props.py`](../../tests/unit/test_validate_props.py) | 529 | Validate prop PMFs (a probability for each count) and fit the win-probability reliability curve over synthetic, deterministic outcomes; derive real prop actuals from per-PA `events`. | — |
+| [`tests/unit/test_validate_props.py`](../../tests/unit/test_validate_props.py) | 528 | Validate prop PMFs (a probability for each count) and fit the win-probability reliability curve over synthetic, deterministic outcomes; derive real prop actuals from per-PA `events`. | — |
 | [`tests/unit/test_weighted_rbf_kernel.py`](../../tests/unit/test_weighted_rbf_kernel.py) | 67 | The weighted kernel (`weighted_kernel` and `kernel_score`), an RBF kernel (radial basis function: a similarity that falls off with the weighted distance between two profiles): an identical pair scores 1, every score i... | — |
 | [`tests/unit/test_win_probability.py`](../../tests/unit/test_win_probability.py) | 337 | Tests of the calibrated game win probability, :func:`simulation.outputs.win_probability.win_probability`. | — |
 | [`tests/unit/test_worker_forkserver.py`](../../tests/unit/test_worker_forkserver.py) | 51 | tests/unit/test_worker_forkserver.py — the worker pool's start method. | — |

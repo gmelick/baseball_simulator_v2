@@ -127,36 +127,28 @@ import asyncio
 import json
 import logging
 import os
-import sys
 from typing import Any
 
-_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
-_REPO_ROOT = os.path.dirname(_SCRIPTS_DIR)
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
-# The stages live in scripts/accuracy/. A caller that loads this file by path
-# (a probe in scripts/probes/, a test) may not have scripts/ on sys.path.
-if _SCRIPTS_DIR not in sys.path:
-    sys.path.append(_SCRIPTS_DIR)
-
-from accuracy.confidence import (  # noqa: E402
+from db.dsn import dsn_label, require_dsn  # noqa: E402
+from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap  # noqa: E402
+from validation.accuracy.confidence import (  # noqa: E402
     DEFAULT_ALPHA,
     DEFAULT_BOOTSTRAP_SAMPLES,
     DETECTION_MARGIN,
     MIN_DETECTABLE_EDGE,
 )
-from accuracy.grading import (  # noqa: E402
+from validation.accuracy.grading import (  # noqa: E402
     RUN_LINE_SCORING_VERSION,
     market_shape_tally,
     warn_market_shapes,
 )
-from accuracy.hypothetical_return import (  # noqa: E402
+from validation.accuracy.hypothetical_return import (  # noqa: E402
     DEFAULT_RETURN_EDGE_THRESHOLD,
     aggregate_hypothetical_return,
     format_hypothetical_return,
 )
-from accuracy.pricing import odds_row_provenance, resolve_benchmark_book  # noqa: E402
-from accuracy.replay import (  # noqa: E402
+from validation.accuracy.pricing import odds_row_provenance, resolve_benchmark_book  # noqa: E402
+from validation.accuracy.replay import (  # noqa: E402
     _FACTORY_REF,
     DEFAULT_CALIBRATION_PATH,
     DEFAULT_DSN,
@@ -166,15 +158,15 @@ from accuracy.replay import (  # noqa: E402
     _run_parallel,
     _run_serial,
 )
-from accuracy.report import aggregate_accuracy_comparison, format_accuracy_comparison  # noqa: E402
-from accuracy.selection import (  # noqa: E402
+from validation.accuracy.report import (  # noqa: E402
+    aggregate_accuracy_comparison,
+    format_accuracy_comparison,
+)
+from validation.accuracy.selection import (  # noqa: E402
     _fetch_final_games,
     _read_game_pks_file,
     bundle_provenance,
 )
-
-from db.dsn import dsn_label, require_dsn  # noqa: E402
-from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap  # noqa: E402
 
 log = logging.getLogger("accuracy_comparison")
 

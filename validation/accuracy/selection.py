@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any
+from typing import Any, cast
 
 from bundle.find_version import bundle_link
 from simulation import flags
@@ -100,11 +100,14 @@ def bundle_provenance(calibration_path: str) -> dict[str, Any]:
                     if "is_pickoff_row" in cols
                     else "COALESCE(pitch_class, '') = ''"
                 )
-                n_rows, n_pitch, n_unclassed = con.execute(
-                    f"SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT {pickoff}), "
-                    f"COUNT(*) FILTER (WHERE NOT {pickoff} AND COALESCE(pitch_class, '') = '') "
-                    f"FROM {src}"
-                ).fetchone()
+                n_rows, n_pitch, n_unclassed = cast(
+                    "tuple[int, int, int]",
+                    con.execute(
+                        f"SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT {pickoff}), "
+                        f"COUNT(*) FILTER (WHERE NOT {pickoff} AND COALESCE(pitch_class, '') = '') "
+                        f"FROM {src}"
+                    ).fetchone(),
+                )
                 if n_rows == 0:
                     continue
                 if n_pitch == 0 or n_unclassed > 0:

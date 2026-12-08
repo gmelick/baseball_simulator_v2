@@ -69,7 +69,7 @@ from simulation.outputs.game_market_prices import (
     market_outcome,
     market_probability,
 )
-from simulation.prop_validation import (
+from validation.props.prop_validation import (
     real_props_from_boxscore_rows,
     real_props_from_pa_events,
 )

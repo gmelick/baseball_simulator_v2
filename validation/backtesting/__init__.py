@@ -15,7 +15,7 @@ tests run both on synthetic data.
 
 from __future__ import annotations
 
-from similarity.backtesting.backtester import (
+from validation.backtesting.backtester import (
     brier_score,
     evaluate_distributions,
     expected_calibration_error,
@@ -25,7 +25,7 @@ from similarity.backtesting.backtester import (
     reliability_curve,
     walk_forward_ablation,
 )
-from similarity.backtesting.recency_walk_forward import (
+from validation.backtesting.recency_walk_forward import (
     recency_weighted_prediction,
     walk_forward_folds,
     walk_forward_recency_eval,

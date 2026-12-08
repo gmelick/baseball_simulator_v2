@@ -75,7 +75,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 # Reuse the backtester's log-loss clip, so the binary and multi-class layers agree.
-from similarity.backtesting.backtester import DEFAULT_N_BINS, OUTCOME_PROB_EPS
+from validation.backtesting.backtester import DEFAULT_N_BINS, OUTCOME_PROB_EPS
 
 if TYPE_CHECKING:
     from simulation.outputs.prop_distributions import PropDistribution

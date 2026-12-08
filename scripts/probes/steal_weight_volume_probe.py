@@ -579,7 +579,7 @@ class Factor:
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
-    replay = importlib.import_module("running_game_replay")
+    replay = importlib.import_module("validation.running_game_replay")
     fp, data, _production = replay._build(args)
     rng = np.random.default_rng(args.seed + args.season)
     recs = replay.sample_pitches(

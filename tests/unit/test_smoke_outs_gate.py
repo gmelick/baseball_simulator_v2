@@ -21,9 +21,8 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from tests.script_loader import load_script
 
-sim_stats = load_script("sim_stats")
+from validation import sim_stats
 
 
 def _summary(p_outs: int, outs_played: int | None) -> dict:

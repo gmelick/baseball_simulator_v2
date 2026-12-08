@@ -17,10 +17,8 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.script_loader import load_script
 
-sim_stats = load_script("sim_stats")
-
+from validation import sim_stats
 
 # ---------------------------------------------------------------------------
 # sim_stats: the fence counter line and the D read

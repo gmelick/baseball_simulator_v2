@@ -37,7 +37,7 @@ import math
 import numpy as np
 import pytest
 
-from simulation.validation.replay_chi_squared import (
+from validation.replay_chi_squared import (
     ChiSquaredResult,
     HistoricalGame,
     bin_run_totals,

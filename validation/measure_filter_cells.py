@@ -184,15 +184,10 @@ import json
 import logging
 import os
 import re
-import sys
 from typing import Any
 from urllib.parse import urlsplit
 
 import numpy as np
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
 
 log = logging.getLogger("sim451")
 

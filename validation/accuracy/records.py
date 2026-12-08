@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from betting.markets import FULL_GAME_MARKET_TYPES, GAME_MARKET_KIND, GAME_MARKET_TYPES
-from simulation.prop_validation import (
+from validation.props.prop_validation import (
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
     DERIVABLE_BATTER_PROPS,

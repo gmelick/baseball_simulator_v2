@@ -97,11 +97,6 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-_ROOT = Path(__file__).resolve().parent.parent
-for p in (str(_ROOT), str(_ROOT / "scripts")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
 import numpy as np  # noqa: E402
 
 CLASSES = ("ball", "called_strike", "swinging_strike", "foul", "in_play", "hit_by_pitch")
@@ -1375,11 +1370,10 @@ def report(args: argparse.Namespace) -> int:
 
 
 def _build(args: argparse.Namespace) -> tuple[Any, RunningData, dict[str, float]]:
-    from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state
-
     from bundle.find_version import bundle_link
     from simulation.make_workers import production_machine_factory
     from simulation.run_batch import GameSpec
+    from validation.sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state
 
     duck = open_sim_duckdb()
     if duck is None:

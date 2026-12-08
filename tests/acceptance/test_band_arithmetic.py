@@ -168,7 +168,7 @@ _STALE_IMAGE_HINT = (
 
 def _sim_stats_path() -> Path:
     """``scripts/sim_stats.py``, found relative to this package, not to the CWD."""
-    return Path(bands.__file__).resolve().parents[2] / "scripts" / "sim_stats.py"
+    return Path(bands.__file__).resolve().parents[2] / "validation" / "sim_stats.py"
 
 
 def _top_level_assignments(path: Path) -> dict[str, object]:

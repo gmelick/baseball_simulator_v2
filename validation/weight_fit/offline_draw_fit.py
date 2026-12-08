@@ -61,16 +61,16 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-_ROOT = Path(__file__).resolve().parent.parent
-for p in (str(_ROOT), str(_ROOT / "scripts")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
 import numpy as np  # noqa: E402
-from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state  # noqa: E402
 
 from simulation.make_workers import production_machine_factory  # noqa: E402
 from simulation.run_batch import GameSpec  # noqa: E402
+from validation.sim_stats import (  # noqa: E402
+    _FACTORY,
+    _resolve,
+    open_sim_duckdb,
+    sim_kwargs_from_state,
+)
 
 OUTCOMES = ("ball", "called_strike", "swinging_strike", "foul", "in_play", "hit_by_pitch")
 OUT_IDX = {o: i for i, o in enumerate(OUTCOMES)}

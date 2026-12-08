@@ -34,11 +34,8 @@ import math
 import numpy as np
 import pytest
 from scipy.stats import norm
-from tests.script_loader import scripts_on_path
 
-scripts_on_path()
-
-from accuracy.confidence import (  # noqa: E402
+from validation.accuracy.confidence import (  # noqa: E402
     DETECTION_MARGIN,
     MIN_CLUSTERS_FOR_INFERENCE,
     MIN_DETECTABLE_EDGE,
@@ -49,8 +46,8 @@ from accuracy.confidence import (  # noqa: E402
     _minimum_paired_observations,
     _z_two_sided,
 )
-from accuracy.records import AccuracyRecord  # noqa: E402
-from accuracy.report import (  # noqa: E402
+from validation.accuracy.records import AccuracyRecord  # noqa: E402
+from validation.accuracy.report import (  # noqa: E402
     _accuracy_row_for,
     aggregate_accuracy_comparison,
     format_accuracy_comparison,

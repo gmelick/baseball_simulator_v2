@@ -27,15 +27,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-accuracy_comparison = load_script("accuracy_comparison")
-
-from accuracy.confidence import (  # noqa: E402
+from validation.accuracy import accuracy_comparison
+from validation.accuracy.confidence import (  # noqa: E402
     MIN_DETECTABLE_EDGE,
     _bootstrap_paired_diff_ci,
 )
-from accuracy.hypothetical_return import (  # noqa: E402
+from validation.accuracy.hypothetical_return import (  # noqa: E402
     DEFAULT_RETURN_EDGE_THRESHOLD,
     ReturnRecord,
     _bootstrap_mean_ci,
@@ -45,7 +43,7 @@ from accuracy.hypothetical_return import (  # noqa: E402
     format_hypothetical_return,
     score_hypothetical_return,
 )
-from accuracy.records import AccuracyRecord  # noqa: E402
+from validation.accuracy.records import AccuracyRecord  # noqa: E402
 
 parse_args = accuracy_comparison.parse_args
 

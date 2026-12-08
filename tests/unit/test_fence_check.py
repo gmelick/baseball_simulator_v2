@@ -10,20 +10,11 @@ runs as clamped balls, so its answers differ in a known way."""
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(_ROOT), str(_ROOT / "scripts")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-import fence_check as fc  # noqa: E402
-
-from bundle.read_documents import PARK_N_SECTORS, PARK_SPRAY_MIN  # noqa: E402
+from bundle.read_documents import PARK_N_SECTORS, PARK_SPRAY_MIN
+from validation import fence_check as fc
 
 CENTRE = 0.0  # spray 0: sector 5 on the eleven-sector grid, sector 4 on the nine
 LINE_LEFT = -50.0  # beyond the old grid; sector 0 on the eleven-sector grid

@@ -58,7 +58,6 @@ for p in (str(_ROOT), str(_ROOT / "scripts")):
         sys.path.insert(0, p)
 
 import numpy as np  # noqa: E402
-from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state  # noqa: E402
 
 from betting.markets import (  # noqa: E402
     STORED_BOOK_FILTER_SQL,
@@ -71,6 +70,12 @@ from simulation.game.play_game import simulate_game  # noqa: E402
 from simulation.game.values import times_through_order  # noqa: E402
 from simulation.make_workers import production_machine_factory  # noqa: E402
 from simulation.run_batch import GameSpec  # noqa: E402
+from validation.sim_stats import (  # noqa: E402
+    _FACTORY,
+    _resolve,
+    open_sim_duckdb,
+    sim_kwargs_from_state,
+)
 
 
 def _load_scan_module() -> Any:
@@ -272,7 +277,7 @@ def _parse_arm(text: str) -> tuple[float, float]:
 
 def run(args: argparse.Namespace) -> int:
     pc_sigma, tto_sigma = _parse_arm(args.arm)
-    set_path = _ROOT / "scripts" / "data" / "balanced_game_set.json"
+    set_path = _ROOT / "validation" / "balanced_game_set.json"
     if args.game_pks:
         game_pks = [int(g) for g in args.game_pks]
     else:

@@ -35,12 +35,12 @@ The tests use the project's in-memory mock pattern.  No live DB runs.
 from __future__ import annotations
 
 import ast
+import importlib
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from tests.script_loader import load_script
 
 import simulation.simulate_matchup as matchup_mod
 from simulation.game_state import GameState
@@ -537,9 +537,9 @@ _SIM_KWARGS_CALL_SITES: dict[str, dict[str, int]] = {
     # _summary_and_winprob -> _resolved_sim_kwargs.
     "api/routes/betting.py": {"bare": 0, "resolving": 1},
     # _score_one_game resolves; _replay_game builds in the worker thread.
-    "scripts/accuracy/replay.py": {"bare": 1, "resolving": 1},
+    "validation/accuracy/replay.py": {"bare": 1, "resolving": 1},
     # run() resolves; _collect_game_results builds in the worker thread.
-    "scripts/validate_props.py": {"bare": 1, "resolving": 1},
+    "validation/props/validate_props.py": {"bare": 1, "resolving": 1},
 }
 
 #: Names that build kwargs WITHOUT resolving anything.
@@ -605,7 +605,7 @@ def test_resolving_call_count_is_pinned(rel_path):
 #: acceptance lane build their GameState with ``resolve_game_state``, so they never
 #: carry the sentinel and the builder cannot reject them. They resolve by hand
 #: instead, and this guard reads their source to confirm they do.
-_HAND_RESOLVING_CALLERS = ("scripts/sim_stats.py", "tests/acceptance/conftest.py")
+_HAND_RESOLVING_CALLERS = ("validation/sim_stats.py", "tests/acceptance/conftest.py")
 
 
 @pytest.mark.parametrize("rel_path", _HAND_RESOLVING_CALLERS)
@@ -632,20 +632,21 @@ def test_the_hand_resolving_callers_still_resolve(rel_path):
 # ===========================================================================
 
 
-_SCRIPT_CACHE: dict = {}
+_TOOLS = {
+    "accuracy_comparison": "validation.accuracy.accuracy_comparison",
+    "validate_props": "validation.props.validate_props",
+}
 
 
 def _load_script(name: str):
-    """A ``scripts/`` module, loaded once per name (``tests/script_loader.py``)."""
-    if name not in _SCRIPT_CACHE:
-        _SCRIPT_CACHE[name] = load_script(name)
-    return _SCRIPT_CACHE[name]
+    """A measuring tool's module, by its name in ``validation/``."""
+    return importlib.import_module(_TOOLS[name])
 
 
 def _replay_stage():
     """The accuracy comparison's replay stage (``scripts/accuracy/replay.py``)."""
     _load_script("accuracy_comparison")
-    from accuracy import replay
+    from validation.accuracy import replay
 
     return replay
 

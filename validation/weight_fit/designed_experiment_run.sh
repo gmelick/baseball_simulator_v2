@@ -9,17 +9,17 @@
 # app service STOPPED (ten workers need the VM's memory).
 #
 #   MSYS_NO_PATHCONV=1 docker compose run -d --rm --name designed_experiment \
-#       -v "$PWD:/app" app sh scripts/designed_experiment_run.sh
+#       -v "$PWD:/app" app sh validation/weight_fit/designed_experiment_run.sh
 set -u
 OUT=/app/results/sim548/sim548_design_20260915
-GAMES=/app/scripts/data/games_2024_design.txt
+GAMES=/app/validation/weight_fit/games_2024_design.txt
 WORKERS="${SIM548_WORKERS:-10}"
 ITERS="${SIM548_ITERS:-100}"
 mkdir -p "$OUT"
 LOG="$OUT/run.log"
 echo "design start $(date -u +%FT%TZ) workers=$WORKERS iters=$ITERS" >> "$LOG"
 cd /app || exit 1
-python scripts/designed_experiment.py \
+python -m validation.weight_fit.designed_experiment \
   --factors '{"SIM_PITCH_PITCHER_POWER": ["16", "4", "8"], "SIM_RESULT_PITCHER_POWER": ["16", "4", "8"], "SIM_RESULT_BATTER_POWER": ["8", "2", "4"], "SIM_FATIGUE_TTO_SIGMA": ["0.5", "0", "0.5"]}' \
   --baseline-repeats 3 --centre-arms 2 --base-seed 0 \
   --game-pks-file "$GAMES" --seasons 2024 --iterations "$ITERS" --workers "$WORKERS" \
@@ -29,7 +29,7 @@ for P in 16 4; do
   if [ ! -f "$OUT/splitoff_p$P.json" ]; then
     echo "splitoff p$P start $(date -u +%FT%TZ)" >> "$LOG"
     SIM_PITCH_RESULT_SPLIT=0 SIM_PITCH_PITCHER_POWER=$P \
-      python scripts/accuracy_comparison.py --seasons 2024 --iterations "$ITERS" --workers "$WORKERS" --base-seed 0 \
+      python -m validation.accuracy.accuracy_comparison --seasons 2024 --iterations "$ITERS" --workers "$WORKERS" --base-seed 0 \
         --game-pks-file "$GAMES" --output "$OUT/splitoff_p$P.json" > "$OUT/splitoff_p$P.run.log" 2>&1
     echo "splitoff p$P exit $? $(date -u +%FT%TZ)" >> "$LOG"
   fi

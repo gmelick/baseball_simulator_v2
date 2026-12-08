@@ -22,12 +22,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-skill = load_script("market_skill")
-calib = load_script("calibrate_markets")
-design = load_script("designed_experiment")
-
+from validation.accuracy import calibrate_markets as calib
+from validation.accuracy import market_skill as skill
+from validation.weight_fit import designed_experiment as design
 
 # ---------------------------------------------------------------------------
 # the skill table
@@ -138,7 +136,8 @@ def test_away_record_is_its_own_market():
     assert c["records_paired"] == 300
     assert set(c["per_market"]) == {"f5_runline", "f5_runline_away"}
     # the paired read keeps them apart too
-    pair = load_script("pair_accuracy")
+    from validation.accuracy import pair_accuracy as pair
+
     rows = pair.pair_records(base, arm)
     assert len(rows) == 300
     # the skill table prints the away row right after its market
@@ -206,7 +205,8 @@ def test_a_rescored_and_a_fresh_report_do_not_merge(tmp_path: Path):
     b.write_text(json.dumps(fresh), encoding="utf-8")
     with pytest.raises(SystemExit, match="run_line_rescored"):
         skill.load_reports([str(a), str(b)], force=False)
-    pair = load_script("pair_accuracy")
+    from validation.accuracy import pair_accuracy as pair
+
     assert any("params.rescored" in p for p in pair.provenance_mismatches(rescored, fresh))
 
 
@@ -225,7 +225,8 @@ def test_a_stamped_and_an_unstamped_report_do_not_merge(tmp_path: Path):
     records, _ = skill.load_reports([str(b)], force=False)
     assert len(records) == 10
     # the paired read names the same mismatch
-    pair = load_script("pair_accuracy")
+    from validation.accuracy import pair_accuracy as pair
+
     problems = pair.provenance_mismatches(old, new)
     assert any("run_line_scoring" in p for p in problems)
 
@@ -256,7 +257,8 @@ def test_chunks_run_in_two_running_game_orders_do_not_merge(tmp_path: Path):
         skill.load_reports([str(a), str(b)], force=False)
     records, _ = skill.load_reports([str(a), str(c)], force=False)
     assert len(records) == 20
-    pair = load_script("pair_accuracy")
+    from validation.accuracy import pair_accuracy as pair
+
     assert not any("running_game" in p for p in pair.provenance_mismatches(on, off))
 
 

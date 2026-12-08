@@ -73,7 +73,7 @@ from typing import Any
 import numpy as np
 
 # The column names and the expanding-window folds of the recency harness.
-from similarity.backtesting.recency_walk_forward import (
+from validation.backtesting.recency_walk_forward import (
     FEATURE_COL,
     OUTCOME_COL,
     SEASON_COL,

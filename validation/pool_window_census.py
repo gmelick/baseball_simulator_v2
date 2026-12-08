@@ -71,12 +71,6 @@ unreachable); 2 the sim DuckDB cannot be opened read-only.
 from __future__ import annotations
 
 import argparse
-import sys
-from pathlib import Path
-
-_ROOT = Path(__file__).resolve().parent.parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from db.dsn import attach_pg  # noqa: E402
 from pools.check_pool_labels import (  # noqa: E402

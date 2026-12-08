@@ -21,9 +21,9 @@ import json
 from pathlib import Path
 
 import numpy as np
-from tests.script_loader import load_script
 
-rp = load_script("running_game_replay")
+from validation import running_game_replay as rp
+
 NC, NCELL = rp.NC, rp.NCELL
 BALL, CALLED, SWING, IN_PLAY = rp.BALL, rp.CALLED, rp.SWING, rp.IN_PLAY
 

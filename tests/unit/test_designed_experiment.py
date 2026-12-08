@@ -17,9 +17,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-design = load_script("designed_experiment")
+from validation.weight_fit import designed_experiment as design
 
 
 def _report(

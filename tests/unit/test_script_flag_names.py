@@ -18,6 +18,7 @@ from simulation import flags
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
+VALIDATION = REPO / "validation"
 _FLAG_NAME = re.compile(r"^SIM_[A-Z0-9_]+$")
 
 
@@ -44,7 +45,7 @@ def _flag_names(path: Path) -> set[str]:
 def _script_files() -> list[Path]:
     return [
         p for p in sorted(SCRIPTS.rglob("*.py")) if "probes" not in p.relative_to(SCRIPTS).parts
-    ]
+    ] + sorted(VALIDATION.rglob("*.py"))
 
 
 def test_the_scripts_name_only_registered_flags() -> None:
@@ -61,7 +62,7 @@ def test_the_scripts_name_only_registered_flags() -> None:
 
 def test_the_check_sees_the_scripts_flag_lists() -> None:
     """The check reads the two provenance lists, so an empty scan cannot pass."""
-    names = _flag_names(SCRIPTS / "sim_stats.py") | _flag_names(
-        SCRIPTS / "accuracy" / "selection.py"
+    names = _flag_names(VALIDATION / "sim_stats.py") | _flag_names(
+        VALIDATION / "accuracy" / "selection.py"
     )
     assert {"SIM_MANAGER_DRAW", "SIM_PITCH_RESULT_SPLIT", "SIM_FATIGUE_PC_SIGMA"} <= names

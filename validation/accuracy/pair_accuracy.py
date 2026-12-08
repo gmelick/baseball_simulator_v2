@@ -35,27 +35,19 @@ import asyncio
 import importlib
 import json
 import os
-import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-_ROOT = Path(__file__).resolve().parent.parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-
-from simulation.prop_validation import OUTCOME_PROB_EPS  # noqa: E402
+from validation.props.prop_validation import OUTCOME_PROB_EPS  # noqa: E402
 
 
 def _confidence_module() -> Any:
     """The accuracy comparison's statistics (``scripts/accuracy/confidence.py``),
     so the pairing uses the same game-clustered bootstrap and minimum sample."""
-    scripts_dir = str(_ROOT / "scripts")
-    if scripts_dir not in sys.path:
-        sys.path.append(scripts_dir)
-    return importlib.import_module("accuracy.confidence")
+    return importlib.import_module("validation.accuracy.confidence")
 
 
 DEPTH_EDGES: tuple[int, ...] = (75, 100)

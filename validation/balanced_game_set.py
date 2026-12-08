@@ -37,12 +37,7 @@ import json
 import os
 import sys
 from collections import defaultdict
-from pathlib import Path
 from typing import Any
-
-_ROOT = Path(__file__).resolve().parent.parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 import asyncpg  # noqa: E402
 import duckdb  # noqa: E402
