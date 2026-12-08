@@ -1,4 +1,4 @@
-"""Export the pitching-change opportunity pool for the manager draw, and load it in a worker.
+"""Build step 2: export the pitching-change opportunity pool that the manager draw reads.
 
 A row is a plate-appearance boundary while a pitcher is on the mound, changed or not: the
 rows with no change give the draw its denominator. ``derived.at_bat_situations`` gives the
@@ -10,7 +10,8 @@ replaced him.
 
 The export writes ``manager_pool/change.sit.npy``, ``change.meta.parquet``, the reliever
 role table ``roles.parquet`` and ``manifest.json``. The fielding manager and the incoming
-arm's rest come from one Postgres read.
+arm's rest come from one Postgres read. ``bundle.read_pools.load_change_pool`` reads the
+files.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ _CHANGE_SIT_COLS = ["pitch_count", "batters_faced", "inning", "outs", "runners_s
 def _default_game_context(seasons: list[int]) -> tuple[dict, dict, dict] | None:
     """Read each game's two managers and every appearance's rest from Postgres.
 
-    This is the builder's one Postgres read (``pipeline.bullpen_usage``). Returns the
+    This is the export's one Postgres read (``pipeline.bullpen_usage``). Returns the
     ``(managers, usage, throws)`` triple, or None when no DSN is set or the read fails.
     The pool then holds -1 in the manager and rest columns, and the log says so.
     """
@@ -191,8 +192,9 @@ def build_pitching_change_pool(
     )
     con.unregister("_change_ctx")
     # The reliever role table: per incoming arm and season, his entries, his share of
-    # high-leverage entries and his mean entry inning. High leverage is inning 7 or later
-    # within two runs, the manager computor's own bucket.
+    # high-leverage entries and his mean entry inning. High leverage here is inning 7 or
+    # later within two runs. The manager profile's own test is narrower: within one run
+    # (``_SQL_HIGH_LEVERAGE`` in ``profiles/build_manager_profiles.py``).
     con.execute(
         "COPY (SELECT incoming_id AS pitcher_id, season, count(*) AS n_entries, "
         "avg(CASE WHEN inning >= 7 AND abs(score_diff) <= 2 THEN 1.0 ELSE 0.0 END) "

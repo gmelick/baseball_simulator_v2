@@ -1,8 +1,9 @@
-"""Fit one Gaussian mixture per pitcher-season to describe the arsenal, and write the results.
+"""Step 4: fit one Gaussian mixture per pitcher-season to describe the arsenal; write the results.
 
 A Gaussian mixture (GMM) models the pitches as a sum of bell-shaped clusters, roughly one per
-pitch type. A process pool runs the fits. The results go to the ``gmm_model`` column of
-``derived.pitcher_season_metrics`` and to ``derived.pitcher_gmm_components``.
+pitch type. The pitcher step (``compute_pitcher_profiles``) runs the fits in a process pool.
+The results go to the ``gmm_model`` column of ``derived.pitcher_season_metrics`` and to
+``derived.pitcher_gmm_components``.
 """
 
 from __future__ import annotations
@@ -33,11 +34,6 @@ GMM_FEATURE_NAMES = [
     "release_z",
     "release_ext",
 ]
-
-
-# ---------------------------------------------------------------------------
-# One pitcher-season's mixture
-# ---------------------------------------------------------------------------
 
 
 def _fit_gmm_for_pitcher(
@@ -211,8 +207,9 @@ def _fit_gmm_for_pitcher(
 
 
 def resolve_gmm_workers(n_tasks: int) -> int:
-    """Size the mixture-fit pool to the host: one worker per CPU core less one
-    for the parent, never more than the number of tasks, and at least 1.
+    """Return the worker count of the mixture-fit pool: one per CPU core, less one for the parent.
+
+    The count is never more than the number of tasks, and at least 1.
     """
     cpu = os.cpu_count() or 2
     return max(1, min(cpu - 1, n_tasks or 1))
@@ -238,8 +235,8 @@ def fit_gmm_batch(
     """Fit the mixtures of a *chunk* of pitchers in one worker process.
 
     One task per chunk, not one per pitcher, makes one round trip per worker.
-    Each task carries a float32 feature array rather than a pandas DataFrame,
-    which roughly halves the bytes sent to the worker process.
+    Each task carries a float32 feature array, not a pandas DataFrame, which
+    roughly halves the bytes sent to the worker process.
     """
     results: list[tuple[int, int, dict | None, list[dict]]] = []
     for arr, pitcher_id, season in task_chunk:

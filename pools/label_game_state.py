@@ -1,10 +1,9 @@
-"""The SQL of the game state each pool row carries: the runners on base and the score margin."""
+"""Label the game state of each pool row: the SQL of the runners on base and the score margin.
+
+The pool builders write both expressions into their inserts.
+"""
 
 from __future__ import annotations
-
-# ---------------------------------------------------------------------------
-# The situation columns the pool builders share
-# ---------------------------------------------------------------------------
 
 
 def sql_runners_state(q: str = "") -> str:

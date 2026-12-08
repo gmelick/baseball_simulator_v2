@@ -1,8 +1,9 @@
-"""The run-expectancy matrix: the average runs from each state of outs and bases to the end of
-the half-inning.
+"""Step 4: build the run-expectancy matrix, the runs expected from each state of outs and bases.
 
+The matrix holds the average runs from each state to the end of the half-inning.
 ``build_run_expectancy_matrix`` builds it from ``raw.pitches`` and writes
-``derived.run_expectancy_matrix``. The double-play model reads it for its run values.
+``derived.run_expectancy_matrix``. The recipe passes the matrix to the double-play step
+(``compute_dp_metrics``) for its run values.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ def build_run_expectancy_matrix(
     half-inning. ``bases`` is a bitmask: bit 0 first, bit 1 second, bit 2 third.
 
     ``asof`` keeps the plays with ``game_date <= asof``. The matrix feeds
-    ``dp_run_value`` in ``_compute_dp_metrics``, so an uncut matrix leaks later
+    ``dp_run_value`` in ``compute_dp_metrics``, so an uncut matrix leaks later
     run scoring into a cutoff build.
 
     A live build replaces the ``season_range`` rows of

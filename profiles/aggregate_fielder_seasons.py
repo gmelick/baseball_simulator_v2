@@ -1,10 +1,10 @@
-"""The fielder season profile: the aggregate of the per-play metrics and the outfield arm.
+"""Aggregate the fielder season profiles from the per-play temp tables and four Savant boards.
 
-``_aggregate_fielder_season_metrics`` joins the six per-play temp tables of
-``profiles/fielder_plays.py`` and four Savant boards into
-``derived.fielder_season_metrics``. After the pools are built,
-``_fill_outfield_arm_block`` fills the outfield arm columns from
-``sim.advancement_opportunity_pool``.
+``aggregate_fielder_season_metrics`` joins the six per-play temp tables of
+``profiles/fit_play_models.py`` and ``profiles/score_fielder_plays.py`` and four
+Savant boards into ``derived.fielder_season_metrics``. After the pools are built,
+``fill_outfield_arm_block`` (``profiles/fill_late_columns.py``) fills the outfield
+arm columns from ``sim.advancement_opportunity_pool``.
 """
 
 from __future__ import annotations
@@ -32,11 +32,12 @@ _SQL_IS_OF = "c.position IN ('LF', 'CF', 'RF')"
 
 
 #: The six per-play temp tables the fielder aggregate joins, each as a CREATE
-#: TABLE IF NOT EXISTS placeholder with the columns the aggregate reads. A
-#: per-play step skips its table when its sample is too small, and the empty
-#: placeholder keeps the join working. A table the step did create stays as it is.
+#: TABLE IF NOT EXISTS placeholder with the columns the aggregate reads. The
+#: outfield, infield and double-play functions skip their table when the sample
+#: is too small, and the empty placeholder keeps the join working. A table a
+#: function did create stays as it is.
 _FIELDER_PLACEHOLDER_DDL = {
-    # Built by _compute_outfield_catch_probability.
+    # Built by compute_outfield_catch_probability (profiles/fit_play_models.py).
     "_tmp_of_plays": """
         CREATE TABLE IF NOT EXISTS _tmp_of_plays (
             fielder_id INTEGER, position VARCHAR, season SMALLINT,
@@ -44,7 +45,7 @@ _FIELDER_PLACEHOLDER_DDL = {
             oaa_credit FLOAT, direction_cat VARCHAR, star_rating INTEGER
         )
     """,
-    # Built by _compute_infield_oaa.
+    # Built by compute_infield_oaa (profiles/fit_play_models.py).
     "_tmp_if_plays": """
         CREATE TABLE IF NOT EXISTS _tmp_if_plays (
             fielder_id INTEGER, position VARCHAR, season SMALLINT,
@@ -52,7 +53,7 @@ _FIELDER_PLACEHOLDER_DDL = {
             oaa_credit FLOAT, direction_category VARCHAR
         )
     """,
-    # Built by _compute_dp_metrics.
+    # Built by compute_dp_metrics (profiles/score_fielder_plays.py).
     "_tmp_dp_plays": """
         CREATE TABLE IF NOT EXISTS _tmp_dp_plays (
             initiator_id INTEGER, initiator_position VARCHAR,
@@ -62,9 +63,10 @@ _FIELDER_PLACEHOLDER_DDL = {
             dp_run_value FLOAT
         )
     """,
-    # Built by _compute_error_decomposition. The column names must match its
-    # output exactly. A caller that runs the aggregate alone reads this
-    # placeholder, and a misnamed column fails with a Binder Error.
+    # Built by compute_error_decomposition (profiles/score_fielder_plays.py).
+    # The column names must match its output exactly. A caller that runs the
+    # aggregate alone reads this placeholder, and a misnamed column fails with
+    # a Binder Error.
     "_tmp_errors": """
         CREATE TABLE IF NOT EXISTS _tmp_errors (
             fielder_id INTEGER, position VARCHAR, season SMALLINT,
@@ -73,8 +75,8 @@ _FIELDER_PLACEHOLDER_DDL = {
             throwing_error_rate FLOAT, error_rate FLOAT
         )
     """,
-    # Built by _compute_bunt_defense. The rule of _tmp_errors holds: the names
-    # must match its output.
+    # Built by compute_bunt_defense (profiles/score_fielder_plays.py). The rule
+    # of _tmp_errors holds: the names must match its output.
     "_tmp_bunt_defense": """
         CREATE TABLE IF NOT EXISTS _tmp_bunt_defense (
             fielder_id INTEGER, position VARCHAR, season SMALLINT,
@@ -82,7 +84,7 @@ _FIELDER_PLACEHOLDER_DDL = {
             bunt_fielding_rate FLOAT
         )
     """,
-    # Built by _compute_first_base_scooping.
+    # Built by compute_first_base_scooping (profiles/score_fielder_plays.py).
     "_tmp_1b_scoop": """
         CREATE TABLE IF NOT EXISTS _tmp_1b_scoop (
             season SMALLINT, fielder_id INTEGER, position VARCHAR,
@@ -92,18 +94,13 @@ _FIELDER_PLACEHOLDER_DDL = {
 }
 
 
-# ------------------------------------------------------------------
-# The season aggregate
-# ------------------------------------------------------------------
-
-
 def _ensure_fielder_temp_tables_exist(conn: duckdb.DuckDBPyConnection) -> None:
     """Create an empty placeholder for each per-play temp table that does
     not exist yet.
 
-    A per-play step returns early, with no table, when its sample is too
-    small. The placeholder lets the aggregate's join find no rows; it never
-    stands in for real data.
+    The outfield, infield and double-play functions return early, with no
+    table, when the sample is too small. The placeholder lets the
+    aggregate's join find no rows; it never stands in for real data.
     """
     ensure_placeholder_tables(conn, _FIELDER_PLACEHOLDER_DDL)
 
@@ -117,7 +114,7 @@ def aggregate_fielder_season_metrics(
     The six per-play temp tables carry no date; their builders already cut
     them at ``asof``. The four Savant boards (sprint speed, arm strength,
     outs above average, the outfield jump) carry only a season number, so
-    each join takes the Savant season shift (``_savant_season_sql``): a
+    each join takes the Savant season shift (``savant_season_sql``): a
     season that ended before the cutoff joins its own row, and the season
     that contains the cutoff joins the prior season's row. Each figure
     repeats from year to year, so the substitute costs little.
@@ -132,15 +129,15 @@ def aggregate_fielder_season_metrics(
     chances the figure is NULL, and the model reads the league mean.
 
     The six outfield arm columns and ``of_arm_runs`` are written NULL.
-    ``_fill_outfield_arm_block`` fills the six after the pools are built.
+    ``fill_outfield_arm_block`` fills the six after the pools are built.
     ``of_arm_runs`` stays NULL, because the model does not read it.
 
     The INSERT has no column list, so the column order matters. The six
     Savant columns come last, after ``asof_date``, in
-    ``OAA_JUMP_COLUMN_ORDER``. The outs above average join is per position:
-    Savant publishes the board once per position, so a player's figure
-    differs between his LF and CF rows. The jump join is per player, and an
-    infield row gets NULL jump columns.
+    ``OAA_JUMP_COLUMN_ORDER`` (``profiles/constants.py``). The outs above
+    average join is per position: Savant publishes the board once per
+    position, so a player's figure differs between his LF and CF rows. The
+    jump join is per player, and an infield row gets NULL jump columns.
     """
     log.info("Aggregating fielder season metrics …")
     asof_date = asof or date.today()
@@ -162,9 +159,9 @@ def aggregate_fielder_season_metrics(
 
     refuse_a_mixed_cutoff(conn, "derived.fielder_season_metrics", seasons, asof_date)
 
-    # The INSERT replaces nothing, so the run's seasons go first. A cutoff
-    # build also drops each later season, which would otherwise keep its
-    # rows from a full build.
+    # The INSERT replaces nothing, so the function deletes the run's seasons
+    # first. A cutoff build also deletes each later season, which otherwise
+    # keeps its rows from a full build.
     delete_season_rows(conn, "derived.fielder_season_metrics", seasons, asof)
 
     conn.execute(f"""

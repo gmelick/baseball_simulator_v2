@@ -1,8 +1,9 @@
-"""Choose the seasons a pool build writes: the pool window and the incremental-rebuild gate.
+"""Choose the seasons: the pool window, the recency reference and the seasons a pool build writes.
 
-The pool window is the last three completed seasons and the current one. The gate
-skips a season whose source rows and builder version have not changed since its
-last build (``sim.pool_build_metadata``).
+The pool window is the last three completed seasons and the current one. The bundle
+exports it, and the intentional-walk rates cover it. The incremental-rebuild gate skips
+a season whose source rows and builder version have not changed since its last build
+(``sim.pool_build_metadata``).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pools.weight_by_recency import reweight_to_reference
 log = logging.getLogger("player_profile_computor")
 
 
-#: The season window: the last three COMPLETED seasons plus the current one, so the 4
+#: The pool window: the last three COMPLETED seasons plus the current one, so the 4
 #: newest seasons in the pool. The fourth season thickens the thinnest cells of the
 #: fielding draw's base-out filter, with little drift in the frequencies, at a higher
 #: scoring cost per plate appearance (``scripts/pool_window_census.py`` measures both).
@@ -26,7 +27,11 @@ RECENCY_FLOOR_SEASONS = 4
 
 
 def last_n_seasons(con: duckdb.DuckDBPyConnection, n: int = RECENCY_FLOOR_SEASONS) -> list[int]:
-    """The ``n`` newest seasons in ``sim.pitch_pool``, oldest first."""
+    """The ``n`` newest seasons in ``sim.pitch_pool``, oldest first.
+
+    With the default ``n`` these are the pool window: the bundle build exports them, and
+    :func:`pools.build_ibb_rates.build_ibb_rates` covers them.
+    """
     seasons = [
         int(r[0])
         for r in con.execute(
@@ -42,7 +47,7 @@ def canonical_ref_season(conn, seasons: list[int]) -> int:
     It is the newest of the seasons this run asks for and of every
     ``recency_ref_season`` already recorded in ``sim.pool_build_metadata``, so
     the pools that one run builds share one reference. The first nightly of a
-    new year moves it to the new year; :func:`_reweight_to_reference` then
+    new year moves it to the new year; :func:`reweight_to_reference` then
     moves the rows of the older seasons. With no metadata table, the reference
     is the newest season asked for.
     """
@@ -66,7 +71,7 @@ def seasons_to_build(
     ``seasons`` are the ones the build writes. None means the incremental gate
     found every season fresh, so the build skips. Either way, every row of the
     other seasons first takes the weight of ``ref_season``
-    (:func:`_reweight_to_reference`). ``season_expr`` is the SQL season the
+    (:func:`reweight_to_reference`). ``season_expr`` is the SQL season the
     build's recency weight reads.
     """
     # The reference reads the FULL season list, before the incremental gate narrows it.

@@ -15,8 +15,9 @@ import numpy as np
 def take_shared(views: dict[str, np.ndarray], key: str, read: Callable[[], Any]) -> Any:
     """The shared view ``key`` when the parent published one, else ``read()``.
 
-    Every array reader of the load side goes through this one rule: a published view
-    wins, and the reader touches the disk only without one.
+    This is the load side's one rule: a published view wins, and the reader touches the
+    disk only without one. ``read_scores`` and a few readers of ``read_pools`` apply the
+    same rule inline.
     """
     v = views.get(key)
     if isinstance(v, np.ndarray):

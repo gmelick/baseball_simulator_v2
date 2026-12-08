@@ -1,8 +1,9 @@
-"""Export the steal opportunity pools, one per target base, and load them back in a worker.
+"""Build step 2: export the steal opportunity pools, one per target base.
 
 The export writes ``steal_pool/{2,3}.sit.npy`` (the situation), ``{2,3}.meta.parquet``
 (the actors, the outcome and the pitch's class) and ``manifest.json``. Target "2" is the
-steal of second base; target "3" is the steal of third.
+steal of second base; target "3" is the steal of third. ``bundle.read_pools.load_steal_pools``
+reads the files.
 """
 
 from __future__ import annotations
@@ -37,12 +38,12 @@ def build_steal_pool_artifact(
     answers both "does the runner go" and "safe or caught".
 
     The meta parquet carries ``pitch_id``, the pitch's class (``pitch_class``; '' on a
-    pickoff row) and ``is_pickoff_row``. The loader maps the class to the codes of
+    pickoff row) and ``is_pickoff_row``. The reader maps the class to the codes of
     ``bundle.worker_pools.STEAL_PITCH_CLASS_CODE``.
 
     Raises RuntimeError, before it writes a file, when the table lacks the columns of
-    DuckDB migration 0031. A bundle without the classes would silently run the loop's
-    single pre-pitch steal draw. The export writes each target's files under temporary
+    DuckDB migration 0031. A bundle without the classes runs the loop's single pre-pitch
+    steal draw, with no warning. The export writes each target's files under temporary
     names and moves them into place only when both targets succeed, the manifest last. A
     failed export leaves the old pool whole. Returns the row count per target.
     """

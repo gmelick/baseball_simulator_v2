@@ -1,6 +1,6 @@
-"""The manager season profile: each manager's usage, aggression and platoon tendencies.
+"""Build the manager season profiles: each manager's usage, aggression and platoon tendencies.
 
-``_compute_manager_profiles`` reads ``raw.pitches`` and ``raw.game_bullpen_availability``
+``compute_manager_profiles`` reads ``raw.pitches`` and ``raw.game_bullpen_availability``
 and writes ``derived.manager_season_metrics``.
 """
 
@@ -28,7 +28,7 @@ _SQL_FIELDING_MANAGER = (
 )
 
 
-#: The simple leverage tests, the same as the situation engine's: a close, late
+#: The simple leverage tests, on the inning and the score margin: a close, late
 #: game is high leverage; a lopsided or early game is low.
 _SQL_HIGH_LEVERAGE = "ABS(bat_score - fld_score) <= 1 AND inning >= 7"
 
@@ -56,7 +56,7 @@ def compute_manager_profiles(
     steal, the sacrifice bunt, the squeeze and the platoon advantage. The
     fielding manager owns the late defensive substitution and the usage.
     Six usage metrics come from the pitcher stints in ``raw.pitches`` (the
-    ``staff`` step): the starter's pitch count and early hook, the opener,
+    ``staff`` CTE): the starter's pitch count and early hook, the opener,
     the bulk arm, the leverage at the closer's entry, and the share of
     high-leverage pitches thrown by relievers. Statcast flags no hit-and-run
     and no double switch, so those two columns stay NULL.

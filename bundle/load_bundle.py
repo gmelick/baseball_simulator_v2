@@ -1,4 +1,10 @@
-"""Load the engine-artifact bundle from disk: the pools, the score tables and the reference data."""
+"""Run the bundle load, steps 1 to 3: ``EngineArtifacts.load`` in the parent and every worker.
+
+Load step 1 (``take_shared_views``) takes each array from the parent's shared view, else
+from the file. Load step 2 (``read_pools``, ``read_scores``, ``read_documents``) reads the
+pools, the score tables and the documents. Load step 3 (``worker_pools``) holds the pool
+classes the readers fill.
+"""
 
 from __future__ import annotations
 
@@ -69,8 +75,8 @@ class EngineArtifacts:
     ):
         self.pools: dict[str, HandPool] = pools
         #: The intentional-walk (IBB) rate per cell and the venue run factors, read from
-        #: the bundle. ``has_reference`` is False on a bundle without them; the worker then
-        #: reads DuckDB.
+        #: the bundle. ``has_reference`` is True when the bundle holds either file; on a
+        #: bundle with neither, the worker reads DuckDB.
         self.ibb_rates = ibb_rates
         self.venue_run_factors = venue_run_factors
         self.has_reference = has_reference
@@ -118,7 +124,7 @@ class EngineArtifacts:
 
         A key reads ``"<prefix>.<sub>.<attr>"``, for example ``"pool.R.geom"`` or
         ``"actor_emb.batter.vecs"``; a pool with no sub-key (the change pool, the pitcher
-        similarity matrix) reads ``"<prefix>.<attr>"``. The ``_*_SHAREABLE_ATTRS`` tuples of
+        similarity matrix) reads ``"<prefix>.<attr>"``. The ``*_SHAREABLE_ATTRS`` tuples of
         :mod:`bundle.worker_pools` name the attributes.
 
         An object-dtype array and the ``pitcher_sim`` dict cannot go through shared memory,
@@ -180,7 +186,7 @@ class EngineArtifacts:
         ps_index, ps_matrix = load_pitcher_sim(art_dir, views)
         actor_sim = load_actor_sim(art_dir, views)
         actor_emb = load_actor_embeddings(art_dir, views)
-        # A bundle may lack the reference tables; the worker then reads DuckDB.
+        # A bundle may lack the reference tables; with neither file, the worker reads DuckDB.
         ibb_rows = read_reference_rows(art_dir, IBB_RATES_FILE)
         venue_rows = read_reference_rows(art_dir, VENUE_RUN_FACTORS_FILE)
         return cls(

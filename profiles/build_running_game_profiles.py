@@ -1,6 +1,6 @@
-"""The baserunner season profile and the two steal tables: the runner's and the pitcher's.
+"""Build the baserunner season profiles and the two steal tables: the runner's and the pitcher's.
 
-The three builders read ``raw.pitches``, ``raw.play_events`` and four Savant
+The three functions read ``raw.pitches``, ``raw.play_events`` and four Savant
 boards. They write ``derived.baserunner_season_metrics``,
 ``derived.baserunner_steal_metrics`` and ``derived.pitcher_steal_metrics``.
 """
@@ -52,12 +52,13 @@ def compute_baserunner_profiles(
     chances, his attempt rate, the rate a typical runner attempts in the
     same chances, and the difference. Of the four, the extra-base runner
     engine reads only the difference, because it repeats from year to year
-    better than the raw rate. The INSERT has no column list, so these four stay last, in
-    ``XB_COLUMN_ORDER``. NULL means no Savant row.
+    better than the raw rate. The INSERT has no column list, so these four
+    stay last, in ``XB_COLUMN_ORDER`` (``profiles/constants.py``). NULL
+    means no Savant row.
 
     ``asof`` keeps ``raw.pitches`` to ``game_date <= asof``. The two Savant
     boards carry only a season number, no date, so each join takes the
-    Savant season shift (``_savant_season_sql``): a season that ended
+    Savant season shift (``savant_season_sql``): a season that ended
     before the cutoff joins its own row, and the season that contains the
     cutoff joins the prior season's row. That season's own row is still
     growing and holds games after the cutoff. Sprint speed repeats closely
@@ -475,9 +476,9 @@ def build_pitcher_steal_metrics(
 
     ``asof`` keeps both dated sources to ``game_date <= asof``:
     ``raw.pitches`` and ``raw.play_events`` (through
-    ``_play_events_outs_cte`` and ``_play_events_disengagement_cte``). The
-    Savant board takes the season shift: the season that contains the
-    cutoff joins the prior season's row.
+    ``play_events_outs_cte`` and ``play_events_disengagement_cte`` in
+    ``profiles/read_sources.py``). The Savant board takes the season shift:
+    the season that contains the cutoff joins the prior season's row.
     """
     log.info("Building derived.pitcher_steal_metrics …")
     season_list = sql_seasons(seasons)

@@ -1,4 +1,4 @@
-"""Write the per-play temp tables that the season aggregates read, and their placeholders."""
+"""Steps 5 and 6: write a per-play temp table, and the placeholders the season aggregates join."""
 
 from __future__ import annotations
 
@@ -25,7 +25,11 @@ def write_temp_table(conn: duckdb.DuckDBPyConnection, table: str, frame_name: st
 def ensure_placeholder_tables(
     conn: duckdb.DuckDBPyConnection, placeholders: dict[str, str]
 ) -> None:
-    """Run each placeholder ``CREATE TABLE IF NOT EXISTS``; log a failure and go on."""
+    """Run each placeholder ``CREATE TABLE IF NOT EXISTS``; log a failure and go on.
+
+    ``placeholders`` maps a temp table to its DDL. A season aggregate runs this first, so
+    its join finds an empty table, not a missing one, when a scoring step wrote none.
+    """
     for table, ddl in placeholders.items():
         try:
             conn.execute(ddl)

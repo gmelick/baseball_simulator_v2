@@ -30,7 +30,7 @@ def sql_seasons(seasons) -> str:
 
 
 def sql_date_cutoff(asof: date | str | None) -> str:
-    """The ``AND game_date <= DATE '...'`` filter of a cutoff build; a blank with no cutoff.
+    """Return the ``AND game_date <= DATE '...'`` filter of a cutoff build; "" with no cutoff.
 
     ``asof`` is a date or its ISO text.
     """
@@ -46,8 +46,8 @@ def sql_date_cutoff(asof: date | str | None) -> str:
 # db/statcast_codes.py defines one code set per pitch-pool class (the API
 # reads them there too). The pool's class expression (SQL_OUTCOME_TYPE, below)
 # is rendered from these sets, and the profile SQL reads WHIFF_TYPES and
-# NON_SWING_TYPES, so a pitcher's whiff rate and the pool the simulator draws
-# from describe the same events.
+# NON_SWING_TYPES (through SQL_WHIFF and SQL_SWING). So a pitcher's whiff rate
+# and the pool the simulator draws from describe the same events.
 # `tests/unit/profiles/test_profile_code_sets.py` and
 # `tests/unit/test_foul_tip_strike_three.py` run the expression and fail if the
 # two ever diverge.
@@ -112,7 +112,7 @@ STANCE_FEATURES: tuple[tuple[str, str], ...] = (
 #: The exact order the physical columns are appended to
 #: ``derived.batter_season_metrics``.
 #:
-#: ⚠ POSITIONAL-INSERT TRAP. ``_compute_batter_profiles`` runs
+#: ⚠ POSITIONAL-INSERT TRAP. ``compute_batter_profiles`` runs
 #: ``INSERT OR REPLACE`` with NO column list, so DuckDB matches the final
 #: SELECT to the table by POSITION. ``ALTER TABLE ... ADD COLUMN`` appends to
 #: the end of the table, so these columns come last in the SELECT, in exactly

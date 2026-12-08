@@ -27,10 +27,16 @@ def build_stolen_base_pool(
     """Rebuild ``sim.stolen_base_pool``: one row per steal attempt in ``raw.pitches``.
 
     Each row copies the runner's and the catcher's metrics from the
-    ``derived.*`` tables and ``raw.sprint_speed``, so the simulator scores
-    similarity with no join at run time. The pitcher's metric is NULL. Each
-    row also carries the recency weight. With ``incremental``, only the
-    seasons whose source or builder changed rebuild.
+    ``derived.*`` tables and ``raw.sprint_speed``, so a reader needs no join.
+    The pitcher's metric is NULL. Each row also carries the recency weight.
+    The build reads ``sim.pitch_pool`` and the profile tables, so it runs
+    after them. No code reads the pool today: the steal draw samples
+    ``sim.steal_opportunity_pool`` (the data nobody reads, SIM-631).
+
+    With ``incremental``, only the seasons whose source or builder changed
+    rebuild. The delete and the insert run in one transaction
+    (:func:`replace_pool_rows`); a caller that keeps its own undo passes
+    ``own_transaction=False``.
     """
     plan = seasons_to_build(conn, "stolen_base_pool", seasons, incremental)
     if plan is None:

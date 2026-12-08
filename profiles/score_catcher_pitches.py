@@ -1,7 +1,8 @@
-"""Score each catcher pitch: framing, blocking and throwing.
+"""Score the catchers' pitches for framing, blocking and throwing, per catcher-season.
 
-Each step reads ``raw.pitches`` and writes one temp table: ``_tmp_framing``,
-``_tmp_blocking`` or ``_tmp_catcher_throwing``. The catcher season aggregate reads them.
+Each function reads ``raw.pitches`` and writes one temp table: ``_tmp_framing``,
+``_tmp_blocking`` or ``_tmp_catcher_throwing``. The catcher season aggregate
+(``profiles/aggregate_catcher_seasons.py``) reads them.
 """
 
 from __future__ import annotations
@@ -25,11 +26,6 @@ from profiles.sql import sql_date_cutoff, sql_seasons
 from profiles.write_temp_tables import write_temp_table
 
 log = logging.getLogger("player_profile_computor")
-
-
-# ------------------------------------------------------------------
-# The catcher framing
-# ------------------------------------------------------------------
 
 
 def compute_catcher_framing(
@@ -205,11 +201,6 @@ def compute_catcher_framing(
     log.info("  Framing computed for %d catcher-seasons", len(framing_agg))
 
 
-# ------------------------------------------------------------------
-# The catcher blocking
-# ------------------------------------------------------------------
-
-
 def compute_catcher_blocking(
     conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
 ) -> None:
@@ -345,17 +336,12 @@ def compute_catcher_blocking(
     log.info("  Blocking computed for %d catcher-seasons", len(blocking_agg))
 
 
-# ------------------------------------------------------------------
-# The catcher throwing, by base
-# ------------------------------------------------------------------
-
-
 def compute_catcher_throwing(
     conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
 ) -> None:
     """Compute each catcher's stolen-base prevention, by the base attempted.
 
-    The step also computes ``steal_attempt_rate_against``, the catcher
+    The function also computes ``steal_attempt_rate_against``, the catcher
     engine's deterrence sub-score: the steal attempts of second and third
     base per steal chance. The chances count each distinct (plate
     appearance, base state) with a runner on first and second base empty,

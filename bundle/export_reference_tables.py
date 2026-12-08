@@ -1,7 +1,7 @@
-"""Export the intentional-walk rates and the venue run factors into the bundle, and read them.
+"""Build step 2: export the intentional-walk rates and the venue run factors into the bundle.
 
 The export writes ``ibb_rates.json`` and ``venue_run_factors.json``, each a ``{"rows": [...]}``
-document.
+document. ``bundle.read_documents`` holds their file names and their readers.
 """
 
 from __future__ import annotations
@@ -20,11 +20,12 @@ log = logging.getLogger("engine_artifacts")
 def build_reference_tables(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict[str, int]:
     """Write the intentional-walk rates and the venue run factors into the bundle.
 
-    The rows are the ones the worker loaders read from DuckDB
+    The rows are the ones the worker's fallback readers take from DuckDB
     (``simulation/production_factory._load_ibb_rates`` and ``_load_venue_run_factors``).
-    A table the database lacks writes no file, and the worker then falls back. Each file
-    goes in under a temporary name and moves into place in one step. Returns the row
-    count per file.
+    A table the database lacks writes no file. The worker falls back to DuckDB only when
+    the bundle holds neither file; with one file present, the other table reads as None.
+    Each file goes in under a temporary name and moves into place in one step. Returns
+    the row count per file.
     """
     os.makedirs(out_dir, exist_ok=True)
     counts: dict[str, int] = {}

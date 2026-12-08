@@ -1,11 +1,12 @@
-"""The catcher season profile: framing, blocking, throwing by base and the uncaught third strike.
+"""Aggregate the catcher season profiles: framing, blocking and throwing by base.
 
 Framing is the called strikes a catcher gains beyond what the pitch location
 predicts. Blocking is the wild pitches and passed balls he prevents. Three
-steps read ``raw.pitches`` and write ``_tmp_framing``, ``_tmp_blocking`` and
-``_tmp_catcher_throwing``. The aggregate joins them with two Savant boards into
-``derived.catcher_season_metrics``. The uncaught-third-strike step then
-updates those rows.
+functions in ``profiles/score_catcher_pitches.py`` read ``raw.pitches`` and write
+``_tmp_framing``, ``_tmp_blocking`` and ``_tmp_catcher_throwing``. The aggregate
+joins them with two Savant boards into ``derived.catcher_season_metrics``.
+``compute_catcher_uncaught_k3`` (``profiles/fill_late_columns.py``) then updates
+those rows with the uncaught third strike.
 """
 
 from __future__ import annotations
@@ -26,11 +27,12 @@ log = logging.getLogger("player_profile_computor")
 
 #: The three temp tables the catcher aggregate joins (FULL OUTER JOIN), each as
 #: a CREATE TABLE IF NOT EXISTS placeholder:
-#:   _tmp_framing            <- built by _compute_catcher_framing
-#:   _tmp_blocking           <- built by _compute_catcher_blocking
-#:   _tmp_catcher_throwing   <- built by _compute_catcher_throwing
-#: A step returns early, with no table, when its sample is too small. The empty
-#: placeholder keeps the join working and adds no fake row.
+#:   _tmp_framing            <- built by compute_catcher_framing
+#:   _tmp_blocking           <- built by compute_catcher_blocking
+#:   _tmp_catcher_throwing   <- built by compute_catcher_throwing
+#: The framing and blocking functions return early, with no table, when the
+#: sample is too small or the fit fails. The empty placeholder keeps the join
+#: working and adds no fake row.
 _CATCHER_PLACEHOLDER_DDL = {
     "_tmp_framing": """
         CREATE TABLE IF NOT EXISTS _tmp_framing (
@@ -75,7 +77,7 @@ def aggregate_catcher_season_metrics(
     The temp tables carry no date; their builders already cut them at
     ``asof``. The Savant pop-time and catcher-throwing boards carry only a
     season number, so each join takes the Savant season shift
-    (``_savant_season_sql``): a season that ended before the cutoff joins
+    (``savant_season_sql``): a season that ended before the cutoff joins
     its own row, and the season that contains the cutoff joins the prior
     season's row, because its own row is still growing. Arm strength and
     pop time repeat from year to year, so the substitute costs little.
@@ -85,8 +87,8 @@ def aggregate_catcher_season_metrics(
     asof_sql = asof_date.isoformat()
     savant_season = savant_season_sql("COALESCE(f.season, b.season, t.season)", asof)
 
-    # A builder skips its table on a small sample; the FULL OUTER JOIN
-    # needs all three.
+    # The framing or blocking function skips its table on a small sample;
+    # the FULL OUTER JOIN needs all three.
     ensure_placeholder_tables(conn, _CATCHER_PLACEHOLDER_DDL)
 
     refuse_a_mixed_cutoff(conn, "derived.catcher_season_metrics", seasons, asof_date)

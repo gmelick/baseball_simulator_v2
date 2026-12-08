@@ -1,6 +1,6 @@
 """Build the batted-ball pool, ``sim.outcome_pool``: the in-play rows of the pitch pool.
 
-The pitch-result and fielding draws sample its rows.
+The fielding draw samples its rows. The pitch-result draw reads the born ball from it.
 """
 
 from __future__ import annotations
@@ -35,12 +35,14 @@ def build_outcome_pool(
 
     Each row adds the batted ball, the result, the runners' transitions, the
     defensive alignment, the fielding chain (the positions credited with a
-    putout or an assist) and the recency weight. The
-    build reads the fielder's position number from the ``fielder_N``
-    columns, so the simulator knows which position fielded the ball. It
-    reads ``sim.pitch_pool``, so it runs after ``_build_pitch_pool``. With
+    putout or an assist) and the recency weight. The build reads the
+    fielder's position number from the ``fielder_N`` columns, so the
+    simulator knows which position fielded the ball. It reads
+    ``sim.pitch_pool``, so it runs after ``build_pitch_pool``. With
     ``incremental``, only the seasons whose source or builder changed
-    rebuild.
+    rebuild. The delete and the insert run in one transaction
+    (:func:`replace_pool_rows`); a caller that keeps its own undo passes
+    ``own_transaction=False``.
 
     ⚠ The INSERT is positional (no column list): the SELECT order MUST match
     the DDL column order in db/schemas/02_duckdb_schema.sql.

@@ -1,4 +1,4 @@
-"""Build the intentional-walk rates, ``sim.ibb_rates``."""
+"""Build the intentional-walk rates, ``sim.ibb_rates``, over the pool window."""
 
 from __future__ import annotations
 
@@ -34,8 +34,11 @@ def build_ibb_rates(conn: duckdb.DuckDBPyConnection, *, own_transaction: bool = 
     ``sim.pitch_pool``, the ones the bundle exports (``last_n_seasons``),
     whatever seasons the run builds. A new year with no game keeps the
     window of the year before. The table has no season column and at most
-    96 cells, so each run deletes it whole and rebuilds it. With no season
-    in the pitch pool, the table keeps its rows.
+    96 cells, so each run deletes it whole and rebuilds it, with no
+    incremental gate and no build record. The delete and the insert run in
+    one transaction (:func:`replace_pool_rows`); a caller that keeps its own
+    undo passes ``own_transaction=False``. With no season in the pitch pool,
+    the table keeps its rows.
     """
     window = last_n_seasons(conn)
     if not window:

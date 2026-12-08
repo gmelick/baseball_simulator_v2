@@ -1,4 +1,4 @@
-"""The pool classes a worker draws from, and the arrays of each pool that the workers share.
+"""Load step 3: the pool classes a worker draws from, and the arrays the workers share.
 
 An optional column is None on a bundle exported before the column existed. Its reader then
 stays neutral, unless the column's comment says otherwise.
@@ -89,8 +89,8 @@ class BattedBallPool:
     hit_dist: np.ndarray | None = None  # (N,) float32
     # The batting side; the home-field draw weight reads it.
     bat_home: np.ndarray | None = None  # (N,) int8 (1 = the home half)
-    # The pitch that produced the batted ball: its ten geometry columns (the pitch pool's
-    # ``_GEOM_COLS`` order, NaN where the source is missing) and its pitcher. The
+    # The pitch that produced the batted ball: its ten geometry columns (the order of
+    # ``bundle.select_columns.GEOM_COLS``, NaN where the source is missing) and its pitcher. The
     # pitch-similarity kernel reads them.
     pgeom: np.ndarray | None = None  # (N, 10) float32, NaN preserved
     pitcher_id: np.ndarray | None = None  # (N,) int64
@@ -262,7 +262,7 @@ class ChangePool:
 
 
 #: The numeric arrays of each pool that the parent publishes into shared memory, keyed
-#: ``"<bucket>.<sub>.<attr>"`` so a worker can route each view back to its slot. Sharing them
+#: ``"<prefix>.<sub>.<attr>"`` so a worker can route each view back to its slot. Sharing them
 #: saves each worker its own copy of hundreds of MB. An object-dtype array (such as
 #: ``HandPool.outcome_type``, ``BattedBallPool.event`` or ``p_throws``) cannot go through
 #: shared memory, so each worker loads it from disk. ``extract_shared_arrays`` skips a column

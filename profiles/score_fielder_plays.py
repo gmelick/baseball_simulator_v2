@@ -1,9 +1,10 @@
-"""Score each fielding play: double plays, bunt defense, first-base scooping and errors.
+"""Score the fielding plays: double plays, bunt defense, first-base scooping and errors.
 
-Each step reads ``raw.pitches``, scores each play and writes one temp table:
-``_tmp_dp_plays``, ``_tmp_bunt_defense``, ``_tmp_1b_scoop`` or ``_tmp_errors``.
-The fielder season aggregate reads them. A step writes no table when its sample is
-too small.
+Each function reads ``raw.pitches`` and writes one temp table: ``_tmp_dp_plays`` (one
+row per double-play chance), or ``_tmp_bunt_defense``, ``_tmp_1b_scoop`` or
+``_tmp_errors`` (one row per fielder-season). The fielder season aggregate
+(``profiles/aggregate_fielder_seasons.py``) reads them. ``compute_dp_metrics`` writes
+no table when its sample is too small.
 """
 
 from __future__ import annotations
@@ -44,11 +45,6 @@ from profiles.write_temp_tables import write_temp_table
 log = logging.getLogger("player_profile_computor")
 
 
-# ------------------------------------------------------------------
-# The double plays
-# ------------------------------------------------------------------
-
-
 def compute_dp_metrics(
     conn: duckdb.DuckDBPyConnection,
     seasons: list[int],
@@ -67,8 +63,9 @@ def compute_dp_metrics(
 
     Writes ``_tmp_dp_plays``. ``asof`` keeps ``raw.pitches`` to
     ``game_date <= asof``. The sprint speed join takes the Savant season
-    shift. The run values read ``re_matrix``, which ``run()`` builds
-    at the same cutoff before this step.
+    shift. The run values read ``re_matrix``, which ``build_all``
+    (``profiles/build_profiles.py``) builds at the same cutoff before it
+    calls this function.
     """
     log.info("Computing double play metrics …")
     season_list = sql_seasons(seasons)
@@ -304,11 +301,6 @@ def compute_dp_metrics(
     )
 
 
-# ------------------------------------------------------------------
-# The bunt defense
-# ------------------------------------------------------------------
-
-
 def compute_bunt_defense(
     conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
 ) -> None:
@@ -372,11 +364,6 @@ def compute_bunt_defense(
     log.info("  Bunt defense metrics computed.")
 
 
-# ------------------------------------------------------------------
-# The first-base scooping
-# ------------------------------------------------------------------
-
-
 def compute_first_base_scooping(
     conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
 ) -> None:
@@ -436,11 +423,6 @@ def compute_first_base_scooping(
         """)
 
     log.info("  1B scooping metrics computed.")
-
-
-# ------------------------------------------------------------------
-# The errors
-# ------------------------------------------------------------------
 
 
 def compute_error_decomposition(

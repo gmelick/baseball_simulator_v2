@@ -1,7 +1,9 @@
 """Load step 2: read the bundle's documents, and the lookups the draws apply to them.
 
 The reference tables (the intentional-walk rates and the venue run factors), the park
-geometry's sector grid, carry model and season groups, and the receiving zone cells.
+geometry's sector grid, carry model and season groups, and the receiving zone cells. The
+fence stage and the pitch-result draw apply these lookups at draw time.
+``export_park_geometry`` and ``export_catcher_receiving`` import them from here.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ def sector_midpoint(sec: int, spray_min: float, sector_deg: float) -> float:
 
 
 def carry_design(ev: np.ndarray, la: np.ndarray) -> np.ndarray:
-    """The carry model's design matrix (``CARRY_FEATURES`` order)."""
+    """The carry model's design matrix, in the order of ``export_park_geometry.CARRY_FEATURES``."""
     ev = np.asarray(ev, dtype=np.float64)
     la = np.asarray(la, dtype=np.float64)
     return np.column_stack([np.ones_like(ev), ev, la, la * la, ev * la, ev * ev])

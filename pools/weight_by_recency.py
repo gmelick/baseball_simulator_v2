@@ -1,4 +1,4 @@
-"""Weight each pool row by the age of its season, and re-weight the kept rows to a new reference."""
+"""Weight each pool row by the age of its season; re-weight the kept rows to a new reference."""
 
 from __future__ import annotations
 
@@ -12,20 +12,20 @@ log = logging.getLogger("player_profile_computor")
 RECENCY_RECENT_SEASONS = 2  # seasons that get the peak weight, the reference included
 
 
-RECENCY_DECAY = 0.75  # geometric decay per season beyond the recent window
+RECENCY_DECAY = 0.75  # the weight's factor per season beyond the recent seasons
 
 
-RECENCY_FLOOR = 0.25
+RECENCY_FLOOR = 0.25  # the smallest weight of an old season
 
 
-RECENCY_PEAK = 2.0
+RECENCY_PEAK = 2.0  # the weight of the recent seasons
 
 
 def recency_weight(season: int, ref_season: int) -> float:
     """The sampling recency weight of a row from ``season`` against ``ref_season``.
 
     The weight is 2.0 for the reference season and the season before it, then
-    x0.75 for each older season, with a floor of 0.25. :func:`_recency_weight_sql`
+    x0.75 for each older season, with a floor of 0.25. :func:`recency_weight_sql`
     writes the same formula into the pool builds' SQL.
     """
     age = ref_season - season
@@ -53,11 +53,11 @@ def reweight_to_reference(
 
     A row stores the weight of the reference season it was built under. The
     first nightly of a new year moves the reference but rebuilds only the new
-    season, so the older rows still hold the old weights. This UPDATE rewrites
-    them, and their build records take the new reference. It writes only the
-    rows whose weight differs, so a night with no move writes nothing. The
-    build deletes and rewrites the ``rebuilt`` seasons itself. Returns the
-    number of rows rewritten.
+    season, so the older rows still hold the old weights. The first UPDATE
+    rewrites them; the second gives their build records the new reference.
+    Each writes only the rows that differ, so a night with no move writes
+    nothing. The builder replaces the ``rebuilt`` seasons itself. Returns the
+    number of pool rows rewritten.
     """
     expr = recency_weight_sql(season_expr, ref_season)
     others = f" AND season NOT IN ({sql_seasons(rebuilt)})" if rebuilt else ""

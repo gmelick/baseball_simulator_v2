@@ -1,7 +1,8 @@
-"""The defensive constants and the field-geometry helpers that the fielder and catcher metrics use.
+"""Steps 5 and 6: the defensive constants and the field geometry of the fielder and catcher steps.
 
-Field positions are in Statcast's hit coordinates (``hc_x``, ``hc_y``; ``hc_y`` grows toward
-home plate). ``HC_SCALE`` converts them to feet.
+The geometry gives the distances, the hang times and the throw times. Field positions are in
+Statcast's hit coordinates (``hc_x``, ``hc_y``; ``hc_y`` grows toward home plate).
+``HC_SCALE`` converts them to feet.
 """
 
 from __future__ import annotations
@@ -26,10 +27,10 @@ log = logging.getLogger("player_profile_computor")
 HC_SCALE = 2.48  # hc units per foot
 
 
-SECOND_BASE = (125.42, 108.27)
+SECOND_BASE = (125.42, 108.27)  # in hit coordinates
 
 
-FIRST_BASE = (162.5, 153.5)
+FIRST_BASE = (162.5, 153.5)  # in hit coordinates
 
 
 # The average fielder spot per position, keyed by the batter's side (``stand``).
@@ -76,16 +77,16 @@ RUNS_PER_STRIKE_ABOVE_AVG = DEFENSIVE_RUN_VALUES["runs_per_strike_above_avg"]
 ZONE_HALF_WIDTH = 0.833  # feet, from the middle of the plate (plate_x units)
 
 
-OF_GOING_BACK_PENALTY_FPS = 1.0
+OF_GOING_BACK_PENALTY_FPS = 1.0  # ft/s an outfielder needs on top when he goes back
 
 
-IF_AWAY_FROM_BAG_PENALTY_S = 0.20
+IF_AWAY_FROM_BAG_PENALTY_S = 0.20  # seconds an infielder loses when he ranges deep
 
 
-GRAVITY_FPS2 = 32.174
+GRAVITY_FPS2 = 32.174  # ft/s²
 
 
-DEFAULT_SPRINT_SPEED_FPS = 27.0
+DEFAULT_SPRINT_SPEED_FPS = 27.0  # ft/s, for a player with no sprint speed
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +173,7 @@ def estimate_gb_travel_time(
 
     disc = b**2 - 4 * a * c
     if disc < 0:
-        return None  # ball stops before reaching fielder
+        return None  # the ball stops before it reaches the fielder
 
     t = (-b - math.sqrt(disc)) / (2 * a)
     return max(0.1, t)
@@ -267,7 +268,7 @@ def quick_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
 def nearest_position(
     hc_x: float, hc_y: float, stand: str, positions: tuple[str, ...]
 ) -> tuple[str | None, float]:
-    """The position whose average start is nearest the ball, and that distance in hc units."""
+    """Return the position whose average spot is nearest the ball, and that distance in hc units."""
     best_pos = None
     best_dist = float("inf")
     for pos in positions:
@@ -280,7 +281,7 @@ def nearest_position(
 
 
 def sprint_speed_map(speeds: pd.DataFrame) -> dict[tuple[int, int], float]:
-    """Each (player, season)'s sprint speed; a NULL speed reads the default."""
+    """Return each (player, season)'s sprint speed in ft/s; a NULL speed takes the default."""
     speed_map = {}
     for _, r in speeds.iterrows():
         speed_map[(int(r["player_id"]), int(r["season"]))] = (

@@ -1,6 +1,7 @@
 """Step 10: compute the league-average profile rows, one row per entity type and season.
 
-The similarity engines read these rows from ``derived.league_averages`` as the shrinkage
+The command of ``profiles/build_profiles.py`` runs this step after the recipe. The
+similarity engines read these rows from ``derived.league_averages`` as the shrinkage
 target: they pull a thin profile toward the league average, and fall back to it for a
 player with ``below_minimum_sample = TRUE``. Each row averages the profiles of one table
 (and, for a fielder, one position) over the players with a full sample.
@@ -117,12 +118,12 @@ MANAGER_KEYS = (
 
 
 def _mean(col: str) -> tuple[str, str]:
-    """The JSON key ``col`` and its plain mean over the season's full-sample rows."""
+    """Return the JSON key ``col`` and the SQL of its plain mean over the full-sample rows."""
     return col, f"AVG({col})"
 
 
 def _game_weighted_mean(col: str) -> tuple[str, str]:
-    """The JSON key ``col`` and its mean weighted by each row's games."""
+    """Return the JSON key ``col`` and the SQL of its mean weighted by each row's games."""
     return col, (
         f"SUM({col} * sample_games) / NULLIF(SUM(CASE WHEN {col} IS NOT NULL "
         f"THEN sample_games END), 0)"
@@ -130,7 +131,7 @@ def _game_weighted_mean(col: str) -> tuple[str, str]:
 
 
 def league_average_rows(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, str, str, list]]:
-    """The rows to write: (entity type, source table, extra filter, JSON keys and their SQL).
+    """Return the rows to write: (entity type, source table, extra filter, keys and their SQL).
 
     The table's columns decide the optional keys, so a database without migrations 0029
     and 0030, or a fixture that builds only some tables, still gets its league averages.
@@ -199,7 +200,7 @@ def league_average_rows(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, str,
 def league_average_sql(
     entity_type: str, table: str, where: str, keys: list, season_list: str
 ) -> str:
-    """The ``INSERT OR REPLACE`` of one entity type's league-average row per season."""
+    """Return the ``INSERT OR REPLACE`` of one entity type's league-average row per season."""
     pairs = ",\n                        ".join(f"'{key}', {expr}" for key, expr in keys)
     position = f"{where}\n                  AND " if where else ""
     return f"""

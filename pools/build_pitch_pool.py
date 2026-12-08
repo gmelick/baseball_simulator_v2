@@ -27,7 +27,8 @@ SEASON_OF_ROW = "CAST(EXTRACT(year FROM game_date) AS SMALLINT)"
 
 #: The got-away label of a ``raw.pitches`` row: TRUE on the parser's per-pitch
 #: passed-ball or wild-pitch flag, or on an uncaught third strike (the last pitch
-#: of a strikeout whose description names a wild pitch or a passed ball).
+#: of a strikeout whose description names a wild pitch or a passed ball). The pitch
+#: pool rebuild script reads the same expression.
 SQL_GOT_AWAY = """(COALESCE(passed_ball_wild_pitch, FALSE)
                      OR (events IN ('strikeout', 'strikeout_double_play')
                          AND (des ILIKE '%wild pitch%' OR des ILIKE '%passed ball%')))"""
@@ -52,7 +53,10 @@ def build_pitch_pool(
       - the batting side and the two fatigue columns.
 
     With ``incremental``, only the seasons whose source or builder changed
-    rebuild.
+    rebuild. The delete and the insert run in one transaction
+    (:func:`replace_pool_rows`); a caller that keeps its own undo passes
+    ``own_transaction=False``. The function then records the build in
+    ``sim.pool_build_metadata``.
 
     ⚠ The INSERT is positional (no column list): the SELECT order MUST match
     the DDL column order in db/schemas/02_duckdb_schema.sql.

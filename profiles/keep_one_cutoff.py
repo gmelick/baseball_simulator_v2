@@ -1,8 +1,9 @@
 """Steps 1 and 8: refuse a build that leaves a profile table at two cutoffs; stamp the cutoff.
 
-Every engine refuses a profile table whose rows carry two ``asof_date`` stamps. The
-build checks every stamped table before it deletes anything, and stamps each table
-after its insert.
+Every engine refuses a profile table whose rows carry two ``asof_date`` stamps (the
+one-cutoff rule, SIM-551). The recipe checks every stamped table before it deletes
+anything. Each builder checks its own table again before its delete, and stamps the
+table after its insert.
 """
 
 from __future__ import annotations
@@ -16,10 +17,6 @@ from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
 
-
-# ------------------------------------------------------------------
-# One cutoff per profile table
-# ------------------------------------------------------------------
 
 #: The profile tables that carry a point-in-time stamp. ``asof_date`` is
 #: the date a row's data runs through. Every engine that reads one of
@@ -58,7 +55,7 @@ def refuse_a_mixed_cutoff(
     * a survivor of the cutoff's own season: stale, or it leaks the future;
       refuse, and name the season to add to the run;
     * a survivor of an earlier season with no stamp (an old live build), or
-      stamped after its season's last game: complete. ``_stamp_one_cutoff``
+      stamped after its season's last game: complete. ``stamp_one_cutoff``
       re-stamps it at the new cutoff, which is true: as of that date, this
       is the whole season;
     * a survivor stamped inside its own season, before its last game: a
@@ -137,7 +134,7 @@ def _season_last_game_date(conn: duckdb.DuckDBPyConnection, season: int) -> date
 def stamp_one_cutoff(conn: duckdb.DuckDBPyConnection, table: str, asof_sql: str) -> None:
     """Stamp every row of ``table`` at the build's cutoff, not only the rows with no stamp.
 
-    ``_refuse_a_mixed_cutoff`` has already refused any survivor this stamp
+    ``refuse_a_mixed_cutoff`` has already refused any survivor this stamp
     would misdescribe. Every row here was rewritten at the cutoff, or is a
     completed season, which is whole as of any later date. The stamp on a
     survivor says that: as of the cutoff, this is what we know.

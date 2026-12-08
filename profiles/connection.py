@@ -31,11 +31,12 @@ def open_connection(duckdb_path: str, pg_dsn: str) -> duckdb.DuckDBPyConnection:
 def apply_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """Create the DuckDB tables from ``db/schemas/02_duckdb_schema.sql`` when absent.
 
-    The file is the one canonical schema: the derived, sim and per-play
-    detail tables. Every statement is ``CREATE ... IF NOT EXISTS``, so a
-    rerun is safe. The path is relative to the working directory, so run
-    from the repository root. Without the file, only the two schemas are
-    created, and the tables must already exist.
+    The function skips the file when ``derived.pitcher_season_metrics`` is
+    readable. The file is the one canonical schema: the derived, sim and
+    per-play detail tables. Every statement is ``CREATE ... IF NOT EXISTS``,
+    so a rerun is safe. The path is relative to the working directory, so
+    run from the repository root. Without the file, the function creates
+    only the two schemas, and the tables must already exist.
     """
     if duck_relation_readable(conn, "derived.pitcher_season_metrics"):
         log.info("DuckDB schema already present — skipping DDL.")

@@ -1,9 +1,10 @@
-"""Build a bundle version and publish it: the nightly entry point.
+"""Run the bundle build, steps 1 to 4: the nightly entry point.
 
 Run ``python -m bundle.build_bundle --what all``; ``--what`` picks one part instead. With
-no ``--out-dir``, the build copies the current version into a new folder, writes into it,
-and points the bundle link at it only when every step succeeds. A failed build deletes the
-new folder. ``--out-dir`` writes in place instead.
+no ``--out-dir``, step 1 copies the current version into a new folder and step 2 writes
+the artifacts into it. Step 3 points the bundle link at the folder only when step 2
+succeeds, and step 4 prunes the old versions. A failed build deletes the new folder.
+``--out-dir`` writes in place instead, with no new version, no publish and no prune.
 """
 
 from __future__ import annotations
@@ -112,7 +113,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _build(args: argparse.Namespace) -> None:
-    """Write the parts ``args.what`` names into ``args.out_dir``."""
+    """Build step 2: write the parts ``args.what`` names into ``args.out_dir``.
+
+    The pitch pool goes before the batted-ball pool: the batted-ball export joins each
+    pitch to its ball through the pitch pool's parquet.
+    """
     con = duckdb.connect(args.duckdb_path, read_only=True)
     try:
         seasons = args.seasons or last_n_seasons(con)

@@ -1,10 +1,11 @@
-"""Export the batted-ball pool the fielding draw reads, one file set per hand, and load it back.
+"""Build step 2: export the batted-ball pool the fielding draw reads, one file set per hand.
 
 The export writes ``battedball_pool/{L,R}.geom.npy`` (exit velocity, launch angle and
 pull-relative spray), ``{L,R}.sit.npy`` (the game situation), ``{L,R}.pgeom.npy`` (the
 geometry of the pitch that produced the ball), ``{L,R}.pitch_id.npy``,
-``{L,R}.meta.parquet`` and ``manifest.json``. When the pitch pool's export ran first, it
-also writes the pitch-id join ``pitch_pool/{L,R}.bb_row.npy``.
+``{L,R}.meta.parquet`` and ``manifest.json``. When the pitch pool's export ran first, this
+export also writes the pitch-id join ``pitch_pool/{L,R}.bb_row.npy``.
+``bundle.read_pools.load_battedball_pools`` reads the files.
 """
 
 from __future__ import annotations
@@ -91,10 +92,12 @@ def build_battedball_pool_artifact(
         )
     # The geometry of the pitch that produced each batted ball, and its pitcher. A
     # production pool always has them; a reduced test pool may not, hence the probe.
-    # Without them the loader returns None, and the pitch-similarity kernel stays neutral.
+    # Without them the reader leaves ``pgeom`` and ``pitcher_id`` None, and the
+    # pitch-similarity kernel stays neutral.
     has_pgeom = set(GEOM_COLS) <= op_cols
     pitcher_select = ", pitcher_id" if "pitcher_id" in op_cols else ""
-    # The batted-ball class, the fielding draw's third hard filter, read from bb_type.
+    # The batted-ball class, read from bb_type: the fielding draw's hard filter after the
+    # base-out cell.
     class_select = _BB_CLASS_SELECT if "bb_type" in op_cols else ""
     # The fielding chain: the fielder at each of the eight positions, and the positions
     # credited with a putout or an assist. An older pool lacks it.

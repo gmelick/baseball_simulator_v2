@@ -1,4 +1,4 @@
-"""The batter season profiles, with the physical swing and stance block."""
+"""Build the batter season profiles, with the physical swing and stance block."""
 
 from __future__ import annotations
 
@@ -437,7 +437,7 @@ def compute_batter_profiles(
                 ON st.st_batter_id = bp.batter_id AND st.st_season = bp.season
         """)
     # Leave the whole table at ONE cutoff. The seasons this run did not
-    # touch passed _refuse_a_mixed_cutoff above, so every survivor is a
+    # touch passed refuse_a_mixed_cutoff above, so every survivor is a
     # whole season, and its stamp at this cutoff is true: this is what we
     # know as of the cutoff.
     stamp_one_cutoff(conn, "derived.batter_season_metrics", asof_sql)

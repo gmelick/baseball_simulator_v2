@@ -1,7 +1,9 @@
 """Record each pool build in ``sim.pool_build_metadata``, and read the records back.
 
-A record holds the source watermark, the source row count, the recency reference and
-the builder version. The incremental-rebuild gate reads them.
+A record holds the source watermark (the season's newest game date in ``raw.pitches``),
+the source row count, the recency reference season and the builder version. The
+incremental-rebuild gate (``pools/choose_seasons.py``) reads them. The two pool rebuild
+scripts read them back to check a rebuild.
 """
 
 from __future__ import annotations
@@ -11,14 +13,10 @@ from typing import Any
 
 from profiles.sql import sql_seasons
 
-# ---------------------------------------------------------------------------
-# The recency weights and the incremental-rebuild gate of the sim pools
-# ---------------------------------------------------------------------------
-
 # Bump on any formula change to a pool SELECT. The source watermark cannot see a
-# formula change, so the incremental-rebuild gate (_seasons_needing_rebuild)
-# treats a season built by another version as stale. CHANGES.md records what each
-# version changed.
+# formula change, so the incremental-rebuild gate (``seasons_needing_rebuild`` in
+# ``pools/choose_seasons.py``) treats a season built by another version as stale.
+# CHANGES.md records what each version changed.
 POOL_BUILDER_VERSION = "sim554.1"
 
 
@@ -45,9 +43,9 @@ def record_pool_build(conn, pool_name: str, seasons: list[int], ref_season: int)
 
     The record holds the source watermark (``source_max_game_date``), the source
     row count, the recency reference and the builder version. The next
-    incremental run compares them to find the stale seasons; the row count
-    catches a late row on a date already seen. ``row_count`` is the pool's own
-    row count, for the logs.
+    incremental run compares them to find the stale seasons; the source row
+    count catches a late row on a date already seen. ``row_count`` is the pool's
+    own row count: the rebuild scripts' metadata check compares it with the table.
     """
     for s in seasons:
         src_max, src_cnt = source_state(conn, s)
@@ -61,11 +59,6 @@ def record_pool_build(conn, pool_name: str, seasons: list[int], ref_season: int)
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             [pool_name, s, cnt, src_max, src_cnt, ref_season, POOL_BUILDER_VERSION],
         )
-
-
-# ---------------------------------------------------------------------------
-# The build records
-# ---------------------------------------------------------------------------
 
 
 def read_pool_builds(

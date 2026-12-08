@@ -1,4 +1,4 @@
-"""The pitcher season profiles, with the arsenal mixture fit."""
+"""Build the pitcher season profiles and fit each pitcher's arsenal mixture."""
 
 from __future__ import annotations
 
@@ -72,11 +72,11 @@ def compute_pitcher_profiles(
     delete_season_rows(conn, "derived.pitcher_gmm_components", seasons, asof)
     if asof is not None:
         # The removal rule of the batter profiles: INSERT OR REPLACE
-        # overwrites only the rows the query below produces. A season that
-        # had not started at the cutoff (no 2025 pitcher on 15 April 2024)
-        # would otherwise survive a backtest rebuild from an earlier,
-        # full-season run. The child table's delete above covers the same
-        # seasons.
+        # overwrites only the rows the query below produces. Without this
+        # delete, a season that had not started at the cutoff (no 2025
+        # pitcher on 15 April 2024) survives a backtest rebuild from an
+        # earlier, full-season run. The child table's delete above covers
+        # the same seasons.
         delete_season_rows(conn, "derived.pitcher_season_metrics", seasons, asof)
 
     # --- Pass 1: command + result metrics ----------------------------
@@ -282,8 +282,8 @@ def compute_pitcher_profiles(
 
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
-    # Float32 feature arrays, not DataFrames, keep small the bytes each
-    # task sends to its worker process.
+    # Each task sends its worker a float32 feature array, not a DataFrame,
+    # to keep the transfer small.
     array_tasks = [
         (df[GMM_FEATURE_NAMES].to_numpy(dtype=np.float32), pid, ssn) for pid, ssn, df in fit_tasks
     ]
@@ -299,7 +299,7 @@ def compute_pitcher_profiles(
     fitted: list[tuple[int, int, dict, list[dict]]] = []
     fallbacks: list[tuple[int, int]] = []
 
-    # _fit_gmm_batch is a module-level function so it pickles cleanly.
+    # fit_gmm_batch is a module-level function, so it pickles cleanly.
     with ProcessPoolExecutor(max_workers=n_workers) as pool:
         future_to_chunk = {pool.submit(fit_gmm_batch, chunk): chunk for chunk in chunks}
         for future in as_completed(future_to_chunk):
@@ -328,7 +328,7 @@ def compute_pitcher_profiles(
         gmm_fallback,
     )
 
-    # Leave the whole table at ONE cutoff, as _compute_batter_profiles does.
+    # Leave the whole table at ONE cutoff, as compute_batter_profiles does.
     stamp_one_cutoff(conn, "derived.pitcher_season_metrics", asof_sql)
 
     assert_pitcher_profiles_have_no_leakage(conn, seasons, asof_date)

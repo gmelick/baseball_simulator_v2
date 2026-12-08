@@ -22,21 +22,23 @@ from profiles.sql import sql_seasons
 log = logging.getLogger("player_profile_computor")
 
 
-#: The two columns migration 0031 appends to sim.steal_opportunity_pool, and
-#: the file that adds them.
+#: The two columns migration 0031 appends to sim.steal_opportunity_pool.
 STEAL_POOL_0031_COLUMNS: tuple[str, ...] = ("pitch_class", "is_pickoff_row")
 
 
+#: The migration file that adds them.
 MIGRATION_0031 = "db/migrations/duckdb/0031_sim554_steal_pool_pitch_class.sql"
 
 
 def _require_steal_pool_0031(conn) -> None:
     """Raise ``RuntimeError`` when sim.steal_opportunity_pool lacks the migration-0031 columns.
 
-    The nightly job applies no DuckDB migration. The steal-pool builder deletes
-    a season's rows, then runs a positional INSERT. On an un-migrated table the
-    INSERT fails AFTER the delete, and the season's steal rows are gone. The
-    builder calls this probe first, so the build fails with the rows intact.
+    The nightly job applies no DuckDB migration. On an un-migrated table the
+    builder's positional INSERT fails. The pools' transaction (SIM-661) then
+    rolls the DELETE back, so the rows stay. With ``own_transaction=False``
+    the caller's rollback keeps them (the steal pool rebuild script rolls
+    back on any error). The builder still calls this probe before the DELETE:
+    the probe refuses the build and names the migration to apply.
 
     A database with no such table has no rows to lose: the probe passes, and
     the DELETE then fails on the missing table by itself.
@@ -89,10 +91,16 @@ def build_steal_opportunity_pool(
     the earlier plate appearance on a tie. With no such pitch, the catcher
     is NULL.
 
+    With ``incremental``, only the seasons whose source or builder changed
+    rebuild. The delete and the insert run in one transaction
+    (:func:`replace_pool_rows`); a caller that keeps its own undo passes
+    ``own_transaction=False``.
+
     ⚠ The INSERT is positional (no column list): the SELECT order MUST match
     the DDL column order in db/schemas/02_duckdb_schema.sql. The builder
     refuses a table without the migration-0031 columns BEFORE it deletes
-    anything.
+    anything (:func:`_require_steal_pool_0031`). If the INSERT fails anyway,
+    the transaction keeps the rows.
     """
     plan = seasons_to_build(conn, "steal_opportunity_pool", seasons, incremental)
     if plan is None:
@@ -103,8 +111,8 @@ def build_steal_opportunity_pool(
     pickoff_recency_expr = recency_weight_sql("e.season", ref_season)
     pickoff_cte = _pickoff_outcomes_cte(conn, season_list)
 
-    # Probe before the DELETE: a positional INSERT that fails after it
-    # leaves the season with no steal rows.
+    # Probe before the DELETE: the refusal names the missing migration. The
+    # transaction also keeps the rows when the positional INSERT fails.
     _require_steal_pool_0031(conn)
 
     replace_pool_rows(

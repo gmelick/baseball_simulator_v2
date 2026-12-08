@@ -39,16 +39,17 @@ def compute_catcher_uncaught_k3(
     the strikeout's description. The catcher is the final pitch's own
     ``fielder_2``.
 
-    The step updates the rows of ``derived.catcher_season_metrics`` that the
-    aggregate just wrote. The raw counts go to the ``sample_`` columns,
-    which the similarity score leaves out. The one column the score reads,
-    ``uncaught_k3_rate_eb``, is the rate shrunk toward the season's league
-    rate by :data:`_UNCAUGHT_K3_EB_PRIOR_N`.
+    The function updates the rows of ``derived.catcher_season_metrics`` that
+    ``aggregate_catcher_season_metrics`` just wrote. The raw counts go to
+    the ``sample_`` columns, which the similarity score leaves out. The one
+    column the score reads, ``uncaught_k3_rate_eb``, is the rate shrunk
+    toward the season's league rate by :data:`_UNCAUGHT_K3_EB_PRIOR_N`.
 
     ``asof`` keeps ``raw.pitches`` to ``game_date <= asof``, the cutoff of
-    the rows the step updates, so the third-strike sample and the rest of
-    the row hold one point in time. This is the last catcher step, so the
-    leakage check of every catcher step runs here.
+    the rows the function updates, so the third-strike sample and the rest
+    of the row hold one point in time. The build calls this function last
+    of the catcher functions, so the leakage check of the whole catcher
+    profile runs here.
     """
     log.info("Computing catcher uncaught strike-3 rates (SIM-517) …")
     season_list = sql_seasons(seasons)
@@ -103,11 +104,6 @@ def compute_catcher_uncaught_k3(
     assert_catcher_profiles_have_no_leakage(conn, seasons, asof_date)
 
 
-# ------------------------------------------------------------------
-# The outfield arm block, from the advancement pool
-# ------------------------------------------------------------------
-
-
 def fill_outfield_arm_block(
     conn: duckdb.DuckDBPyConnection, seasons: list[int], asof: date | None = None
 ) -> None:
@@ -115,7 +111,7 @@ def fill_outfield_arm_block(
     per (fielder, position, season).
 
     The pool holds one row per real chance to take an extra base, with the
-    fielder who fielded the ball and his position. The step counts each
+    fielder who fielded the ball and his position. The function counts each
     outfielder's chances, the attempts against him and the runners he threw
     out, then writes the six arm columns on his fielder row.
     ``arm_advancement_prevention`` compares his attempts with the pool's own
@@ -123,16 +119,17 @@ def fill_outfield_arm_block(
     take the extra base less often against a left fielder because of the
     geometry, not his arm, so 0 means average at every position.
 
-    The step first resets the seven arm columns on every fielder row of the
-    requested seasons, then writes the block where the pool holds a chance.
-    So a row the pool does not support (a stale block from an earlier
-    source, or a position the player did not field that season) ends NULL.
+    The function first resets the seven arm columns on every fielder row of
+    the requested seasons, then writes the block where the pool holds a
+    chance. So a row the pool does not support (a stale block from an
+    earlier source, or a position the player did not field that season)
+    ends NULL.
 
-    Run the step AFTER the pools are built. A cutoff filters the pool by
+    Run the function AFTER the pools are built. A cutoff filters the pool by
     ``game_date``, so the block is exact to the day, with no season shift.
-    With no pool (a fresh database) the step logs a warning and leaves the
-    block NULL; the next nightly fills it. ``of_arm_runs`` stays NULL: the
-    model does not read it.
+    With no pool (a fresh database) the function logs a warning and leaves
+    the block NULL; the next nightly build fills it. ``of_arm_runs`` stays
+    NULL: the model does not read it.
     """
     if not duck_table_exists(conn, "sim", "advancement_opportunity_pool"):
         log.warning("  arm block skipped: sim.advancement_opportunity_pool absent")

@@ -3,25 +3,31 @@
 The build reads Postgres ``raw.*`` through DuckDB's postgres extension (attached read-only
 as ``pg``). It writes the ``derived.*`` profile tables and the ``sim.*`` pools into the
 DuckDB file. Each step is a plain function in ``profiles/`` or ``pools/`` that takes the
-connection. :func:`run` opens the connection and calls every step in order:
+connection. :func:`run` opens the connection. :func:`build_all`, the recipe, calls the
+steps in this order (the step numbers of ``profiles/__init__.py``):
 
 1. Refuse a build that would leave a profile table at two cutoffs.
 2. On a full rebuild, delete the seasons.
-3. The profiles: the park factors, the pitchers (the arsenal mixture fit is the slowest
-   step), the batters, the runners and the two steal tables, the managers.
-4. The run-expectancy matrix.
-5. The catcher and fielder plays, scored one by one.
-6. Their season aggregates, and the uncaught-third-strike slice.
-7. The pools, then the outfield arm block (it reads the advancement pool), the
-   intentional-walk rates and the plate-appearance situations.
+3. Build the profiles: the park factors, the pitchers (the arsenal mixture fit is the
+   slowest step), the batters, the runners and the two steal tables, the managers.
+4. Build the run-expectancy matrix.
+5. Score each catcher pitch and each fielding play. The outfield and infield steps
+   first fit their play models.
+6. Add up each season: the fielders, then the catchers.
+7. Fill the uncaught-third-strike slice of the catcher rows.
 
-The command then computes the league averages. Usage::
+Then the recipe builds the pools, the outfield arm block of step 7 (it reads the
+advancement pool), the intentional-walk rates and the plate-appearance situations.
+
+Each builder of a stamped table stamps it at the cutoff after its insert (step 8). The
+builders then check that no source row is dated after the cutoff (step 9). The command
+(:func:`main`) then computes the league averages (step 10). Usage::
 
     python -m profiles.build_profiles --seasons 2026
     python -m profiles.build_profiles --seasons 2017 ... 2026 --full-rebuild
 
 A partial rebuild must include the season in progress: every engine refuses a profile
-table stamped at two dates (the one-cutoff rule).
+table stamped at two dates (the one-cutoff rule, SIM-551).
 """
 
 from __future__ import annotations
@@ -110,14 +116,14 @@ def build_all(
     full_rebuild: bool = False,
     asof: date | None = None,
 ) -> None:
-    """Call every step of the build in order, on an open connection."""
+    """Call every step of the build in order, on an open connection: the recipe."""
     t0 = time.time()
     log.info("=== Player Profile & Defensive Metrics Pre-computation ===")
     log.info("  Seasons: %s | full_rebuild=%s", seasons, full_rebuild)
 
     # Check every stamped table first: a run that the batter step refuses must not
     # first spend an hour per season on the pitcher fits. Each builder repeats its own
-    # check, because scripts call the builders one at a time.
+    # check, because a test or a hand run can call one builder alone.
     for table in STAMPED_TABLES:
         refuse_a_mixed_cutoff(conn, table, seasons, asof or date.today())
 
@@ -128,7 +134,7 @@ def build_all(
     compute_park_factors(conn, seasons)
     compute_pitcher_profiles(conn, seasons, asof=asof)  # the slowest step
     compute_batter_profiles(conn, seasons, asof=asof)
-    # The infield and double-play metrics below read the sprint speeds.
+    # The double-play step and the stolen-base pool, below, read the runner rows.
     compute_baserunner_profiles(conn, seasons, asof=asof)
     build_baserunner_steal_metrics(conn, seasons, asof=asof)
     build_pitcher_steal_metrics(conn, seasons, asof=asof)
@@ -162,8 +168,8 @@ def build_all(
     # derived.catcher_season_metrics.
     aggregate_fielder_season_metrics(conn, seasons, asof=asof)
     aggregate_catcher_season_metrics(conn, seasons, asof=asof)
-    # The uncaught-strike-three slice of the receiving profile (an UPDATE over the
-    # catcher rows aggregated above).
+    # The uncaught-third-strike slice of the catcher rows (an UPDATE over the rows
+    # aggregated above).
     compute_catcher_uncaught_k3(conn, seasons, asof=asof)
 
     # ── The simulation pools ─────────────────────────────────────────
@@ -191,7 +197,10 @@ def build_all(
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Parse the arguments, run the build, then compute the league averages."""
+    """Parse the arguments, run the build, then compute the league averages.
+
+    ``--skip-league-averages`` skips the league averages.
+    """
     parser = argparse.ArgumentParser(
         description=(
             "Compute player profile + defensive metrics from Postgres and "

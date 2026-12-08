@@ -1,4 +1,4 @@
-<!-- file-index-key: 82fb17a0b54e226f -->
+<!-- file-index-key: d7d2827b7785422a -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -14,9 +14,9 @@ Every source and config file in the repository, in the order of the [code review
 | [1. The game's vocabulary](#stage-1) | 7 | 1,876 |
 | [2. One pitch: the loop](#stage-2) | 9 | 3,546 |
 | [3. The draws: the sampler](#stage-3) | 13 | 4,540 |
-| [4. The sampler's data: the bundle](#stage-4) | 26 | 4,584 |
+| [4. The sampler's data: the bundle](#stage-4) | 26 | 4,643 |
 | [5. The similarity scores](#stage-5) | 30 | 14,161 |
-| [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,702 |
+| [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 79 | 15,641 |
 | [8. Running many games and reading the results](#stage-8) | 18 | 9,685 |
 | [9. Odds and betting](#stage-9) | 8 | 4,858 |
@@ -26,7 +26,7 @@ Every source and config file in the repository, in the order of the [code review
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,878 |
 | [14. Measurement and maintenance tools](#stage-14) | 52 | 24,506 |
 | [15. Tests and CI](#stage-15) | 314 | 122,639 |
-| **All** | **812** | **268,483** |
+| **All** | **812** | **268,583** |
 
 <a id="stage-1"></a>
 
@@ -92,32 +92,32 @@ The nightly build that exports the pools and the score matrices the sampler read
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`bundle/build_bundle.py`](../../bundle/build_bundle.py) | 155 | Build a bundle version and publish it: the nightly entry point. | — |
-| [`bundle/find_version.py`](../../bundle/find_version.py) | 73 | Find the bundle: the version link, the version folders and the in-use marks. | 2: `test_bundle_versions.py`, `test_api_main_wiring.py` |
+| [`bundle/build_bundle.py`](../../bundle/build_bundle.py) | 160 | Run the bundle build, steps 1 to 4: the nightly entry point. | — |
+| [`bundle/find_version.py`](../../bundle/find_version.py) | 75 | Find the bundle: the version link, the version folders and the in-use marks. | 2: `test_bundle_versions.py`, `test_api_main_wiring.py` |
 | [`bundle/stage_version.py`](../../bundle/stage_version.py) | 62 | Build step 1: copy the current version into a new folder to build into, or discard it. | 1: `test_bundle_versions.py` |
 | [`bundle/select_columns.py`](../../bundle/select_columns.py) | 84 | Build step 2: the column readers the exports share. | 1: `test_pitch_result_split.py` |
 | [`bundle/write_files.py`](../../bundle/write_files.py) | 32 | Build step 2: the writers of the bundle files, the npz arrays and the JSON documents. | 3: `test_bundle_no_pickle.py`, `test_pitcher_sim_matrix.py`, `test_engine_artifacts_shared_memory.py` |
-| [`bundle/export_pitch_pool.py`](../../bundle/export_pitch_pool.py) | 96 | Export the pitch pool, one file set per batter hand, and load it back in a worker. | 5: `test_fielding_draw.py`, `test_draw_conditioning.py`, `test_pitch_result_split.py` +2 |
-| [`bundle/export_batted_ball_pool.py`](../../bundle/export_batted_ball_pool.py) | 212 | Export the batted-ball pool the fielding draw reads, one file set per hand, and load it back. | 9: `test_fence_stage.py`, `test_fielding_draw.py`, `test_transition_pool.py` +6 |
-| [`bundle/export_steal_pool.py`](../../bundle/export_steal_pool.py) | 140 | Export the steal opportunity pools, one per target base, and load them back in a worker. | 3: `test_steal_draw.py`, `test_steal_pool_data.py`, `test_steal_pool_rebuild.py` |
-| [`bundle/export_advancement_pool.py`](../../bundle/export_advancement_pool.py) | 76 | Export the advancement opportunity pools, one per runner decision, and load them back. | 1: `test_transition_pool.py` |
-| [`bundle/export_pitching_change_pool.py`](../../bundle/export_pitching_change_pool.py) | 248 | Export the pitching-change opportunity pool for the manager draw, and load it in a worker. | 1: `test_manager_draw.py` |
-| [`similarity/build_pitcher_scores.py`](../../similarity/build_pitcher_scores.py) | 64 | Score each pitcher against every same-hand pitcher, and write the bundle's matrix. | — |
+| [`bundle/export_pitch_pool.py`](../../bundle/export_pitch_pool.py) | 96 | Build step 2: export the pitch pool, one file set per batter hand. | 5: `test_fielding_draw.py`, `test_draw_conditioning.py`, `test_pitch_result_split.py` +2 |
+| [`bundle/export_batted_ball_pool.py`](../../bundle/export_batted_ball_pool.py) | 215 | Build step 2: export the batted-ball pool the fielding draw reads, one file set per hand. | 9: `test_fence_stage.py`, `test_fielding_draw.py`, `test_transition_pool.py` +6 |
+| [`bundle/export_steal_pool.py`](../../bundle/export_steal_pool.py) | 141 | Build step 2: export the steal opportunity pools, one per target base. | 3: `test_steal_draw.py`, `test_steal_pool_data.py`, `test_steal_pool_rebuild.py` |
+| [`bundle/export_advancement_pool.py`](../../bundle/export_advancement_pool.py) | 77 | Build step 2: export the advancement opportunity pools, one per runner decision. | 1: `test_transition_pool.py` |
+| [`bundle/export_pitching_change_pool.py`](../../bundle/export_pitching_change_pool.py) | 250 | Build step 2: export the pitching-change opportunity pool that the manager draw reads. | 1: `test_manager_draw.py` |
+| [`similarity/build_pitcher_scores.py`](../../similarity/build_pitcher_scores.py) | 67 | Bundle build step 2: score each pitcher against every same-hand pitcher; write the matrix. | — |
 | [`similarity/build_score_tables.py`](../../similarity/build_score_tables.py) | 391 | Build the actor score matrices that the draws look up, and check their concentration. | 3: `test_actor_powers.py`, `test_actor_matrices.py`, `test_bundle_no_pickle.py` |
-| [`bundle/export_actor_embeddings.py`](../../bundle/export_actor_embeddings.py) | 103 | Export the actor embeddings (each player-season's metrics vector), and load them back. | 2: `test_profile_data_additions.py`, `test_engine_artifacts_realism.py` |
-| [`bundle/export_park_geometry.py`](../../bundle/export_park_geometry.py) | 708 | Build and read park_geometry.json: each park's fence by spray sector, and the carry model. | 2: `test_fence_stage.py`, `test_park_geometry_builder.py` |
-| [`bundle/export_catcher_receiving.py`](../../bundle/export_catcher_receiving.py) | 161 | Export the catcher receiving document: each catcher-season's framing and blocking weights. | 1: `test_receiving_ratio.py` |
-| [`bundle/export_reference_tables.py`](../../bundle/export_reference_tables.py) | 55 | Export the intentional-walk rates and the venue run factors into the bundle, and read them. | 1: `test_bundle_worker_and_boot.py` |
+| [`bundle/export_actor_embeddings.py`](../../bundle/export_actor_embeddings.py) | 105 | Build step 2: export the actor embeddings, each player-season's metrics vector. | 2: `test_profile_data_additions.py`, `test_engine_artifacts_realism.py` |
+| [`bundle/export_park_geometry.py`](../../bundle/export_park_geometry.py) | 708 | Build step 2: export park_geometry.json, each park's fence by spray sector and the carry model. | 2: `test_fence_stage.py`, `test_park_geometry_builder.py` |
+| [`bundle/export_catcher_receiving.py`](../../bundle/export_catcher_receiving.py) | 165 | Build step 2: export the catcher receiving document, each catcher-season's framing and blocking. | 1: `test_receiving_ratio.py` |
+| [`bundle/export_reference_tables.py`](../../bundle/export_reference_tables.py) | 56 | Build step 2: export the intentional-walk rates and the venue run factors into the bundle. | 1: `test_bundle_worker_and_boot.py` |
 | [`bundle/publish_version.py`](../../bundle/publish_version.py) | 42 | Build step 3: point the bundle link at a finished version in one step. | 1: `test_bundle_versions.py` |
 | [`bundle/prune_versions.py`](../../bundle/prune_versions.py) | 73 | Build step 4: delete the old versions; keep the newest three and any version in use. | 1: `test_bundle_versions.py` |
-| [`bundle/load_bundle.py`](../../bundle/load_bundle.py) | 204 | Load the engine-artifact bundle from disk: the pools, the score tables and the reference data. | 32: `test_steal_draw.py`, `test_fence_stage.py`, `test_relief_draw.py` +29 |
-| [`bundle/take_shared_views.py`](../../bundle/take_shared_views.py) | 74 | Load step 1: take each array from the shared view the parent published, else from the file. | 1: `test_take_shared_views.py` |
+| [`bundle/load_bundle.py`](../../bundle/load_bundle.py) | 210 | Run the bundle load, steps 1 to 3: `EngineArtifacts.load` in the parent and every worker. | 32: `test_steal_draw.py`, `test_fence_stage.py`, `test_relief_draw.py` +29 |
+| [`bundle/take_shared_views.py`](../../bundle/take_shared_views.py) | 75 | Load step 1: take each array from the shared view the parent published, else from the file. | 1: `test_take_shared_views.py` |
 | [`bundle/read_pools.py`](../../bundle/read_pools.py) | 416 | Load step 2: read the five pools of the bundle into the worker's pool objects. | — |
-| [`bundle/read_scores.py`](../../bundle/read_scores.py) | 101 | Load step 2: read the score matrices and the actor embeddings of the bundle. | — |
-| [`bundle/read_documents.py`](../../bundle/read_documents.py) | 163 | Load step 2: read the bundle's documents, and the lookups the draws apply to them. | 5: `test_fence_check.py`, `test_fence_stage.py`, `test_receiving_ratio.py` +2 |
-| [`bundle/worker_pools.py`](../../bundle/worker_pools.py) | 360 | The pool classes a worker draws from, and the arrays of each pool that the workers share. | 30: `test_steal_draw.py`, `test_fence_stage.py`, `test_relief_draw.py` +27 |
-| [`bundle/__init__.py`](../../bundle/__init__.py) | 10 | Package the pools and the score tables into the versioned bundle, and load it in each worker. | — |
-| [`pools/check_pool_labels.py`](../../pools/check_pool_labels.py) | 481 | The pitch pool's count chain, and the label check against real plate appearances. | 2: `test_pool_chain.py`, `test_pool_label_check.py` |
+| [`bundle/read_scores.py`](../../bundle/read_scores.py) | 102 | Load step 2: read the score matrices and the actor embeddings of the bundle. | — |
+| [`bundle/read_documents.py`](../../bundle/read_documents.py) | 165 | Load step 2: read the bundle's documents, and the lookups the draws apply to them. | 5: `test_fence_check.py`, `test_fence_stage.py`, `test_receiving_ratio.py` +2 |
+| [`bundle/worker_pools.py`](../../bundle/worker_pools.py) | 360 | Load step 3: the pool classes a worker draws from, and the arrays the workers share. | 30: `test_steal_draw.py`, `test_fence_stage.py`, `test_relief_draw.py` +27 |
+| [`bundle/__init__.py`](../../bundle/__init__.py) | 35 | Package the pools and the score tables into the versioned bundle, and load it in each worker. | — |
+| [`pools/check_pool_labels.py`](../../pools/check_pool_labels.py) | 481 | Check the pitch pool's labels: solve its count chain and compare it with real plate appearances. | 2: `test_pool_chain.py`, `test_pool_label_check.py` |
 
 <a id="stage-5"></a>
 
@@ -166,45 +166,45 @@ The nightly computor that turns raw pitches into player profiles and pools of re
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`profiles/build_profiles.py`](../../profiles/build_profiles.py) | 267 | Run the nightly build: the player profiles, the defensive metrics and the simulation pools. | 6: `test_ibb_rates.py`, `test_outfield_arm_block.py`, `test_one_cutoff_per_table.py` +3 |
-| [`profiles/connection.py`](../../profiles/connection.py) | 52 | Open the build's connection: the DuckDB file, with Postgres attached read-only as `pg`. | 1: `test_player_profile_computor.py` |
-| [`profiles/keep_one_cutoff.py`](../../profiles/keep_one_cutoff.py) | 150 | Steps 1 and 8: refuse a build that leaves a profile table at two cutoffs; stamp the cutoff. | 1: `test_one_cutoff_per_table.py` |
-| [`profiles/clear_seasons.py`](../../profiles/clear_seasons.py) | 162 | Step 2: delete the seasons a build rewrites, and keep the secondary indexes. | 2: `test_profile_index_recreate.py`, `test_player_profile_computor.py` |
-| [`profiles/read_sources.py`](../../profiles/read_sources.py) | 85 | Step 3: the source readers that several profile builders share. | 2: `test_point_in_time_pitcher_manager.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/build_profiles.py`](../../profiles/build_profiles.py) | 276 | Run the nightly build: the player profiles, the defensive metrics and the simulation pools. | 6: `test_ibb_rates.py`, `test_outfield_arm_block.py`, `test_one_cutoff_per_table.py` +3 |
+| [`profiles/connection.py`](../../profiles/connection.py) | 53 | Open the build's connection: the DuckDB file, with Postgres attached read-only as `pg`. | 1: `test_player_profile_computor.py` |
+| [`profiles/keep_one_cutoff.py`](../../profiles/keep_one_cutoff.py) | 147 | Steps 1 and 8: refuse a build that leaves a profile table at two cutoffs; stamp the cutoff. | 1: `test_one_cutoff_per_table.py` |
+| [`profiles/clear_seasons.py`](../../profiles/clear_seasons.py) | 161 | Step 2: delete the seasons a build rewrites, and keep the secondary indexes. | 2: `test_profile_index_recreate.py`, `test_player_profile_computor.py` |
+| [`profiles/read_sources.py`](../../profiles/read_sources.py) | 84 | Step 3: the source readers that several profile builders share. | 2: `test_point_in_time_pitcher_manager.py`, `test_point_in_time_runner_catcher_fielder.py` |
 | [`profiles/sql.py`](../../profiles/sql.py) | 366 | The SQL fragments that the profile and pool builds share. | 12: `test_hit_by_pitch.py`, `test_barrel_definition.py`, `test_profile_code_sets.py` +9 |
-| [`profiles/constants.py`](../../profiles/constants.py) | 67 | The profile build's sample floors, shrinkage priors and positional-insert column orders. | 7: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_outfield_arm_model.py` +4 |
+| [`profiles/constants.py`](../../profiles/constants.py) | 69 | The profile build's sample floors, its shrinkage priors and the column orders of its inserts. | 7: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_outfield_arm_model.py` +4 |
 | [`profiles/shrink_to_league.py`](../../profiles/shrink_to_league.py) | 92 | Pull a thin sample toward the league average: the one copy of the rule. | 8: `test_shrink_to_league.py`, `test_lead_distance.py`, `test_batter_similarity.py` +5 |
 | [`profiles/build_park_factors.py`](../../profiles/build_park_factors.py) | 244 | Build the park factors: each venue's event rates over the league's, shrunk toward 1.0. | 1: `test_park_factors.py` |
-| [`profiles/build_pitcher_profiles.py`](../../profiles/build_pitcher_profiles.py) | 335 | The pitcher season profiles, with the arsenal mixture fit. | 3: `test_one_cutoff_per_table.py`, `test_arsenal_fit_reproducible.py`, `test_point_in_time_pitcher_manager.py` |
-| [`profiles/build_batter_profiles.py`](../../profiles/build_batter_profiles.py) | 446 | The batter season profiles, with the physical swing and stance block. | 3: `test_profile_code_sets.py`, `test_one_cutoff_per_table.py`, `test_point_in_time_batter.py` |
-| [`profiles/build_running_game_profiles.py`](../../profiles/build_running_game_profiles.py) | 604 | The baserunner season profile and the two steal tables: the runner's and the pitcher's. | 5: `test_steal_labels.py`, `test_lead_distance.py`, `test_one_cutoff_per_table.py` +2 |
-| [`profiles/build_manager_profiles.py`](../../profiles/build_manager_profiles.py) | 380 | The manager season profile: each manager's usage, aggression and platoon tendencies. | 4: `test_manager_usage_score.py`, `test_one_cutoff_per_table.py`, `test_manager_defensive_subs.py` +1 |
+| [`profiles/build_pitcher_profiles.py`](../../profiles/build_pitcher_profiles.py) | 335 | Build the pitcher season profiles and fit each pitcher's arsenal mixture. | 3: `test_one_cutoff_per_table.py`, `test_arsenal_fit_reproducible.py`, `test_point_in_time_pitcher_manager.py` |
+| [`profiles/build_batter_profiles.py`](../../profiles/build_batter_profiles.py) | 446 | Build the batter season profiles, with the physical swing and stance block. | 3: `test_profile_code_sets.py`, `test_one_cutoff_per_table.py`, `test_point_in_time_batter.py` |
+| [`profiles/build_running_game_profiles.py`](../../profiles/build_running_game_profiles.py) | 605 | Build the baserunner season profiles and the two steal tables: the runner's and the pitcher's. | 5: `test_steal_labels.py`, `test_lead_distance.py`, `test_one_cutoff_per_table.py` +2 |
+| [`profiles/build_manager_profiles.py`](../../profiles/build_manager_profiles.py) | 380 | Build the manager season profiles: each manager's usage, aggression and platoon tendencies. | 4: `test_manager_usage_score.py`, `test_one_cutoff_per_table.py`, `test_manager_defensive_subs.py` +1 |
 | [`profiles/build_at_bat_situations.py`](../../profiles/build_at_bat_situations.py) | 88 | Build `derived.at_bat_situations`, the game state before each plate appearance. | — |
-| [`profiles/fit_arsenals.py`](../../profiles/fit_arsenals.py) | 351 | Fit one Gaussian mixture per pitcher-season to describe the arsenal, and write the results. | 3: `test_gmm_batch_pipeline.py`, `test_player_profile_computor.py`, `test_arsenal_fit_reproducible.py` |
-| [`profiles/build_run_expectancy.py`](../../profiles/build_run_expectancy.py) | 170 | The run-expectancy matrix: the average runs from each state of outs and bases to the end of the half-inning. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/fit_play_models.py`](../../profiles/fit_play_models.py) | 396 | Fit the outfield catch model and the infield out model, and score each play with them. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/field_geometry.py`](../../profiles/field_geometry.py) | 289 | The defensive constants and the field-geometry helpers that the fielder and catcher metrics use. | 2: `test_simulation_constants.py`, `test_player_profile_computor.py` |
-| [`profiles/score_catcher_pitches.py`](../../profiles/score_catcher_pitches.py) | 497 | Score each catcher pitch: framing, blocking and throwing. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/score_fielder_plays.py`](../../profiles/score_fielder_plays.py) | 507 | Score each fielding play: double plays, bunt defense, first-base scooping and errors. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/aggregate_catcher_seasons.py`](../../profiles/aggregate_catcher_seasons.py) | 217 | The catcher season profile: framing, blocking, throwing by base and the uncaught third strike. | 2: `test_one_cutoff_per_table.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/aggregate_fielder_seasons.py`](../../profiles/aggregate_fielder_seasons.py) | 461 | The fielder season profile: the aggregate of the per-play metrics and the outfield arm. | 6: `test_outfield_arm_block.py`, `test_one_cutoff_per_table.py`, `test_batter_physical_features.py` +3 |
-| [`profiles/fill_late_columns.py`](../../profiles/fill_late_columns.py) | 213 | Fill the columns a season aggregate cannot fill itself. | 4: `test_outfield_arm_block.py`, `test_uncaught_strike_three.py`, `test_batter_physical_features.py` +1 |
-| [`profiles/write_temp_tables.py`](../../profiles/write_temp_tables.py) | 33 | Write the per-play temp tables that the season aggregates read, and their placeholders. | 1: `test_write_temp_tables.py` |
-| [`profiles/check_leakage.py`](../../profiles/check_leakage.py) | 199 | Step 9: check that no source row of a cutoff build is dated after the cutoff. | 3: `test_point_in_time_batter.py`, `test_point_in_time_pitcher_manager.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/compute_league_averages.py`](../../profiles/compute_league_averages.py) | 229 | Step 10: compute the league-average profile rows, one row per entity type and season. | 5: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_league_average_profiles.py` +2 |
-| [`pools/choose_seasons.py`](../../pools/choose_seasons.py) | 126 | Choose the seasons a pool build writes: the pool window and the incremental-rebuild gate. | 4: `test_park_factors.py`, `test_filter_cells.py`, `test_pool_label_check.py` +1 |
-| [`pools/weight_by_recency.py`](../../pools/weight_by_recency.py) | 84 | Weight each pool row by the age of its season, and re-weight the kept rows to a new reference. | 3: `test_steal_pool_data.py`, `test_recency_walk_forward.py`, `test_pool_recency_and_incremental_rebuild.py` |
-| [`pools/label_game_state.py`](../../pools/label_game_state.py) | 21 | The SQL of the game state each pool row carries: the runners on base and the score margin. | — |
-| [`pools/build_pitch_pool.py`](../../pools/build_pitch_pool.py) | 182 | Build the pitch pool, `sim.pitch_pool`, the rows the pitch draw samples. | 7: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_replace_pool_rows.py` +4 |
-| [`pools/build_batted_ball_pool.py`](../../pools/build_batted_ball_pool.py) | 251 | Build the batted-ball pool, `sim.outcome_pool`: the in-play rows of the pitch pool. | 3: `test_etl_reload_game.py`, `test_transition_pool.py`, `test_pool_pull_relative_spray.py` |
-| [`pools/build_stolen_base_pool.py`](../../pools/build_stolen_base_pool.py) | 143 | Build the stolen-base pool, `sim.stolen_base_pool`: one row per steal attempt. | — |
-| [`pools/build_steal_opportunity_pool.py`](../../pools/build_steal_opportunity_pool.py) | 388 | Build the steal-opportunity pool, `sim.steal_opportunity_pool`. | 3: `test_steal_draw.py`, `test_steal_pool_data.py`, `test_steal_pool_rebuild.py` |
-| [`pools/build_advancement_pool.py`](../../pools/build_advancement_pool.py) | 190 | Build the advancement pool, the rows the runner-advancement draws sample. | 1: `test_transition_pool.py` |
-| [`pools/build_ibb_rates.py`](../../pools/build_ibb_rates.py) | 110 | Build the intentional-walk rates, `sim.ibb_rates`. | 2: `test_ibb_rates.py`, `test_replace_pool_rows.py` |
-| [`pools/replace_pool_rows.py`](../../pools/replace_pool_rows.py) | 46 | Steps 3 to 5: replace a pool's rows, the delete and the insert in one transaction. | 1: `test_replace_pool_rows.py` |
-| [`pools/record_builds.py`](../../pools/record_builds.py) | 87 | Record each pool build in `sim.pool_build_metadata`, and read the records back. | 7: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_draw_conditioning.py` +4 |
-| [`profiles/__init__.py`](../../profiles/__init__.py) | 10 | Build each player's season profile in DuckDB `derived.*`: the second step of the program. | 3: `test_player_profile_computor.py`, `test_pitch_result_vocabulary.py`, `test_arsenal_fit_reproducible.py` |
-| [`pools/__init__.py`](../../pools/__init__.py) | 11 | Build the play pools in DuckDB `sim.*` that the draws sample, and check their labels. | 2: `test_pool_chain.py`, `test_pool_label_check.py` |
+| [`profiles/fit_arsenals.py`](../../profiles/fit_arsenals.py) | 348 | Step 4: fit one Gaussian mixture per pitcher-season to describe the arsenal; write the results. | 3: `test_gmm_batch_pipeline.py`, `test_player_profile_computor.py`, `test_arsenal_fit_reproducible.py` |
+| [`profiles/build_run_expectancy.py`](../../profiles/build_run_expectancy.py) | 171 | Step 4: build the run-expectancy matrix, the runs expected from each state of outs and bases. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/fit_play_models.py`](../../profiles/fit_play_models.py) | 388 | Fit the outfield catch model and the infield out model, and score each play with them. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/field_geometry.py`](../../profiles/field_geometry.py) | 290 | Steps 5 and 6: the defensive constants and the field geometry of the fielder and catcher steps. | 2: `test_simulation_constants.py`, `test_player_profile_computor.py` |
+| [`profiles/score_catcher_pitches.py`](../../profiles/score_catcher_pitches.py) | 483 | Score the catchers' pitches for framing, blocking and throwing, per catcher-season. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/score_fielder_plays.py`](../../profiles/score_fielder_plays.py) | 489 | Score the fielding plays: double plays, bunt defense, first-base scooping and errors. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/aggregate_catcher_seasons.py`](../../profiles/aggregate_catcher_seasons.py) | 219 | Aggregate the catcher season profiles: framing, blocking and throwing by base. | 2: `test_one_cutoff_per_table.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/aggregate_fielder_seasons.py`](../../profiles/aggregate_fielder_seasons.py) | 458 | Aggregate the fielder season profiles from the per-play temp tables and four Savant boards. | 6: `test_outfield_arm_block.py`, `test_one_cutoff_per_table.py`, `test_batter_physical_features.py` +3 |
+| [`profiles/fill_late_columns.py`](../../profiles/fill_late_columns.py) | 210 | Fill the columns a season aggregate cannot fill itself. | 4: `test_outfield_arm_block.py`, `test_uncaught_strike_three.py`, `test_batter_physical_features.py` +1 |
+| [`profiles/write_temp_tables.py`](../../profiles/write_temp_tables.py) | 37 | Steps 5 and 6: write a per-play temp table, and the placeholders the season aggregates join. | 1: `test_write_temp_tables.py` |
+| [`profiles/check_leakage.py`](../../profiles/check_leakage.py) | 196 | Step 9: check that no source row of a profile build is dated after the cutoff. | 3: `test_point_in_time_batter.py`, `test_point_in_time_pitcher_manager.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/compute_league_averages.py`](../../profiles/compute_league_averages.py) | 230 | Step 10: compute the league-average profile rows, one row per entity type and season. | 5: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_league_average_profiles.py` +2 |
+| [`pools/choose_seasons.py`](../../pools/choose_seasons.py) | 131 | Choose the seasons: the pool window, the recency reference and the seasons a pool build writes. | 4: `test_park_factors.py`, `test_filter_cells.py`, `test_pool_label_check.py` +1 |
+| [`pools/weight_by_recency.py`](../../pools/weight_by_recency.py) | 84 | Weight each pool row by the age of its season; re-weight the kept rows to a new reference. | 3: `test_steal_pool_data.py`, `test_recency_walk_forward.py`, `test_pool_recency_and_incremental_rebuild.py` |
+| [`pools/label_game_state.py`](../../pools/label_game_state.py) | 20 | Label the game state of each pool row: the SQL of the runners on base and the score margin. | — |
+| [`pools/build_pitch_pool.py`](../../pools/build_pitch_pool.py) | 186 | Build the pitch pool, `sim.pitch_pool`, the rows the pitch draw samples. | 7: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_replace_pool_rows.py` +4 |
+| [`pools/build_batted_ball_pool.py`](../../pools/build_batted_ball_pool.py) | 253 | Build the batted-ball pool, `sim.outcome_pool`: the in-play rows of the pitch pool. | 3: `test_etl_reload_game.py`, `test_transition_pool.py`, `test_pool_pull_relative_spray.py` |
+| [`pools/build_stolen_base_pool.py`](../../pools/build_stolen_base_pool.py) | 149 | Build the stolen-base pool, `sim.stolen_base_pool`: one row per steal attempt. | — |
+| [`pools/build_steal_opportunity_pool.py`](../../pools/build_steal_opportunity_pool.py) | 396 | Build the steal-opportunity pool, `sim.steal_opportunity_pool`. | 3: `test_steal_draw.py`, `test_steal_pool_data.py`, `test_steal_pool_rebuild.py` |
+| [`pools/build_advancement_pool.py`](../../pools/build_advancement_pool.py) | 196 | Build the advancement pool, the rows the runner-advancement draws sample. | 1: `test_transition_pool.py` |
+| [`pools/build_ibb_rates.py`](../../pools/build_ibb_rates.py) | 113 | Build the intentional-walk rates, `sim.ibb_rates`, over the pool window. | 2: `test_ibb_rates.py`, `test_replace_pool_rows.py` |
+| [`pools/replace_pool_rows.py`](../../pools/replace_pool_rows.py) | 51 | Replace a pool's rows: delete its seasons and insert them again, in one transaction. | 1: `test_replace_pool_rows.py` |
+| [`pools/record_builds.py`](../../pools/record_builds.py) | 80 | Record each pool build in `sim.pool_build_metadata`, and read the records back. | 7: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_draw_conditioning.py` +4 |
+| [`profiles/__init__.py`](../../profiles/__init__.py) | 38 | Build each player's season profile in DuckDB `derived.*`: the second step of the program. | 3: `test_player_profile_computor.py`, `test_pitch_result_vocabulary.py`, `test_arsenal_fit_reproducible.py` |
+| [`pools/__init__.py`](../../pools/__init__.py) | 28 | Build the play pools in DuckDB `sim.*`, the real plays the draws sample. | 2: `test_pool_chain.py`, `test_pool_label_check.py` |
 | [`db/schemas/02_duckdb_schema.sql`](../../db/schemas/02_duckdb_schema.sql) | 1,482 | BASEBALL SIMULATION SYSTEM — DuckDB Schema | — |
 | [`db/schemas/duckdb_schema_version.txt`](../../db/schemas/duckdb_schema_version.txt) | 1 | The DuckDB schema version: the number of the newest file under db/migrations/duckdb/. | — |
 | [`db/migrations/duckdb/0001_initial_schema.sql`](../../db/migrations/duckdb/0001_initial_schema.sql) | 23 | DuckDB Migration 0001: initial_schema | — |

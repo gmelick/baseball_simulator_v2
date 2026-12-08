@@ -1,9 +1,10 @@
-"""Export the advancement opportunity pools, one per runner decision, and load them back.
+"""Build step 2: export the advancement opportunity pools, one per runner decision.
 
-The export writes ``advancement_pool/{key}.feat.npy`` (the kernel features),
-``{key}.meta.parquet`` (the actors and the outcome) and ``manifest.json``. The features and
-the parquet come from two reads with no ORDER BY, so their rows line up only through
-DuckDB's stored order.
+The export writes ``advancement_pool/{key}.feat.npy`` (the kernel features) and
+``{key}.meta.parquet`` (the actors and the outcome) for each key of
+``bundle.read_pools.ADV_KEYS``, then ``manifest.json``. The features and the parquet come
+from two reads with no ORDER BY, so their rows line up only through DuckDB's stored order.
+``bundle.read_pools.load_advancement_pools`` reads the files.
 """
 
 from __future__ import annotations

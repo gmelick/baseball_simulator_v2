@@ -1,4 +1,8 @@
-"""Step 2: delete the seasons a build rewrites, and keep the secondary indexes."""
+"""Step 2: delete the seasons a build rewrites, and keep the secondary indexes.
+
+``delete_seasons`` clears every season-keyed derived table on a full rebuild.
+``delete_season_rows`` clears one table; a profile builder runs it before its insert.
+"""
 
 from __future__ import annotations
 
@@ -38,13 +42,8 @@ def delete_season_rows(
     conn.execute(f"DELETE FROM {table} WHERE season IN ({sql_seasons(seasons)}){later}")
 
 
-# ------------------------------------------------------------------
-# The season delete of a full rebuild
-# ------------------------------------------------------------------
-
-
 def delete_seasons(conn: duckdb.DuckDBPyConnection, seasons: list[int]) -> None:
-    """Remove the rows of ``seasons`` from every season-keyed derived table.
+    """Remove the rows of ``seasons`` from every season-keyed derived table, on a full rebuild.
 
     Every table is listed by name. A new ``derived.*`` table with a
     ``season`` column goes on this list, or on
@@ -134,7 +133,7 @@ def _recreate_indexes(
     """Recreate the dropped secondary indexes; return the names that failed.
 
     Each recreate is ``DROP INDEX IF EXISTS``, then ``CREATE INDEX IF NOT
-    EXISTS`` (:func:`_ensure_index_if_not_exists`), so a half-applied
+    EXISTS`` (:func:`ensure_index_if_not_exists`), so a half-applied
     earlier run cannot fail it. A check against ``duckdb_indexes()`` then
     reports an index that failed silently.
     """

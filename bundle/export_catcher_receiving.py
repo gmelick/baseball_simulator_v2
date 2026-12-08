@@ -1,4 +1,4 @@
-"""Export the catcher receiving document: each catcher-season's framing and blocking weights.
+"""Build step 2: export the catcher receiving document, each catcher-season's framing and blocking.
 
 The pitch-result draw's receiving factor acts on TAKEN pitches only (called strikes and
 balls). A called-strike row takes the live catcher's framing multiplier m at the row's
@@ -13,7 +13,8 @@ wildness.
 Both rates shrink toward the league: each blends in RECV_FRAME_PRIOR league-average taken
 pitches per group, or RECV_BLOCK_PRIOR expected got-aways. The document comes from the
 pool itself, so the rows' zones and the catchers' rates share one definition. The export
-writes ``receiving.json``.
+writes ``receiving.json``; ``EngineArtifacts.load`` reads it as ``receiving``. The zone
+groups and the blocking cells the draw applies live in ``bundle.read_documents``.
 """
 
 from __future__ import annotations
@@ -61,6 +62,9 @@ def build_receiving_profiles(
         f"WHEN plate_z < {RECV_PZ_EDGES[2]} THEN 2 ELSE 3 END) * 2 "
         "+ CAST(zone BETWEEN 1 AND 9 AS INTEGER)"
     )
+    # The zone group g and the blocking cell c repeat, in SQL, ``recv_zone_group`` and
+    # ``recv_block_cell`` of ``bundle.read_documents``, which the draw applies. The two
+    # definitions must agree.
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE _recv AS

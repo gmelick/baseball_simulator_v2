@@ -20,8 +20,8 @@ def compute_park_factors(conn: duckdb.DuckDBPyConnection, seasons: list[int]) ->
     the venue's rate of the event over the league's rate; 1.0 is neutral.
     ``regressed_factor`` shrinks the overall factor toward 1.0 (Bayesian
     shrinkage: it pulls a small sample toward the league). At
-    ``sample_pa == PARK_PRIOR_PA`` it is half the venue's own factor. An
-    overall factor with no events reads 1.0.
+    ``sample_pa == PARK_PRIOR_PA`` it sits halfway between the venue's own
+    factor and 1.0. An overall factor with no events reads 1.0.
 
     ``factor_vs_l`` and ``factor_vs_r`` split on the BATTER's side
     (``stand``), the usual convention: short porches and the outfield's
@@ -50,8 +50,8 @@ def compute_park_factors(conn: duckdb.DuckDBPyConnection, seasons: list[int]) ->
     )
 
     # One DuckDB query builds every (venue, season, factor) row. Each plate
-    # appearance counts once, at its venue, so the home and away halves
-    # are not counted twice.
+    # appearance counts once, at its venue, so the query never counts the
+    # home and away halves twice.
     conn.execute(f"""
             INSERT OR REPLACE INTO derived.park_factors
 

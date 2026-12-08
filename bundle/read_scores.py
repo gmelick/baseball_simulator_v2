@@ -60,8 +60,9 @@ def load_actor_sim(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict
     return actor_sim
 
 
-#: The actor engines whose (id, season) metrics vector the export writes as an
-#: embedding. The worker standardizes it (a z-score) for the actor factors.
+#: The actor tables whose (id, season) metrics vector ``export_actor_embeddings`` writes as
+#: an embedding. The draws use each embedding's keys to find a pool row's actor in the
+#: actor score matrices.
 ACTOR_TABLES = {
     "batter": "batter_season_metrics",
     "catcher": "catcher_season_metrics",
@@ -70,7 +71,7 @@ ACTOR_TABLES = {
     "manager": "manager_season_metrics",
     # The pitcher's outcomes against the run (sb_against_per_9, cs_rate_forced,
     # steal_attempt_rate_allowed) weight the steal draw. The id column resolves to
-    # pitcher_id through the `endswith("_id")` rule below.
+    # pitcher_id through the export's `endswith("_id")` rule.
     "pitcher_steal": "pitcher_steal_metrics",
 }
 

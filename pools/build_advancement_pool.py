@@ -1,6 +1,7 @@
 """Build the advancement pool, the rows the runner-advancement draws sample.
 
-The table is ``sim.advancement_opportunity_pool``. It reads ``sim.outcome_pool``.
+The table is ``sim.advancement_opportunity_pool``. It reads ``sim.outcome_pool``. The
+outfield arm block (``profiles/fill_late_columns.py``) reads it too.
 """
 
 from __future__ import annotations
@@ -34,13 +35,18 @@ def build_advancement_opportunity_pool(
 
     The loop clamps exactly these five movements in the drawn fielding row
     to station-to-station (each runner moves only as many bases as the
-    hit), so no extra base counts twice; this pool makes them data. The
-    rows with no attempt are the point: one draw answers "does he go" and
-    "safe or out" together, as the steal-opportunity pool does.
+    hit; ``_normalized_dests`` in ``simulation/loop/in_play.py``), so no
+    extra base counts twice; this pool makes them data. The rows with no
+    attempt are the point: one draw answers "does he go" and "safe or out"
+    together, as the steal-opportunity pool does.
 
     The build reads the transition columns of ``sim.outcome_pool``, so it
-    must run AFTER ``_build_outcome_pool`` in the same recompute. It drops
-    the rows whose transition fails the outs check (``dest_outs_consistent``).
+    must run AFTER ``build_outcome_pool`` in the same build. It drops the
+    rows whose transition fails the outs check (``dest_outs_consistent``).
+    With ``incremental``, only the seasons whose source or builder changed
+    rebuild. The delete and the insert run in one transaction
+    (:func:`replace_pool_rows`); a caller that keeps its own undo passes
+    ``own_transaction=False``.
 
     ⚠ The INSERT is positional (no column list): the SELECT order MUST
     match the DDL column order in db/schemas/02_duckdb_schema.sql.

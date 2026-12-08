@@ -1,4 +1,4 @@
-"""The pitch pool's count chain, and the label check against real plate appearances.
+"""Check the pitch pool's labels: solve its count chain and compare it with real plate appearances.
 
 THE COUNT CHAIN
 ===============

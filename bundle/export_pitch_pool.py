@@ -1,10 +1,10 @@
-"""Export the pitch pool, one file set per batter hand, and load it back in a worker.
+"""Build step 2: export the pitch pool, one file set per batter hand.
 
 The export writes ``pitch_pool/{L,R}.geom.npy`` (the pitch geometry), ``{L,R}.sit.npy``
 (the game situation), ``{L,R}.meta.parquet`` (the ids and the draw columns) and
 ``manifest.json``. The batted-ball export then adds ``{L,R}.bb_row.npy``. The arrays and
 the parquet come from two reads with no ORDER BY, so their rows line up only through
-DuckDB's stored order.
+DuckDB's stored order. ``bundle.read_pools.load_pitch_pools`` reads the files.
 """
 
 from __future__ import annotations

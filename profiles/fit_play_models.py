@@ -1,7 +1,9 @@
 """Fit the outfield catch model and the infield out model, and score each play with them.
 
-Each step reads ``raw.pitches``, fits a logistic curve and writes one temp table:
-``_tmp_of_plays`` or ``_tmp_if_plays``. The fielder season aggregate reads them.
+Each function reads ``raw.pitches``, fits a logistic curve and writes one temp table:
+``_tmp_of_plays`` or ``_tmp_if_plays``. A play's score is its outs above average (OAA):
+the out (1 or 0) minus the model's probability of the out. The fielder season aggregate
+(``profiles/aggregate_fielder_seasons.py``) reads the two tables.
 """
 
 from __future__ import annotations
@@ -43,11 +45,6 @@ from profiles.sql import (
 from profiles.write_temp_tables import write_temp_table
 
 log = logging.getLogger("player_profile_computor")
-
-
-# ------------------------------------------------------------------
-# The outfield catch probability and OAA
-# ------------------------------------------------------------------
 
 
 def compute_outfield_catch_probability(
@@ -203,11 +200,6 @@ def compute_outfield_catch_probability(
         len(plays),
         quick_auc(y, plays["catch_probability"].values),
     )
-
-
-# ------------------------------------------------------------------
-# The infield OAA
-# ------------------------------------------------------------------
 
 
 def compute_infield_oaa(

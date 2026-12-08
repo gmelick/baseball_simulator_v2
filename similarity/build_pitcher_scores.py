@@ -1,7 +1,9 @@
-"""Score each pitcher against every same-hand pitcher, and write the bundle's matrix.
+"""Bundle build step 2: score each pitcher against every same-hand pitcher; write the matrix.
 
-The bundle build calls it. It writes ``pitcher_sim.npz``: the profile index and the
-scores as JSON strings, and the same scores as a dense float32 matrix.
+``bundle.build_bundle`` calls :func:`build_pitcher_sim_matrix` (``--what pitcher_sim``).
+The function writes ``pitcher_sim.npz``: the profile index and the scores as JSON
+strings, and the same scores as a dense float32 matrix.
+``bundle.read_scores.load_pitcher_sim`` reads the index and the matrix.
 """
 
 from __future__ import annotations
@@ -43,7 +45,8 @@ def build_pitcher_sim_matrix(
     # would keep a private copy and the host would run out of memory. The dense matrix
     # is small, and all the workers attach one read-only shared view. Row i holds query
     # profile i's scores (M[i, j] = sim(i, j), 0.0 when absent): the same values the
-    # dict gives, so the draw is the same either way. The dict stays for an older loader.
+    # dict gives, so the draw is the same either way. The JSON dict stays for an older
+    # loader; ``load_pitcher_sim`` never parses it.
     n_prof = len(index)
     sim_matrix = np.zeros((n_prof, n_prof), dtype=np.float32)
     for qk, srow in sims.items():

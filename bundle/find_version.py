@@ -1,8 +1,9 @@
 """Find the bundle: the version link, the version folders and the in-use marks.
 
 The bundle link (``$BASEBALL_PLAY_POOL_DIR/engine_artifacts``) points at one folder of
-``engine_artifacts.versions/``. A process that loaded a version marks it in use, so the
-prune keeps it.
+``engine_artifacts.versions/``. The build steps and the app's boot read this module. At
+boot the app marks the version it pins as in use (``api/bundle_watch.py``), so build
+step 4 keeps it.
 """
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ IN_USE_PREFIX = ".in_use."
 LEGACY_PREFIX = "legacy-"
 
 
-#: The file :func:`publish_bundle_version` writes into the version it publishes.
+#: The file build step 3 (:func:`bundle.publish_version.publish_bundle_version`) writes
+#: into the version it publishes.
 #: A folder without it is a build that never published: one in progress, or one
 #: whose process died (a segfault skips the clean-up).
 PUBLISHED_MARKER = ".published"

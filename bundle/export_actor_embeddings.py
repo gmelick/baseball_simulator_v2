@@ -1,7 +1,8 @@
-"""Export the actor embeddings (each player-season's metrics vector), and load them back.
+"""Build step 2: export the actor embeddings, each player-season's metrics vector.
 
-The export writes one ``{actor}_emb.npz`` per actor: the keys and the feature names as
-JSON strings, the vectors, and each feature's mean and standard deviation.
+The export writes one ``{actor}_emb.npz`` per actor of ``bundle.read_scores.ACTOR_TABLES``:
+the keys and the feature names as JSON strings, the vectors, and each feature's mean and
+standard deviation. ``bundle.read_scores.load_actor_embeddings`` reads the files.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ log = logging.getLogger("engine_artifacts")
 _NUMERIC_TYPES = {"DOUBLE", "FLOAT", "REAL", "INTEGER", "BIGINT", "SMALLINT", "DECIMAL"}
 
 
-#: The catcher's got-away columns never enter a similarity score. As a similarity
+#: The catcher's got-away columns stay out of the catcher's embedding. As a similarity
 #: feature, a catcher's got-away rate measures his staff's wildness, not his blocking.
 #: The receiving ratio reads the got-aways from the pool instead, as a draw WEIGHT on
 #: the got-away row.
@@ -47,9 +48,10 @@ def build_actor_embeddings(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict
     """Write one embedding file per actor engine. Returns the row count per actor.
 
     Each file holds every (id, season) vector, the feature means and standard
-    deviations, and the feature names. The worker standardizes two vectors with them and
-    scores the two players' similarity at draw time. The features leave out the
-    ``sample_*`` columns and the columns of ``_EMBEDDING_EXCLUDE``.
+    deviations, and the feature names. At draw time the sampler uses the file's keys to
+    find each pool row's actor in the actor score matrices; the score comes from the
+    matrix. The features leave out the ``sample_*`` columns and the columns of
+    ``_EMBEDDING_EXCLUDE``.
     """
     os.makedirs(out_dir, exist_ok=True)
     counts: dict[str, int] = {}

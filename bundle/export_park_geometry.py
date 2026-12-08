@@ -1,6 +1,9 @@
-"""Build and read park_geometry.json: each park's fence by spray sector, and the carry model.
+"""Build step 2: export park_geometry.json, each park's fence by spray sector and the carry model.
 
 The fence stage reads the document's fence lines, its carry model and its carry offsets.
+``EngineArtifacts.load`` reads the document as ``park_geometry``. The lookups the fence
+stage applies at draw time (the sector grid, the carry prediction, the season groups) live
+in ``bundle.read_documents``.
 """
 
 from __future__ import annotations
@@ -29,10 +32,6 @@ from profiles.sql import sql_seasons
 log = logging.getLogger("engine_artifacts")
 
 
-# ---------------------------------------------------------------------------
-# The park geometry and the carry model
-# ---------------------------------------------------------------------------
-#
 # The pool's own batted balls reveal each park's fence. Per venue and spray SECTOR (a band of
 # the field-side spray angle, ``PARK_SECTOR_DEG`` degrees wide), the fence line is the carry a
 # ball needs to leave the park. THE LINE RULE takes the midpoint of the shortest home-run
@@ -64,14 +63,15 @@ log = logging.getLogger("engine_artifacts")
 # refitted with one dummy (a 0/1 column) per park (``carry_offsets``). The fit counts every
 # home run of the window, so no ball is selected by its outcome. The offsets centre on the
 # median park. A park under ``PARK_OFFSET_MIN_HR`` home runs gets no offset, and the sampler
-# reads an absent park as 0. The sampler moves a born ball's distance into the LIVE park's air
-# with ``offset[venue_live] - offset[venue_row]`` before the fence check and the fielding
-# draw. The candidate rows keep their own distances.
+# reads an absent park as 0. With ``SIM_CARRY_OFFSET`` on, the sampler moves a born ball's
+# distance into the LIVE park's air with ``offset[venue_live] - offset[venue_row]`` before the
+# fence check and the fielding draw. The candidate rows keep their own distances.
 #
 # The pieces are pure functions over numpy arrays, so ``scripts/fence_check.py`` can rebuild a
-# line from any subset of the balls: ``load_air_balls`` → ``sector_of`` → ``sector_line`` /
-# ``detect_moves`` / ``published_at`` / ``prior_lines`` / ``carry_offsets`` →
-# ``build_geometry_document``. ``build_park_geometry`` adds the carry model and writes the file.
+# line from any subset of the balls: ``load_air_balls`` → ``sector_of`` (in
+# ``bundle.read_documents``) → ``sector_line`` / ``detect_moves`` / ``published_at`` /
+# ``prior_lines`` / ``carry_offsets`` → ``build_geometry_document``. ``build_park_geometry``
+# adds the carry model and writes the file.
 
 PARK_GEOMETRY_VERSION = 2
 
