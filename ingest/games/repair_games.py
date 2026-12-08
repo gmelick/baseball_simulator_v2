@@ -132,7 +132,7 @@ def _host_dsn(env: dict[str, str]) -> str:
     return re.sub(r"@[^/:]+:\d+/", f"@127.0.0.1:{env.get('DB_HOST_PORT', '5432')}/", dsn)
 
 
-def _fetch(dsn: str, sql: str, params: tuple | None = None) -> list[tuple]:
+def _query(dsn: str, sql: str, params: tuple | None = None) -> list[tuple]:
     """Run one query on its own connection and return every row."""
     import psycopg2
 
@@ -147,7 +147,7 @@ def _fetch(dsn: str, sql: str, params: tuple | None = None) -> list[tuple]:
 
 def _row_count(dsn: str, game_pk: int) -> int:
     """The game's row count in ``raw.pitches``."""
-    rows = _fetch(dsn, "SELECT count(*) FROM raw.pitches WHERE game_pk = %s", (game_pk,))
+    rows = _query(dsn, "SELECT count(*) FROM raw.pitches WHERE game_pk = %s", (game_pk,))
     return int(rows[0][0])
 
 
@@ -155,14 +155,14 @@ def _discover(dsn: str, season: int | None) -> tuple[list[tuple[int, int, str]],
     """Return ``(targets, not_played)``; each target is ``(season, game_pk, reason)``."""
     targets: list[tuple[int, int, str]] = []
 
-    for s, pk, rows in _fetch(dsn, _Q_STALE):
+    for s, pk, rows in _query(dsn, _Q_STALE):
         targets.append((s, pk, f"STALE — {rows} rows but no ledger row (pre-fix parser data)"))
-    for s, pk, rows, status in _fetch(dsn, _Q_FAILED):
+    for s, pk, rows, status in _query(dsn, _Q_FAILED):
         targets.append((s, pk, f"FAILED — status={status}, ledger rows={rows}"))
-    for s, pk in _fetch(dsn, _Q_NEVER_LOADED):
+    for s, pk in _query(dsn, _Q_NEVER_LOADED):
         targets.append((s, pk, "NEVER LOADED — Final game with no rows and no ledger row"))
 
-    not_played = _fetch(dsn, _Q_NOT_PLAYED)
+    not_played = _query(dsn, _Q_NOT_PLAYED)
 
     if season is not None:
         targets = [t for t in targets if t[0] == season]
@@ -216,7 +216,7 @@ def main() -> int:
         return _refresh_venues(dsn, dry_run=args.dry_run)
 
     if args.game_pk:
-        rows = _fetch(
+        rows = _query(
             dsn,
             "SELECT season, game_pk FROM raw.games WHERE game_pk = ANY(%s)",
             (list(args.game_pk),),
@@ -225,7 +225,7 @@ def main() -> int:
         # A failed load may have written no raw.games row; its ledger row has the season.
         unknown = [p for p in args.game_pk if p not in found]
         if unknown:
-            rows = _fetch(
+            rows = _query(
                 dsn,
                 "SELECT season, game_pk FROM raw.etl_game_ingest WHERE game_pk = ANY(%s)",
                 (unknown,),
@@ -301,7 +301,7 @@ def _refresh_venues(dsn: str, *, dry_run: bool) -> int:
     ``raw.pitches`` references it, so ``ensure_venue(..., force=True)`` re-fetches
     it in place. Returns 1 while any name stays blank.
     """
-    blank = _fetch(
+    blank = _query(
         dsn,
         """
         SELECT venue_id, season FROM raw.venues
@@ -335,14 +335,14 @@ def _refresh_venues(dsn: str, *, dry_run: bool) -> int:
     finally:
         close_connections(db)
 
-    still = _fetch(
+    still = _query(
         dsn,
         "SELECT count(*) FROM raw.venues WHERE trim(coalesce(venue_name, '')) = ''",
     )[0][0]
     print(f"refreshed {ok}/{len(blank)}; rows still blank: {still}")
     for venue_id, season, err in failed[:10]:
         print(f"   venue {venue_id} season {season}: {err}")
-    sample = _fetch(
+    sample = _query(
         dsn,
         "SELECT venue_id, season, venue_name FROM raw.venues "
         "WHERE trim(coalesce(venue_name,'')) <> '' ORDER BY venue_id LIMIT 5",
@@ -363,7 +363,7 @@ def _reconcile(dsn: str) -> None:
     print("\n=== reconciliation: ledger 'loaded' vs distinct games in raw.pitches ===")
     print(f"   {'season':<8}{'ledger':>9}{'in pitches':>13}{'rows':>12}   status")
     clean = True
-    for season, ledger, in_pitches, rows in _fetch(dsn, _Q_RECONCILE):
+    for season, ledger, in_pitches, rows in _query(dsn, _Q_RECONCILE):
         # A game can be in the ledger but not in raw.pitches (a cancelled game
         # loads zero rows). The reverse is the stale case and is never expected.
         flag = "OK" if in_pitches <= ledger else f"** {in_pitches - ledger} unswept game(s)"

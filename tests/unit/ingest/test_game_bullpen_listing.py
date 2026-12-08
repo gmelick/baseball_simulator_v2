@@ -161,12 +161,12 @@ class TestBackfillQuery:
             home_team_id=HOME_TEAM,
             away_team_id=AWAY_TEAM,
         )
-        n = asyncio.run(mod.load_game(_Conn(), ref, bullpen_only=True))
+        n = asyncio.run(mod.backfill_game(_Conn(), ref, bullpen_only=True))
         assert n == len(teams["home"]["bullpen"]) + len(teams["home"]["pitchers"]) + len(
             teams["away"]["bullpen"]
         ) + len(teams["away"]["pitchers"])
         assert written == [BULLPEN_UPSERT_SQL_ASYNCPG]
         written.clear()
-        asyncio.run(mod.load_game(_Conn(), ref))
+        asyncio.run(mod.backfill_game(_Conn(), ref))
         # the box rows first (their count is the run summary's), the listing second
         assert written[1] == BULLPEN_UPSERT_SQL_ASYNCPG and len(written) == 2

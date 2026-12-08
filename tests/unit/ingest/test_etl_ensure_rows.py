@@ -205,7 +205,7 @@ class TestEnsurePlayers:
         gd["gameData"] = {"players": {"ID100001": self._person(100001, batSide={"code": "L"})}}
         with (
             patch("psycopg2.extras.execute_batch") as eb,
-            patch("ingest.games.fetch_game._connect") as conn,
+            patch("ingest.games.fetch_game._get_json") as conn,
         ):
             ensure_players(db, gd)
         conn.assert_not_called()
@@ -224,7 +224,7 @@ class TestEnsurePlayers:
         with (
             patch("psycopg2.extras.execute_batch") as eb,
             patch(
-                "ingest.games.fetch_game._connect",
+                "ingest.games.fetch_game._get_json",
                 return_value={"people": [self._person(100001)]},
             ),
         ):
@@ -250,7 +250,7 @@ class TestEnsurePlayers:
         with (
             patch("psycopg2.extras.execute_batch") as eb,
             patch(
-                "ingest.games.fetch_game._connect",
+                "ingest.games.fetch_game._get_json",
                 side_effect=Exception("network down"),
             ),
         ):
@@ -271,7 +271,7 @@ class TestEnsurePlayers:
         )
         with (
             patch("psycopg2.extras.execute_batch") as eb,
-            patch("ingest.games.fetch_game._connect", return_value={"people": []}),
+            patch("ingest.games.fetch_game._get_json", return_value={"people": []}),
         ):
             ensure_players(db, gd)
         eb.assert_not_called()

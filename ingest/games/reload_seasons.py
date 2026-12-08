@@ -46,17 +46,15 @@ _HEARTBEAT_EVERY = 25
 # The child does the work. It runs as a SUBPROCESS because the fault kills the
 # interpreter, which no in-process handler can catch.
 _CHILD = r"""
-import logging, os, sys, pathlib
+import os, sys, pathlib
 sys.path.insert(0, r"{repo}")
 season = int(sys.argv[1])
 progress = pathlib.Path(sys.argv[2])
 
+from ingest.command_log import set_up_command_log
+
 # The per-game log lines are the progress the driver streams and counts.
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-8s  %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
+set_up_command_log()
 
 from ingest.games.repair_games import _host_dsn, _load_env
 

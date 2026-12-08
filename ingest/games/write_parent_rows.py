@@ -12,19 +12,18 @@ from typing import Any
 
 import psycopg2
 import psycopg2.extras
-import psycopg2.pool
 
 from ingest.games import fetch_game
 from ingest.games.connection import Connections, exists_once, get_conn
 from ingest.games.parse_box_score import parse_boxscore, parse_bullpen_listing
 from ingest.games.parse_game_details import (
     MissingVenueError,
-    _build_starting_lineup_rows,
     _first_nonblank,
     _map_game_status,
-    _parse_height,
     _parse_wind,
     _resolve_venue_id,
+    build_starting_lineup_rows,
+    parse_height,
 )
 from ingest.games.write_box_score import persist_bullpen_sync, persist_sync
 
@@ -81,7 +80,7 @@ def ensure_venue(db: Connections, venue_id: int, season: int, *, force: bool = F
     from the MLB venues endpoint.
 
     ``force=True`` skips the existence check and re-fetches, so a stored row
-    can be CORRECTED (the insert updates on a conflict). ``reload_games.py
+    can be CORRECTED (the insert updates on a conflict). ``repair_games.py
     --refresh-venues`` uses it: a venue row cannot be deleted and reloaded,
     because ``raw.pitches`` references it.
     """
@@ -247,7 +246,7 @@ def ensure_players(db: Connections, game_dict: dict) -> None:
                 bats,
                 throws,
                 position,
-                _parse_height(person.get("height")),
+                parse_height(person.get("height")),
                 person.get("weight"),
                 person.get("mlbDebutDate"),
             )
@@ -645,7 +644,7 @@ def ensure_game_lineups(db: Connections, game_pk: int, season: int, game_dict: d
     duplicating rows. :mod:`simulation.lineup_resolver` reads these rows to
     build the opening ``GameState`` of ``/simulate``.
     """
-    rows = _build_starting_lineup_rows(game_pk, season, game_dict)
+    rows = build_starting_lineup_rows(game_pk, season, game_dict)
     if not rows:
         return
     with get_conn(db) as conn, conn.cursor() as cur:

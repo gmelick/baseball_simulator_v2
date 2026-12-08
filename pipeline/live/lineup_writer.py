@@ -2,13 +2,13 @@
 
 A game that has not started must be simulable, or the slate shows games the
 platform cannot price. The simulator resolves a game from ``raw.game_lineups``,
-and the historical loader writes that table only from a FINAL game's box,
+and the game loader writes that table only from a FINAL game's box,
 so without this module every upcoming game answers 503 to ``/simulate``.
 
 The live service calls :meth:`PublishedLineupWriter.on_preview` for each game
 the schedule shows in Preview. When the league has posted both lineups, the
 writer reads the game's feed once, builds the starting rows with the loader's
-own builder (``_build_starting_lineup_rows``: each starter at his starting
+own builder (``build_starting_lineup_rows``: each starter at his starting
 position, SIM-559) and writes them with ``source = 'published'``.
 Before first pitch the box lists no pitcher, so the schedule's probable
 pitcher becomes each side's ``P`` row (the resolver's starter when the box has
@@ -28,7 +28,7 @@ The writer writes them once, only when the game has no lineup row at all and
 only when both sides are complete (nine batting slots and a pitcher).
 
 The final box is the authority: the loader deletes a game's non-box rows
-before its own insert (``_ensure_game_lineups``). The writer never touches a
+before its own insert (``ensure_game_lineups``). The writer never touches a
 game that already has box rows.
 
 Rows are written in one transaction: delete the game's published and
@@ -44,14 +44,14 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
-from ingest.games.parse_game_details import _build_starting_lineup_rows, _parse_height
+from ingest.games.parse_game_details import build_starting_lineup_rows, parse_height
 from ingest.mlb import client as mlb_client
 from ingest.mlb.schedule import LIVE, SCHEDULED, card_state, parse_game
 
 log = logging.getLogger(__name__)
 
 
-#: The tuple order of a lineup row, as ``_build_starting_lineup_rows`` returns it.
+#: The tuple order of a lineup row, as ``build_starting_lineup_rows`` returns it.
 Row = tuple[int, int, int, int, int | None, str, bool, int]
 
 GetJson = Callable[[str], Awaitable[Any]]
@@ -149,7 +149,7 @@ class PublishedLineupWriter:
             feed = await self._get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
             rows = [
                 r
-                for r in _build_starting_lineup_rows(game.game_pk, game.season, feed)
+                for r in build_starting_lineup_rows(game.game_pk, game.season, feed)
                 if r[4] is not None
             ]
             if not rows:
@@ -191,7 +191,7 @@ class PublishedLineupWriter:
                 self._live_done.add(game.game_pk)
                 return None
         feed = await self._get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
-        rows: list[Row] = list(_build_starting_lineup_rows(game.game_pk, game.season, feed))
+        rows: list[Row] = list(build_starting_lineup_rows(game.game_pk, game.season, feed))
         teams = {game.away.team_id, game.home.team_id}
         for team in teams:
             mine = [r for r in rows if r[2] == team]
@@ -324,7 +324,7 @@ class PublishedLineupWriter:
                     bats,
                     throws,
                     ((person.get("primaryPosition") or {}).get("abbreviation") or "UT")[:5],
-                    _parse_height(person.get("height")),
+                    parse_height(person.get("height")),
                     person.get("weight"),
                     person.get("mlbDebutDate"),
                 )

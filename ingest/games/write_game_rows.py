@@ -8,14 +8,11 @@ from typing import Any
 import psycopg2
 import psycopg2.extras
 
-from ingest.games.check_pitch_rows import _build_row_dict, _validate_row
+from ingest.games.check_pitch_rows import check_rows
 from ingest.games.connection import Connections, exists_once, get_conn
-from ingest.games.record_outcome import log_freshness, write_ingest_outcome
+from ingest.games.record_outcome import record_freshness, write_ingest_outcome
 
 log = logging.getLogger(__name__)
-
-
-BATCH_SIZE = 500  # rows per execute_batch call
 
 
 class ReloadShrinkError(RuntimeError):
@@ -39,7 +36,7 @@ def process_and_insert(
     allow_shrink: bool = False,
     play_event_rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, int]:
-    """Build, validate and insert a game's pitch rows; return the counts.
+    """Check a game's pitch rows (``check_rows``), write the rows that pass, and record them.
 
     Returns ``{"inserted", "skipped", "flagged"}``. ``replace=True`` (the reload)
     deletes the game's stored ``raw.pitches`` rows in the insert's transaction,
@@ -49,39 +46,7 @@ def process_and_insert(
     A row with a hard error goes to ``raw.etl_errors`` as well as to the log,
     so a re-ingest knows which pitches to recover.
     """
-    to_insert: list[dict[str, Any]] = []
-    hard_errors: list[tuple[int, int, list[str]]] = []  # (at_bat, pitch, errors)
-    flagged_count = 0
-
-    for raw_row in raw_rows:
-        row = _build_row_dict(raw_row, game_pk, season)
-        vr = _validate_row(row)
-
-        if not vr.is_valid:
-            hard_errors.append((row.get("at_bat_number"), row.get("pitch_number"), vr.hard_errors))
-            continue
-
-        if vr.warnings:
-            flagged_count += 1
-            for w in vr.warnings:
-                log.warning(
-                    "  game=%s ab=%s pitch=%s — %s",
-                    game_pk,
-                    row.get("at_bat_number"),
-                    row.get("pitch_number"),
-                    w,
-                )
-
-        to_insert.append(row)
-
-    if hard_errors:
-        log.error(
-            "  game %s: %d rows skipped due to hard validation errors:",
-            game_pk,
-            len(hard_errors),
-        )
-        for ab, pitch_num, errs in hard_errors:
-            log.error("    ab=%s pitch_number=%s: %s", ab, pitch_num, "; ".join(errs))
+    to_insert, hard_errors, flagged_count = check_rows(raw_rows, game_pk, season)
 
     # The ledger is written INSIDE the pitch transaction (see batch_insert):
     # a pitch insert that rolls back takes its error rows with it, so no
@@ -96,7 +61,7 @@ def process_and_insert(
         game_pk=game_pk,
         play_event_rows=play_event_rows,
     )
-    log_freshness(db, game_pk, to_insert)
+    record_freshness(db, game_pk, to_insert)
 
     return {
         "inserted": inserted,
@@ -271,10 +236,7 @@ def write_play_events(
         cur.execute("DELETE FROM raw.play_events WHERE game_pk = %s", (game_pk,))
     if not rows:
         return 0
-    for offset in range(0, len(rows), BATCH_SIZE):
-        psycopg2.extras.execute_batch(
-            cur, PLAY_EVENTS_INSERT_SQL, rows[offset : offset + BATCH_SIZE]
-        )
+    psycopg2.extras.execute_batch(cur, PLAY_EVENTS_INSERT_SQL, rows)
     return len(rows)
 
 
@@ -292,7 +254,7 @@ def batch_insert(
     """Write one game in one transaction; return the pitch rows ACTUALLY written.
 
     The transaction holds the optional DELETE, the play events, the pitch rows
-    (in ``BATCH_SIZE`` chunks), the ``raw.etl_errors`` ledger and the
+    (``execute_batch`` sends them in pages of 100), the ``raw.etl_errors`` ledger and the
     ``raw.etl_game_ingest`` outcome. They commit or roll back together, so a
     failed reload never leaves a game half-deleted.
 
@@ -366,9 +328,7 @@ def batch_insert(
 
                 before = _count()
 
-                for offset in range(0, len(rows), BATCH_SIZE):
-                    batch = rows[offset : offset + BATCH_SIZE]
-                    psycopg2.extras.execute_batch(cur, INSERT_SQL, batch)
+                psycopg2.extras.execute_batch(cur, INSERT_SQL, rows)
 
                 after = _count()
                 if before is None or after is None:

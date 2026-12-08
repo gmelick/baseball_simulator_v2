@@ -144,7 +144,7 @@ def test_main_closes_the_connections_when_the_sweep_stops(monkeypatch) -> None:
 def test_main_stops_without_the_dsn_before_any_read(monkeypatch) -> None:
     monkeypatch.delenv("BASEBALL_DB_DSN", raising=False)
     with (
-        patch("ingest.games.fetch_game._connect") as connect,
+        patch("ingest.games.fetch_game._get_json") as connect,
         pytest.raises(RuntimeError, match="BASEBALL_DB_DSN"),
     ):
         mod.main([], today=date(2026, 11, 29))
@@ -277,7 +277,7 @@ def test_a_streak_that_stops_the_run_records_nothing(monkeypatch) -> None:
     streak = FailureStreak()
     pks = list(range(745001, 745021))
     with (
-        patch("ingest.games.fetch_game._connect", return_value=_schedule(*pks)),
+        patch("ingest.games.fetch_game._get_json", return_value=_schedule(*pks)),
         pytest.raises(RuntimeError, match="consecutive game failures"),
     ):
         mod.refresh_seasons(fakes.db, 2026, 2026, streak=streak)
@@ -289,7 +289,7 @@ def test_a_streak_that_stops_the_run_records_nothing(monkeypatch) -> None:
 def test_a_streak_that_a_load_ends_is_recorded(monkeypatch) -> None:
     ok = {"inserted": 1}
     fakes = _sweep_fakes(monkeypatch, [KeyError("a"), KeyError("b"), ok])
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745001, 745002, 745003)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745001, 745002, 745003)):
         summary = mod.refresh_seasons(fakes.db, 2026, 2026)
     assert summary["failed"] == 2
     assert [c.args[1] for c in fakes.record_failed_load.call_args_list] == [745001, 745002]
@@ -297,7 +297,7 @@ def test_a_streak_that_a_load_ends_is_recorded(monkeypatch) -> None:
 
 def test_a_streak_at_the_end_of_the_schedule_is_recorded(monkeypatch) -> None:
     fakes = _sweep_fakes(monkeypatch, [{"inserted": 1}, KeyError("a")])
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745001, 745002)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745001, 745002)):
         mod.refresh_seasons(fakes.db, 2026, 2026)
     assert [c.args[1] for c in fakes.record_failed_load.call_args_list] == [745002]
 
@@ -305,7 +305,7 @@ def test_a_streak_at_the_end_of_the_schedule_is_recorded(monkeypatch) -> None:
 def test_a_skipped_game_ends_a_streak(monkeypatch) -> None:
     fakes = _sweep_fakes(monkeypatch, [KeyError("a")])
     fakes.game_already_loaded.side_effect = [False, True]
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745001, 745002)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745001, 745002)):
         mod.refresh_seasons(fakes.db, 2026, 2026)
     assert [c.args[1] for c in fakes.record_failed_load.call_args_list] == [745001]
 
@@ -316,7 +316,7 @@ def test_the_give_up_list_does_not_outlive_a_run_that_stops(monkeypatch) -> None
     fakes.given_up_games.return_value = frozenset({745099})
     pks = [745099, *range(745001, 745021)]
     with (
-        patch("ingest.games.fetch_game._connect", return_value=_schedule(*pks)),
+        patch("ingest.games.fetch_game._get_json", return_value=_schedule(*pks)),
         pytest.raises(RuntimeError),
     ):
         mod.refresh_seasons(fakes.db, 2026, 2026)
@@ -326,7 +326,7 @@ def test_the_give_up_list_does_not_outlive_a_run_that_stops(monkeypatch) -> None
     # The next load on the same connections has no give-up list: it loads the game.
     fakes.load_game.reset_mock(side_effect=True)
     fakes.load_game.return_value = {"inserted": 3}
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745099)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745099)):
         summary = mod.load_date_range(fakes.db, date(2026, 8, 15), date(2026, 8, 15))
     assert [c.args[1] for c in fakes.load_game.call_args_list] == [745099]
     assert summary["given_up"] == 0
@@ -372,7 +372,7 @@ def _give_up_fakes(monkeypatch, given_up: frozenset[int]) -> SimpleNamespace:
 def test_the_sweep_skips_a_given_up_game(monkeypatch) -> None:
     fakes = _give_up_fakes(monkeypatch, frozenset({745002}))
 
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745001, 745002)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745001, 745002)):
         summary = mod.refresh_seasons(fakes.db, 2026, 2026)
 
     assert [c.args[1] for c in fakes.load_game.call_args_list] == [745001]
@@ -384,7 +384,7 @@ def test_the_sweep_skips_a_given_up_game(monkeypatch) -> None:
 def test_retry_failed_tries_a_given_up_game(monkeypatch) -> None:
     fakes = _give_up_fakes(monkeypatch, frozenset({745002}))
 
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745001, 745002)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745001, 745002)):
         summary = mod.refresh_seasons(fakes.db, 2026, 2026, retry_failed=True)
 
     fakes.given_up_games.assert_not_called()
@@ -395,7 +395,7 @@ def test_retry_failed_tries_a_given_up_game(monkeypatch) -> None:
 def test_a_reload_ignores_the_give_up_rule(monkeypatch) -> None:
     fakes = _give_up_fakes(monkeypatch, frozenset({745002}))
 
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745001, 745002)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745001, 745002)):
         mod.refresh_seasons(fakes.db, 2026, 2026, reload=True)
 
     fakes.given_up_games.assert_not_called()
@@ -407,7 +407,7 @@ def test_a_reload_ignores_the_give_up_rule(monkeypatch) -> None:
 
 def test_the_give_up_list_does_not_outlive_its_sweep(monkeypatch) -> None:
     fakes = _give_up_fakes(monkeypatch, frozenset({745002}))
-    with patch("ingest.games.fetch_game._connect", return_value=_schedule(745002)):
+    with patch("ingest.games.fetch_game._get_json", return_value=_schedule(745002)):
         mod.refresh_seasons(fakes.db, 2026, 2026)
         mod.load_date_range(fakes.db, date(2026, 8, 15), date(2026, 8, 15))
     # The date-range load knows no give-up list: it tries the game.

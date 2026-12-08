@@ -1,4 +1,4 @@
-"""The release-speed bounds: the historical loader's validator and the database
+"""The release-speed bounds: the game loader's validator and the database
 trigger both accept 50 to 110 mph (a slow curve, an eephus, the real
 high-velocity tail) and flag anything outside it."""
 

@@ -53,7 +53,7 @@ def _manager_from_coaches(game_pk: int, side: str, coaches: list[dict]) -> tuple
     return manager_id, manager_name
 
 
-def _parse_height(height_str: str | None) -> int | None:
+def parse_height(height_str: str | None) -> int | None:
     """Convert an MLB height string (``6' 2"`` or ``6-2``) to inches.
 
     Returns None when the string is absent or does not parse.
@@ -119,7 +119,7 @@ def _map_game_status(gd: dict) -> str:
     return base
 
 
-def _build_starting_lineup_rows(game_pk: int, season: int, game_dict: dict) -> list[tuple]:
+def build_starting_lineup_rows(game_pk: int, season: int, game_dict: dict) -> list[tuple]:
     """Build the ``raw.game_lineups`` rows of both starting lineups from the feed's box score.
 
     The source is ``liveData.boxscore.teams.{home,away}``. A player whose

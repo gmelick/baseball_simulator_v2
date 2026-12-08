@@ -29,6 +29,7 @@ import sys
 import psycopg2
 
 from db.dsn import require_dsn
+from ingest.command_log import set_up_command_log
 from ingest.savant.check_savant_rows import (
     check_sprint_speed_columns,
     coerce_sprint_speed_row,
@@ -88,11 +89,7 @@ def load_seasons(dsn: str, seasons: list[int]) -> dict[int, int]:
 
 def main(argv: list[str] | None = None) -> int:
     """Load the seasons the command line names, and log the rows of each."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s  %(levelname)-8s  %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+    set_up_command_log()
     parser = argparse.ArgumentParser(
         description="Load Baseball Savant sprint speed data into raw.sprint_speed."
     )

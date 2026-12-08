@@ -317,7 +317,7 @@ class TestReloadGame:
         }
         with (
             patch("ingest.games.write_game_rows.batch_insert", return_value=1) as insert,
-            patch("ingest.games.write_game_rows.log_freshness"),
+            patch("ingest.games.write_game_rows.record_freshness"),
         ):
             process_and_insert(db, 745001, 2024, [good], replace=True)
             assert insert.call_args.kwargs["replace_game_pk"] == 745001
@@ -369,7 +369,7 @@ class TestReloadSweeps:
                 return_value={"inserted": 1, "skipped": 0, "flagged": 0},
             ) as reload,
             patch(
-                "ingest.games.fetch_game._connect",
+                "ingest.games.fetch_game._get_json",
                 return_value=_schedule_one_final_game(),
             ),
         ):
@@ -388,7 +388,7 @@ class TestReloadSweeps:
             patch("ingest.games.load_games.load_game") as load,
             patch("ingest.games.load_games.reload_game") as reload,
             patch(
-                "ingest.games.fetch_game._connect",
+                "ingest.games.fetch_game._get_json",
                 return_value=_schedule_one_final_game(),
             ),
         ):
@@ -409,7 +409,7 @@ class TestReloadSweeps:
                 return_value={"inserted": 1, "skipped": 0, "flagged": 0},
             ) as reload,
             patch(
-                "ingest.games.fetch_game._connect",
+                "ingest.games.fetch_game._get_json",
                 return_value=_schedule_one_final_game(),
             ),
         ):
@@ -441,7 +441,7 @@ class TestReloadSweeps:
                     {"inserted": 1, "skipped": 0, "flagged": 0},
                 ],
             ) as reload,
-            patch("ingest.games.fetch_game._connect", return_value=schedule),
+            patch("ingest.games.fetch_game._get_json", return_value=schedule),
         ):
             summary = refresh_seasons(_db(), 2024, 2024, reload=True)
 
@@ -488,7 +488,7 @@ class TestReloadSweeps:
                 ],
             ) as load,
             patch(
-                "ingest.games.fetch_game._connect",
+                "ingest.games.fetch_game._get_json",
                 return_value=self._schedule_n_final_games(3),
             ),
         ):
@@ -518,7 +518,7 @@ class TestReloadSweeps:
                 "ingest.games.load_games.load_game", side_effect=RuntimeError("MLB API down")
             ) as load,
             patch(
-                "ingest.games.fetch_game._connect",
+                "ingest.games.fetch_game._get_json",
                 return_value=self._schedule_n_final_games(20),
             ),
             pytest.raises(RuntimeError, match="consecutive game failures"),
@@ -532,24 +532,30 @@ class TestReloadSweeps:
         record_failed.assert_not_called()
 
     def test_a_success_resets_the_failure_counter(self):
-        """Scattered bad games across a long sweep must not accumulate to an abort."""
+        """Scattered bad games across a long sweep must not accumulate to an abort.
+
+        The sweep holds more failures than the limit, each followed by a success.
+        Without the reset, the count reaches the limit and the sweep stops.
+        """
         ok = {"inserted": 1, "skipped": 0, "flagged": 0}
+        bad_games = CONSECUTIVE_FAILURE_LIMIT + 1
+        outcomes = [x for i in range(bad_games) for x in (KeyError(f"game {i}"), ok)]
         with (
             patch("ingest.games.load_games.given_up_games", return_value=frozenset()),
             patch("ingest.games.record_outcome.record_failed_load"),
             patch("ingest.games.load_games.game_already_loaded", return_value=False),
             patch(
                 "ingest.games.load_games.load_game",
-                side_effect=[KeyError("a"), ok, KeyError("b"), ok, KeyError("c"), ok],
+                side_effect=outcomes,
             ),
             patch(
-                "ingest.games.fetch_game._connect",
-                return_value=self._schedule_n_final_games(6),
+                "ingest.games.fetch_game._get_json",
+                return_value=self._schedule_n_final_games(2 * bad_games),
             ),
         ):
             summary = refresh_seasons(_db(), 2024, 2024)
-        assert summary["failed"] == 3
-        assert summary["loaded"] == 3
+        assert summary["failed"] == bad_games
+        assert summary["loaded"] == bad_games
 
 
 # ---------------------------------------------------------------------------
@@ -669,7 +675,7 @@ def _feed_with_events(play_events: list[dict]) -> dict:
 def _parse(feed: dict):
     coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
     with patch(
-        "ingest.games.fetch_game._connect",
+        "ingest.games.fetch_game._get_json",
         side_effect=[feed, coaches, coaches],
     ):
         rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})

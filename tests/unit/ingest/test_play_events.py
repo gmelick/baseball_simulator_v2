@@ -369,7 +369,7 @@ class TestTheScoreIsPrePlay:
 # directly, so they CANNOT catch a caller that computes the state wrong — that
 # is exactly how the half-inning reset bug shipped three times. These drive
 # the loader's own fetch and parse (`fetch_and_parse_game`) with a synthetic
-# feed. The one network seam, `fetch_game._connect`, returns the feed.
+# feed. The one network seam, `fetch_game._get_json`, returns the feed.
 # ---------------------------------------------------------------------------
 
 
@@ -416,7 +416,7 @@ def _drive_loader(extra_plays: list) -> list[dict]:
     feed["liveData"]["plays"]["allPlays"].extend(extra_plays)
     coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
     with patch(
-        "ingest.games.fetch_game._connect",
+        "ingest.games.fetch_game._get_json",
         side_effect=[feed, coaches, coaches],
     ):
         _, returned = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})

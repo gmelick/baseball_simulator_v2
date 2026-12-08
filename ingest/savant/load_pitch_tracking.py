@@ -55,6 +55,7 @@ import time
 import psycopg2
 
 from db.dsn import require_dsn
+from ingest.command_log import set_up_command_log
 from ingest.savant.check_savant_rows import check_pitch_day, coerce_pitch_row
 from ingest.savant.fetch_savant import (
     PAUSE_BETWEEN_FETCHES_S,
@@ -123,11 +124,7 @@ def loaded_days(conn, season: int) -> set[dt.date]:
 
 def main(argv: list[str] | None = None) -> int:
     """Load the days the command line names, with a commit every ten days."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s  %(levelname)-8s  %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+    set_up_command_log()
     ap = argparse.ArgumentParser(description="Load per-pitch Savant tracking (SIM-534).")
     ap.add_argument("--seasons", nargs="+", type=int)
     ap.add_argument("--start", type=dt.date.fromisoformat)

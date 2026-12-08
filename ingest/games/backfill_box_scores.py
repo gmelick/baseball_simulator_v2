@@ -31,6 +31,7 @@ from datetime import date
 from typing import Any
 
 from db.dsn import require_dsn
+from ingest.command_log import set_up_command_log
 from ingest.games.parse_box_score import parse_boxscore, parse_bullpen_listing
 from ingest.games.write_box_score import persist, persist_bullpen
 from ingest.mlb import client as mlb_client
@@ -167,7 +168,7 @@ def final_games_sql(
     """
 
 
-async def _fetch_final_games(conn: Any, args: argparse.Namespace) -> list[GameRef]:
+async def _find_final_games(conn: Any, args: argparse.Namespace) -> list[GameRef]:
     """The games the run loads, from ``raw.games``."""
     rows = await conn.fetch(
         final_games_sql(
@@ -190,7 +191,7 @@ async def _fetch_final_games(conn: Any, args: argparse.Namespace) -> list[GameRe
     ]
 
 
-async def load_game(
+async def backfill_game(
     conn: Any, ref: GameRef, *, bullpen_only: bool = False, timeout: float = FETCH_TIMEOUT_S
 ) -> int:
     """Fetch one game's box score and upsert its rows. Returns the player rows written.
@@ -233,7 +234,7 @@ async def run(args: argparse.Namespace) -> int:
     summary = RunSummary()
     conn = await asyncpg.connect(args.dsn)
     try:
-        games = await _fetch_final_games(conn, args)
+        games = await _find_final_games(conn, args)
         log.info(
             "SIM-545 box-score backfill — %d games (only_missing=%s, sleep=%.2fs)",
             len(games),
@@ -246,7 +247,7 @@ async def run(args: argparse.Namespace) -> int:
         consecutive_failures = 0
         for i, ref in enumerate(games, start=1):
             try:
-                written = await load_game(
+                written = await backfill_game(
                     conn, ref, bullpen_only=args.bullpen_only, timeout=args.timeout
                 )
             except Exception as exc:  # noqa: BLE001 — one game must never end the run
@@ -344,11 +345,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     """The backfill's command-line entry point. Returns the exit code."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s  %(levelname)-8s  %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+    set_up_command_log()
     args = parse_args(argv)
     args.dsn = args.dsn or require_dsn()  # raises with no DSN
     return asyncio.run(run(args))

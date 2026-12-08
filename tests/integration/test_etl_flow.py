@@ -25,7 +25,7 @@ Coverage:
 Rather than re-implementing the ETL's SQL, the write-path tests drive the real
 production code:
 
-  * ``log_freshness()`` (ingest/games/record_outcome.py)
+  * ``record_freshness()`` (ingest/games/record_outcome.py)
     — the sole writer of raw.etl_data_freshness.
   * ``_start_log_row()`` / ``_finish_log_row()``
     (ingest/parks/fill_missing_venues.py) — a real writer of raw.pipeline_run_log.
@@ -56,7 +56,7 @@ import sqlalchemy as sa
 from sqlalchemy import text
 
 from ingest.games.connection import Connections, close_connections, open_connections
-from ingest.games.record_outcome import log_freshness
+from ingest.games.record_outcome import record_freshness
 from ingest.parks.fill_missing_venues import _finish_log_row, _start_log_row
 from tests.integration.conftest import assert_table_exists
 
@@ -93,7 +93,7 @@ _TEST_JOB_NAMES = ("venue_backfill_job",)
 def etl_loader(pg_container, pg_engine: sa.Engine) -> Generator[Connections]:
     """Yield the game loader's connections, bound to the test container.
 
-    ``log_freshness()`` opens a psycopg2 pool from the DSN and commits, so it
+    ``record_freshness()`` opens a psycopg2 pool from the DSN and commits, so it
     needs a plain ``postgresql://`` DSN (testcontainers hands back the
     SQLAlchemy ``postgresql+psycopg2://`` form).
     """
@@ -235,7 +235,7 @@ class TestEtlFreshnessTable:
 
 
 class TestEtlFreshnessWritePath:
-    """The real ``log_freshness()`` works end-to-end."""
+    """The real ``record_freshness()`` works end-to-end."""
 
     def test_write_freshness_record(
         self, etl_loader: Connections, pg_connection: sa.Connection
@@ -251,7 +251,7 @@ class TestEtlFreshnessWritePath:
         game_pk = 745001
         game_date = datetime.date(2025, 9, 28)
 
-        log_freshness(
+        record_freshness(
             etl_loader,
             game_pk,
             _pitch_rows(game_date, pitcher_ids=(pitcher,), batter_ids=(batter,)),
@@ -274,12 +274,12 @@ class TestEtlFreshnessWritePath:
         pitcher = _TEST_ENTITY_ID_BASE + 10
         batter = _TEST_ENTITY_ID_BASE + 11
 
-        log_freshness(
+        record_freshness(
             etl_loader,
             745010,
             _pitch_rows(datetime.date(2025, 4, 1), pitcher_ids=(pitcher,), batter_ids=(batter,)),
         )
-        log_freshness(
+        record_freshness(
             etl_loader,
             745011,
             _pitch_rows(datetime.date(2025, 9, 28), pitcher_ids=(pitcher,), batter_ids=(batter,)),
@@ -309,10 +309,10 @@ class TestEtlFreshnessWritePath:
         newer = datetime.date(2025, 9, 28)
         older = datetime.date(2025, 4, 1)
 
-        log_freshness(
+        record_freshness(
             etl_loader, 745020, _pitch_rows(newer, pitcher_ids=(pitcher,), batter_ids=(batter,))
         )
-        log_freshness(
+        record_freshness(
             etl_loader, 745019, _pitch_rows(older, pitcher_ids=(pitcher,), batter_ids=(batter,))
         )
 
@@ -333,7 +333,7 @@ class TestEtlFreshnessWritePath:
         shared_id = _TEST_ENTITY_ID_BASE + 30
 
         # Same id appears as the pitcher in one game and the batter in a later one.
-        log_freshness(
+        record_freshness(
             etl_loader,
             745030,
             _pitch_rows(
@@ -342,7 +342,7 @@ class TestEtlFreshnessWritePath:
                 batter_ids=(_TEST_ENTITY_ID_BASE + 31,),
             ),
         )
-        log_freshness(
+        record_freshness(
             etl_loader,
             745031,
             _pitch_rows(

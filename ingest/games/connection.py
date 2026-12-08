@@ -29,10 +29,11 @@ class Connections:
     """What one load run holds between games: the DSN, the pool and the catalogue's answers.
 
     :func:`ensure_pool` creates ``pool`` on the first database use. ``exists``
-    holds the answer of each table or column probe (:func:`exists_once`).
+    holds the answer of each table or column probe (:func:`exists_once`). The
+    DSN holds the password, so the record's text form leaves it out.
     """
 
-    dsn: str
+    dsn: str = field(repr=False)
     pool: psycopg2.pool.ThreadedConnectionPool | None = None
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     exists: dict[str, bool] = field(default_factory=dict)

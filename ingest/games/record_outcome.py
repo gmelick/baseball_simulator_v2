@@ -41,7 +41,10 @@ class FailureStreak:
 
     ``count`` is the number of games that failed in a row. ``pending`` holds the
     failed loads of the streak that have no ``failed`` record yet:
-    ``(game_pk, season, error)``. A run keeps one streak for all its seasons.
+    ``(game_pk, season, error)``. The command keeps one streak for all its
+    seasons. A caller of ``refresh_seasons`` or ``load_date_range`` passes its
+    streak to carry the count from one call to the next; with none, each call
+    starts a new count.
     """
 
     count: int = 0
@@ -167,7 +170,7 @@ def record_failed_load(db: Connections, game_pk: int, season: int, exc: BaseExce
         )
 
 
-def log_freshness(db: Connections, game_pk: int, rows: list[dict[str, Any]]) -> None:
+def record_freshness(db: Connections, game_pk: int, rows: list[dict[str, Any]]) -> None:
     """Record each pitcher's and batter's last loaded game in ``raw.etl_data_freshness``.
 
     An older game never overwrites a newer one. The table's DDL lives in

@@ -635,7 +635,7 @@ class TestBackfillCli:
         monkeypatch.setattr(cli, "_mlb_get", fake_get)
         conn = _FakePgConn([])
         ref = cli.GameRef(GAME_PK, SEASON, GAME_DATE, HOME_TEAM, AWAY_TEAM)
-        written = asyncio.run(cli.load_game(conn, ref))
+        written = asyncio.run(cli.backfill_game(conn, ref))
         assert written == 27
         (sql, batch) = conn.writes[0]
         assert sql == UPSERT_SQL_ASYNCPG

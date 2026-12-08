@@ -43,7 +43,7 @@ from ingest.games.parse_pitches import parse_pitches
 from ingest.games.record_outcome import write_ingest_outcome
 from ingest.games.write_game_rows import INSERT_SQL, batch_insert, process_and_insert
 from ingest.games.write_parent_rows import ensure_managers, ensure_venue
-from ingest.savant.fetch_savant import SavantScrapeError, _parse_savant_embedded_json
+from ingest.savant.fetch_savant import SavantScrapeError, parse_embedded_json
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -135,7 +135,7 @@ def _feed_with_one_pitch() -> dict:
 def _parse_feed(feed: dict) -> list[dict]:
     coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
     with patch(
-        "ingest.games.fetch_game._connect",
+        "ingest.games.fetch_game._get_json",
         side_effect=[feed, coaches, coaches],
     ):
         rows, _ = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
@@ -232,7 +232,7 @@ class TestLoadDateRangeChunking:
         db = Connections(dsn="postgresql://test/db")
         with (
             patch("ingest.games.load_games._dispatch_game"),
-            patch("ingest.games.fetch_game._connect", return_value={"dates": []}) as conn,
+            patch("ingest.games.fetch_game._get_json", return_value={"dates": []}) as conn,
         ):
             load_date_range(db, date(2017, 1, 1), date(2026, 12, 31))
         assert conn.call_count > 1, (
@@ -261,7 +261,7 @@ class TestLoadDateRangeChunking:
         }
         with (
             patch("ingest.games.load_games._dispatch_game") as dispatch,
-            patch("ingest.games.fetch_game._connect", return_value=schedule),
+            patch("ingest.games.fetch_game._get_json", return_value=schedule),
         ):
             load_date_range(db, date(2024, 8, 15), date(2024, 8, 15))
         assert dispatch.call_count == 1
@@ -284,20 +284,20 @@ class TestSavantParsing:
 
     def test_parses_a_well_formed_array(self):
         html = 'junk var data = [{"venue_id": 17, "lf": 355}]; more junk'
-        out = _parse_savant_embedded_json(html, "var data = [", "}];", 2)
+        out = parse_embedded_json(html, "var data = [", "}];", 2)
         assert out == [{"venue_id": 17, "lf": 355}]
 
     def test_missing_start_marker_fails_loudly(self):
         with pytest.raises(SavantScrapeError, match="start marker"):
-            _parse_savant_embedded_json("<html>nothing here</html>", "var data = [", "}];", 2)
+            parse_embedded_json("<html>nothing here</html>", "var data = [", "}];", 2)
 
     def test_missing_end_marker_fails_loudly(self):
         with pytest.raises(SavantScrapeError, match="end marker"):
-            _parse_savant_embedded_json('var data = [{"a": 1}', "var data = [", "}];", 2)
+            parse_embedded_json('var data = [{"a": 1}', "var data = [", "}];", 2)
 
     def test_malformed_json_fails_loudly(self):
         with pytest.raises(SavantScrapeError, match="not valid JSON"):
-            _parse_savant_embedded_json("var data = [not json}];", "var data = [", "}];", 2)
+            parse_embedded_json("var data = [not json}];", "var data = [", "}];", 2)
 
     def test_ensure_venue_no_longer_loops_without_breaking(self):
         # fetch_venue reads the park and ensure_venue writes its row.
@@ -588,7 +588,7 @@ class TestAuditTrailSurvivesATotallyFailingGame:
         bad = {"game_pk": 745001, "at_bat_number": 1}  # no pitch_number -> hard error
         with (
             patch("ingest.games.write_game_rows.batch_insert", return_value=0) as insert,
-            patch("ingest.games.write_game_rows.log_freshness"),
+            patch("ingest.games.write_game_rows.record_freshness"),
         ):
             process_and_insert(db, 745001, 2024, [bad])
         assert insert.call_args.kwargs["game_pk"] == 745001
@@ -671,17 +671,20 @@ class TestManagerIdsAreNullable:
 
 class TestHttpHygiene:
     def test_every_outbound_call_goes_through_the_one_client(self):
-        """The loader makes no request of its own: every read goes through
+        """No loader makes a request of its own: every read goes through
         ``ingest.mlb.client.get``, where the retry and the 4xx rule live, and
         that module calls ``urlopen`` once."""
-        from ingest.games import load_games as mod
-        from ingest.mlb import client
 
-        def code(module):
-            src = inspect.getsource(module)
-            return "\n".join(ln for ln in src.splitlines() if not ln.strip().startswith("#"))
+        def code(path):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            return "\n".join(ln for ln in lines if not ln.strip().startswith("#"))
 
-        assert "urlopen(" not in code(mod) and "requests.get(" not in code(mod)
+        client = _REPO_ROOT / "ingest" / "mlb" / "client.py"
+        paths = [p for p in sorted((_REPO_ROOT / "ingest").rglob("*.py")) if p != client]
+        assert len(paths) > 30, "ingest/ holds fewer modules than expected"
+        for path in paths:
+            assert "urlopen(" not in code(path), f"{path.name} calls urlopen"
+            assert "requests.get(" not in code(path), f"{path.name} calls requests.get"
         assert code(client).count("urlopen(") == 1
 
     def test_no_savant_module_opens_a_url_of_its_own(self):
@@ -697,12 +700,13 @@ class TestHttpHygiene:
     def test_requests_is_never_imported(self):
         """Importing ``requests`` brings in the C extensions whose removal let a
         full season load without the interpreter-corruption crash."""
-        from ingest.games import load_games as mod
-        from ingest.mlb import client
-
-        for module in (mod, client):
-            for line in inspect.getsource(module).splitlines():
-                assert not line.strip().startswith(("import requests", "from requests"))
+        paths = sorted((_REPO_ROOT / "ingest").rglob("*.py"))
+        assert len(paths) > 30, "ingest/ holds fewer modules than expected"
+        for path in paths:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                assert not line.strip().startswith(("import requests", "from requests")), (
+                    f"{path.name} imports requests"
+                )
 
     def test_pool_construction_is_locked(self):
         src = inspect.getsource(ensure_pool)

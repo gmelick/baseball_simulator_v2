@@ -4,6 +4,7 @@ builder and the two-tier check.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import (
     dataclass,
     field,
@@ -33,17 +34,13 @@ ALWAYS_REQUIRED: set[str] = {
     "away_score",
 }
 
-# The fielding-credit slots of raw.pitches. A credit past the last slot sets
-# `field_assist_6_plus`, so the overflow stays visible.
-_MAX_ASSIST_SLOTS = 5
-_MAX_PUTOUT_SLOTS = 3
-_MAX_THROWING_ERROR_SLOTS = 2
-
 # The columns an in-play pitch must fill. In play is three Gameday codes: 'X'
 # (out), 'D' (no out) and 'E' (run). The check covers all three; a check on 'X'
 # alone flags the untracked outs and passes the untracked hits.
 IN_PLAY_REQUIRED: set[str] = {"launch_speed", "launch_angle", "bb_type"}
 
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # The feed parser's names → the raw.pitches column names
@@ -402,3 +399,51 @@ def _validate_row(row: dict[str, Any]) -> ValidationResult:
         row["data_quality_flag"] = True
 
     return result
+
+
+def check_rows(
+    raw_rows: list[dict[str, Any]], game_pk: int, season: int
+) -> tuple[list[dict[str, Any]], list[tuple[int | None, int | None, list[str]]], int]:
+    """Convert and check every parsed pitch of a game.
+
+    Returns ``(rows, refused, flagged)``. ``rows`` holds the rows to write.
+    ``refused`` holds ``(at_bat_number, pitch_number, errors)`` for each row with
+    a hard error: the writer puts it in ``raw.etl_errors``, so a re-ingest knows
+    which pitches to recover. ``flagged`` counts the written rows that carry a
+    warning. The function logs each warning and each refused row.
+    """
+    to_insert: list[dict[str, Any]] = []
+    hard_errors: list[tuple[int | None, int | None, list[str]]] = []
+    flagged_count = 0
+
+    for raw_row in raw_rows:
+        row = _build_row_dict(raw_row, game_pk, season)
+        vr = _validate_row(row)
+
+        if not vr.is_valid:
+            hard_errors.append((row.get("at_bat_number"), row.get("pitch_number"), vr.hard_errors))
+            continue
+
+        if vr.warnings:
+            flagged_count += 1
+            for w in vr.warnings:
+                log.warning(
+                    "  game=%s ab=%s pitch=%s — %s",
+                    game_pk,
+                    row.get("at_bat_number"),
+                    row.get("pitch_number"),
+                    w,
+                )
+
+        to_insert.append(row)
+
+    if hard_errors:
+        log.error(
+            "  game %s: %d rows skipped due to hard validation errors:",
+            game_pk,
+            len(hard_errors),
+        )
+        for ab, pitch_num, errs in hard_errors:
+            log.error("    ab=%s pitch_number=%s: %s", ab, pitch_num, "; ".join(errs))
+
+    return to_insert, hard_errors, flagged_count

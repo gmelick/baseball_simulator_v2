@@ -5,20 +5,17 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from ingest.games.check_pitch_rows import (
-    _MAX_ASSIST_SLOTS,
-    _MAX_PUTOUT_SLOTS,
-    _MAX_THROWING_ERROR_SLOTS,
-)
 from ingest.games.parse_game_details import (
     _manager_from_coaches,
     _resolve_venue,
 )
 from ingest.games.parse_play_events import extract_play_events
 
-# ---------------------------------------------------------------------------
-# The feed parser
-# ---------------------------------------------------------------------------
+# The fielding-credit slots of raw.pitches. A credit past the last slot sets
+# `field_assist_6_plus`, so the overflow stays visible.
+_MAX_ASSIST_SLOTS = 5
+_MAX_PUTOUT_SLOTS = 3
+_MAX_THROWING_ERROR_SLOTS = 2
 
 
 def parse_pitches(

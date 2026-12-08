@@ -9,7 +9,7 @@ row. This run fills the venue once the MLB Stats API publishes it.
 The steps of :func:`fill_missing_venues`, in order:
 
 1. Record: open the run's row in ``raw.pipeline_run_log`` (:func:`_start_log_row`).
-2. Find: the games with a NULL ``venue_id`` (:func:`_fetch_null_venue_games`).
+2. Find: the games with a NULL ``venue_id`` (:func:`_find_null_venue_games`).
 3. Fetch and parse: each game's venue, from the schedule with ``hydrate=venue``
    (:func:`_fetch_venue_id`).
 4. Check and write: write the venue when ``raw.venues`` holds it
@@ -66,7 +66,7 @@ async def fill_missing_venues(
     run_id: int | None = None
     try:
         run_id = await _start_log_row(db, dry_run)
-        rows = await _fetch_null_venue_games(db)
+        rows = await _find_null_venue_games(db)
         log.info("Found %d games with NULL venue_id.", len(rows))
 
         if not rows:
@@ -110,7 +110,7 @@ async def fill_missing_venues(
         await db.close()
 
 
-async def _fetch_null_venue_games(db: asyncpg.Pool) -> list[asyncpg.Record]:
+async def _find_null_venue_games(db: asyncpg.Pool) -> list[asyncpg.Record]:
     """Find step: return the games with no venue, newest first."""
     return await db.fetch(
         """

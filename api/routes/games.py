@@ -1363,7 +1363,7 @@ class _PlayerTag:
 def _placeholder_pens(sim_kwargs: Mapping[str, Any]) -> dict[int, list[int]]:
     """The factory's placeholder pen for this game, keyed 0 = away and 1 = home.
 
-    A game with no pen in the box (a scheduled game: only the historical loader
+    A game with no pen in the box (a scheduled game: only the game loader
     writes ``raw.game_bullpen``) pitches these arms. Their ids are negative and
     built from each starter's id, so the function asks the factory's own builder.
     """

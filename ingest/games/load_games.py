@@ -16,9 +16,8 @@ The steps of one game, in the order the recipe calls them
                                and the box score
   check   check_pitch_rows     ``_build_row_dict`` converts the types;
                                ``_validate_row`` flags a row or refuses it
-  write   write_game_rows      one transaction per game, 500-row batches: the
-                               pitches, the play events, the refused rows, the
-                               game's outcome
+  write   write_game_rows      one transaction per game: the pitches, the play
+                               events, the refused rows, the game's outcome
   record  record_outcome       the freshness record; the failed-load record; the
                                run's counts
 
@@ -69,6 +68,7 @@ import sys
 from datetime import UTC, date, datetime
 from typing import Any
 
+from ingest.command_log import set_up_command_log
 from ingest.games import fetch_game
 from ingest.games.connection import Connections, close_connections, open_connections
 from ingest.games.find_missing_games import (
@@ -204,7 +204,8 @@ def load_date_range(
     The default skips a game already loaded. ``reload=True`` sends every game
     through :func:`reload_game`, which replaces its stored rows: the way to
     re-ingest a window after a parser fix. ``streak`` carries the count of
-    failures in a row from an earlier call of the same run.
+    failures in a row from an earlier call of the same run; with none, the call
+    starts a new count.
 
     Raises ValueError when ``end_date`` precedes ``start_date``.
     """
@@ -248,7 +249,7 @@ def refresh_seasons(
     ``reload=True`` sends every Final game through :func:`reload_game`,
     which replaces its stored rows: the way to re-ingest seasons after a
     parser fix. ``streak`` carries the count of failures in a row from an
-    earlier call of the same run.
+    earlier call of the same run; with none, the call starts a new count.
     """
     if end_year is None:
         end_year = datetime.today().year - 1  # the current season is left out
@@ -434,11 +435,7 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
         help=f"also try the games that failed on {GIVE_UP_AFTER} days",
     )
     args = parser.parse_args(argv)
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s  %(levelname)-8s  %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+    set_up_command_log()
     seasons = (
         sorted(set(args.seasons))
         if args.seasons

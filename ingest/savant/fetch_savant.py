@@ -223,7 +223,7 @@ class SavantScrapeError(RuntimeError):
     """
 
 
-def _parse_savant_embedded_json(html: str, start_marker: str, end_marker: str, end_pad: int) -> Any:
+def parse_embedded_json(html: str, start_marker: str, end_marker: str, end_pad: int) -> Any:
     """Return the parsed JSON literal between ``start_marker`` and ``end_marker``.
 
     ``start_marker`` ends with the literal's opening bracket or brace.

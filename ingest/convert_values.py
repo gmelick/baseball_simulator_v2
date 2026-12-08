@@ -8,9 +8,10 @@ Two integer converters exist, because two kinds of source exist:
 
 - :func:`to_int` goes through ``float``, so the text ``"3.0"`` reads 3. The
   Savant CSV files and the pitch feed need it.
-- :func:`int_or_none` takes a whole number only: the text ``"3.0"`` reads
-  ``None``. The schedule, the box score and the bullpen load use it.
-  :func:`int_or_zero` is the same converter with 0 for a missing value.
+- :func:`int_or_none` reads a text only when it is a whole number: the text
+  ``"3.0"`` reads ``None``. It cuts a float to its whole part. The schedule, the
+  box score and the bullpen load use it. :func:`int_or_zero` is the same
+  converter with 0 for a missing value.
 
 ``_opt_float`` in ``betting/bettingpros/fetch_odds.py`` stays apart: it does not
 treat ``""`` as missing.
@@ -56,7 +57,7 @@ def to_str(v: Any) -> str | None:
 
 
 def int_or_none(v: Any) -> int | None:
-    """``v`` as an int; None when it is missing, blank, a NaN or not a whole number."""
+    """``v`` as an int; None when it is missing, blank, a NaN or a text that is no whole number."""
     try:
         return None if v is None or v == "" else int(v)
     except (TypeError, ValueError):

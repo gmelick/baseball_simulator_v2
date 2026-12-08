@@ -9,6 +9,7 @@ write it, and record what happened. Inside a folder, each file is one step.
 - :mod:`ingest.parks`: load the fence distances and fill the missing venues.
 - :mod:`ingest.savant`: load the Baseball Savant leaderboards, pitch tracking and sprint speed.
 - :mod:`ingest.convert_values`: the value converters every loader shares.
+- :mod:`ingest.command_log`: the log format the load commands share.
 
 The next steps are the profiles (``profiles/``), the pools (``pools/``), the similarity
 engines, the bundle, the simulation and the outputs.

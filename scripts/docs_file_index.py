@@ -213,6 +213,7 @@ STAGES: list[tuple[int, str, str, list[str]]] = [
             "ingest/games/write_box_score.py",
             "ingest/games/write_game_rows.py",
             "ingest/games/record_outcome.py",
+            "ingest/command_log.py",
             "ingest/games/backfill_box_scores.py",
             "ingest/games/repair_games.py",
             "ingest/games/reload_seasons.py",

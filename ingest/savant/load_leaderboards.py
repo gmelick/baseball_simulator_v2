@@ -38,6 +38,7 @@ from datetime import date
 import psycopg2
 
 from db.dsn import require_dsn
+from ingest.command_log import set_up_command_log
 from ingest.savant.board_registry import (
     BATTER_BOARDS,
     BOARDS,
@@ -149,11 +150,7 @@ def resolve_boards(names: list[str]) -> list[SavantBoard]:
 
 def main(argv: list[str] | None = None) -> int:
     """Load the boards and seasons the command line names, in one transaction."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s  %(levelname)-8s  %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+    set_up_command_log()
     ap = argparse.ArgumentParser(description="Load Baseball Savant leaderboards (SIM-528).")
     ap.add_argument(
         "--boards",
