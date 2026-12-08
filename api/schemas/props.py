@@ -23,13 +23,13 @@ class BoxscoreCardRowModel(_ApiModel):
     Monte-Carlo run -- for a batter the H/HR/RBI/TB/1B/2B/3B/R/SB/HRR means,
     for a pitcher the K/BB/ER/OUTS/H_ALLOWED means (SIM-421 added the market's
     other lines) -- as a ``{prop_name -> mean}`` map.  Built from a
-    :class:`simulation.outputs.prop_distributions.PropDistribution` map (one player's
+    :class:`simulation.prop_distributions.PropDistribution` map (one player's
     ``by_player`` entry), reading each :attr:`PropDistribution.mean`.  numpy-free
     (plain floats).
     """
 
     player_id: int
-    #: ``prop_name -> mean`` in :data:`simulation.outputs.prop_distributions.BATTER_PROPS`
+    #: ``prop_name -> mean`` in :data:`simulation.prop_distributions.BATTER_PROPS`
     #: / :data:`PITCHER_PROPS` order (e.g. ``{"H": 1.2, "HR": 0.3, "RBI": 0.9,
     #: "TB": 2.1, "1B": 0.8, "2B": 0.3, "3B": 0.0, "R": 0.7, "SB": 0.1,
     #: "HRR": 2.8}`` for a batter, or ``{"K": 6.4, "BB": 2.1, "ER": 2.8,
@@ -83,7 +83,7 @@ class BoxscoreCardModel(_ApiModel):
     The boxscore-card payload for one Monte-Carlo run: every player's prop
     **means** (the 100-iteration boxscore average) keyed
     ``str(player_id) -> BoxscoreCardRowModel`` (JSON object keys must be strings).
-    Built from a :class:`simulation.outputs.prop_distributions.PropDistributionSet` via
+    Built from a :class:`simulation.prop_distributions.PropDistributionSet` via
     :meth:`from_prop_set`, iterating ``by_player`` and reading each
     :attr:`PropDistribution.mean` -- so the card is the means-only projection of
     the full PMF set.  numpy-free.
@@ -105,7 +105,7 @@ class BoxscoreCardModel(_ApiModel):
         names: Mapping[int, str] | None = None,
         tags: Mapping[int, Mapping[str, Any]] | None = None,
     ) -> BoxscoreCardModel:
-        """Build from a :class:`simulation.outputs.prop_distributions.PropDistributionSet`.
+        """Build from a :class:`simulation.prop_distributions.PropDistributionSet`.
 
         ``names`` and ``tags`` are keyed by player id; a player
         missing from either gets an empty name or no side.

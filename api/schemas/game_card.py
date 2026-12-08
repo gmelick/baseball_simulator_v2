@@ -16,7 +16,7 @@ from api.schemas._base import _ApiModel
 
 
 class InningLineModel(_ApiModel):
-    """Response model for :class:`simulation.outputs.linescore.InningLine` (SIM-362).
+    """Response model for :class:`simulation.linescore.InningLine` (SIM-362).
 
     One inning's away (top) / home (bottom) run cells.  ``away`` / ``home`` are
     ``Optional[int]``: ``None`` is the classic scoreboard "x" (a half that was
@@ -36,7 +36,7 @@ class InningLineModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, ln: Any) -> InningLineModel:
-        """Build from a :class:`simulation.outputs.linescore.InningLine`."""
+        """Build from a :class:`simulation.linescore.InningLine`."""
         return cls(
             inning=int(ln.inning),
             away=None if ln.away is None else int(ln.away),
@@ -47,7 +47,7 @@ class InningLineModel(_ApiModel):
 
 
 class LinescoreModel(_ApiModel):
-    """Response model for :class:`simulation.outputs.linescore.Linescore` (SIM-362).
+    """Response model for :class:`simulation.linescore.Linescore` (SIM-362).
 
     The classic baseball linescore: the per-inning run grid plus each team's
     Runs / Hits / Errors totals.  ``innings`` is ordered 1..N (N >= 9 for extra
@@ -72,7 +72,7 @@ class LinescoreModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, ls: Any) -> LinescoreModel:
-        """Build from a :class:`simulation.outputs.linescore.Linescore`."""
+        """Build from a :class:`simulation.linescore.Linescore`."""
         return cls(
             innings=[InningLineModel.from_dataclass(ln) for ln in ls.innings],
             away_runs=int(ls.away_runs),
@@ -132,7 +132,7 @@ class LinescoreModel(_ApiModel):
 
 
 class PitcherDecisionsModel(_ApiModel):
-    """Response model for :class:`simulation.outputs.pitcher_decisions.PitcherDecisions` (SIM-364).
+    """Response model for :class:`simulation.pitcher_decisions.PitcherDecisions` (SIM-364).
 
     The derived W/L/Save decision for one game.  All three pitcher ids are
     ``Optional[int]`` (``None`` when no decision can be made -- a tie, an
@@ -148,7 +148,7 @@ class PitcherDecisionsModel(_ApiModel):
 
     @classmethod
     def from_dataclass(cls, dec: Any) -> PitcherDecisionsModel:
-        """Build from a :class:`simulation.outputs.pitcher_decisions.PitcherDecisions`."""
+        """Build from a :class:`simulation.pitcher_decisions.PitcherDecisions`."""
         return cls(
             winning_pitcher_id=(
                 None if dec.winning_pitcher_id is None else int(dec.winning_pitcher_id)
