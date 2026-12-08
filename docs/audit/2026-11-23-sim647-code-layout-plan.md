@@ -617,6 +617,9 @@ present; the one function keeps the own value. The profiles hold no such cell.
 3. **The schedule for the hand-run Savant and bullpen loads**, in the new files.
 4. **Part 1b, `operations/` by step.** The backup's eight steps each get a file. The three
    backup tickets fit here (SIM-662, SIM-663, SIM-664).
+   Built 2026-12-08 on the branch `sim647-part1b-operations-by-step`, stacked on part 2b; not
+   merged. SIM-662 and SIM-663 are fixed there; SIM-664 waits for the owner
+   (`docs/audit/records/2026-12-08-sim647-part1b-operations-by-step-proof.md`).
 5. **Part 3b, `profiles/`, `pools/` and `bundle/` by step, as functions.** The pitcher score
    build moves to `similarity/build_pitcher_scores.py`. The pools' transaction ticket fits here
    (SIM-661).
