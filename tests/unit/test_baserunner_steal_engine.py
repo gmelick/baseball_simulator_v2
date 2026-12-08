@@ -64,8 +64,9 @@ def _make_engine(
         BaserunnerStealSimilarityEngine,
         FeatureNormalizer,
         StealPartition,
-        WeightedRBFSimilarity,
+        build_partition,
     )
+    from similarity.engines.kernel import weighted_kernel
 
     rng = np.random.default_rng(seed)
     seasons = list(range(2023, 2023 + n_seasons))
@@ -98,14 +99,14 @@ def _make_engine(
     engine._league_avg = {"tendency": {}, "success": {}}
     engine._normalizer = FeatureNormalizer()
     engine._partition = StealPartition()
-    engine._tend_rbf = WeightedRBFSimilarity(
+    engine._tend_rbf = weighted_kernel(
         RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
     )
-    engine._succ_rbf = WeightedRBFSimilarity(
+    engine._succ_rbf = weighted_kernel(
         RBF_SIGMA_SUCCESS, np.array([w for _, w in SUCCESS_FEATURES])
     )
     engine._normalizer.fit(profiles)
-    engine._partition.build(profiles, engine._normalizer)
+    build_partition(engine._partition, profiles, engine._normalizer)
     return engine
 
 
@@ -152,6 +153,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
             BaserunnerStealProfile,
             FeatureNormalizer,
             StealPartition,
+            build_partition,
         )
 
         engine = _make_engine()
@@ -192,7 +194,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
         norm.fit(all_p)
         engine._normalizer = norm
         part = StealPartition()
-        part.build(all_p, norm)
+        build_partition(part, all_p, norm)
         engine._partition = part
 
         s_near = engine.query_pair((8000, 2023), (8001, 2023)).score
@@ -226,6 +228,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
             BaserunnerStealProfile,
             FeatureNormalizer,
             StealPartition,
+            build_partition,
         )
 
         engine = _make_engine()
@@ -269,7 +272,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
         norm.fit(all_p)
         engine._normalizer = norm
         part = StealPartition()
-        part.build(all_p, norm)
+        build_partition(part, all_p, norm)
         engine._partition = part
 
         s_high = engine.query_pair((7000, 2023), (7001, 2023)).score
@@ -381,7 +384,7 @@ class TestBaserunnerStealEngineInvariants(unittest.TestCase):
 
     # (9) Partition behaviour — candidates scored within the expected set.
     def test_partition_scores_full_population_minus_self(self):
-        """StealPartition.score_all must score every profile in the index
+        """score_partition must score every profile in the index
         except the query key itself.  With N runners × S seasons profiles,
         an unlimited query returns exactly (N*S - 1) results."""
         n_runners, n_seasons = 20, 2

@@ -44,9 +44,9 @@ import numpy as np
 
 def _zscore(mat: np.ndarray) -> np.ndarray:
     """Z-score each column (subtract its mean, divide by its standard
-    deviation); a column with no spread divides by 1. The calibrator's
-    ``CalibratorBase._zscore_matrix`` (similarity/fit_constants/fit_shared.py) uses
-    the same guard."""
+    deviation); a column with no spread divides by 1. The fit's
+    ``zscore_matrix`` (similarity/fit_constants/fit_shared.py) uses the same
+    guard."""
     m = np.nanmean(mat, axis=0)
     s = np.nanstd(mat, axis=0)
     s[s == 0] = 1.0

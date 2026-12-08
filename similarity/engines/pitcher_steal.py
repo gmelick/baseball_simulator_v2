@@ -62,7 +62,14 @@ from numpy.typing import NDArray
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.check_scores import run_generic_diagnostics
-from similarity.engines.kernel import WeightedRBFSimilarity
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore_measured,
+    kernel_score,
+    kernel_scores,
+    weighted_kernel,
+    zscore,
+)
 
 if TYPE_CHECKING:
     from similarity.fit_constants.write_report import CalibrationReport
@@ -193,32 +200,14 @@ class FeatureNormalizer:
         if not profiles:
             return
 
-        def _fit(vecs):
-            mat = np.array(vecs, dtype=np.float64)
-            # A column no profile measured (the hold on a database without the
-            # Savant load) gets mean 0 and standard deviation 1.
-            measured = np.isfinite(mat).any(axis=0)
-            m = np.zeros(mat.shape[1], dtype=np.float64)
-            s = np.ones(mat.shape[1], dtype=np.float64)
-            if measured.any():
-                m[measured] = np.nanmean(mat[:, measured], axis=0)
-                s[measured] = np.nanstd(mat[:, measured], axis=0)
-            s[s == 0] = 1.0
-            return m, s
-
-        self.outcome_mean, self.outcome_std = _fit([p.outcome_vec for p in profiles])
-        self.hold_mean, self.hold_std = _fit([p.hold_vec for p in profiles])
-
-    def _norm(self, v, m, s):
-        if m is None:
-            return v
-        return np.nan_to_num((v - m) / s, nan=0.0)
+        self.outcome_mean, self.outcome_std = fit_zscore_measured([p.outcome_vec for p in profiles])
+        self.hold_mean, self.hold_std = fit_zscore_measured([p.hold_vec for p in profiles])
 
     def normalize_outcome(self, v):
-        return self._norm(v, self.outcome_mean, self.outcome_std)
+        return zscore(v, self.outcome_mean, self.outcome_std)
 
     def normalize_hold(self, v):
-        return self._norm(v, self.hold_mean, self.hold_std)
+        return zscore(v, self.hold_mean, self.hold_std)
 
 
 # ============================================================================
@@ -226,85 +215,89 @@ class FeatureNormalizer:
 # ============================================================================
 
 
+@dataclass(slots=True)
 class PitcherStealPartition:
     """Every pitcher-hold profile, with its z-scored feature matrices for
     scoring a query against all of them at once."""
 
-    def __init__(self) -> None:
-        self.profiles: list[PitcherStealProfile] = []
-        self.keys: list[tuple[int, int]] = []
-        self._outcome_mat: NDArray | None = None
-        self._hold_mat: NDArray | None = None
-        self._hold_has: NDArray | None = None
-        self._eb_alphas: NDArray | None = None
+    profiles: list[PitcherStealProfile] = field(default_factory=list)
+    keys: list[tuple[int, int]] = field(default_factory=list)
+    outcome_mat: NDArray | None = None
+    hold_mat: NDArray | None = None
+    hold_has: NDArray | None = None
+    eb_alphas: NDArray | None = None
 
-    def build(self, profiles: list[PitcherStealProfile], norm: FeatureNormalizer) -> None:
-        self.profiles = profiles
-        self.keys = [(p.pitcher_id, p.season) for p in profiles]
-        if not profiles:
-            return
-        self._outcome_mat = np.array([norm.normalize_outcome(p.outcome_vec) for p in profiles])
-        self._hold_mat = np.array([norm.normalize_hold(p.hold_vec) for p in profiles])
-        self._hold_has = np.array([bool(p.has_hold) for p in profiles], dtype=bool)
-        self._eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
 
-    def score_all(
-        self,
-        query: PitcherStealProfile,
-        norm: FeatureNormalizer,
-        out_rbf: WeightedRBFSimilarity,
-        hold_rbf: WeightedRBFSimilarity | None = None,
-    ) -> list[SimilarityResult]:
-        """Score ``query`` against every profile but its own.
+def build_partition(
+    partition: PitcherStealPartition, profiles: list[PitcherStealProfile], norm: FeatureNormalizer
+) -> None:
+    partition.profiles = profiles
+    partition.keys = [(p.pitcher_id, p.season) for p in profiles]
+    if not profiles:
+        return
+    partition.outcome_mat = np.array([norm.normalize_outcome(p.outcome_vec) for p in profiles])
+    partition.hold_mat = np.array([norm.normalize_hold(p.hold_vec) for p in profiles])
+    partition.hold_has = np.array([bool(p.has_hold) for p in profiles], dtype=bool)
+    partition.eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
 
-        A pair with a measured hold on both sides blends the two groups. A
-        pair missing it on either side scores on the outcome alone (the
-        outcome group's weight renormalized to one). The composite is then
-        multiplied by the square root of the pair's lower α. ``hold_rbf``
-        defaults to the module bandwidth, for an engine built without one
-        (the no-DB test fixtures).
-        """
-        if not self.profiles:
-            return []
-        if hold_rbf is None:
-            hold_rbf = _default_hold_rbf()
 
-        query_key = (query.pitcher_id, query.season)
-        out_s = out_rbf.score_batch(norm.normalize_outcome(query.outcome_vec), self._outcome_mat)
+def score_partition(
+    partition: PitcherStealPartition,
+    query: PitcherStealProfile,
+    norm: FeatureNormalizer,
+    out_rbf: Kernel,
+    hold_rbf: Kernel | None = None,
+) -> list[SimilarityResult]:
+    """Score ``query`` against every profile but its own.
 
-        hold_has = (
-            self._hold_has
-            if self._hold_has is not None
-            else np.zeros(len(self.profiles), dtype=bool)
+    A pair with a measured hold on both sides blends the two groups. A
+    pair missing it on either side scores on the outcome alone (the
+    outcome group's weight renormalized to one). The composite is then
+    multiplied by the square root of the pair's lower α. ``hold_rbf``
+    defaults to the module bandwidth, for an engine built without one
+    (the no-DB test fixtures).
+    """
+    if not partition.profiles:
+        return []
+    if hold_rbf is None:
+        hold_rbf = _default_hold_rbf()
+
+    query_key = (query.pitcher_id, query.season)
+    out_s = kernel_scores(out_rbf, norm.normalize_outcome(query.outcome_vec), partition.outcome_mat)
+
+    hold_has = (
+        partition.hold_has
+        if partition.hold_has is not None
+        else np.zeros(len(partition.profiles), dtype=bool)
+    )
+    both = hold_has & bool(getattr(query, "has_hold", False))
+    if both.any() and partition.hold_mat is not None:
+        hold_s = kernel_scores(hold_rbf, norm.normalize_hold(query.hold_vec), partition.hold_mat)
+        composite = np.where(both, WEIGHT_OUTCOME * out_s + WEIGHT_HOLD * hold_s, out_s)
+    else:
+        hold_s = None
+        composite = out_s
+    pair_conf = np.minimum(query.eb_alpha, partition.eb_alphas)
+    composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
+
+    return [
+        SimilarityResult(
+            pitcher_id=partition.profiles[i].pitcher_id,
+            season=partition.profiles[i].season,
+            throws=partition.profiles[i].throws,
+            score=float(composite[i]),
+            outcome_score=float(out_s[i]),
+            sample_baserunner_events=partition.profiles[i].sample_baserunner_events,
+            hold_score=(float(hold_s[i]) if hold_s is not None and both[i] else None),
         )
-        both = hold_has & bool(getattr(query, "has_hold", False))
-        if both.any() and self._hold_mat is not None:
-            hold_s = hold_rbf.score_batch(norm.normalize_hold(query.hold_vec), self._hold_mat)
-            composite = np.where(both, WEIGHT_OUTCOME * out_s + WEIGHT_HOLD * hold_s, out_s)
-        else:
-            hold_s = None
-            composite = out_s
-        pair_conf = np.minimum(query.eb_alpha, self._eb_alphas)
-        composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
-
-        return [
-            SimilarityResult(
-                pitcher_id=self.profiles[i].pitcher_id,
-                season=self.profiles[i].season,
-                throws=self.profiles[i].throws,
-                score=float(composite[i]),
-                outcome_score=float(out_s[i]),
-                sample_baserunner_events=self.profiles[i].sample_baserunner_events,
-                hold_score=(float(hold_s[i]) if hold_s is not None and both[i] else None),
-            )
-            for i in range(len(self.profiles))
-            if self.keys[i] != query_key
-        ]
+        for i in range(len(partition.profiles))
+        if partition.keys[i] != query_key
+    ]
 
 
-def _default_hold_rbf() -> WeightedRBFSimilarity:
+def _default_hold_rbf() -> Kernel:
     """The hold kernel at the module bandwidth."""
-    return WeightedRBFSimilarity(RBF_SIGMA_HOLD, np.array([w for _, w in HOLD_FEATURES]))
+    return weighted_kernel(RBF_SIGMA_HOLD, np.array([w for _, w in HOLD_FEATURES]))
 
 
 # ============================================================================
@@ -338,7 +331,7 @@ class PitcherStealSimilarityEngine:
         # table has no asof_date column or every row's value is NULL.
         self._asof_date = None
 
-        self._out_rbf = WeightedRBFSimilarity(
+        self._out_rbf = weighted_kernel(
             RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES])
         )
         self._hold_rbf = _default_hold_rbf()
@@ -351,10 +344,10 @@ class PitcherStealSimilarityEngine:
         """
         v = float(getattr(report, "sigma_pitcher_steal_outcome", 0.0) or 0.0)
         sigma = v if v > 0.0 else self._out_rbf.sigma
-        self._out_rbf = WeightedRBFSimilarity(sigma, np.array([w for _, w in OUTCOME_FEATURES]))
+        self._out_rbf = weighted_kernel(sigma, np.array([w for _, w in OUTCOME_FEATURES]))
         hold_rbf = getattr(self, "_hold_rbf", None) or _default_hold_rbf()
         h = float(getattr(report, "sigma_pitcher_steal_hold", 0.0) or 0.0)
-        self._hold_rbf = WeightedRBFSimilarity(
+        self._hold_rbf = weighted_kernel(
             h if h > 0.0 else hold_rbf.sigma, np.array([w for _, w in HOLD_FEATURES])
         )
         log.info(
@@ -378,7 +371,7 @@ class PitcherStealSimilarityEngine:
         self._apply_shrinkage()
         all_profiles = list(self._profiles.values())
         self._normalizer.fit(all_profiles)
-        self._partition.build(all_profiles, self._normalizer)
+        build_partition(self._partition, all_profiles, self._normalizer)
 
         log.info(
             "PitcherStealSimilarityEngine built: %d profiles in %.2fs.",
@@ -528,7 +521,8 @@ class PitcherStealSimilarityEngine:
             log.warning("Pitcher-steal %d season %d not found.", pitcher_id, season)
             return []
 
-        results = self._partition.score_all(
+        results = score_partition(
+            self._partition,
             profile,
             self._normalizer,
             self._out_rbf,
@@ -549,16 +543,18 @@ class PitcherStealSimilarityEngine:
             return None
 
         norm = self._normalizer
-        out_s = self._out_rbf.score(
-            norm.normalize_outcome(pa.outcome_vec), norm.normalize_outcome(pb.outcome_vec)
+        out_s = kernel_score(
+            self._out_rbf,
+            norm.normalize_outcome(pa.outcome_vec),
+            norm.normalize_outcome(pb.outcome_vec),
         )
 
         # The same arithmetic as ``PitcherStealPartition.score_all``.
         hold_s: float | None = None
         if getattr(pa, "has_hold", False) and getattr(pb, "has_hold", False):
             hold_rbf = getattr(self, "_hold_rbf", None) or _default_hold_rbf()
-            hold_s = hold_rbf.score(
-                norm.normalize_hold(pa.hold_vec), norm.normalize_hold(pb.hold_vec)
+            hold_s = kernel_score(
+                hold_rbf, norm.normalize_hold(pa.hold_vec), norm.normalize_hold(pb.hold_vec)
             )
             composite = WEIGHT_OUTCOME * out_s + WEIGHT_HOLD * hold_s
         else:

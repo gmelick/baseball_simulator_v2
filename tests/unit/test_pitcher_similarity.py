@@ -29,19 +29,21 @@ import numpy as np
 
 from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.arsenal_cache import ArsenalCache
+from similarity.engines.arsenal_distance import bures_wasserstein_sq
+from similarity.engines.kernel import mean_kernel, mean_kernel_score, mean_kernel_scores
 from similarity.engines.pitcher import (
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
     MIN_CLUSTER_SIZE,
-    ArsenalSimilarity,
     FeatureNormalizer,
     GMMComponent,
     GMMModel,
     HandednessPartition,
     PitcherProfile,
     PitcherSimilarityEngine,
-    RBFSimilarity,
     SimilarityResult,
+    arsenal_score,
+    build_partition,
     enforce_min_cluster_size,
     standardize_gmm,
 )
@@ -118,7 +120,7 @@ TINY_OUTLIER = _make_component(
 )
 
 # The population mean and standard deviation of the components above. The
-# tests standardize a GMM with them, so ArsenalSimilarity.score() works in
+# tests standardize a GMM with them, so arsenal_score() works in
 # the same z-scored space as the engine.
 _ALL_TEST_MEANS = np.array([c.mean for c in [POWER_FB, SLIDER, CHANGEUP, TINY_OUTLIER]])
 _ALL_TEST_WEIGHTS = np.array([c.weight for c in [POWER_FB, SLIDER, CHANGEUP, TINY_OUTLIER]])
@@ -144,14 +146,14 @@ class TestBuresWasserstein(unittest.TestCase):
     def test_identical_gaussians_distance_zero(self):
         mean = np.array([95.0, 14.0, -7.0, 2300, 200, -1.5, 6.0, 6.5])
         cov = np.eye(8) * 2.0
-        d2 = ArsenalSimilarity.bures_wasserstein_sq(mean, cov, mean, cov)
+        d2 = bures_wasserstein_sq(mean, cov, mean, cov)
         self.assertAlmostEqual(d2, 0.0, places=6)
 
     def test_shifted_mean_only(self):
         m1 = np.zeros(8)
         m2 = np.ones(8)
         cov = np.eye(8)
-        d2 = ArsenalSimilarity.bures_wasserstein_sq(m1, cov, m2, cov)
+        d2 = bures_wasserstein_sq(m1, cov, m2, cov)
         expected = np.sum((m1 - m2) ** 2)
         self.assertAlmostEqual(d2, expected, places=4)
 
@@ -160,8 +162,8 @@ class TestBuresWasserstein(unittest.TestCase):
         m2 = np.array([88, 8, -14, 1800, 220, -1.6, 6.1, 5.9], dtype=np.float64)
         C1 = np.eye(8) * 2.0
         C2 = np.eye(8) * 1.5
-        d_ab = ArsenalSimilarity.bures_wasserstein_sq(m1, C1, m2, C2)
-        d_ba = ArsenalSimilarity.bures_wasserstein_sq(m2, C2, m1, C1)
+        d_ab = bures_wasserstein_sq(m1, C1, m2, C2)
+        d_ba = bures_wasserstein_sq(m2, C2, m1, C1)
         self.assertAlmostEqual(d_ab, d_ba, places=4)
 
     def test_nonnegative(self):
@@ -173,7 +175,7 @@ class TestBuresWasserstein(unittest.TestCase):
             C1 = A @ A.T + np.eye(8) * 0.1
             B = rng.standard_normal((8, 8))
             C2 = B @ B.T + np.eye(8) * 0.1
-            d2 = ArsenalSimilarity.bures_wasserstein_sq(m1, C1, m2, C2)
+            d2 = bures_wasserstein_sq(m1, C1, m2, C2)
             self.assertGreaterEqual(d2, -1e-6)
 
 
@@ -191,7 +193,7 @@ class TestArsenalSimilarity(unittest.TestCase):
 
     def test_identical_gmms_perfect_score(self):
         gmm = _std_gmm(_make_gmm([POWER_FB, SLIDER, CHANGEUP]))
-        score = ArsenalSimilarity.score(gmm, gmm)
+        score = arsenal_score(gmm, gmm)
         self.assertGreater(score, 0.99)
 
     def test_different_arsenals_lower_score(self):
@@ -199,14 +201,14 @@ class TestArsenalSimilarity(unittest.TestCase):
         soft_fb = _make_component(0, 0.6, [85.0, 8.0, 12.0, 2000, 180, 1.5, 5.8, 5.5])
         curve = _make_component(1, 0.4, [76.0, -18.0, 4.0, 2700, 340, 1.3, 5.6, 5.3])
         gmm_b = _std_gmm(_make_gmm([soft_fb, curve]))
-        score = ArsenalSimilarity.score(gmm_a, gmm_b)
+        score = arsenal_score(gmm_a, gmm_b)
         self.assertLess(score, 0.5)
 
     def test_score_symmetry(self):
         gmm_a = _std_gmm(_make_gmm([POWER_FB, SLIDER]))
         gmm_b = _std_gmm(_make_gmm([POWER_FB, CHANGEUP]))
-        s_ab = ArsenalSimilarity.score(gmm_a, gmm_b)
-        s_ba = ArsenalSimilarity.score(gmm_b, gmm_a)
+        s_ab = arsenal_score(gmm_a, gmm_b)
+        s_ba = arsenal_score(gmm_b, gmm_a)
         self.assertAlmostEqual(s_ab, s_ba, places=6)
 
     def test_different_component_counts(self):
@@ -214,14 +216,14 @@ class TestArsenalSimilarity(unittest.TestCase):
         inside (0, 1]."""
         gmm_2 = _std_gmm(_make_gmm([POWER_FB, SLIDER]))
         gmm_3 = _std_gmm(_make_gmm([POWER_FB, SLIDER, CHANGEUP]))
-        score = ArsenalSimilarity.score(gmm_2, gmm_3)
+        score = arsenal_score(gmm_2, gmm_3)
         self.assertGreater(score, 0.0)
         self.assertLessEqual(score, 1.0)
 
     def test_empty_gmm_returns_zero(self):
         gmm_empty = _make_gmm([])
         gmm_full = _std_gmm(_make_gmm([POWER_FB]))
-        score = ArsenalSimilarity.score(gmm_empty, gmm_full)
+        score = arsenal_score(gmm_empty, gmm_full)
         self.assertEqual(score, 0.0)
 
     def test_score_range(self):
@@ -232,7 +234,7 @@ class TestArsenalSimilarity(unittest.TestCase):
         for _ in range(10):
             comps_a = [_make_component(i, 1 / 3, rng.standard_normal(8).tolist()) for i in range(3)]
             comps_b = [_make_component(i, 1 / 2, rng.standard_normal(8).tolist()) for i in range(2)]
-            s = ArsenalSimilarity.score(_make_gmm(comps_a), _make_gmm(comps_b))
+            s = arsenal_score(_make_gmm(comps_a), _make_gmm(comps_b))
             self.assertGreaterEqual(s, 0.0)
             self.assertLessEqual(s, 1.0)
 
@@ -244,30 +246,30 @@ class TestArsenalSimilarity(unittest.TestCase):
 
 class TestRBFSimilarity(unittest.TestCase):
     def test_identical_vectors(self):
-        rbf = RBFSimilarity(sigma=1.0)
+        rbf = mean_kernel(sigma=1.0)
         v = np.array([0.3, 0.2, 0.5])
-        self.assertAlmostEqual(rbf.score(v, v), 1.0)
+        self.assertAlmostEqual(mean_kernel_score(rbf, v, v), 1.0)
 
     def test_distant_vectors_low_score(self):
-        rbf = RBFSimilarity(sigma=0.5)
+        rbf = mean_kernel(sigma=0.5)
         a = np.array([0.0, 0.0, 0.0])
         b = np.array([5.0, 5.0, 5.0])
-        self.assertLess(rbf.score(a, b), 0.01)
+        self.assertLess(mean_kernel_score(rbf, a, b), 0.01)
 
     def test_nan_handling(self):
-        rbf = RBFSimilarity(sigma=1.0)
+        rbf = mean_kernel(sigma=1.0)
         a = np.array([0.5, np.nan, 0.3])
         b = np.array([0.5, 0.7, 0.3])
-        score = rbf.score(a, b)
+        score = mean_kernel_score(rbf, a, b)
         self.assertAlmostEqual(score, 1.0)
 
     def test_batch_matches_individual(self):
-        rbf = RBFSimilarity(sigma=0.8)
+        rbf = mean_kernel(sigma=0.8)
         query = np.array([0.3, 0.2, 0.5])
         candidates = np.array([[0.3, 0.2, 0.5], [0.0, 0.0, 0.0], [0.6, 0.4, 0.7]])
-        batch_scores = rbf.score_batch(query, candidates)
+        batch_scores = mean_kernel_scores(rbf, query, candidates)
         for i in range(3):
-            individual = rbf.score(query, candidates[i])
+            individual = mean_kernel_score(rbf, query, candidates[i])
             self.assertAlmostEqual(batch_scores[i], individual, places=10)
 
 
@@ -489,9 +491,9 @@ def _build_synthetic_engine():
     engine._league_avg_result = {}
     engine._league_avg_release = {}
     engine._normalizer = FeatureNormalizer()
-    engine._command_rbf = RBFSimilarity(sigma=0.8)
-    engine._result_rbf = RBFSimilarity(sigma=1.2)
-    engine._release_rbf = RBFSimilarity(sigma=0.6)
+    engine._command_rbf = mean_kernel(sigma=0.8)
+    engine._result_rbf = mean_kernel(sigma=1.2)
+    engine._release_rbf = mean_kernel(sigma=0.6)
     engine._partition_l = HandednessPartition("L")
     engine._partition_r = HandednessPartition("R")
     engine._arsenal_cache = ArsenalCache()
@@ -597,8 +599,8 @@ def _build_synthetic_engine():
     engine._normalizer.fit(all_profiles)
     profiles_l = [p for p in all_profiles if p.p_throws == "L"]
     profiles_r = [p for p in all_profiles if p.p_throws == "R"]
-    engine._partition_l.build(profiles_l, engine._normalizer)
-    engine._partition_r.build(profiles_r, engine._normalizer)
+    build_partition(engine._partition_l, profiles_l, engine._normalizer)
+    build_partition(engine._partition_r, profiles_r, engine._normalizer)
 
     return engine
 

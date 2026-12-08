@@ -24,18 +24,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from similarity.engines.arsenal_distance import arsenal_distance
+
 if TYPE_CHECKING:
     from similarity.engines.pitcher import GMMModel, PitcherProfile
 
 # The engine's logger: the cache's lines read as the engine's.
 log = logging.getLogger("pitcher_similarity")
-
-
-def _arsenal_distance(gmm_a: GMMModel, gmm_b: GMMModel) -> float:
-    """``ArsenalSimilarity.distance``, looked up at call time (see the module docstring)."""
-    from similarity.engines.pitcher import ArsenalSimilarity
-
-    return ArsenalSimilarity.distance(gmm_a, gmm_b)
 
 
 def _cache_key(
@@ -205,7 +200,7 @@ class ArsenalCache:
         if gmm_a is None or gmm_b is None:
             dist = float("inf")
         else:
-            dist = _arsenal_distance(gmm_a, gmm_b)
+            dist = arsenal_distance(gmm_a, gmm_b)
 
         self.put(key_a, key_b, dist)
         return dist
@@ -259,7 +254,7 @@ class ArsenalCache:
                 key_a = (pa.pitcher_id, pa.season)
                 key_b = (pb.pitcher_id, pb.season)
                 if pa.gmm is not None and pb.gmm is not None:
-                    dist = _arsenal_distance(pa.gmm, pb.gmm)
+                    dist = arsenal_distance(pa.gmm, pb.gmm)
                 else:
                     dist = float("inf")
                 self.put(key_a, key_b, dist)
@@ -430,7 +425,7 @@ def _compute_w2_chunk(
         if data_a is not None and data_b is not None:
             gmm_a = _deserialize_gmm(data_a)
             gmm_b = _deserialize_gmm(data_b)
-            dist = _arsenal_distance(gmm_a, gmm_b)
+            dist = arsenal_distance(gmm_a, gmm_b)
         else:
             dist = float("inf")
         results.append(((key_a, key_b), dist))

@@ -20,7 +20,7 @@ tests. What they hold:
   two rows the engines read;
 * the steal-runner model: the weights sum to one at 0.45 / 0.45 / 0.10; a pair
   missing the lead on either side scores over tendency and success alone (no
-  phantom match); ``score_all`` and ``query_pair`` agree; the confidence
+  phantom match); ``score_partition`` and ``query_pair`` agree; the confidence
   counts the runner's chances on first and on second, never fewer than his
   attempts; a thin runner's lead shrinks toward the league mean; NULL loads
   as NaN and stays neutral; the calibration sigma applies;
@@ -696,8 +696,9 @@ def _steal_engine(profiles):
         BaserunnerStealSimilarityEngine,
         FeatureNormalizer,
         StealPartition,
-        WeightedRBFSimilarity,
+        build_partition,
     )
+    from similarity.engines.kernel import weighted_kernel
 
     engine = BaserunnerStealSimilarityEngine.__new__(BaserunnerStealSimilarityEngine)
     engine._duckdb_path = ""
@@ -705,16 +706,16 @@ def _steal_engine(profiles):
     engine._league_avg = {"tendency": {}, "success": {}, "lead": {}}
     engine._normalizer = FeatureNormalizer()
     engine._partition = StealPartition()
-    engine._tend_rbf = WeightedRBFSimilarity(
+    engine._tend_rbf = weighted_kernel(
         RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
     )
-    engine._succ_rbf = WeightedRBFSimilarity(
+    engine._succ_rbf = weighted_kernel(
         RBF_SIGMA_SUCCESS, np.array([w for _, w in SUCCESS_FEATURES])
     )
     # No ``_lead_rbf`` on purpose: an engine built through ``__new__`` may lack
     # one, and ``query`` must fall back to the module bandwidth.
     engine._normalizer.fit(profiles)
-    engine._partition.build(profiles, engine._normalizer)
+    build_partition(engine._partition, profiles, engine._normalizer)
     return engine
 
 
@@ -1031,13 +1032,14 @@ def _hold_profile(pid, out, hold=None, *, alpha=1.0):
 
 
 def _hold_engine(profiles):
+    from similarity.engines.kernel import weighted_kernel
     from similarity.engines.pitcher_steal import (
         OUTCOME_FEATURES,
         RBF_SIGMA_OUTCOME,
         FeatureNormalizer,
         PitcherStealPartition,
         PitcherStealSimilarityEngine,
-        WeightedRBFSimilarity,
+        build_partition,
     )
 
     engine = PitcherStealSimilarityEngine.__new__(PitcherStealSimilarityEngine)
@@ -1046,12 +1048,10 @@ def _hold_engine(profiles):
     engine._league_avg = {"outcome": {}, "hold": {}}
     engine._normalizer = FeatureNormalizer()
     engine._partition = PitcherStealPartition()
-    engine._out_rbf = WeightedRBFSimilarity(
-        RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES])
-    )
+    engine._out_rbf = weighted_kernel(RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES]))
     # No ``_hold_rbf`` on purpose (see _steal_engine).
     engine._normalizer.fit(profiles)
-    engine._partition.build(profiles, engine._normalizer)
+    build_partition(engine._partition, profiles, engine._normalizer)
     return engine
 
 
@@ -1180,33 +1180,40 @@ class TestAdvancementMaskedKernel:
         assert len(AGGRESSION_FEATURES) == 7
 
     def test_a_fully_measured_pair_is_unchanged(self) -> None:
-        from similarity.engines.baserunner import WeightedRBFSimilarity
+        from similarity.engines.kernel import (
+            masked_kernel_score,
+            masked_kernel_scores,
+            weighted_kernel,
+        )
 
         w = np.array([0.2, 0.3, 0.5])
-        k = WeightedRBFSimilarity(sigma=1.0, reliability_weights=w)
+        k = weighted_kernel(sigma=1.0, reliability_weights=w)
         x, y = np.array([0.0, 1.0, 2.0]), np.array([0.5, 0.0, 2.5])
         diff = x - y
         expected = float(np.exp(-k.gamma * np.dot(k.weights * diff, diff)))
-        assert k.score(x, y) == pytest.approx(expected)
-        assert k.score_batch(x, y[None, :])[0] == pytest.approx(expected)
+        assert masked_kernel_score(k, x, y) == pytest.approx(expected)
+        assert masked_kernel_scores(k, x, y[None, :])[0] == pytest.approx(expected)
 
     def test_a_missing_feature_drops_out_of_distance_and_normalisation(self) -> None:
-        from similarity.engines.baserunner import WeightedRBFSimilarity
+        from similarity.engines.kernel import (
+            masked_kernel_score,
+            masked_kernel_scores,
+            weighted_kernel,
+        )
 
         w = np.array([0.2, 0.3, 0.5])
-        k = WeightedRBFSimilarity(sigma=1.0, reliability_weights=w)
+        k = weighted_kernel(sigma=1.0, reliability_weights=w)
         x = np.array([0.0, 1.0, np.nan])
         y = np.array([0.5, 0.0, 2.5])
         # The weighted average over the two present features only.
         d2 = (0.2 * 0.25 + 0.3 * 1.0) / (0.2 + 0.3)
         expected = float(np.exp(-k.gamma * d2))
-        assert k.score(x, y) == pytest.approx(expected)
-        assert k.score_batch(x, np.array([y, y]))[1] == pytest.approx(expected)
-        # The shared kernel (similarity/engines/kernel.py) reads a missing
-        # feature as an exact match and inflates the score; the masked kernel
-        # does not.
+        assert masked_kernel_score(k, x, y) == pytest.approx(expected)
+        assert masked_kernel_scores(k, x, np.array([y, y]))[1] == pytest.approx(expected)
+        # The weighted form reads a missing feature as an exact match and
+        # inflates the score. The masked form does not.
         inflated = float(np.exp(-k.gamma * (0.2 * 0.25 + 0.3 * 1.0)))
-        assert k.score(x, y) < inflated
+        assert masked_kernel_score(k, x, y) < inflated
 
     def test_normalisation_keeps_a_nan(self) -> None:
         from similarity.engines.baserunner import (
@@ -1311,6 +1318,7 @@ class TestAdvancementMaskedKernel:
             AGGRESSION_FEATURES,
             BaserunnerProfile,
             BaserunnerSimilarityEngine,
+            build_partition,
         )
 
         n_agg = len(AGGRESSION_FEATURES)
@@ -1348,7 +1356,7 @@ class TestAdvancementMaskedKernel:
         assert measured.aggression_vec[-1] == pytest.approx(0.02 + (0.3 - 0.02) * 5 / 20)
         # And the pair is scored over the six shared features only.
         eng._normalizer.fit([p, measured])
-        eng._partition.build([p, measured], eng._normalizer)
+        build_partition(eng._partition, [p, measured], eng._normalizer)
         r = eng.query_pair((1, 2024), (2, 2024))
         assert r is not None and 0.0 < r.aggression_score <= 1.0
 
@@ -1390,7 +1398,8 @@ class TestCalibrator:
         assert "BR-steal lead" in r.summary() and "P-steal hold" in r.summary()
 
     def test_the_steal_fit_uses_measured_rows_only(self) -> None:
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.baserunner_steal import fit_baserunner_steal_constants
+        from similarity.fit_constants.fit_shared import fit_sigma, zscore_matrix
         from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(5)
@@ -1411,24 +1420,23 @@ class TestCalibrator:
                 )
             )
         conn = _FakeConn(["lead_primary_ft", "lead_jump_ft"], rows)
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        report = cal._calibrate_baserunner_steal_params(conn, [2024], 0.5, CalibrationReport())
+        report = fit_baserunner_steal_constants(conn, [2024], 0.5, CalibrationReport())
         assert report.sigma_baserunner_steal_tendency > 0.0
         assert report.sigma_baserunner_steal_lead > 0.0
         assert any("lead_primary_ft, lead_jump_ft" in q for q in conn.queries)
         # The sigma is the one fitted on the MEASURED rows alone …
         measured = np.array([[r[4], r[5]] for r in rows if r[4] is not None])
-        expected = cal._fit_sigma(cal._zscore_matrix(measured), 0.5)
+        expected = fit_sigma(zscore_matrix(measured), 0.5)
         assert report.sigma_baserunner_steal_lead == pytest.approx(expected)
         # … and adding more unmeasured rows does not move it (a zero-filled fit would).
         more = rows + [(0.1, 0.05, 0.7, 0.6, None, None)] * 60
-        again = cal._calibrate_baserunner_steal_params(
+        again = fit_baserunner_steal_constants(
             _FakeConn(["lead_primary_ft", "lead_jump_ft"], more), [2024], 0.5, CalibrationReport()
         )
         assert again.sigma_baserunner_steal_lead == pytest.approx(expected)
 
     def test_the_steal_fit_keeps_the_sentinel_without_a_lead(self) -> None:
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.baserunner_steal import fit_baserunner_steal_constants
         from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(6)
@@ -1444,15 +1452,14 @@ class TestCalibrator:
             for _ in range(60)
         ]
         conn = _FakeConn([], rows)  # a database without the 0029 columns
-        report = SimilarityCalibrator(duckdb_path=":memory:")._calibrate_baserunner_steal_params(
-            conn, [2024], 0.5, CalibrationReport()
-        )
+        report = fit_baserunner_steal_constants(conn, [2024], 0.5, CalibrationReport())
         assert report.sigma_baserunner_steal_tendency > 0.0
         assert report.sigma_baserunner_steal_lead == 0.0
         assert any("NULL AS lead_primary_ft" in q for q in conn.queries)
 
     def test_the_hold_fit_mirrors_the_steal_fit(self) -> None:
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma, zscore_matrix
+        from similarity.fit_constants.pitcher_steal import fit_pitcher_steal_constants
         from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(7)
@@ -1465,29 +1472,29 @@ class TestCalibrator:
             )
             rows.append((rng.uniform(0, 1), rng.uniform(0, 1), rng.uniform(0, 0.2), *hold))
         conn = _FakeConn(["lead_allowed_primary_ft", "lead_allowed_jump_ft"], rows)
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        report = cal._calibrate_pitcher_steal_params(conn, [2024], 0.5, CalibrationReport())
+        report = fit_pitcher_steal_constants(conn, [2024], 0.5, CalibrationReport())
         assert report.sigma_pitcher_steal_outcome > 0.0
         assert report.sigma_pitcher_steal_hold > 0.0
         measured = np.array([[r[3], r[4]] for r in rows if r[3] is not None])
-        expected = cal._fit_sigma(cal._zscore_matrix(measured), 0.5)
+        expected = fit_sigma(zscore_matrix(measured), 0.5)
         assert report.sigma_pitcher_steal_hold == pytest.approx(expected)
         more = rows + [(0.5, 0.5, 0.1, None, None)] * 60
-        again = cal._calibrate_pitcher_steal_params(
+        again = fit_pitcher_steal_constants(
             _FakeConn(["lead_allowed_primary_ft", "lead_allowed_jump_ft"], more),
             [2024],
             0.5,
             CalibrationReport(),
         )
         assert again.sigma_pitcher_steal_hold == pytest.approx(expected)
-        report = SimilarityCalibrator(duckdb_path=":memory:")._calibrate_pitcher_steal_params(
+        report = fit_pitcher_steal_constants(
             _FakeConn([], [r[:3] + (None, None) for r in rows]), [2024], 0.5, CalibrationReport()
         )
         assert report.sigma_pitcher_steal_hold == 0.0
 
     def test_the_aggression_fit_drops_unmeasured_rows_and_writes_seven_weights(self) -> None:
         from similarity.engines.baserunner import AGGRESSION_FEATURES
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.baserunner import fit_baserunner_constants
+        from similarity.fit_constants.fit_shared import fit_sigma, zscore_matrix
         from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(8)
@@ -1498,8 +1505,7 @@ class TestCalibrator:
             suc = rng.normal(size=5).tolist()
             rows.append((3000 + i % 40, 2024, 100 + i, 27.0 + rng.normal(), *agg, xb, *suc))
         conn = _FakeConn(["xb_attempt_rate_above_expected"], rows)
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        report = cal._calibrate_baserunner_params(conn, [2024], 0.5, CalibrationReport())
+        report = fit_baserunner_constants(conn, [2024], 0.5, CalibrationReport())
         assert report.sigma_baserunner_aggression > 0.0
         assert report.reliability_weights_baserunner_aggression is not None
         assert len(report.reliability_weights_baserunner_aggression) == len(AGGRESSION_FEATURES)
@@ -1508,7 +1514,7 @@ class TestCalibrator:
         )
         # The aggression sigma is the one fitted on the rows with every feature.
         measured = np.array([[*r[4:11]] for r in rows if r[10] is not None], dtype=np.float64)
-        expected = cal._fit_sigma(cal._zscore_matrix(measured), 0.5)
+        expected = fit_sigma(zscore_matrix(measured), 0.5)
         assert report.sigma_baserunner_aggression == pytest.approx(expected)
         more = rows + [
             (
@@ -1522,7 +1528,7 @@ class TestCalibrator:
             )
             for i in range(60)
         ]
-        again = cal._calibrate_baserunner_params(
+        again = fit_baserunner_constants(
             _FakeConn(["xb_attempt_rate_above_expected"], more), [2024], 0.5, CalibrationReport()
         )
         assert again.sigma_baserunner_aggression == pytest.approx(expected)

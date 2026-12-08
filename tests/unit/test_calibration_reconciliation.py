@@ -19,7 +19,7 @@ Each guard has a test here:
      current``) applies any positive value as a real override, so a 1.0 would
      silently overwrite a tuned default (baserunner ``RBF_SIGMA_SPEED=0.8171``).
      The fielder, baserunner and manager calibrators therefore route through
-     ``_fit_sigma``, which yields the 0.0 keep-default sentinel for ANY matrix
+     ``fit_sigma``, which yields the 0.0 keep-default sentinel for ANY matrix
      it cannot calibrate.
 
   3. **validate_props and raw.games.** The live Postgres stores the final
@@ -36,8 +36,9 @@ import numpy as np
 import pytest
 from tests.script_loader import load_script
 
-from similarity.fit_constants.fit_shared import calibrate_sigma
-from similarity.fit_constants.run_fit import SimilarityCalibrator
+from similarity.fit_constants.baserunner import fit_baserunner_constants
+from similarity.fit_constants.fit_shared import calibrate_sigma, fit_sigma
+from similarity.fit_constants.pitcher import fit_pitcher_constants
 from similarity.fit_constants.write_report import CalibrationReport
 
 
@@ -90,24 +91,24 @@ class TestCalibrateSigmaDegenerateValue:
 
 
 # ===========================================================================
-# 2. _fit_sigma keep-default sentinel
+# 2. fit_sigma keep-default sentinel
 # ===========================================================================
 class TestFitSigmaSentinel:
     def test_empty_matrix_returns_zero(self):
-        assert SimilarityCalibrator._fit_sigma(np.empty((0, 3)), 0.5) == 0.0
+        assert fit_sigma(np.empty((0, 3)), 0.5) == 0.0
 
     def test_fully_constant_returns_zero(self):
-        assert SimilarityCalibrator._fit_sigma(np.zeros((40, 2)), 0.5) == 0.0
+        assert fit_sigma(np.zeros((40, 2)), 0.5) == 0.0
 
     def test_mostly_constant_returns_zero(self):
         # >half of the values identical -> median pair distance 0 -> sentinel.
         col = np.concatenate([np.zeros(80), np.ones(20)]).reshape(-1, 1)
-        assert SimilarityCalibrator._fit_sigma(col, 0.5) == 0.0
+        assert fit_sigma(col, 0.5) == 0.0
 
     def test_varied_returns_positive_sigma(self):
         rng = np.random.default_rng(7)
         z = rng.normal(size=(150, 3))
-        assert SimilarityCalibrator._fit_sigma(z, 0.5) > 0.0
+        assert fit_sigma(z, 0.5) > 0.0
 
 
 # ===========================================================================
@@ -120,7 +121,7 @@ class TestPitcherCalibratorReconciliation:
         assert hasattr(ps, "COMMAND_FEATURES")
         assert not hasattr(ps, "RESULT_FEATURES"), (
             "pitcher engine exports RESULT_FEATURES again — the SIM-432 pitcher "
-            "calibrator import will break; re-reconcile _calibrate_pitcher_params."
+            "calibrator import will break; re-reconcile fit_pitcher_constants."
         )
 
     def test_fits_command_only(self):
@@ -131,8 +132,7 @@ class TestPitcherCalibratorReconciliation:
         rows = [(1000 + i, 2024, 500 + i, *rng.normal(size=n_cmd).tolist()) for i in range(120)]
         conn = _FakeConn(present_cols=list(COMMAND_FEATURES), data_rows=rows)
 
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        report = cal._calibrate_pitcher_params(conn, [2024], 0.5, CalibrationReport())
+        report = fit_pitcher_constants(conn, [2024], 0.5, CalibrationReport())
 
         assert report.sigma_command > 0.0
         assert report.sigma_results == 0.0  # vestigial: the engine has no result sub-score
@@ -155,8 +155,7 @@ class TestPitcherCalibratorReconciliation:
         present = list(COMMAND_FEATURES)[:-1]  # last column absent
         conn = _FakeConn(present_cols=present, data_rows=rows)
 
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        report = cal._calibrate_pitcher_params(conn, [2024], 0.5, CalibrationReport())
+        report = fit_pitcher_constants(conn, [2024], 0.5, CalibrationReport())
         assert report.sigma_command > 0.0  # no crash, real fit from the rest
 
 
@@ -178,8 +177,7 @@ class TestBaserunnerKeepsDefaultOnDegenerate:
             rows.append((3000 + i, 2024, 100 + i, speed, *agg, None, *suc))
         conn = _FakeConn(present_cols=[], data_rows=rows)  # no 0029 column on this DB
 
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        report = cal._calibrate_baserunner_params(conn, [2024], 0.5, CalibrationReport())
+        report = fit_baserunner_constants(conn, [2024], 0.5, CalibrationReport())
 
         assert report.sigma_baserunner_speed == 0.0  # keep-default, NOT a spurious 1.0
         assert report.sigma_baserunner_aggression > 0.0

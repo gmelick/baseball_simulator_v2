@@ -60,15 +60,14 @@ import time
 import numpy as np
 from numpy.typing import NDArray
 
-from similarity.fit_constants.baserunner import BaserunnerCalibratorMixin
-from similarity.fit_constants.baserunner_steal import BaserunnerStealCalibratorMixin
-from similarity.fit_constants.batter import BatterCalibratorMixin
-from similarity.fit_constants.catcher import CatcherCalibratorMixin
-from similarity.fit_constants.fielder import FielderCalibratorMixin
-from similarity.fit_constants.fit_shared import CalibratorBase
-from similarity.fit_constants.manager import ManagerCalibratorMixin
-from similarity.fit_constants.pitcher import PitcherCalibratorMixin
-from similarity.fit_constants.pitcher_steal import PitcherStealCalibratorMixin
+from similarity.fit_constants.baserunner import fit_baserunner_constants
+from similarity.fit_constants.baserunner_steal import fit_baserunner_steal_constants
+from similarity.fit_constants.batter import fit_batter_constants
+from similarity.fit_constants.catcher import fit_catcher_constants
+from similarity.fit_constants.fielder import fit_fielder_constants
+from similarity.fit_constants.manager import fit_manager_constants
+from similarity.fit_constants.pitcher import fit_arsenal_constants, fit_pitcher_constants
+from similarity.fit_constants.pitcher_steal import fit_pitcher_steal_constants
 from similarity.fit_constants.write_report import CalibrationReport
 
 log = logging.getLogger("fit_calibration")
@@ -84,80 +83,53 @@ DEFAULT_OUTPUT = os.environ.get("CALIBRATION_REPORT_PATH", "/data/calibration.js
 DEFAULT_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017]
 
 
-class SimilarityCalibrator(
-    BatterCalibratorMixin,
-    PitcherCalibratorMixin,
-    FielderCalibratorMixin,
-    BaserunnerCalibratorMixin,
-    CatcherCalibratorMixin,
-    BaserunnerStealCalibratorMixin,
-    PitcherStealCalibratorMixin,
-    ManagerCalibratorMixin,
-    CalibratorBase,
-):
-    """Fit every engine's constants from the profile population of a DuckDB file.
+def fit_all_engines(
+    duckdb_path: str,
+    seasons: list[int],
+    target_median_score: float = 0.50,
+    arsenal_w2_distances: NDArray[np.float64] | None = None,
+) -> CalibrationReport:
+    """Fit every engine's constants from the profiles of ``seasons``.
 
-    Each ``_calibrate_<engine>_params`` method comes from its mixin in
-    ``similarity/calibration/``. The engines read the report through their own
-    ``apply_calibration``.
+    The fit needs no outcome data: each value comes from the spread of the
+    profiles. A calibrator whose metrics table is absent (an older DuckDB
+    file) leaves its fields at 0.0, so its engine keeps its module
+    defaults, and the other engines still fit.
+
+    Parameters
+    ----------
+    arsenal_w2_distances : 1-D array, optional
+        Pairwise pitcher arsenal W₂ distances (e.g. from
+        ``engine._arsenal_cache.finite_distances()``). With them,
+        ``report.arsenal_gamma`` and ``report.arsenal_median_w2`` are fitted
+        to ``target_median_score`` for
+        ``PitcherSimilarityEngine.apply_calibration``. Without them the
+        two fields stay 0.0 and the engine keeps its default scale.
     """
+    import duckdb
 
-    def __init__(self, duckdb_path: str) -> None:
-        self._duckdb_path = duckdb_path
+    t0 = time.time()
+    report = CalibrationReport(
+        seasons_used=seasons,
+        target_median_score=target_median_score,
+    )
 
-    def calibrate_from_population(
-        self,
-        seasons: list[int],
-        target_median_score: float = 0.50,
-        arsenal_w2_distances: NDArray[np.float64] | None = None,
-    ) -> CalibrationReport:
-        """Fit every engine's constants from the profiles of ``seasons``.
+    conn = duckdb.connect(duckdb_path, read_only=True)
+    try:
+        report = fit_batter_constants(conn, seasons, target_median_score, report)
+        report = fit_pitcher_constants(conn, seasons, target_median_score, report)
+        report = fit_arsenal_constants(arsenal_w2_distances, target_median_score, report)
+        report = fit_fielder_constants(conn, seasons, target_median_score, report)
+        report = fit_baserunner_constants(conn, seasons, target_median_score, report)
+        report = fit_catcher_constants(conn, seasons, target_median_score, report)
+        report = fit_baserunner_steal_constants(conn, seasons, target_median_score, report)
+        report = fit_pitcher_steal_constants(conn, seasons, target_median_score, report)
+        report = fit_manager_constants(conn, seasons, target_median_score, report)
+    finally:
+        conn.close()
 
-        The fit needs no outcome data: each value comes from the spread of the
-        profiles. A calibrator whose metrics table is absent (an older DuckDB
-        file) leaves its fields at 0.0, so its engine keeps its module
-        defaults, and the other engines still fit.
-
-        Parameters
-        ----------
-        arsenal_w2_distances : 1-D array, optional
-            Pairwise pitcher arsenal W₂ distances (e.g. from
-            ``engine._arsenal_cache.finite_distances()``). With them,
-            ``report.arsenal_gamma`` and ``report.arsenal_median_w2`` are fitted
-            to ``target_median_score`` for
-            ``PitcherSimilarityEngine.apply_calibration``. Without them the
-            two fields stay 0.0 and the engine keeps its default scale.
-        """
-        import duckdb
-
-        t0 = time.time()
-        report = CalibrationReport(
-            seasons_used=seasons,
-            target_median_score=target_median_score,
-        )
-
-        conn = duckdb.connect(self._duckdb_path, read_only=True)
-        try:
-            report = self._calibrate_batter_params(conn, seasons, target_median_score, report)
-            report = self._calibrate_pitcher_params(conn, seasons, target_median_score, report)
-            report = self._calibrate_arsenal_params(
-                arsenal_w2_distances, target_median_score, report
-            )
-            report = self._calibrate_fielder_params(conn, seasons, target_median_score, report)
-            report = self._calibrate_baserunner_params(conn, seasons, target_median_score, report)
-            report = self._calibrate_catcher_params(conn, seasons, target_median_score, report)
-            report = self._calibrate_baserunner_steal_params(
-                conn, seasons, target_median_score, report
-            )
-            report = self._calibrate_pitcher_steal_params(
-                conn, seasons, target_median_score, report
-            )
-            report = self._calibrate_manager_params(conn, seasons, target_median_score, report)
-        finally:
-            conn.close()
-
-        report.calibration_time_sec = time.time() - t0
-        return report
+    report.calibration_time_sec = time.time() - t0
+    return report
 
 
 def resolve_seasons(duckdb_path: str, requested: list[int] | None) -> list[int]:
@@ -202,7 +174,8 @@ def sample_arsenal_distances(
     not minutes.  Returns the finite distances (empty array if the engine has no
     GMM-bearing profiles).
     """
-    from similarity.engines.pitcher import ArsenalSimilarity, PitcherSimilarityEngine
+    from similarity.engines.arsenal_distance import arsenal_distance
+    from similarity.engines.pitcher import PitcherSimilarityEngine
 
     log.info("Building pitcher engine for arsenal-W2 sampling ...")
     engine = PitcherSimilarityEngine(duckdb_path=duckdb_path)
@@ -233,7 +206,7 @@ def sample_arsenal_distances(
             if key in seen:
                 continue
             seen.add(key)
-            d = ArsenalSimilarity.distance(profs[i].gmm, profs[j].gmm)
+            d = arsenal_distance(profs[i].gmm, profs[j].gmm)
             if np.isfinite(d):
                 dists.append(float(d))
     arr = np.array(dists, dtype=np.float64)
@@ -350,8 +323,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             arsenal_dists = None
 
-    calibrator = SimilarityCalibrator(duckdb_path=args.duckdb_path)
-    report = calibrator.calibrate_from_population(
+    report = fit_all_engines(
+        args.duckdb_path,
         seasons=seasons,
         target_median_score=args.target_median,
         arsenal_w2_distances=arsenal_dists,

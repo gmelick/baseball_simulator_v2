@@ -4,15 +4,15 @@
 distance, the W₂ (Wasserstein-2) distance between two pitchers' pitch
 mixtures, in a sparse dict. It can also hold a dense symmetric
 ``(n_pitchers, n_pitchers)`` matrix with an ``id -> row index`` map.
-``HandednessPartition.score_all`` reads a query's distances as one matrix row
-slice. The matrix is a layout choice only: its distances and scores must
-equal the per-pair computation exactly.
+``score_partition`` (``similarity/engines/pitcher.py``) reads a query's distances
+as one matrix row slice. The matrix is a layout choice only: its distances and
+scores must equal the per-pair computation exactly.
 
 These tests build a small synthetic pitcher engine with the ``__new__``
 bypass (see ``tests/unit/test_pitcher_similarity.py``) and check that:
 
-  (a) the row lookup returns the same W₂ values as
-      ``ArsenalSimilarity.distance`` on each pair;
+  (a) the row lookup returns the same W₂ values as ``arsenal_distance``
+      on each pair;
   (b) the self-distance is 0.0 (the matrix diagonal);
   (c) the matrix is symmetric: d[i, j] == d[j, i];
   (d) a pitcher without a GMM (a Gaussian mixture model of his pitch mix)
@@ -32,18 +32,20 @@ import unittest
 import numpy as np
 
 from similarity.engines.arsenal_cache import ArsenalCache
+from similarity.engines.arsenal_distance import arsenal_distance
+from similarity.engines.kernel import mean_kernel
 from similarity.engines.pitcher import (
     ARSENAL_SCALE,
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
-    ArsenalSimilarity,
     FeatureNormalizer,
     GMMComponent,
     GMMModel,
     HandednessPartition,
     PitcherProfile,
     PitcherSimilarityEngine,
-    RBFSimilarity,
+    build_partition,
+    score_partition,
 )
 
 # ---------------------------------------------------------------------------
@@ -137,7 +139,7 @@ def _build_engine(profiles: list[PitcherProfile]) -> PitcherSimilarityEngine:
     engine._profiles = {}
     engine._league_avg_command = {}
     engine._normalizer = FeatureNormalizer()
-    engine._command_rbf = RBFSimilarity(sigma=0.8)
+    engine._command_rbf = mean_kernel(sigma=0.8)
     engine._partition_l = HandednessPartition("L")
     engine._partition_r = HandednessPartition("R")
     engine._arsenal_cache = ArsenalCache()
@@ -150,8 +152,8 @@ def _build_engine(profiles: list[PitcherProfile]) -> PitcherSimilarityEngine:
     engine._normalizer.fit(all_profiles)
     profiles_l = [p for p in all_profiles if p.p_throws == "L"]
     profiles_r = [p for p in all_profiles if p.p_throws == "R"]
-    engine._partition_l.build(profiles_l, engine._normalizer)
-    engine._partition_r.build(profiles_r, engine._normalizer)
+    build_partition(engine._partition_l, profiles_l, engine._normalizer)
+    build_partition(engine._partition_r, profiles_r, engine._normalizer)
     return engine
 
 
@@ -194,7 +196,7 @@ class TestVectorizedArsenalLookup(unittest.TestCase):
                 elif query.gmm is None or cand.gmm is None:
                     expected[i] = np.inf
                 else:
-                    expected[i] = ArsenalSimilarity.distance(query.gmm, cand.gmm)
+                    expected[i] = arsenal_distance(query.gmm, cand.gmm)
 
             np.testing.assert_allclose(row, expected, rtol=0, atol=1e-12)
 
@@ -218,10 +220,11 @@ class TestVectorizedArsenalLookup(unittest.TestCase):
         np.testing.assert_allclose(fast_row, lazy_row, rtol=0, atol=1e-12)
 
     def test_score_all_identical_to_per_pair_get_or_compute(self):
-        """End to end: the arsenal scores from score_all match a per-pair
+        """End to end: the arsenal scores from score_partition match a per-pair
         recomputation through ``get_or_compute`` on a fresh cache."""
         query = self.by_key[(100, 2024)]
-        results = self.partition.score_all(
+        results = score_partition(
+            self.partition,
             query_profile=query,
             normalizer=self.engine._normalizer,
             arsenal_cache=self.cache,

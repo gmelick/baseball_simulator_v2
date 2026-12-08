@@ -70,7 +70,14 @@ from numpy.typing import NDArray
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.check_scores import run_batter_diagnostics
-from similarity.engines.kernel import WeightedRBFSimilarity
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore,
+    kernel_score,
+    kernel_scores,
+    weighted_kernel,
+    zscore,
+)
 
 if TYPE_CHECKING:
     from similarity.fit_constants.write_report import CalibrationReport
@@ -415,26 +422,19 @@ class FeatureNormalizer:
         if not profiles:
             return
 
-        def _fit_group(vecs: list[NDArray]) -> tuple[NDArray, NDArray]:
-            mat = np.array(vecs, dtype=np.float64)
-            m = np.nanmean(mat, axis=0)
-            s = np.nanstd(mat, axis=0)
-            s[s == 0] = 1.0
-            return m, s
-
-        self.discipline_mean, self.discipline_std = _fit_group([p.discipline_vec for p in profiles])
-        self.batted_ball_mean, self.batted_ball_std = _fit_group(
+        self.discipline_mean, self.discipline_std = fit_zscore([p.discipline_vec for p in profiles])
+        self.batted_ball_mean, self.batted_ball_std = fit_zscore(
             [p.batted_ball_vec for p in profiles]
         )
-        self.power_mean, self.power_std = _fit_group([p.power_vec for p in profiles])
+        self.power_mean, self.power_std = fit_zscore([p.power_vec for p in profiles])
         # The platoon groups fit only over the batters with 30 or more PA on
         # that side.
         vs_l_vecs = [p.platoon_vs_l_vec for p in profiles if p.sample_pa_vs_l >= 30]
         vs_r_vecs = [p.platoon_vs_r_vec for p in profiles if p.sample_pa_vs_r >= 30]
         if vs_l_vecs:
-            self.platoon_l_mean, self.platoon_l_std = _fit_group(vs_l_vecs)
+            self.platoon_l_mean, self.platoon_l_std = fit_zscore(vs_l_vecs)
         if vs_r_vecs:
-            self.platoon_r_mean, self.platoon_r_std = _fit_group(vs_r_vecs)
+            self.platoon_r_mean, self.platoon_r_std = fit_zscore(vs_r_vecs)
         # The physical group fits on the overall vectors and serves both sides.
         # It fits only when some batter has physical data: an all-NaN population
         # gives a NaN mean and a numpy warning. Left unset, the parameters pass
@@ -442,31 +442,25 @@ class FeatureNormalizer:
         # distance.
         phys_vecs = [p.physical_vec for p in profiles]
         if phys_vecs and np.isfinite(np.asarray(phys_vecs, dtype=np.float64)).any():
-            self.physical_mean, self.physical_std = _fit_group(phys_vecs)
-
-    def _normalize(self, vec: NDArray, mean: NDArray | None, std: NDArray | None) -> NDArray:
-        if mean is None:
-            return vec
-        normed = (vec - mean) / std
-        return np.nan_to_num(normed, nan=0.0)
+            self.physical_mean, self.physical_std = fit_zscore(phys_vecs)
 
     def normalize_discipline(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.discipline_mean, self.discipline_std)
+        return zscore(vec, self.discipline_mean, self.discipline_std)
 
     def normalize_batted_ball(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.batted_ball_mean, self.batted_ball_std)
+        return zscore(vec, self.batted_ball_mean, self.batted_ball_std)
 
     def normalize_power(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.power_mean, self.power_std)
+        return zscore(vec, self.power_mean, self.power_std)
 
     def normalize_physical(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.physical_mean, self.physical_std)
+        return zscore(vec, self.physical_mean, self.physical_std)
 
     def normalize_platoon_l(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.platoon_l_mean, self.platoon_l_std)
+        return zscore(vec, self.platoon_l_mean, self.platoon_l_std)
 
     def normalize_platoon_r(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.platoon_r_mean, self.platoon_r_std)
+        return zscore(vec, self.platoon_r_mean, self.platoon_r_std)
 
 
 # ============================================================================
@@ -501,6 +495,7 @@ def bats_penalty_vector(query_bats: str, all_bats: list[str]) -> NDArray[np.floa
 # ============================================================================
 
 
+@dataclass(slots=True)
 class BatterPartition:
     """Every batter profile, with its normalized feature matrices, for
     vectorized scoring.
@@ -509,206 +504,207 @@ class BatterPartition:
     penalty keeps the sides apart.
     """
 
-    def __init__(self) -> None:
-        self.profiles: list[BatterProfile] = []
-        self.keys: list[tuple[int, int]] = []
-        self.bats_list: list[str] = []
+    profiles: list[BatterProfile] = field(default_factory=list)
+    keys: list[tuple[int, int]] = field(default_factory=list)
+    bats_list: list[str] = field(default_factory=list)
 
-        # Normalized feature matrices — shape (N, feature_dim)
-        self._disc_matrix: NDArray | None = None
-        self._bb_matrix: NDArray | None = None
-        self._power_matrix: NDArray | None = None
-        self._platoon_l_matrix: NDArray | None = None
-        self._platoon_r_matrix: NDArray | None = None
-        # One physical matrix per context (overall, vs L, vs R), all three
-        # normalized with the same parameters so they stay comparable.
-        self._physical_matrix: NDArray | None = None
-        self._physical_l_matrix: NDArray | None = None
-        self._physical_r_matrix: NDArray | None = None
+    # Normalized feature matrices — shape (N, feature_dim)
+    disc_matrix: NDArray | None = None
+    bb_matrix: NDArray | None = None
+    power_matrix: NDArray | None = None
+    platoon_l_matrix: NDArray | None = None
+    platoon_r_matrix: NDArray | None = None
+    # One physical matrix per context (overall, vs L, vs R), all three
+    # normalized with the same parameters so they stay comparable.
+    physical_matrix: NDArray | None = None
+    physical_l_matrix: NDArray | None = None
+    physical_r_matrix: NDArray | None = None
 
-        self._eb_alphas: NDArray | None = None
-        self._platoon_l_valid: NDArray | None = None  # bool mask: 30+ PA vs L
-        self._platoon_r_valid: NDArray | None = None
+    eb_alphas: NDArray | None = None
+    platoon_l_valid: NDArray | None = None  # bool mask: 30+ PA vs L
+    platoon_r_valid: NDArray | None = None
 
-    def build(
-        self,
-        profiles: list[BatterProfile],
-        normalizer: FeatureNormalizer,
-    ) -> None:
-        self.profiles = profiles
-        self.keys = [(p.batter_id, p.season) for p in profiles]
-        self.bats_list = [p.bats for p in profiles]
 
-        if not profiles:
-            return
+def build_partition(
+    partition: BatterPartition,
+    profiles: list[BatterProfile],
+    normalizer: FeatureNormalizer,
+) -> None:
+    partition.profiles = profiles
+    partition.keys = [(p.batter_id, p.season) for p in profiles]
+    partition.bats_list = [p.bats for p in profiles]
 
-        disc_rows, bb_rows, power_rows = [], [], []
-        pl_rows, pr_rows = [], []
-        phys_rows, phys_l_rows, phys_r_rows = [], [], []
-        alphas = []
-        pl_valid, pr_valid = [], []
+    if not profiles:
+        return
 
-        for p in profiles:
-            disc_rows.append(normalizer.normalize_discipline(p.discipline_vec))
-            bb_rows.append(normalizer.normalize_batted_ball(p.batted_ball_vec))
-            power_rows.append(normalizer.normalize_power(p.power_vec))
-            pl_rows.append(normalizer.normalize_platoon_l(p.platoon_vs_l_vec))
-            pr_rows.append(normalizer.normalize_platoon_r(p.platoon_vs_r_vec))
-            phys_rows.append(normalizer.normalize_physical(p.physical_vec))
-            phys_l_rows.append(normalizer.normalize_physical(p.physical_vs_l_vec))
-            phys_r_rows.append(normalizer.normalize_physical(p.physical_vs_r_vec))
-            alphas.append(p.eb_alpha)
-            pl_valid.append(p.sample_pa_vs_l >= 30)
-            pr_valid.append(p.sample_pa_vs_r >= 30)
+    disc_rows, bb_rows, power_rows = [], [], []
+    pl_rows, pr_rows = [], []
+    phys_rows, phys_l_rows, phys_r_rows = [], [], []
+    alphas = []
+    pl_valid, pr_valid = [], []
 
-        self._disc_matrix = np.array(disc_rows, dtype=np.float64)
-        self._bb_matrix = np.array(bb_rows, dtype=np.float64)
-        self._power_matrix = np.array(power_rows, dtype=np.float64)
-        self._platoon_l_matrix = np.array(pl_rows, dtype=np.float64)
-        self._platoon_r_matrix = np.array(pr_rows, dtype=np.float64)
-        self._physical_matrix = np.array(phys_rows, dtype=np.float64)
-        self._physical_l_matrix = np.array(phys_l_rows, dtype=np.float64)
-        self._physical_r_matrix = np.array(phys_r_rows, dtype=np.float64)
-        self._eb_alphas = np.array(alphas, dtype=np.float64)
-        self._platoon_l_valid = np.array(pl_valid, dtype=bool)
-        self._platoon_r_valid = np.array(pr_valid, dtype=bool)
+    for p in profiles:
+        disc_rows.append(normalizer.normalize_discipline(p.discipline_vec))
+        bb_rows.append(normalizer.normalize_batted_ball(p.batted_ball_vec))
+        power_rows.append(normalizer.normalize_power(p.power_vec))
+        pl_rows.append(normalizer.normalize_platoon_l(p.platoon_vs_l_vec))
+        pr_rows.append(normalizer.normalize_platoon_r(p.platoon_vs_r_vec))
+        phys_rows.append(normalizer.normalize_physical(p.physical_vec))
+        phys_l_rows.append(normalizer.normalize_physical(p.physical_vs_l_vec))
+        phys_r_rows.append(normalizer.normalize_physical(p.physical_vs_r_vec))
+        alphas.append(p.eb_alpha)
+        pl_valid.append(p.sample_pa_vs_l >= 30)
+        pr_valid.append(p.sample_pa_vs_r >= 30)
 
-    def score_all(
-        self,
-        query: BatterProfile,
-        normalizer: FeatureNormalizer,
-        disc_rbf: WeightedRBFSimilarity,
-        bb_rbf: WeightedRBFSimilarity,
-        platoon_rbf: WeightedRBFSimilarity,
-        power_rbf: WeightedRBFSimilarity,
-        physical_rbf: WeightedRBFSimilarity,
-        vs_hand: str | None = None,
-    ) -> list[SimilarityResult]:
-        """
-        Score the query against EVERY profile in this partition.
+    partition.disc_matrix = np.array(disc_rows, dtype=np.float64)
+    partition.bb_matrix = np.array(bb_rows, dtype=np.float64)
+    partition.power_matrix = np.array(power_rows, dtype=np.float64)
+    partition.platoon_l_matrix = np.array(pl_rows, dtype=np.float64)
+    partition.platoon_r_matrix = np.array(pr_rows, dtype=np.float64)
+    partition.physical_matrix = np.array(phys_rows, dtype=np.float64)
+    partition.physical_l_matrix = np.array(phys_l_rows, dtype=np.float64)
+    partition.physical_r_matrix = np.array(phys_r_rows, dtype=np.float64)
+    partition.eb_alphas = np.array(alphas, dtype=np.float64)
+    partition.platoon_l_valid = np.array(pl_valid, dtype=bool)
+    partition.platoon_r_valid = np.array(pr_valid, dtype=bool)
 
-        The composite is the weighted sum of the five sub-scores, times the
-        bats penalty, times the pair confidence sqrt(min(α_query, α_candidate)),
-        clipped to [0, 1]. The query's own batter-season is left out; its
-        other seasons stay in.
 
-        Parameters
-        ----------
-        vs_hand : "L", "R", or None
-            The pitcher hand. When given, the platoon sub-score compares that
-            split alone, and the physical sub-score compares the side the
-            batter uses against that hand. If the query batter also has 30 or
-            more PA against that hand, the platoon-context weights apply. The
-            nightly actor matrix passes None; the Similarity Explorer passes a
-            hand.
-        """
-        if not self.profiles:
-            return []
+def score_partition(
+    partition: BatterPartition,
+    query: BatterProfile,
+    normalizer: FeatureNormalizer,
+    disc_rbf: Kernel,
+    bb_rbf: Kernel,
+    platoon_rbf: Kernel,
+    power_rbf: Kernel,
+    physical_rbf: Kernel,
+    vs_hand: str | None = None,
+) -> list[SimilarityResult]:
+    """
+    Score the query against EVERY profile in this partition.
 
-        n = len(self.profiles)
-        query_key = (query.batter_id, query.season)
+    The composite is the weighted sum of the five sub-scores, times the
+    bats penalty, times the pair confidence sqrt(min(α_query, α_candidate)),
+    clipped to [0, 1]. The query's own batter-season is left out; its
+    other seasons stay in.
 
-        # --- Vectorized RBF sub-scores ---
-        disc_q = normalizer.normalize_discipline(query.discipline_vec)
-        bb_q = normalizer.normalize_batted_ball(query.batted_ball_vec)
-        power_q = normalizer.normalize_power(query.power_vec)
+    Parameters
+    ----------
+    vs_hand : "L", "R", or None
+        The pitcher hand. When given, the platoon sub-score compares that
+        split alone, and the physical sub-score compares the side the
+        batter uses against that hand. If the query batter also has 30 or
+        more PA against that hand, the platoon-context weights apply. The
+        nightly actor matrix passes None; the Similarity Explorer passes a
+        hand.
+    """
+    if not partition.profiles:
+        return []
 
-        disc_scores = disc_rbf.score_batch(disc_q, self._disc_matrix)
-        bb_scores = bb_rbf.score_batch(bb_q, self._bb_matrix)
-        power_scores = power_rbf.score_batch(power_q, self._power_matrix)
+    n = len(partition.profiles)
+    query_key = (query.batter_id, query.season)
 
-        # --- Physical swing and stance, per platoon context ---
-        # With a pitcher hand in play, compare the side the batter uses against
-        # it. Without one, compare the overall swing.
-        phys_query_vec, phys_matrix = {
-            "L": (query.physical_vs_l_vec, self._physical_l_matrix),
-            "R": (query.physical_vs_r_vec, self._physical_r_matrix),
-        }.get(vs_hand, (query.physical_vec, self._physical_matrix))
-        phys_q = normalizer.normalize_physical(phys_query_vec)
-        physical_scores = physical_rbf.score_batch(phys_q, phys_matrix)
+    # --- Vectorized RBF sub-scores ---
+    disc_q = normalizer.normalize_discipline(query.discipline_vec)
+    bb_q = normalizer.normalize_batted_ball(query.batted_ball_vec)
+    power_q = normalizer.normalize_power(query.power_vec)
 
-        # --- Platoon sub-scores ---
-        # A split counts for a candidate only with 30 or more PA on that side;
-        # otherwise the candidate takes a neutral 0.5. With vs_hand, compare
-        # that split alone. Without it, average the two splits equally when
-        # both count, take the one that counts, or take 0.5 when neither does.
-        platoon_scores = np.zeros(n, dtype=np.float64)
+    disc_scores = kernel_scores(disc_rbf, disc_q, partition.disc_matrix)
+    bb_scores = kernel_scores(bb_rbf, bb_q, partition.bb_matrix)
+    power_scores = kernel_scores(power_rbf, power_q, partition.power_matrix)
 
-        if vs_hand == "L" or vs_hand is None:
-            pl_q = normalizer.normalize_platoon_l(query.platoon_vs_l_vec)
-            pl_scores = platoon_rbf.score_batch(pl_q, self._platoon_l_matrix)
-        if vs_hand == "R" or vs_hand is None:
-            pr_q = normalizer.normalize_platoon_r(query.platoon_vs_r_vec)
-            pr_scores = platoon_rbf.score_batch(pr_q, self._platoon_r_matrix)
+    # --- Physical swing and stance, per platoon context ---
+    # With a pitcher hand in play, compare the side the batter uses against
+    # it. Without one, compare the overall swing.
+    phys_query_vec, phys_matrix = {
+        "L": (query.physical_vs_l_vec, partition.physical_l_matrix),
+        "R": (query.physical_vs_r_vec, partition.physical_r_matrix),
+    }.get(vs_hand, (query.physical_vec, partition.physical_matrix))
+    phys_q = normalizer.normalize_physical(phys_query_vec)
+    physical_scores = kernel_scores(physical_rbf, phys_q, phys_matrix)
 
-        if vs_hand == "L":
-            # The vs-L split alone; a candidate under 30 PA vs L scores 0.5.
-            platoon_scores = pl_scores
-            platoon_scores[~self._platoon_l_valid] = 0.5  # neutral score
-            query_platoon_valid = query.sample_pa_vs_l >= 30
-        elif vs_hand == "R":
-            platoon_scores = pr_scores
-            platoon_scores[~self._platoon_r_valid] = 0.5
-            query_platoon_valid = query.sample_pa_vs_r >= 30
-        else:
-            # Average the splits that count for each candidate.
-            both_valid = self._platoon_l_valid & self._platoon_r_valid
-            l_only = self._platoon_l_valid & ~self._platoon_r_valid
-            r_only = ~self._platoon_l_valid & self._platoon_r_valid
-            neither = ~self._platoon_l_valid & ~self._platoon_r_valid
+    # --- Platoon sub-scores ---
+    # A split counts for a candidate only with 30 or more PA on that side;
+    # otherwise the candidate takes a neutral 0.5. With vs_hand, compare
+    # that split alone. Without it, average the two splits equally when
+    # both count, take the one that counts, or take 0.5 when neither does.
+    platoon_scores = np.zeros(n, dtype=np.float64)
 
-            platoon_scores[both_valid] = 0.5 * pl_scores[both_valid] + 0.5 * pr_scores[both_valid]
-            platoon_scores[l_only] = pl_scores[l_only]
-            platoon_scores[r_only] = pr_scores[r_only]
-            platoon_scores[neither] = 0.5  # neutral
-            query_platoon_valid = query.sample_pa_vs_l >= 30 or query.sample_pa_vs_r >= 30
+    if vs_hand == "L" or vs_hand is None:
+        pl_q = normalizer.normalize_platoon_l(query.platoon_vs_l_vec)
+        pl_scores = kernel_scores(platoon_rbf, pl_q, partition.platoon_l_matrix)
+    if vs_hand == "R" or vs_hand is None:
+        pr_q = normalizer.normalize_platoon_r(query.platoon_vs_r_vec)
+        pr_scores = kernel_scores(platoon_rbf, pr_q, partition.platoon_r_matrix)
 
-        # --- Select weights based on vs_hand context ---
-        w_disc, w_bb, w_plat, w_pow, w_phys = sub_score_weights(
-            platoon_context=vs_hand is not None and query_platoon_valid,
-            physical_available=normalizer.physical_mean is not None,
-        )
+    if vs_hand == "L":
+        # The vs-L split alone; a candidate under 30 PA vs L scores 0.5.
+        platoon_scores = pl_scores
+        platoon_scores[~partition.platoon_l_valid] = 0.5  # neutral score
+        query_platoon_valid = query.sample_pa_vs_l >= 30
+    elif vs_hand == "R":
+        platoon_scores = pr_scores
+        platoon_scores[~partition.platoon_r_valid] = 0.5
+        query_platoon_valid = query.sample_pa_vs_r >= 30
+    else:
+        # Average the splits that count for each candidate.
+        both_valid = partition.platoon_l_valid & partition.platoon_r_valid
+        l_only = partition.platoon_l_valid & ~partition.platoon_r_valid
+        r_only = ~partition.platoon_l_valid & partition.platoon_r_valid
+        neither = ~partition.platoon_l_valid & ~partition.platoon_r_valid
 
-        # --- Composite score ---
-        composite = (
-            w_disc * disc_scores
-            + w_bb * bb_scores
-            + w_plat * platoon_scores
-            + w_pow * power_scores
-            + w_phys * physical_scores
-        )
+        platoon_scores[both_valid] = 0.5 * pl_scores[both_valid] + 0.5 * pr_scores[both_valid]
+        platoon_scores[l_only] = pl_scores[l_only]
+        platoon_scores[r_only] = pr_scores[r_only]
+        platoon_scores[neither] = 0.5  # neutral
+        query_platoon_valid = query.sample_pa_vs_l >= 30 or query.sample_pa_vs_r >= 30
 
-        # Bats-mismatch penalty
-        penalties = bats_penalty_vector(query.bats, self.bats_list)
-        composite *= penalties
+    # --- Select weights based on vs_hand context ---
+    w_disc, w_bb, w_plat, w_pow, w_phys = sub_score_weights(
+        platoon_context=vs_hand is not None and query_platoon_valid,
+        physical_available=normalizer.physical_mean is not None,
+    )
 
-        # The pair confidence: a thin sample on either side lowers the score.
-        pair_confidence = np.minimum(query.eb_alpha, self._eb_alphas)
-        composite *= np.sqrt(pair_confidence)
-        composite = np.clip(composite, 0.0, 1.0)
+    # --- Composite score ---
+    composite = (
+        w_disc * disc_scores
+        + w_bb * bb_scores
+        + w_plat * platoon_scores
+        + w_pow * power_scores
+        + w_phys * physical_scores
+    )
 
-        # --- Build results (leave out the query's own batter-season) ---
-        results = []
-        for i in range(n):
-            if self.keys[i] == query_key:
-                continue
-            cand = self.profiles[i]
-            results.append(
-                SimilarityResult(
-                    batter_id=cand.batter_id,
-                    season=cand.season,
-                    bats=cand.bats,
-                    score=float(composite[i]),
-                    discipline_score=float(disc_scores[i]),
-                    batted_ball_score=float(bb_scores[i]),
-                    platoon_score=float(platoon_scores[i]),
-                    power_score=float(power_scores[i]),
-                    physical_score=float(physical_scores[i]),
-                    sample_pa=cand.sample_pa,
-                )
+    # Bats-mismatch penalty
+    penalties = bats_penalty_vector(query.bats, partition.bats_list)
+    composite *= penalties
+
+    # The pair confidence: a thin sample on either side lowers the score.
+    pair_confidence = np.minimum(query.eb_alpha, partition.eb_alphas)
+    composite *= np.sqrt(pair_confidence)
+    composite = np.clip(composite, 0.0, 1.0)
+
+    # --- Build results (leave out the query's own batter-season) ---
+    results = []
+    for i in range(n):
+        if partition.keys[i] == query_key:
+            continue
+        cand = partition.profiles[i]
+        results.append(
+            SimilarityResult(
+                batter_id=cand.batter_id,
+                season=cand.season,
+                bats=cand.bats,
+                score=float(composite[i]),
+                discipline_score=float(disc_scores[i]),
+                batted_ball_score=float(bb_scores[i]),
+                platoon_score=float(platoon_scores[i]),
+                power_score=float(power_scores[i]),
+                physical_score=float(physical_scores[i]),
+                sample_pa=cand.sample_pa,
             )
+        )
 
-        return results
+    return results
 
 
 # ============================================================================
@@ -753,23 +749,23 @@ class BatterSimilarityEngine:
         self._asof_date = None
 
         # One weighted kernel per sub-score, at the module defaults.
-        self._disc_rbf = WeightedRBFSimilarity(
+        self._disc_rbf = weighted_kernel(
             sigma=RBF_SIGMA_DISCIPLINE,
             reliability_weights=np.array([w for _, w in DISCIPLINE_FEATURES]),
         )
-        self._bb_rbf = WeightedRBFSimilarity(
+        self._bb_rbf = weighted_kernel(
             sigma=RBF_SIGMA_BATTED_BALL,
             reliability_weights=np.array([w for _, w in BATTED_BALL_FEATURES]),
         )
-        self._platoon_rbf = WeightedRBFSimilarity(
+        self._platoon_rbf = weighted_kernel(
             sigma=RBF_SIGMA_PLATOON,
             reliability_weights=np.array([w for _, w in PLATOON_FEATURES]),
         )
-        self._power_rbf = WeightedRBFSimilarity(
+        self._power_rbf = weighted_kernel(
             sigma=RBF_SIGMA_POWER,
             reliability_weights=np.array([w for _, w in POWER_FEATURES]),
         )
-        self._physical_rbf = WeightedRBFSimilarity(
+        self._physical_rbf = weighted_kernel(
             sigma=RBF_SIGMA_PHYSICAL,
             reliability_weights=np.array([w for _, w in PHYSICAL_FEATURES]),
         )
@@ -797,29 +793,29 @@ class BatterSimilarityEngine:
             w = getattr(report, field, None)
             return np.asarray(w, dtype=np.float64) if w is not None else np.array(default)
 
-        self._disc_rbf = WeightedRBFSimilarity(
+        self._disc_rbf = weighted_kernel(
             sigma=_sig("sigma_discipline", self._disc_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_discipline", [w for _, w in DISCIPLINE_FEATURES]
             ),
         )
-        self._bb_rbf = WeightedRBFSimilarity(
+        self._bb_rbf = weighted_kernel(
             sigma=_sig("sigma_batted_ball", self._bb_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_batted_ball", [w for _, w in BATTED_BALL_FEATURES]
             ),
         )
-        self._platoon_rbf = WeightedRBFSimilarity(
+        self._platoon_rbf = weighted_kernel(
             sigma=_sig("sigma_platoon", self._platoon_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_platoon", [w for _, w in PLATOON_FEATURES]
             ),
         )
-        self._power_rbf = WeightedRBFSimilarity(
+        self._power_rbf = weighted_kernel(
             sigma=_sig("sigma_power", self._power_rbf.sigma),
             reliability_weights=_wts("reliability_weights_power", [w for _, w in POWER_FEATURES]),
         )
-        self._physical_rbf = WeightedRBFSimilarity(
+        self._physical_rbf = weighted_kernel(
             sigma=_sig("sigma_physical", self._physical_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_physical", [w for _, w in PHYSICAL_FEATURES]
@@ -855,7 +851,7 @@ class BatterSimilarityEngine:
 
         all_profiles = list(self._profiles.values())
         self._normalizer.fit(all_profiles)
-        self._partition.build(all_profiles, self._normalizer)
+        build_partition(self._partition, all_profiles, self._normalizer)
 
         elapsed = time.time() - t0
         log.info(
@@ -1171,7 +1167,8 @@ class BatterSimilarityEngine:
             )
             return []
 
-        results = self._partition.score_all(
+        results = score_partition(
+            self._partition,
             query=query_profile,
             normalizer=self._normalizer,
             disc_rbf=self._disc_rbf,
@@ -1229,15 +1226,15 @@ class BatterSimilarityEngine:
         """
         disc_q = self._normalizer.normalize_discipline(query.discipline_vec)
         disc_c = self._normalizer.normalize_discipline(candidate.discipline_vec)
-        disc_s = self._disc_rbf.score(disc_q, disc_c)
+        disc_s = kernel_score(self._disc_rbf, disc_q, disc_c)
 
         bb_q = self._normalizer.normalize_batted_ball(query.batted_ball_vec)
         bb_c = self._normalizer.normalize_batted_ball(candidate.batted_ball_vec)
-        bb_s = self._bb_rbf.score(bb_q, bb_c)
+        bb_s = kernel_score(self._bb_rbf, bb_q, bb_c)
 
         power_q = self._normalizer.normalize_power(query.power_vec)
         power_c = self._normalizer.normalize_power(candidate.power_vec)
-        power_s = self._power_rbf.score(power_q, power_c)
+        power_s = kernel_score(self._power_rbf, power_q, power_c)
 
         # Physical swing and stance, from the side the batter uses against this
         # pitcher hand.
@@ -1247,24 +1244,24 @@ class BatterSimilarityEngine:
         }.get(vs_hand, "physical_vec")
         phys_q = self._normalizer.normalize_physical(getattr(query, phys_attr))
         phys_c = self._normalizer.normalize_physical(getattr(candidate, phys_attr))
-        physical_s = self._physical_rbf.score(phys_q, phys_c)
+        physical_s = kernel_score(self._physical_rbf, phys_q, phys_c)
 
         # Platoon
         if vs_hand == "L":
             pl_q = self._normalizer.normalize_platoon_l(query.platoon_vs_l_vec)
             pl_c = self._normalizer.normalize_platoon_l(candidate.platoon_vs_l_vec)
-            platoon_s = self._platoon_rbf.score(pl_q, pl_c)
+            platoon_s = kernel_score(self._platoon_rbf, pl_q, pl_c)
         elif vs_hand == "R":
             pr_q = self._normalizer.normalize_platoon_r(query.platoon_vs_r_vec)
             pr_c = self._normalizer.normalize_platoon_r(candidate.platoon_vs_r_vec)
-            platoon_s = self._platoon_rbf.score(pr_q, pr_c)
+            platoon_s = kernel_score(self._platoon_rbf, pr_q, pr_c)
         else:
             pl_q = self._normalizer.normalize_platoon_l(query.platoon_vs_l_vec)
             pl_c = self._normalizer.normalize_platoon_l(candidate.platoon_vs_l_vec)
             pr_q = self._normalizer.normalize_platoon_r(query.platoon_vs_r_vec)
             pr_c = self._normalizer.normalize_platoon_r(candidate.platoon_vs_r_vec)
-            platoon_s = 0.5 * self._platoon_rbf.score(pl_q, pl_c) + 0.5 * self._platoon_rbf.score(
-                pr_q, pr_c
+            platoon_s = 0.5 * kernel_score(self._platoon_rbf, pl_q, pl_c) + 0.5 * kernel_score(
+                self._platoon_rbf, pr_q, pr_c
             )
 
         # Weights

@@ -136,7 +136,7 @@ class TestStealEngineProperties:
 
     def test_identical_profiles_score_near_one(self, steal_engine):
         """Duplicate a profile — query it vs itself should return score ≈ 1.0."""
-        from similarity.engines.baserunner_steal import BaserunnerStealProfile
+        from similarity.engines.baserunner_steal import BaserunnerStealProfile, build_partition
 
         ids = steal_engine.profile_ids()
         orig_key = ids[0]
@@ -157,7 +157,7 @@ class TestStealEngineProperties:
         # Rebuild partition to include the duplicate
         all_profiles = list(steal_engine._profiles.values())
         steal_engine._normalizer.fit(all_profiles)
-        steal_engine._partition.build(all_profiles, steal_engine._normalizer)
+        build_partition(steal_engine._partition, all_profiles, steal_engine._normalizer)
 
         result = steal_engine.query_pair(orig_key, dup_key)
         assert result is not None
@@ -170,7 +170,7 @@ class TestStealEngineProperties:
         del steal_engine._profiles[dup_key]
         all_profiles = list(steal_engine._profiles.values())
         steal_engine._normalizer.fit(all_profiles)
-        steal_engine._partition.build(all_profiles, steal_engine._normalizer)
+        build_partition(steal_engine._partition, all_profiles, steal_engine._normalizer)
 
 
 # ============================================================================

@@ -68,7 +68,14 @@ from numpy.typing import NDArray
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.check_scores import run_fielder_diagnostics
-from similarity.engines.kernel import WeightedRBFSimilarity
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore,
+    kernel_score,
+    kernel_scores,
+    weighted_kernel,
+    zscore,
+)
 
 if TYPE_CHECKING:
     from similarity.fit_constants.write_report import CalibrationReport
@@ -382,37 +389,29 @@ class FeatureNormalizer:
             if not profiles:
                 continue
 
-            def _fit_group(vecs: list[NDArray]) -> tuple[NDArray, NDArray]:
-                mat = np.array(vecs, dtype=np.float64)
-                m = np.nanmean(mat, axis=0)
-                s = np.nanstd(mat, axis=0)
-                s[s == 0] = 1.0
-                return m, s
-
-            self.range_params[pos] = _fit_group([p.range_vec for p in profiles])
-            self.error_params[pos] = _fit_group([p.error_vec for p in profiles])
+            self.range_params[pos] = fit_zscore([p.range_vec for p in profiles])
+            self.error_params[pos] = fit_zscore([p.error_vec for p in profiles])
 
             if pos in INFIELD_POSITIONS:
                 dp_vecs = [p.dp_vec for p in profiles if p.dp_vec is not None]
                 if dp_vecs:
-                    self.dp_params[pos] = _fit_group(dp_vecs)
+                    self.dp_params[pos] = fit_zscore(dp_vecs)
                 spec_vecs = [p.specialty_vec for p in profiles if p.specialty_vec is not None]
                 if spec_vecs:
-                    self.specialty_params[pos] = _fit_group(spec_vecs)
+                    self.specialty_params[pos] = fit_zscore(spec_vecs)
             else:
                 arm_vecs = [p.arm_vec for p in profiles if p.arm_vec is not None]
                 if arm_vecs:
-                    self.arm_params[pos] = _fit_group(arm_vecs)
+                    self.arm_params[pos] = fit_zscore(arm_vecs)
                 star_vecs = [p.star_vec for p in profiles if p.star_vec is not None]
                 if star_vecs:
-                    self.star_params[pos] = _fit_group(star_vecs)
+                    self.star_params[pos] = fit_zscore(star_vecs)
 
     def _normalize(self, vec: NDArray, params: dict[str, tuple], pos: str) -> NDArray:
         if pos not in params:
             return vec
         mean, std = params[pos]
-        normed = (vec - mean) / std
-        return np.nan_to_num(normed, nan=0.0)
+        return zscore(vec, mean, std)
 
     def normalize_range(self, vec: NDArray, pos: str) -> NDArray:
         return self._normalize(vec, self.range_params, pos)
@@ -438,6 +437,7 @@ class FeatureNormalizer:
 # ============================================================================
 
 
+@dataclass(slots=True)
 class PositionPartition:
     """Every profile at one position, with its z-scored feature matrices.
 
@@ -445,205 +445,208 @@ class PositionPartition:
     vector step per sub-score.
     """
 
-    def __init__(self, position: str) -> None:
-        self.position = position
-        self.is_infield = position in INFIELD_POSITIONS
-        self.profiles: list[FielderProfile] = []
-        self.keys: list[tuple[int, str, int]] = []  # (player_id, position, season)
+    position: str
+    is_infield: bool = field(init=False)
+    profiles: list[FielderProfile] = field(default_factory=list)
+    keys: list[tuple[int, str, int]] = field(default_factory=list)  # (player_id, position, season)
 
-        # The z-scored feature matrices, one row per profile.
-        self._range_matrix: NDArray | None = None
-        self._error_matrix: NDArray | None = None
-        self._secondary_matrix: NDArray | None = None  # DP (IF) or Arm (OF)
-        self._tertiary_matrix: NDArray | None = None  # Specialty (IF) or Stars (OF)
+    # The z-scored feature matrices, one row per profile.
+    range_matrix: NDArray | None = None
+    error_matrix: NDArray | None = None
+    secondary_matrix: NDArray | None = None  # DP (IF) or Arm (OF)
+    tertiary_matrix: NDArray | None = None  # Specialty (IF) or Stars (OF)
 
-        self._eb_alphas: NDArray | None = None
+    eb_alphas: NDArray | None = None
 
-    def build(
-        self,
-        profiles: list[FielderProfile],
-        normalizer: FeatureNormalizer,
-    ) -> None:
-        """Z-score every profile's vectors into the partition's matrices.
+    def __post_init__(self) -> None:
+        self.is_infield = self.position in INFIELD_POSITIONS
 
-        A missing group vector reads as zeros before the z-score.
-        """
-        self.profiles = profiles
-        self.keys = [(p.player_id, p.position, p.season) for p in profiles]
 
-        if not profiles:
-            return
+def build_partition(
+    partition: PositionPartition,
+    profiles: list[FielderProfile],
+    normalizer: FeatureNormalizer,
+) -> None:
+    """Z-score every profile's vectors into the partition's matrices.
 
-        pos = self.position
-        range_rows, error_rows, sec_rows, tert_rows = [], [], [], []
-        alphas = []
+    A missing group vector reads as zeros before the z-score.
+    """
+    partition.profiles = profiles
+    partition.keys = [(p.player_id, p.position, p.season) for p in profiles]
 
-        for p in profiles:
-            range_rows.append(normalizer.normalize_range(p.range_vec, pos))
-            error_rows.append(normalizer.normalize_error(p.error_vec, pos))
-            alphas.append(p.eb_alpha)
+    if not profiles:
+        return
 
-            if self.is_infield:
-                sec_rows.append(
-                    normalizer.normalize_dp(
-                        p.dp_vec
-                        if p.dp_vec is not None
-                        else np.zeros(
-                            len(IF_DP_FEATURES)
-                            + (len(IF_PIVOT_FEATURES) if pos in ("2B", "SS") else 0)
-                        ),
-                        pos,
-                    )
+    pos = partition.position
+    range_rows, error_rows, sec_rows, tert_rows = [], [], [], []
+    alphas = []
+
+    for p in profiles:
+        range_rows.append(normalizer.normalize_range(p.range_vec, pos))
+        error_rows.append(normalizer.normalize_error(p.error_vec, pos))
+        alphas.append(p.eb_alpha)
+
+        if partition.is_infield:
+            sec_rows.append(
+                normalizer.normalize_dp(
+                    p.dp_vec
+                    if p.dp_vec is not None
+                    else np.zeros(
+                        len(IF_DP_FEATURES) + (len(IF_PIVOT_FEATURES) if pos in ("2B", "SS") else 0)
+                    ),
+                    pos,
                 )
-                tert_rows.append(
-                    normalizer.normalize_specialty(
-                        p.specialty_vec
-                        if p.specialty_vec is not None
-                        else np.zeros(len(IF_SPECIALTY_FEATURES)),
-                        pos,
-                    )
+            )
+            tert_rows.append(
+                normalizer.normalize_specialty(
+                    p.specialty_vec
+                    if p.specialty_vec is not None
+                    else np.zeros(len(IF_SPECIALTY_FEATURES)),
+                    pos,
                 )
-            else:
-                sec_rows.append(
-                    normalizer.normalize_arm(
-                        p.arm_vec if p.arm_vec is not None else np.zeros(len(OF_ARM_FEATURES)),
-                        pos,
-                    )
-                )
-                tert_rows.append(
-                    normalizer.normalize_star(
-                        p.star_vec if p.star_vec is not None else np.zeros(len(OF_STAR_FEATURES)),
-                        pos,
-                    )
-                )
-
-        self._range_matrix = np.array(range_rows, dtype=np.float64)
-        self._error_matrix = np.array(error_rows, dtype=np.float64)
-        self._secondary_matrix = np.array(sec_rows, dtype=np.float64)
-        self._tertiary_matrix = np.array(tert_rows, dtype=np.float64)
-        self._eb_alphas = np.array(alphas, dtype=np.float64)
-
-    def score_all(
-        self,
-        query: FielderProfile,
-        normalizer: FeatureNormalizer,
-        range_rbf: WeightedRBFSimilarity,
-        secondary_rbf: WeightedRBFSimilarity,
-        tertiary_rbf: WeightedRBFSimilarity,
-        error_rbf: WeightedRBFSimilarity,
-    ) -> list[SimilarityResult]:
-        """Score the query against every profile in this partition but its own.
-
-        The composite is the weighted sum of the four sub-scores, times the
-        square root of the lower EB alpha of the pair: a thin profile on
-        either side lowers the score.
-        """
-        if not self.profiles:
-            return []
-
-        n = len(self.profiles)
-        pos = self.position
-        query_key = (query.player_id, query.position, query.season)
-
-        # The sub-scores, one vector step each.
-        range_q = normalizer.normalize_range(query.range_vec, pos)
-        range_scores = range_rbf.score_batch(range_q, self._range_matrix)
-
-        error_q = normalizer.normalize_error(query.error_vec, pos)
-        error_scores = error_rbf.score_batch(error_q, self._error_matrix)
-
-        # Secondary: DP (IF) or Arm (OF)
-        if self.is_infield:
-            sec_q = normalizer.normalize_dp(
-                query.dp_vec
-                if query.dp_vec is not None
-                else np.zeros(self._secondary_matrix.shape[1]),
-                pos,
             )
         else:
-            sec_q = normalizer.normalize_arm(
-                query.arm_vec
-                if query.arm_vec is not None
-                else np.zeros(self._secondary_matrix.shape[1]),
-                pos,
+            sec_rows.append(
+                normalizer.normalize_arm(
+                    p.arm_vec if p.arm_vec is not None else np.zeros(len(OF_ARM_FEATURES)),
+                    pos,
+                )
             )
-        secondary_scores = secondary_rbf.score_batch(sec_q, self._secondary_matrix)
+            tert_rows.append(
+                normalizer.normalize_star(
+                    p.star_vec if p.star_vec is not None else np.zeros(len(OF_STAR_FEATURES)),
+                    pos,
+                )
+            )
 
-        # Tertiary: Specialty (IF) or Stars (OF)
-        if self.is_infield:
-            tert_q = normalizer.normalize_specialty(
-                query.specialty_vec
-                if query.specialty_vec is not None
-                else np.zeros(self._tertiary_matrix.shape[1]),
-                pos,
+    partition.range_matrix = np.array(range_rows, dtype=np.float64)
+    partition.error_matrix = np.array(error_rows, dtype=np.float64)
+    partition.secondary_matrix = np.array(sec_rows, dtype=np.float64)
+    partition.tertiary_matrix = np.array(tert_rows, dtype=np.float64)
+    partition.eb_alphas = np.array(alphas, dtype=np.float64)
+
+
+def score_partition(
+    partition: PositionPartition,
+    query: FielderProfile,
+    normalizer: FeatureNormalizer,
+    range_rbf: Kernel,
+    secondary_rbf: Kernel,
+    tertiary_rbf: Kernel,
+    error_rbf: Kernel,
+) -> list[SimilarityResult]:
+    """Score the query against every profile in this partition but its own.
+
+    The composite is the weighted sum of the four sub-scores, times the
+    square root of the lower EB alpha of the pair: a thin profile on
+    either side lowers the score.
+    """
+    if not partition.profiles:
+        return []
+
+    n = len(partition.profiles)
+    pos = partition.position
+    query_key = (query.player_id, query.position, query.season)
+
+    # The sub-scores, one vector step each.
+    range_q = normalizer.normalize_range(query.range_vec, pos)
+    range_scores = kernel_scores(range_rbf, range_q, partition.range_matrix)
+
+    error_q = normalizer.normalize_error(query.error_vec, pos)
+    error_scores = kernel_scores(error_rbf, error_q, partition.error_matrix)
+
+    # Secondary: DP (IF) or Arm (OF)
+    if partition.is_infield:
+        sec_q = normalizer.normalize_dp(
+            query.dp_vec
+            if query.dp_vec is not None
+            else np.zeros(partition.secondary_matrix.shape[1]),
+            pos,
+        )
+    else:
+        sec_q = normalizer.normalize_arm(
+            query.arm_vec
+            if query.arm_vec is not None
+            else np.zeros(partition.secondary_matrix.shape[1]),
+            pos,
+        )
+    secondary_scores = kernel_scores(secondary_rbf, sec_q, partition.secondary_matrix)
+
+    # Tertiary: Specialty (IF) or Stars (OF)
+    if partition.is_infield:
+        tert_q = normalizer.normalize_specialty(
+            query.specialty_vec
+            if query.specialty_vec is not None
+            else np.zeros(partition.tertiary_matrix.shape[1]),
+            pos,
+        )
+    else:
+        tert_q = normalizer.normalize_star(
+            query.star_vec
+            if query.star_vec is not None
+            else np.zeros(partition.tertiary_matrix.shape[1]),
+            pos,
+        )
+    tertiary_scores = kernel_scores(tertiary_rbf, tert_q, partition.tertiary_matrix)
+
+    # Weighted composite
+    if partition.is_infield:
+        composite = (
+            WEIGHT_IF_RANGE * range_scores
+            + WEIGHT_IF_DP * secondary_scores
+            + WEIGHT_IF_ERRORS * error_scores
+            + WEIGHT_IF_SPECIALTY * tertiary_scores
+        )
+    else:
+        composite = (
+            WEIGHT_OF_RANGE * range_scores
+            + WEIGHT_OF_ARM * secondary_scores
+            + WEIGHT_OF_STARS * tertiary_scores
+            + WEIGHT_OF_ERRORS * error_scores
+        )
+
+    # Discount by the thinner profile's confidence.
+    pair_confidence = np.minimum(query.eb_alpha, partition.eb_alphas)
+    composite *= np.sqrt(pair_confidence)
+    composite = np.clip(composite, 0.0, 1.0)
+
+    # The results, without the query's own profile.
+    results = []
+    for i in range(n):
+        if partition.keys[i] == query_key:
+            continue
+        cand = partition.profiles[i]
+
+        if partition.is_infield:
+            results.append(
+                SimilarityResult(
+                    player_id=cand.player_id,
+                    position=cand.position,
+                    season=cand.season,
+                    score=float(composite[i]),
+                    range_score=float(range_scores[i]),
+                    secondary_score=float(secondary_scores[i]),  # DP
+                    tertiary_score=float(error_scores[i]),  # Errors
+                    quaternary_score=float(tertiary_scores[i]),  # Specialty
+                    sample_batted_balls=cand.sample_batted_balls,
+                )
             )
         else:
-            tert_q = normalizer.normalize_star(
-                query.star_vec
-                if query.star_vec is not None
-                else np.zeros(self._tertiary_matrix.shape[1]),
-                pos,
-            )
-        tertiary_scores = tertiary_rbf.score_batch(tert_q, self._tertiary_matrix)
-
-        # Weighted composite
-        if self.is_infield:
-            composite = (
-                WEIGHT_IF_RANGE * range_scores
-                + WEIGHT_IF_DP * secondary_scores
-                + WEIGHT_IF_ERRORS * error_scores
-                + WEIGHT_IF_SPECIALTY * tertiary_scores
-            )
-        else:
-            composite = (
-                WEIGHT_OF_RANGE * range_scores
-                + WEIGHT_OF_ARM * secondary_scores
-                + WEIGHT_OF_STARS * tertiary_scores
-                + WEIGHT_OF_ERRORS * error_scores
-            )
-
-        # Discount by the thinner profile's confidence.
-        pair_confidence = np.minimum(query.eb_alpha, self._eb_alphas)
-        composite *= np.sqrt(pair_confidence)
-        composite = np.clip(composite, 0.0, 1.0)
-
-        # The results, without the query's own profile.
-        results = []
-        for i in range(n):
-            if self.keys[i] == query_key:
-                continue
-            cand = self.profiles[i]
-
-            if self.is_infield:
-                results.append(
-                    SimilarityResult(
-                        player_id=cand.player_id,
-                        position=cand.position,
-                        season=cand.season,
-                        score=float(composite[i]),
-                        range_score=float(range_scores[i]),
-                        secondary_score=float(secondary_scores[i]),  # DP
-                        tertiary_score=float(error_scores[i]),  # Errors
-                        quaternary_score=float(tertiary_scores[i]),  # Specialty
-                        sample_batted_balls=cand.sample_batted_balls,
-                    )
+            results.append(
+                SimilarityResult(
+                    player_id=cand.player_id,
+                    position=cand.position,
+                    season=cand.season,
+                    score=float(composite[i]),
+                    range_score=float(range_scores[i]),
+                    secondary_score=float(secondary_scores[i]),  # Arm
+                    tertiary_score=float(tertiary_scores[i]),  # Stars
+                    quaternary_score=float(error_scores[i]),  # Errors
+                    sample_batted_balls=cand.sample_batted_balls,
                 )
-            else:
-                results.append(
-                    SimilarityResult(
-                        player_id=cand.player_id,
-                        position=cand.position,
-                        season=cand.season,
-                        score=float(composite[i]),
-                        range_score=float(range_scores[i]),
-                        secondary_score=float(secondary_scores[i]),  # Arm
-                        tertiary_score=float(tertiary_scores[i]),  # Stars
-                        quaternary_score=float(error_scores[i]),  # Errors
-                        sample_batted_balls=cand.sample_batted_balls,
-                    )
-                )
+            )
 
-        return results
+    return results
 
 
 # ============================================================================
@@ -718,42 +721,42 @@ class FielderSimilarityEngine:
 
         # One kernel per sub-score, apart for the infield and the outfield. The
         # corner infield's double-play kernel has no pivot weight.
-        self._if_range_rbf = WeightedRBFSimilarity(
+        self._if_range_rbf = weighted_kernel(
             sigma=RBF_SIGMA_IF_RANGE,
             reliability_weights=np.array([w for _, w in IF_RANGE_FEATURES]),
         )
-        self._if_dp_rbf = WeightedRBFSimilarity(
+        self._if_dp_rbf = weighted_kernel(
             sigma=RBF_SIGMA_IF_DP,
             reliability_weights=np.array(
                 [w for _, w in IF_DP_FEATURES] + [w for _, w in IF_PIVOT_FEATURES]
             ),
         )
-        self._if_dp_rbf_corner = WeightedRBFSimilarity(
+        self._if_dp_rbf_corner = weighted_kernel(
             sigma=RBF_SIGMA_IF_DP,
             reliability_weights=np.array([w for _, w in IF_DP_FEATURES]),
         )
-        self._if_error_rbf = WeightedRBFSimilarity(
+        self._if_error_rbf = weighted_kernel(
             sigma=RBF_SIGMA_IF_ERRORS,
             reliability_weights=np.array([w for _, w in IF_ERROR_FEATURES]),
         )
-        self._if_specialty_rbf = WeightedRBFSimilarity(
+        self._if_specialty_rbf = weighted_kernel(
             sigma=RBF_SIGMA_IF_SPECIALTY,
             reliability_weights=np.array([w for _, w in IF_SPECIALTY_FEATURES]),
         )
 
-        self._of_range_rbf = WeightedRBFSimilarity(
+        self._of_range_rbf = weighted_kernel(
             sigma=RBF_SIGMA_OF_RANGE,
             reliability_weights=np.array([w for _, w in OF_RANGE_FEATURES]),
         )
-        self._of_arm_rbf = WeightedRBFSimilarity(
+        self._of_arm_rbf = weighted_kernel(
             sigma=RBF_SIGMA_OF_ARM,
             reliability_weights=np.array([w for _, w in OF_ARM_FEATURES]),
         )
-        self._of_star_rbf = WeightedRBFSimilarity(
+        self._of_star_rbf = weighted_kernel(
             sigma=RBF_SIGMA_OF_STARS,
             reliability_weights=np.array([w for _, w in OF_STAR_FEATURES]),
         )
-        self._of_error_rbf = WeightedRBFSimilarity(
+        self._of_error_rbf = weighted_kernel(
             sigma=RBF_SIGMA_OF_ERRORS,
             reliability_weights=np.array([w for _, w in OF_ERROR_FEATURES]),
         )
@@ -799,7 +802,7 @@ class FielderSimilarityEngine:
                 return np.array(default)
             return arr
 
-        self._if_range_rbf = WeightedRBFSimilarity(
+        self._if_range_rbf = weighted_kernel(
             sigma=_sig("sigma_if_range", self._if_range_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_if_range", [w for _, w in IF_RANGE_FEATURES]
@@ -811,43 +814,43 @@ class FielderSimilarityEngine:
         # middle (`_if_dp_rbf`) and the corner (`_if_dp_rbf_corner`) kernels.
         dp_part = _wts("reliability_weights_if_dp", [w for _, w in IF_DP_FEATURES])
         pivot_part = _wts("reliability_weights_if_pivot", [w for _, w in IF_PIVOT_FEATURES])
-        self._if_dp_rbf = WeightedRBFSimilarity(
+        self._if_dp_rbf = weighted_kernel(
             sigma=_sig("sigma_if_dp", self._if_dp_rbf.sigma),
             reliability_weights=np.concatenate([dp_part, pivot_part]),
         )
-        self._if_dp_rbf_corner = WeightedRBFSimilarity(
+        self._if_dp_rbf_corner = weighted_kernel(
             sigma=_sig("sigma_if_dp", self._if_dp_rbf_corner.sigma),
             reliability_weights=_wts("reliability_weights_if_dp", [w for _, w in IF_DP_FEATURES]),
         )
-        self._if_error_rbf = WeightedRBFSimilarity(
+        self._if_error_rbf = weighted_kernel(
             sigma=_sig("sigma_if_errors", self._if_error_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_if_error", [w for _, w in IF_ERROR_FEATURES]
             ),
         )
-        self._if_specialty_rbf = WeightedRBFSimilarity(
+        self._if_specialty_rbf = weighted_kernel(
             sigma=_sig("sigma_if_specialty", self._if_specialty_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_if_specialty", [w for _, w in IF_SPECIALTY_FEATURES]
             ),
         )
-        self._of_range_rbf = WeightedRBFSimilarity(
+        self._of_range_rbf = weighted_kernel(
             sigma=_sig("sigma_of_range", self._of_range_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_of_range", [w for _, w in OF_RANGE_FEATURES]
             ),
         )
-        self._of_arm_rbf = WeightedRBFSimilarity(
+        self._of_arm_rbf = weighted_kernel(
             sigma=_sig("sigma_of_arm", self._of_arm_rbf.sigma),
             reliability_weights=_wts("reliability_weights_of_arm", [w for _, w in OF_ARM_FEATURES]),
         )
-        self._of_star_rbf = WeightedRBFSimilarity(
+        self._of_star_rbf = weighted_kernel(
             sigma=_sig("sigma_of_stars", self._of_star_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_of_star", [w for _, w in OF_STAR_FEATURES]
             ),
         )
-        self._of_error_rbf = WeightedRBFSimilarity(
+        self._of_error_rbf = weighted_kernel(
             sigma=_sig("sigma_of_errors", self._of_error_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_of_error", [w for _, w in OF_ERROR_FEATURES]
@@ -892,7 +895,7 @@ class FielderSimilarityEngine:
 
         for pos, partition in self._partitions.items():
             profs = profiles_by_pos.get(pos, [])
-            partition.build(profs, self._normalizer)
+            build_partition(partition, profs, self._normalizer)
 
         elapsed = time.time() - t0
         log.info(
@@ -1288,9 +1291,7 @@ class FielderSimilarityEngine:
     def _get_rbfs_for_position(
         self,
         position: str,
-    ) -> tuple[
-        WeightedRBFSimilarity, WeightedRBFSimilarity, WeightedRBFSimilarity, WeightedRBFSimilarity
-    ]:
+    ) -> tuple[Kernel, Kernel, Kernel, Kernel]:
         """Return (range_rbf, secondary_rbf, tertiary_rbf, error_rbf) for a position."""
         if position in INFIELD_POSITIONS:
             dp_rbf = self._if_dp_rbf if position in ("2B", "SS") else self._if_dp_rbf_corner
@@ -1345,7 +1346,8 @@ class FielderSimilarityEngine:
         partition = self._partitions[position]
         range_rbf, secondary_rbf, tertiary_rbf, error_rbf = self._get_rbfs_for_position(position)
 
-        results = partition.score_all(
+        results = score_partition(
+            partition,
             query=query_profile,
             normalizer=self._normalizer,
             range_rbf=range_rbf,
@@ -1416,12 +1418,12 @@ class FielderSimilarityEngine:
         # Range
         range_q = self._normalizer.normalize_range(query.range_vec, pos)
         range_c = self._normalizer.normalize_range(candidate.range_vec, pos)
-        range_s = range_rbf.score(range_q, range_c)
+        range_s = kernel_score(range_rbf, range_q, range_c)
 
         # Error
         error_q = self._normalizer.normalize_error(query.error_vec, pos)
         error_c = self._normalizer.normalize_error(candidate.error_vec, pos)
-        error_s = error_rbf.score(error_q, error_c)
+        error_s = kernel_score(error_rbf, error_q, error_c)
 
         if pos in INFIELD_POSITIONS:
             # DP
@@ -1429,15 +1431,15 @@ class FielderSimilarityEngine:
                 query.dp_vec
                 if query.dp_vec is not None
                 else np.zeros(
-                    self._partitions[pos]._secondary_matrix.shape[1]
-                    if self._partitions[pos]._secondary_matrix is not None
+                    self._partitions[pos].secondary_matrix.shape[1]
+                    if self._partitions[pos].secondary_matrix is not None
                     else len(IF_DP_FEATURES)
                 )
             )
             dp_c_vec = candidate.dp_vec if candidate.dp_vec is not None else np.zeros_like(dp_q_vec)
             dp_q = self._normalizer.normalize_dp(dp_q_vec, pos)
             dp_c = self._normalizer.normalize_dp(dp_c_vec, pos)
-            secondary_s = secondary_rbf.score(dp_q, dp_c)
+            secondary_s = kernel_score(secondary_rbf, dp_q, dp_c)
 
             # Specialty
             spec_q_vec = (
@@ -1452,7 +1454,7 @@ class FielderSimilarityEngine:
             )
             spec_q = self._normalizer.normalize_specialty(spec_q_vec, pos)
             spec_c = self._normalizer.normalize_specialty(spec_c_vec, pos)
-            tertiary_s = tertiary_rbf.score(spec_q, spec_c)
+            tertiary_s = kernel_score(tertiary_rbf, spec_q, spec_c)
 
             composite = (
                 WEIGHT_IF_RANGE * range_s
@@ -1472,7 +1474,7 @@ class FielderSimilarityEngine:
             )
             arm_q = self._normalizer.normalize_arm(arm_q_vec, pos)
             arm_c = self._normalizer.normalize_arm(arm_c_vec, pos)
-            secondary_s = secondary_rbf.score(arm_q, arm_c)
+            secondary_s = kernel_score(secondary_rbf, arm_q, arm_c)
 
             # Stars
             star_q_vec = (
@@ -1485,7 +1487,7 @@ class FielderSimilarityEngine:
             )
             star_q = self._normalizer.normalize_star(star_q_vec, pos)
             star_c = self._normalizer.normalize_star(star_c_vec, pos)
-            tertiary_s = tertiary_rbf.score(star_q, star_c)
+            tertiary_s = kernel_score(tertiary_rbf, star_q, star_c)
 
             composite = (
                 WEIGHT_OF_RANGE * range_s

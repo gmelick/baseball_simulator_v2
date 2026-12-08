@@ -26,8 +26,9 @@ class TestBaserunnerStealEngine(unittest.TestCase):
             BaserunnerStealSimilarityEngine,
             FeatureNormalizer,
             StealPartition,
-            WeightedRBFSimilarity,
+            build_partition,
         )
+        from similarity.engines.kernel import weighted_kernel
 
         rng = np.random.default_rng(42)
         seasons = list(range(2023, 2023 + n_seasons))
@@ -60,14 +61,14 @@ class TestBaserunnerStealEngine(unittest.TestCase):
         engine._league_avg = {"tendency": {}, "success": {}}
         engine._normalizer = FeatureNormalizer()
         engine._partition = StealPartition()
-        engine._tend_rbf = WeightedRBFSimilarity(
+        engine._tend_rbf = weighted_kernel(
             RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
         )
-        engine._succ_rbf = WeightedRBFSimilarity(
+        engine._succ_rbf = weighted_kernel(
             RBF_SIGMA_SUCCESS, np.array([w for _, w in SUCCESS_FEATURES])
         )
         engine._normalizer.fit(profiles)
-        engine._partition.build(profiles, engine._normalizer)
+        build_partition(engine._partition, profiles, engine._normalizer)
         return engine
 
     def test_query_returns_results(self):
@@ -226,8 +227,8 @@ class TestRunGenericDiagnostics(unittest.TestCase):
             BaserunnerStealSimilarityEngine,
             FeatureNormalizer,
             StealPartition,
-            WeightedRBFSimilarity,
         )
+        from similarity.engines.kernel import weighted_kernel
 
         engine = BaserunnerStealSimilarityEngine.__new__(BaserunnerStealSimilarityEngine)
         engine._duckdb_path = ""
@@ -235,10 +236,10 @@ class TestRunGenericDiagnostics(unittest.TestCase):
         engine._league_avg = {"tendency": {}, "success": {}}
         engine._normalizer = FeatureNormalizer()
         engine._partition = StealPartition()
-        engine._tend_rbf = WeightedRBFSimilarity(
+        engine._tend_rbf = weighted_kernel(
             RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
         )
-        engine._succ_rbf = WeightedRBFSimilarity(
+        engine._succ_rbf = weighted_kernel(
             RBF_SIGMA_SUCCESS, np.array([w for _, w in SUCCESS_FEATURES])
         )
 

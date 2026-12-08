@@ -37,21 +37,24 @@ import numpy as np
 
 import similarity.engines.pitcher as ps
 from similarity.engines.arsenal_cache import ArsenalCache
+from similarity.engines.arsenal_distance import arsenal_distance
+from similarity.engines.kernel import mean_kernel, mean_kernel_score
 from similarity.engines.pitcher import (
     DEFAULT_ARSENAL_SCALE,
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
     WEIGHT_ARSENAL,
     WEIGHT_COMMAND,
-    ArsenalSimilarity,
     FeatureNormalizer,
     GMMComponent,
     GMMModel,
     HandednessPartition,
     PitcherProfile,
     PitcherSimilarityEngine,
-    RBFSimilarity,
     arsenal_scale_from_gamma,
+    arsenal_score,
+    build_partition,
+    score_partition,
 )
 from similarity.fit_constants.fit_shared import calibrate_arsenal_gamma
 from similarity.fit_constants.write_report import CalibrationReport
@@ -116,7 +119,7 @@ def _new_engine() -> PitcherSimilarityEngine:
     eng = PitcherSimilarityEngine.__new__(PitcherSimilarityEngine)
     eng._profiles = {}
     eng._normalizer = FeatureNormalizer()
-    eng._command_rbf = RBFSimilarity(sigma=1.0)
+    eng._command_rbf = mean_kernel(sigma=1.0)
     eng._arsenal_cache = ArsenalCache()
     eng._arsenal_scale = DEFAULT_ARSENAL_SCALE
     return eng
@@ -142,16 +145,16 @@ class TestNoArsenalRedistribution(unittest.TestCase):
         norm = FeatureNormalizer()
         norm.fit([query, cand])
         part = HandednessPartition("R")
-        part.build([cand], norm)
+        build_partition(part, [cand], norm)
 
-        results = part.score_all(query, norm, ps.ArsenalCache(), RBFSimilarity(sigma=1.0))
+        results = score_partition(part, query, norm, ps.ArsenalCache(), mean_kernel(sigma=1.0))
         self.assertEqual(len(results), 1)
         r = results[0]
 
         # Recompute the expected command score directly.
         cmd_q = norm.normalize_command(query.command_vec)
         cmd_c = norm.normalize_command(cand.command_vec)
-        cmd_score = RBFSimilarity(sigma=1.0).score(cmd_q, cmd_c)
+        cmd_score = mean_kernel_score(mean_kernel(sigma=1.0), cmd_q, cmd_c)
         expected = (_TOTAL_WEIGHT / WEIGHT_COMMAND) * cmd_score  # eb_alpha=1.0
         expected = float(np.clip(expected, 0.0, 1.0))
 
@@ -216,13 +219,13 @@ class TestGammaScaleReconciliation(unittest.TestCase):
         self.assertAlmostEqual(ps.ARSENAL_SCALE, 4.10, places=10)
 
     def test_arsenal_score_uses_linear_form(self):
-        # ArsenalSimilarity.score must equal exp(-d / ARSENAL_SCALE), the
+        # arsenal_score must equal exp(-d / ARSENAL_SCALE), the
         # single canonical linear transform — NOT a squared exp(-g*d²) form.
         g_a = _single_component_gmm([0.0] * GMM_FEATURE_DIM)
         g_b = _single_component_gmm([1.0] * GMM_FEATURE_DIM)
-        d = ArsenalSimilarity.distance(g_a, g_b)
+        d = arsenal_distance(g_a, g_b)
         self.assertTrue(np.isfinite(d))
-        score = ArsenalSimilarity.score(g_a, g_b)
+        score = arsenal_score(g_a, g_b)
         self.assertAlmostEqual(score, float(np.exp(-d / ps.ARSENAL_SCALE)), places=12)
         # Squared form would give a different number for d != 0/1.
         squared = float(np.exp(-(1.0 / ps.ARSENAL_SCALE) * d * d))
@@ -284,7 +287,7 @@ class TestCalibrationWiring(unittest.TestCase):
         eng = _new_engine()
         g_a = _single_component_gmm([0.0] * GMM_FEATURE_DIM)
         g_b = _single_component_gmm([2.0] * GMM_FEATURE_DIM)
-        d = ArsenalSimilarity.distance(g_a, g_b)
+        d = arsenal_distance(g_a, g_b)
 
         report = CalibrationReport(arsenal_gamma=0.20, arsenal_median_w2=1.50)
         new_scale = eng.apply_calibration(report)

@@ -24,8 +24,9 @@ class TestBaserunnerExtraBaseEngine(unittest.TestCase):
             BaserunnerProfile,
             BaserunnerSimilarityEngine,
             FeatureNormalizer,
-            WeightedRBFSimilarity,
+            build_partition,
         )
+        from similarity.engines.kernel import weighted_kernel
 
         rng = np.random.default_rng(55)
         seasons = list(range(2022, 2022 + n_seasons))
@@ -69,17 +70,17 @@ class TestBaserunnerExtraBaseEngine(unittest.TestCase):
         engine._league_avg = {"speed": {}, "aggression": {}, "success": {}}
         engine._normalizer = FeatureNormalizer()
         engine._partition = BaserunnerPartition()
-        engine._speed_rbf = WeightedRBFSimilarity(
+        engine._speed_rbf = weighted_kernel(
             RBF_SIGMA_SPEED, np.array([w for _, w in SPEED_FEATURES])
         )
-        engine._agg_rbf = WeightedRBFSimilarity(
+        engine._agg_rbf = weighted_kernel(
             RBF_SIGMA_AGGRESSION, np.array([w for _, w in AGGRESSION_FEATURES])
         )
-        engine._success_rbf = WeightedRBFSimilarity(
+        engine._success_rbf = weighted_kernel(
             RBF_SIGMA_SUCCESS, np.array([w for _, w in SUCCESS_FEATURES])
         )
         engine._normalizer.fit(profiles)
-        engine._partition.build(profiles, engine._normalizer)
+        build_partition(engine._partition, profiles, engine._normalizer)
         return engine
 
     def test_scores_bounded(self):

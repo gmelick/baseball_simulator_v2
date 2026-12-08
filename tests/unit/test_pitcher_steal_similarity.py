@@ -12,6 +12,7 @@ class TestPitcherStealEngine(unittest.TestCase):
     """The pitcher steal-prevention engine's query results and group weights."""
 
     def _make_engine(self, n_pitchers: int = 40, n_seasons: int = 2) -> object:
+        from similarity.engines.kernel import weighted_kernel
         from similarity.engines.pitcher_steal import (
             OUTCOME_FEATURES,
             RBF_SIGMA_OUTCOME,
@@ -19,7 +20,7 @@ class TestPitcherStealEngine(unittest.TestCase):
             PitcherStealPartition,
             PitcherStealProfile,
             PitcherStealSimilarityEngine,
-            WeightedRBFSimilarity,
+            build_partition,
         )
 
         rng = np.random.default_rng(13)
@@ -52,11 +53,11 @@ class TestPitcherStealEngine(unittest.TestCase):
         engine._league_avg = {"outcome": {}}
         engine._normalizer = FeatureNormalizer()
         engine._partition = PitcherStealPartition()
-        engine._out_rbf = WeightedRBFSimilarity(
+        engine._out_rbf = weighted_kernel(
             RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES])
         )
         engine._normalizer.fit(profiles)
-        engine._partition.build(profiles, engine._normalizer)
+        build_partition(engine._partition, profiles, engine._normalizer)
         return engine
 
     def test_scores_bounded(self):
@@ -87,6 +88,7 @@ class TestPitcherStealEngine(unittest.TestCase):
             FeatureNormalizer,
             PitcherStealPartition,
             PitcherStealProfile,
+            build_partition,
         )
 
         free_pid = 990  # runners run wild
@@ -117,7 +119,7 @@ class TestPitcherStealEngine(unittest.TestCase):
         norm.fit(all_p)
         engine._normalizer = norm
         part = PitcherStealPartition()
-        part.build(all_p, norm)
+        build_partition(part, all_p, norm)
         engine._partition = part
 
         r = engine.query_pair((free_pid, 2023), (shutdown_pid, 2023))

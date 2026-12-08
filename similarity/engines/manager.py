@@ -56,7 +56,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import duckdb
@@ -66,7 +66,14 @@ from numpy.typing import NDArray
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.check_scores import run_generic_diagnostics
-from similarity.engines.kernel import WeightedRBFSimilarity
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore,
+    kernel_score,
+    kernel_scores,
+    weighted_kernel,
+    zscore,
+)
 
 if TYPE_CHECKING:
     from similarity.fit_constants.write_report import CalibrationReport
@@ -227,30 +234,18 @@ class FeatureNormalizer:
         if not profiles:
             return
 
-        def _fit(vecs):
-            mat = np.array(vecs, dtype=np.float64)
-            m = np.nanmean(mat, axis=0)
-            s = np.nanstd(mat, axis=0)
-            s[s == 0] = 1.0
-            return m, s
-
-        self.usage_mean, self.usage_std = _fit([p.usage_vec for p in profiles])
-        self.aggression_mean, self.aggression_std = _fit([p.aggression_vec for p in profiles])
-        self.platoon_mean, self.platoon_std = _fit([p.platoon_vec for p in profiles])
-
-    def _norm(self, v, m, s):
-        if m is None:
-            return v
-        return np.nan_to_num((v - m) / s, nan=0.0)
+        self.usage_mean, self.usage_std = fit_zscore([p.usage_vec for p in profiles])
+        self.aggression_mean, self.aggression_std = fit_zscore([p.aggression_vec for p in profiles])
+        self.platoon_mean, self.platoon_std = fit_zscore([p.platoon_vec for p in profiles])
 
     def normalize_usage(self, v):
-        return self._norm(v, self.usage_mean, self.usage_std)
+        return zscore(v, self.usage_mean, self.usage_std)
 
     def normalize_aggression(self, v):
-        return self._norm(v, self.aggression_mean, self.aggression_std)
+        return zscore(v, self.aggression_mean, self.aggression_std)
 
     def normalize_platoon(self, v):
-        return self._norm(v, self.platoon_mean, self.platoon_std)
+        return zscore(v, self.platoon_mean, self.platoon_std)
 
 
 # ============================================================================
@@ -258,70 +253,74 @@ class FeatureNormalizer:
 # ============================================================================
 
 
+@dataclass(slots=True)
 class ManagerPartition:
     """Every manager profile, with its normalized feature matrices, for
     vectorized scoring."""
 
-    def __init__(self) -> None:
-        self.profiles: list[ManagerProfile] = []
-        self.keys: list[tuple[int, int]] = []
-        self._usage_mat: NDArray | None = None
-        self._aggression_mat: NDArray | None = None
-        self._platoon_mat: NDArray | None = None
-        self._eb_alphas: NDArray | None = None
+    profiles: list[ManagerProfile] = field(default_factory=list)
+    keys: list[tuple[int, int]] = field(default_factory=list)
+    usage_mat: NDArray | None = None
+    aggression_mat: NDArray | None = None
+    platoon_mat: NDArray | None = None
+    eb_alphas: NDArray | None = None
 
-    def build(self, profiles: list[ManagerProfile], norm: FeatureNormalizer) -> None:
-        self.profiles = profiles
-        self.keys = [(p.manager_id, p.season) for p in profiles]
-        if not profiles:
-            return
-        self._usage_mat = np.array([norm.normalize_usage(p.usage_vec) for p in profiles])
-        self._aggression_mat = np.array(
-            [norm.normalize_aggression(p.aggression_vec) for p in profiles]
+
+def build_partition(
+    partition: ManagerPartition, profiles: list[ManagerProfile], norm: FeatureNormalizer
+) -> None:
+    partition.profiles = profiles
+    partition.keys = [(p.manager_id, p.season) for p in profiles]
+    if not profiles:
+        return
+    partition.usage_mat = np.array([norm.normalize_usage(p.usage_vec) for p in profiles])
+    partition.aggression_mat = np.array(
+        [norm.normalize_aggression(p.aggression_vec) for p in profiles]
+    )
+    partition.platoon_mat = np.array([norm.normalize_platoon(p.platoon_vec) for p in profiles])
+    partition.eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
+
+
+def score_partition(
+    partition: ManagerPartition,
+    query: ManagerProfile,
+    norm: FeatureNormalizer,
+    usage_rbf: Kernel,
+    agg_rbf: Kernel,
+    plat_rbf: Kernel,
+) -> list[SimilarityResult]:
+    """Score the query against every profile, its own manager-season left out.
+
+    The composite is the weighted sum of the three sub-scores, times the
+    pair confidence sqrt(min(α_query, α_candidate)), clipped to [0, 1].
+    """
+    if not partition.profiles:
+        return []
+
+    query_key = (query.manager_id, query.season)
+    u_s = kernel_scores(usage_rbf, norm.normalize_usage(query.usage_vec), partition.usage_mat)
+    a_s = kernel_scores(
+        agg_rbf, norm.normalize_aggression(query.aggression_vec), partition.aggression_mat
+    )
+    p_s = kernel_scores(plat_rbf, norm.normalize_platoon(query.platoon_vec), partition.platoon_mat)
+
+    composite = WEIGHT_USAGE * u_s + WEIGHT_AGGRESSION * a_s + WEIGHT_PLATOON * p_s
+    pair_conf = np.minimum(query.eb_alpha, partition.eb_alphas)
+    composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
+
+    return [
+        SimilarityResult(
+            manager_id=partition.profiles[i].manager_id,
+            season=partition.profiles[i].season,
+            score=float(composite[i]),
+            usage_score=float(u_s[i]),
+            aggression_score=float(a_s[i]),
+            platoon_score=float(p_s[i]),
+            sample_games=partition.profiles[i].sample_games,
         )
-        self._platoon_mat = np.array([norm.normalize_platoon(p.platoon_vec) for p in profiles])
-        self._eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
-
-    def score_all(
-        self,
-        query: ManagerProfile,
-        norm: FeatureNormalizer,
-        usage_rbf: WeightedRBFSimilarity,
-        agg_rbf: WeightedRBFSimilarity,
-        plat_rbf: WeightedRBFSimilarity,
-    ) -> list[SimilarityResult]:
-        """Score the query against every profile, its own manager-season left out.
-
-        The composite is the weighted sum of the three sub-scores, times the
-        pair confidence sqrt(min(α_query, α_candidate)), clipped to [0, 1].
-        """
-        if not self.profiles:
-            return []
-
-        query_key = (query.manager_id, query.season)
-        u_s = usage_rbf.score_batch(norm.normalize_usage(query.usage_vec), self._usage_mat)
-        a_s = agg_rbf.score_batch(
-            norm.normalize_aggression(query.aggression_vec), self._aggression_mat
-        )
-        p_s = plat_rbf.score_batch(norm.normalize_platoon(query.platoon_vec), self._platoon_mat)
-
-        composite = WEIGHT_USAGE * u_s + WEIGHT_AGGRESSION * a_s + WEIGHT_PLATOON * p_s
-        pair_conf = np.minimum(query.eb_alpha, self._eb_alphas)
-        composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
-
-        return [
-            SimilarityResult(
-                manager_id=self.profiles[i].manager_id,
-                season=self.profiles[i].season,
-                score=float(composite[i]),
-                usage_score=float(u_s[i]),
-                aggression_score=float(a_s[i]),
-                platoon_score=float(p_s[i]),
-                sample_games=self.profiles[i].sample_games,
-            )
-            for i in range(len(self.profiles))
-            if self.keys[i] != query_key
-        ]
+        for i in range(len(partition.profiles))
+        if partition.keys[i] != query_key
+    ]
 
 
 # ============================================================================
@@ -354,13 +353,11 @@ class ManagerSimilarityEngine:
         self._normalizer = FeatureNormalizer()
         self._partition = ManagerPartition()
 
-        self._usage_rbf = WeightedRBFSimilarity(
-            RBF_SIGMA_USAGE, np.array([w for _, w in USAGE_FEATURES])
-        )
-        self._agg_rbf = WeightedRBFSimilarity(
+        self._usage_rbf = weighted_kernel(RBF_SIGMA_USAGE, np.array([w for _, w in USAGE_FEATURES]))
+        self._agg_rbf = weighted_kernel(
             RBF_SIGMA_AGGRESSION, np.array([w for _, w in AGGRESSION_FEATURES])
         )
-        self._plat_rbf = WeightedRBFSimilarity(
+        self._plat_rbf = weighted_kernel(
             RBF_SIGMA_PLATOON, np.array([w for _, w in PLATOON_FEATURES])
         )
 
@@ -382,15 +379,15 @@ class ManagerSimilarityEngine:
             v = float(getattr(report, field, 0.0) or 0.0)
             return v if v > 0.0 else current
 
-        self._usage_rbf = WeightedRBFSimilarity(
+        self._usage_rbf = weighted_kernel(
             _sig("sigma_manager_usage", self._usage_rbf.sigma),
             np.array([w for _, w in USAGE_FEATURES]),
         )
-        self._agg_rbf = WeightedRBFSimilarity(
+        self._agg_rbf = weighted_kernel(
             _sig("sigma_manager_aggression", self._agg_rbf.sigma),
             np.array([w for _, w in AGGRESSION_FEATURES]),
         )
-        self._plat_rbf = WeightedRBFSimilarity(
+        self._plat_rbf = weighted_kernel(
             _sig("sigma_manager_platoon", self._plat_rbf.sigma),
             np.array([w for _, w in PLATOON_FEATURES]),
         )
@@ -415,7 +412,7 @@ class ManagerSimilarityEngine:
         self._apply_shrinkage()
         all_profiles = list(self._profiles.values())
         self._normalizer.fit(all_profiles)
-        self._partition.build(all_profiles, self._normalizer)
+        build_partition(self._partition, all_profiles, self._normalizer)
 
         log.info(
             "ManagerSimilarityEngine built: %d profiles in %.2fs.",
@@ -595,7 +592,8 @@ class ManagerSimilarityEngine:
             log.warning("Manager %d season %d not found.", manager_id, season)
             return []
 
-        results = self._partition.score_all(
+        results = score_partition(
+            self._partition,
             profile,
             self._normalizer,
             self._usage_rbf,
@@ -617,15 +615,18 @@ class ManagerSimilarityEngine:
             return None
 
         norm = self._normalizer
-        u = self._usage_rbf.score(
-            norm.normalize_usage(pa.usage_vec), norm.normalize_usage(pb.usage_vec)
+        u = kernel_score(
+            self._usage_rbf, norm.normalize_usage(pa.usage_vec), norm.normalize_usage(pb.usage_vec)
         )
-        a = self._agg_rbf.score(
+        a = kernel_score(
+            self._agg_rbf,
             norm.normalize_aggression(pa.aggression_vec),
             norm.normalize_aggression(pb.aggression_vec),
         )
-        p = self._plat_rbf.score(
-            norm.normalize_platoon(pa.platoon_vec), norm.normalize_platoon(pb.platoon_vec)
+        p = kernel_score(
+            self._plat_rbf,
+            norm.normalize_platoon(pa.platoon_vec),
+            norm.normalize_platoon(pb.platoon_vec),
         )
 
         composite = WEIGHT_USAGE * u + WEIGHT_AGGRESSION * a + WEIGHT_PLATOON * p

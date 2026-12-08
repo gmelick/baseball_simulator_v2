@@ -1,4 +1,4 @@
-<!-- file-index-key: 6f76aee19b9586db -->
+<!-- file-index-key: c0f3c84b95a8a8b5 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -15,7 +15,7 @@ Every source and config file in the repository, in the order of the [code review
 | [2. One pitch: the loop](#stage-2) | 5 | 3,419 |
 | [3. The draws: the sampler](#stage-3) | 5 | 4,330 |
 | [4. The sampler's data: the bundle](#stage-4) | 27 | 4,659 |
-| [5. The similarity scores](#stage-5) | 29 | 14,412 |
+| [5. The similarity scores](#stage-5) | 30 | 14,369 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 78 | 15,338 |
 | [8. Running many games and reading the results](#stage-8) | 22 | 10,175 |
@@ -25,8 +25,8 @@ Every source and config file in the repository, in the order of the [code review
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,877 |
 | [14. Measurement and maintenance tools](#stage-14) | 51 | 24,203 |
-| [15. Tests and CI](#stage-15) | 316 | 122,929 |
-| **All** | **802** | **268,474** |
+| [15. Tests and CI](#stage-15) | 318 | 123,256 |
+| **All** | **805** | **268,758** |
 
 <a id="stage-1"></a>
 
@@ -114,31 +114,32 @@ The eleven engines that score how alike two players or two situations are, and t
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`similarity/engines/kernel.py`](../../similarity/engines/kernel.py) | 51 | The weighted Gaussian kernel the profile engines score a sub-score with. | — |
-| [`similarity/engines/pitcher.py`](../../similarity/engines/pitcher.py) | 1,511 | The pitcher similarity engine: how alike two pitcher-seasons are. | 9: `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py`, `test_pitcher_similarity_contract.py` +6 |
-| [`similarity/engines/arsenal_cache.py`](../../similarity/engines/arsenal_cache.py) | 437 | The cache of pairwise arsenal distances for the pitcher engine. | 3: `test_arsenal_cache_vectorized.py`, `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py` |
-| [`similarity/engines/batter.py`](../../similarity/engines/batter.py) | 1,324 | Batter-to-batter similarity: one score in [0, 1] between two batter-seasons. | 3: `test_batter_similarity.py`, `test_engine_build_smoke.py`, `test_calibration_fit_and_apply.py` |
-| [`similarity/engines/fielder.py`](../../similarity/engines/fielder.py) | 1,542 | The fielder engine: how alike two fielders are at one position. | 5: `test_fielder_similarity.py`, `test_fielder_oaa_jump_model.py`, `test_engine_build_smoke.py` +2 |
-| [`similarity/engines/catcher.py`](../../similarity/engines/catcher.py) | 737 | The catcher engine: how alike two catcher-seasons are behind the plate. | 5: `test_catcher_engine_throwing.py`, `test_catcher_similarity_scores.py`, `test_engine_build_smoke.py` +2 |
-| [`similarity/engines/baserunner_steal.py`](../../similarity/engines/baserunner_steal.py) | 795 | The steal-runner engine: how alike two runner-seasons are as base stealers. | 7: `test_baserunner_steal_engine.py`, `test_baserunner_steal_scores.py`, `test_lead_distance.py` +4 |
-| [`similarity/engines/pitcher_steal.py`](../../similarity/engines/pitcher_steal.py) | 606 | The pitcher-hold engine: how alike two pitcher-seasons are at holding runners. | 4: `test_pitcher_steal_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +1 |
-| [`similarity/engines/baserunner.py`](../../similarity/engines/baserunner.py) | 869 | The extra-base runner engine: how alike two runner-seasons are on the bases. | 5: `test_baserunner_extra_base_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +2 |
-| [`similarity/engines/manager.py`](../../similarity/engines/manager.py) | 672 | Manager-to-manager similarity: one score in [0, 1] between two manager-seasons. | 5: `test_manager_similarity.py`, `test_manager_usage_score.py`, `test_engine_regression.py` +2 |
+| [`similarity/engines/kernel.py`](../../similarity/engines/kernel.py) | 203 | The weighted kernel every profile engine scores a sub-score with, and the z-score it reads. | 17: `test_similarity_kernel.py`, `test_weighted_rbf_kernel.py`, `bench_simulation.py` +14 |
+| [`similarity/engines/pitcher.py`](../../similarity/engines/pitcher.py) | 1,331 | The pitcher similarity engine: how alike two pitcher-seasons are. | 10: `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py`, `test_pitcher_similarity_contract.py` +7 |
+| [`similarity/engines/arsenal_cache.py`](../../similarity/engines/arsenal_cache.py) | 432 | The cache of pairwise arsenal distances for the pitcher engine. | 3: `test_arsenal_cache_vectorized.py`, `test_pitcher_similarity.py`, `test_pitcher_engine_calibration.py` |
+| [`similarity/engines/batter.py`](../../similarity/engines/batter.py) | 1,321 | Batter-to-batter similarity: one score in [0, 1] between two batter-seasons. | 4: `test_batter_similarity.py`, `test_batter_physical_features.py`, `test_engine_build_smoke.py` +1 |
+| [`similarity/engines/fielder.py`](../../similarity/engines/fielder.py) | 1,544 | The fielder engine: how alike two fielders are at one position. | 5: `test_fielder_similarity.py`, `test_fielder_oaa_jump_model.py`, `test_engine_build_smoke.py` +2 |
+| [`similarity/engines/catcher.py`](../../similarity/engines/catcher.py) | 743 | The catcher engine: how alike two catcher-seasons are behind the plate. | 5: `test_catcher_engine_throwing.py`, `test_catcher_similarity_scores.py`, `test_engine_build_smoke.py` +2 |
+| [`similarity/engines/baserunner_steal.py`](../../similarity/engines/baserunner_steal.py) | 791 | The steal-runner engine: how alike two runner-seasons are as base stealers. | 6: `test_baserunner_steal_engine.py`, `test_baserunner_steal_scores.py`, `test_lead_distance.py` +3 |
+| [`similarity/engines/pitcher_steal.py`](../../similarity/engines/pitcher_steal.py) | 602 | The pitcher-hold engine: how alike two pitcher-seasons are at holding runners. | 4: `test_pitcher_steal_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +1 |
+| [`similarity/engines/baserunner.py`](../../similarity/engines/baserunner.py) | 805 | The extra-base runner engine: how alike two runner-seasons are on the bases. | 5: `test_baserunner_extra_base_similarity.py`, `test_lead_distance.py`, `test_engine_build_smoke.py` +2 |
+| [`similarity/engines/manager.py`](../../similarity/engines/manager.py) | 673 | Manager-to-manager similarity: one score in [0, 1] between two manager-seasons. | 5: `test_manager_similarity.py`, `test_manager_usage_score.py`, `test_engine_regression.py` +2 |
 | [`similarity/engines/pitch_pitch.py`](../../similarity/engines/pitch_pitch.py) | 515 | The pitch-to-pitch similarity engine: the nearest real pitches to a pitch. | 3: `test_pitch_pitch_engine.py`, `test_engine_build_smoke.py`, `test_engine_calibration_regression.py` |
 | [`similarity/engines/situation.py`](../../similarity/engines/situation.py) | 772 | The situation engine: the historical plate appearances nearest a game state. | 4: `test_situation_similarity.py`, `test_situation_engine_queries.py`, `test_situation_metadata_store.py` +1 |
 | [`similarity/engines/batted_ball.py`](../../similarity/engines/batted_ball.py) | 520 | Batted-ball-to-batted-ball similarity: a nearest-neighbor search over FAISS. | 3: `test_batted_ball_engine.py`, `test_engine_build_smoke.py`, `test_engine_calibration_regression.py` |
-| [`similarity/fit_constants/run_fit.py`](../../similarity/fit_constants/run_fit.py) | 375 | Fit + persist a `CalibrationReport` over the real DuckDB profiles and (optionally) check that it lands every engine's median similarity near the 0.50 target. | 6: `test_lead_distance.py`, `test_outfield_arm_model.py`, `test_manager_usage_score.py` +3 |
-| [`similarity/fit_constants/fit_shared.py`](../../similarity/fit_constants/fit_shared.py) | 429 | The fits every engine's calibration shares. | 5: `test_outfield_arm_model.py`, `test_fielder_oaa_jump_model.py`, `test_calibration_reconciliation.py` +2 |
-| [`similarity/fit_constants/write_report.py`](../../similarity/fit_constants/write_report.py) | 344 | The calibration report: every fitted engine constant, its text summary and its lossless JSON form. | 8: `test_lead_distance.py`, `test_validate_props.py`, `test_outfield_arm_model.py` +5 |
-| [`similarity/fit_constants/__init__.py`](../../similarity/fit_constants/__init__.py) | 13 | The calibration of the similarity engines, one module per part. | — |
-| [`similarity/fit_constants/baserunner.py`](../../similarity/fit_constants/baserunner.py) | 162 | The baserunner engine's calibration (extra bases on a ball in play): its three sigmas, its prior and its reliability weights. | — |
-| [`similarity/fit_constants/baserunner_steal.py`](../../similarity/fit_constants/baserunner_steal.py) | 75 | The stolen-base engine's calibration: the tendency, success and lead sigmas. | — |
-| [`similarity/fit_constants/batter.py`](../../similarity/fit_constants/batter.py) | 198 | The batter engine's calibration: its five sigmas, its prior and its reliability weights. | — |
-| [`similarity/fit_constants/catcher.py`](../../similarity/fit_constants/catcher.py) | 80 | The catcher engine's calibration: its four defensive sigmas. | — |
-| [`similarity/fit_constants/fielder.py`](../../similarity/fit_constants/fielder.py) | 380 | The fielder engine's calibration: the infield and outfield sigmas and reliability weights. | — |
-| [`similarity/fit_constants/manager.py`](../../similarity/fit_constants/manager.py) | 73 | The manager engine's calibration: the usage, aggression and platoon sigmas. | — |
-| [`similarity/fit_constants/pitcher.py`](../../similarity/fit_constants/pitcher.py) | 117 | The pitcher engine's calibration: the command sigma, the prior and the arsenal anchor. | — |
-| [`similarity/fit_constants/pitcher_steal.py`](../../similarity/fit_constants/pitcher_steal.py) | 74 | The pitcher steal-prevention engine's calibration: the outcome and hold sigmas. | — |
+| [`similarity/engines/arsenal_distance.py`](../../similarity/engines/arsenal_distance.py) | 151 | The W₂ distance between two pitchers' pitch mixtures. | 6: `test_similarity_kernel.py`, `test_engine_build_smoke.py`, `test_pitcher_similarity.py` +3 |
+| [`similarity/fit_constants/run_fit.py`](../../similarity/fit_constants/run_fit.py) | 348 | Fit + persist a `CalibrationReport` over the real DuckDB profiles and (optionally) check that it lands every engine's median similarity near the 0.50 target. | 1: `test_fit_all_engines.py` |
+| [`similarity/fit_constants/fit_shared.py`](../../similarity/fit_constants/fit_shared.py) | 419 | The fits every engine's calibration shares. | 7: `test_lead_distance.py`, `test_outfield_arm_model.py`, `test_fielder_oaa_jump_model.py` +4 |
+| [`similarity/fit_constants/write_report.py`](../../similarity/fit_constants/write_report.py) | 344 | The calibration report: every fitted engine constant, its text summary and its lossless JSON form. | 10: `test_lead_distance.py`, `test_validate_props.py`, `test_fit_all_engines.py` +7 |
+| [`similarity/fit_constants/__init__.py`](../../similarity/fit_constants/__init__.py) | 13 | The calibration of the similarity engines, one module per part. | 1: `test_fit_all_engines.py` |
+| [`similarity/fit_constants/baserunner.py`](../../similarity/fit_constants/baserunner.py) | 150 | The baserunner engine's calibration (extra bases on a ball in play): its three sigmas, its prior and its reliability weights. | 2: `test_lead_distance.py`, `test_calibration_reconciliation.py` |
+| [`similarity/fit_constants/baserunner_steal.py`](../../similarity/fit_constants/baserunner_steal.py) | 69 | The stolen-base engine's calibration: the tendency, success and lead sigmas. | 1: `test_lead_distance.py` |
+| [`similarity/fit_constants/batter.py`](../../similarity/fit_constants/batter.py) | 195 | The batter engine's calibration: its five sigmas, its prior and its reliability weights. | — |
+| [`similarity/fit_constants/catcher.py`](../../similarity/fit_constants/catcher.py) | 76 | The catcher engine's calibration: its four defensive sigmas. | — |
+| [`similarity/fit_constants/fielder.py`](../../similarity/fit_constants/fielder.py) | 360 | The fielder engine's calibration: the infield and outfield sigmas and reliability weights. | 2: `test_fielder_oaa_jump_model.py`, `test_outfield_arm_model.py` |
+| [`similarity/fit_constants/manager.py`](../../similarity/fit_constants/manager.py) | 69 | The manager engine's calibration: the usage, aggression and platoon sigmas. | 1: `test_manager_usage_score.py` |
+| [`similarity/fit_constants/pitcher.py`](../../similarity/fit_constants/pitcher.py) | 114 | The pitcher engine's calibration: the command sigma, the prior and the arsenal anchor. | 1: `test_calibration_reconciliation.py` |
+| [`similarity/fit_constants/pitcher_steal.py`](../../similarity/fit_constants/pitcher_steal.py) | 68 | The pitcher steal-prevention engine's calibration: the outcome and hold sigmas. | 1: `test_lead_distance.py` |
 | [`similarity/check_scores.py`](../../similarity/check_scores.py) | 821 | The sanity checks on a built similarity engine's scores. | 1: `test_baserunner_steal_scores.py` |
 | [`similarity/backtesting/__init__.py`](../../similarity/backtesting/__init__.py) | 46 | Offline validation harnesses: walk-forward backtests on in-memory data. | — |
 | [`similarity/backtesting/backtester.py`](../../similarity/backtesting/backtester.py) | 540 | Score predicted outcome distributions: calibration, accuracy and a walk-forward ablation. | 1: `test_probabilistic_backtester.py` |
@@ -157,7 +158,7 @@ The nightly computor that turns raw pitches into player profiles and pools of re
 | [`profiles/keep_one_cutoff.py`](../../profiles/keep_one_cutoff.py) | 147 | Steps 1 and 8: refuse a build that leaves a profile table at two cutoffs; stamp the cutoff. | 1: `test_one_cutoff_per_table.py` |
 | [`profiles/clear_seasons.py`](../../profiles/clear_seasons.py) | 161 | Step 2: delete the seasons a build rewrites, and keep the secondary indexes. | 2: `test_profile_index_recreate.py`, `test_player_profile_computor.py` |
 | [`profiles/read_sources.py`](../../profiles/read_sources.py) | 84 | Step 3: the source readers that several profile builders share. | 2: `test_point_in_time_pitcher_manager.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/sql.py`](../../profiles/sql.py) | 366 | The SQL fragments that the profile and pool builds share. | 11: `test_hit_by_pitch.py`, `test_barrel_definition.py`, `test_profile_code_sets.py` +8 |
+| [`profiles/sql.py`](../../profiles/sql.py) | 366 | The SQL fragments that the profile and pool builds share. | 12: `test_hit_by_pitch.py`, `test_barrel_definition.py`, `test_profile_code_sets.py` +9 |
 | [`profiles/constants.py`](../../profiles/constants.py) | 69 | The profile build's sample floors, its shrinkage priors and the column orders of its inserts. | 7: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_outfield_arm_model.py` +4 |
 | [`profiles/shrink_to_league.py`](../../profiles/shrink_to_league.py) | 92 | Pull a thin sample toward the league average: the one copy of the rule. | 8: `test_shrink_to_league.py`, `test_lead_distance.py`, `test_batter_similarity.py` +5 |
 | [`profiles/build_park_factors.py`](../../profiles/build_park_factors.py) | 244 | Build the park factors: each venue's event rates over the league's, shrunk toward 1.0. | 1: `test_park_factors.py` |
@@ -173,8 +174,8 @@ The nightly computor that turns raw pitches into player profiles and pools of re
 | [`profiles/score_catcher_pitches.py`](../../profiles/score_catcher_pitches.py) | 483 | Score the catchers' pitches for framing, blocking and throwing, per catcher-season. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
 | [`profiles/score_fielder_plays.py`](../../profiles/score_fielder_plays.py) | 489 | Score the fielding plays: double plays, bunt defense, first-base scooping and errors. | 2: `test_player_profile_computor.py`, `test_point_in_time_runner_catcher_fielder.py` |
 | [`profiles/aggregate_catcher_seasons.py`](../../profiles/aggregate_catcher_seasons.py) | 219 | Aggregate the catcher season profiles: framing, blocking and throwing by base. | 2: `test_one_cutoff_per_table.py`, `test_point_in_time_runner_catcher_fielder.py` |
-| [`profiles/aggregate_fielder_seasons.py`](../../profiles/aggregate_fielder_seasons.py) | 458 | Aggregate the fielder season profiles from the per-play temp tables and four Savant boards. | 5: `test_outfield_arm_block.py`, `test_one_cutoff_per_table.py`, `test_fielder_oaa_jump_profile.py` +2 |
-| [`profiles/fill_late_columns.py`](../../profiles/fill_late_columns.py) | 210 | Fill the columns a season aggregate cannot fill itself. | 3: `test_outfield_arm_block.py`, `test_uncaught_strike_three.py`, `test_point_in_time_runner_catcher_fielder.py` |
+| [`profiles/aggregate_fielder_seasons.py`](../../profiles/aggregate_fielder_seasons.py) | 458 | Aggregate the fielder season profiles from the per-play temp tables and four Savant boards. | 6: `test_outfield_arm_block.py`, `test_one_cutoff_per_table.py`, `test_batter_physical_features.py` +3 |
+| [`profiles/fill_late_columns.py`](../../profiles/fill_late_columns.py) | 210 | Fill the columns a season aggregate cannot fill itself. | 4: `test_outfield_arm_block.py`, `test_uncaught_strike_three.py`, `test_batter_physical_features.py` +1 |
 | [`profiles/write_temp_tables.py`](../../profiles/write_temp_tables.py) | 37 | Steps 5 and 6: write a per-play temp table, and the placeholders the season aggregates join. | 1: `test_write_temp_tables.py` |
 | [`profiles/check_leakage.py`](../../profiles/check_leakage.py) | 196 | Step 9: check that no source row of a profile build is dated after the cutoff. | 3: `test_point_in_time_batter.py`, `test_point_in_time_pitcher_manager.py`, `test_point_in_time_runner_catcher_fielder.py` |
 | [`profiles/compute_league_averages.py`](../../profiles/compute_league_averages.py) | 230 | Step 10: compute the league-average profile rows, one row per entity type and season. | 5: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_league_average_profiles.py` +2 |
@@ -661,7 +662,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/acceptance/test_band_arithmetic.py`](../../tests/acceptance/test_band_arithmetic.py) | 1,494 | The band rule of the acceptance lane (SIM-450), tested on synthetic inputs. | — |
 | [`tests/acceptance/test_pool_label_check.py`](../../tests/acceptance/test_pool_label_check.py) | 255 | SIM-553 — the standing label check: the pitch pool's count chain against real play. | — |
 | [`tests/acceptance/test_production_bands.py`](../../tests/acceptance/test_production_bands.py) | 720 | The acceptance lane (SIM-450): the PRODUCTION simulator against reference rates. | — |
-| [`tests/unit/bundle/test_bundle_no_pickle.py`](../../tests/unit/bundle/test_bundle_no_pickle.py) | 136 | The engine-artifact bundle loads without a pickle (SIM-565). | — |
+| [`tests/unit/bundle/test_bundle_no_pickle.py`](../../tests/unit/bundle/test_bundle_no_pickle.py) | 135 | The engine-artifact bundle loads without a pickle (SIM-565). | — |
 | [`tests/unit/bundle/test_bundle_versions.py`](../../tests/unit/bundle/test_bundle_versions.py) | 201 | SIM-563 — the engine-artifact bundle is published as a version behind a link. | — |
 | [`tests/unit/bundle/test_bundle_worker_and_boot.py`](../../tests/unit/bundle/test_bundle_worker_and_boot.py) | 310 | The workers read only the bundle, and the app restarts on a new bundle version. | — |
 | [`tests/unit/bundle/test_engine_artifacts_realism.py`](../../tests/unit/bundle/test_engine_artifacts_realism.py) | 341 | SIM-411 / SIM-413 / SIM-425b — the batted-ball-artifact realism-column plumbing. | — |
@@ -717,7 +718,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/pools/test_replace_pool_rows.py`](../../tests/unit/pools/test_replace_pool_rows.py) | 158 | SIM-661: each pool's season delete and insert run in one transaction. | — |
 | [`tests/unit/profiles/test_arsenal_fit_reproducible.py`](../../tests/unit/profiles/test_arsenal_fit_reproducible.py) | 204 | The pitcher arsenal fit gives the same arsenal whatever order the pitch rows arrive in. | — |
 | [`tests/unit/profiles/test_barrel_definition.py`](../../tests/unit/profiles/test_barrel_definition.py) | 203 | Validates :func:`profiles.sql.barrel_case_sql`, the DuckDB boolean expression that classifies a batted ball as a *barrel*. | — |
-| [`tests/unit/profiles/test_batter_physical_features.py`](../../tests/unit/profiles/test_batter_physical_features.py) | 450 | (no description: the file has no docstring or header comment) | — |
+| [`tests/unit/profiles/test_batter_physical_features.py`](../../tests/unit/profiles/test_batter_physical_features.py) | 447 | The batter model's physical group (the swing and stance features), and the fielder and catcher arm measurements that the same profile build fills. | — |
 | [`tests/unit/profiles/test_delete_seasons_coverage.py`](../../tests/unit/profiles/test_delete_seasons_coverage.py) | 95 | `delete_seasons` (`profiles/clear_seasons.py`) lists every season-keyed `derived.*` table, so a full rebuild leaves no stale rows behind. | — |
 | [`tests/unit/profiles/test_fielder_oaa_jump_profile.py`](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py) | 551 | SIM-532 — Savant's outs above average and the outfield jump on the fielder profile: the DuckDB migration, the canonical schema, the aggregator and the league rows. | — |
 | [`tests/unit/profiles/test_fielder_placeholder_schema.py`](../../tests/unit/profiles/test_fielder_placeholder_schema.py) | 198 | SIM-542 — the fielder temp-table placeholders must name the columns the aggregator actually reads. | — |
@@ -757,18 +758,18 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_api_schemas.py`](../../tests/unit/test_api_schemas.py) | 336 | The API's response models (:mod:`api.schemas`) and :mod:`api.serialization`. | — |
 | [`tests/unit/test_api_state.py`](../../tests/unit/test_api_state.py) | 313 | The boot-time builders in api/state.py that the lifespan attaches to `app.state`. | — |
 | [`tests/unit/test_arm_angle_decision.py`](../../tests/unit/test_arm_angle_decision.py) | 238 | The guard for the pitcher arm-angle and spin-shape decision. | — |
-| [`tests/unit/test_arsenal_cache_vectorized.py`](../../tests/unit/test_arsenal_cache_vectorized.py) | 368 | The matrix row lookup of the arsenal distance cache. | — |
-| [`tests/unit/test_arsenal_w2_standardization.py`](../../tests/unit/test_arsenal_w2_standardization.py) | 351 | The arsenal W₂ distance reads a GMM's mean and covariance on one scale. | — |
+| [`tests/unit/test_arsenal_cache_vectorized.py`](../../tests/unit/test_arsenal_cache_vectorized.py) | 371 | The matrix row lookup of the arsenal distance cache. | — |
+| [`tests/unit/test_arsenal_w2_standardization.py`](../../tests/unit/test_arsenal_w2_standardization.py) | 352 | The arsenal W₂ distance reads a GMM's mean and covariance on one scale. | — |
 | [`tests/unit/test_base_invariants.py`](../../tests/unit/test_base_invariants.py) | 369 | The base-state invariants and the runner-conservation check on `Bases`. | — |
 | [`tests/unit/test_baseball_sniff.py`](../../tests/unit/test_baseball_sniff.py) | 484 | The **baseball sniff-test suite**: does the loop produce sane baseball? | — |
-| [`tests/unit/test_baserunner_extra_base_similarity.py`](../../tests/unit/test_baserunner_extra_base_similarity.py) | 117 | The baserunner extra-base similarity engine's core scores: range, self-exclusion, order, symmetry, the three sub-scores and their weights. | — |
-| [`tests/unit/test_baserunner_steal_engine.py`](../../tests/unit/test_baserunner_steal_engine.py) | 401 | The scoring contract of the steal-runner similarity engine. | — |
-| [`tests/unit/test_baserunner_steal_scores.py`](../../tests/unit/test_baserunner_steal_scores.py) | 250 | The baserunner steal engine's scores, and the generic similarity diagnostics (`similarity_diagnostics.run_generic_diagnostics`) run over that engine. | — |
+| [`tests/unit/test_baserunner_extra_base_similarity.py`](../../tests/unit/test_baserunner_extra_base_similarity.py) | 118 | The baserunner extra-base similarity engine's core scores: range, self-exclusion, order, symmetry, the three sub-scores and their weights. | — |
+| [`tests/unit/test_baserunner_steal_engine.py`](../../tests/unit/test_baserunner_steal_engine.py) | 404 | The scoring contract of the steal-runner similarity engine. | — |
+| [`tests/unit/test_baserunner_steal_scores.py`](../../tests/unit/test_baserunner_steal_scores.py) | 251 | The baserunner steal engine's scores, and the generic similarity diagnostics (`similarity_diagnostics.run_generic_diagnostics`) run over that engine. | — |
 | [`tests/unit/test_batch_runner.py`](../../tests/unit/test_batch_runner.py) | 284 | Tests of the parallel batch runner, :mod:`simulation.run_batch`. | — |
 | [`tests/unit/test_batch_runner_concurrency.py`](../../tests/unit/test_batch_runner_concurrency.py) | 320 | The **concurrency STRESS test** for the parallel batch runner (:mod:`simulation.run_batch`). | — |
 | [`tests/unit/test_batch_runner_hit_rate.py`](../../tests/unit/test_batch_runner_hit_rate.py) | 149 | The batch runner's underscore-prefix convention for `sim_kwargs`. | — |
 | [`tests/unit/test_batted_ball_engine.py`](../../tests/unit/test_batted_ball_engine.py) | 276 | The batted-ball similarity engine (a FAISS nearest-neighbour index). | — |
-| [`tests/unit/test_batter_similarity.py`](../../tests/unit/test_batter_similarity.py) | 481 | The batter-to-batter similarity engine. | — |
+| [`tests/unit/test_batter_similarity.py`](../../tests/unit/test_batter_similarity.py) | 482 | The batter-to-batter similarity engine. | 1: `test_batter_physical_features.py` |
 | [`tests/unit/test_bet_signal.py`](../../tests/unit/test_bet_signal.py) | 340 | The bet-signal module: which edges become +EV bets, and how much to stake. | — |
 | [`tests/unit/test_bet_signal_pricing.py`](../../tests/unit/test_bet_signal_pricing.py) | 376 | The pricing half of :mod:`betting.pricing`: the implied probabilities and the edges. | — |
 | [`tests/unit/test_bet_signal_run_line.py`](../../tests/unit/test_bet_signal_run_line.py) | 226 | The run line (spread) EdgeReport of :mod:`betting.pricing`. | — |
@@ -779,10 +780,10 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_bullpen_usage.py`](../../tests/unit/test_bullpen_usage.py) | 127 | SIM-427 — the pen's facts from the box (`simulation/setup/resolve_pen.py`). | — |
 | [`tests/unit/test_cache_codec.py`](../../tests/unit/test_cache_codec.py) | 331 | tests/unit/test_cache_codec.py -- the Redis cache stores JSON, never a pickle. | — |
 | [`tests/unit/test_calibration_fit_and_apply.py`](../../tests/unit/test_calibration_fit_and_apply.py) | 462 | Tests of how a fitted `CalibrationReport` reaches the engines. | — |
-| [`tests/unit/test_calibration_reconciliation.py`](../../tests/unit/test_calibration_reconciliation.py) | 236 | The similarity calibrator and the `validate_props` script against the live DuckDB / Postgres schema. | — |
+| [`tests/unit/test_calibration_reconciliation.py`](../../tests/unit/test_calibration_reconciliation.py) | 234 | The similarity calibrator and the `validate_props` script against the live DuckDB / Postgres schema. | — |
 | [`tests/unit/test_calibration_report_json.py`](../../tests/unit/test_calibration_report_json.py) | 333 | The calibration report's JSON form, the win-probability map and the engine build. | — |
-| [`tests/unit/test_catcher_engine_throwing.py`](../../tests/unit/test_catcher_engine_throwing.py) | 300 | Tests of the catcher engine's throwing and deterrence sub-scores. | — |
-| [`tests/unit/test_catcher_similarity_scores.py`](../../tests/unit/test_catcher_similarity_scores.py) | 143 | The catcher similarity engine's scores: range, symmetry, self-exclusion, the four defensive sub-scores and the empirical-Bayes prior. | — |
+| [`tests/unit/test_catcher_engine_throwing.py`](../../tests/unit/test_catcher_engine_throwing.py) | 301 | Tests of the catcher engine's throwing and deterrence sub-scores. | — |
+| [`tests/unit/test_catcher_similarity_scores.py`](../../tests/unit/test_catcher_similarity_scores.py) | 144 | The catcher similarity engine's scores: range, symmetry, self-exclusion, the four defensive sub-scores and the empirical-Bayes prior. | — |
 | [`tests/unit/test_check_file_integrity.py`](../../tests/unit/test_check_file_integrity.py) | 150 | Unit tests for `scripts/check_file_integrity.py`, the file-integrity guard. | — |
 | [`tests/unit/test_db_dsn.py`](../../tests/unit/test_db_dsn.py) | 116 | SIM-443b — the connection-string reader has no default password. | — |
 | [`tests/unit/test_db_introspect.py`](../../tests/unit/test_db_introspect.py) | 93 | The existence probe (`db/introspect.py`), on a real in-memory DuckDB. | — |
@@ -792,7 +793,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_docs_file_index.py`](../../tests/unit/test_docs_file_index.py) | 64 | Doc guard: the file index lists every source file in its review stage. | — |
 | [`tests/unit/test_draw_conditioning.py`](../../tests/unit/test_draw_conditioning.py) | 662 | The draw-conditioning inputs: the pool columns that carry them and the draw weights that read them. | — |
 | [`tests/unit/test_dropped_third_strike_credits.py`](../../tests/unit/test_dropped_third_strike_credits.py) | 380 | The box-score credits on the dropped-third-strike play. | — |
-| [`tests/unit/test_engine_build_smoke.py`](../../tests/unit/test_engine_build_smoke.py) | 252 | Smoke tests of each similarity engine's build(). | — |
+| [`tests/unit/test_engine_build_smoke.py`](../../tests/unit/test_engine_build_smoke.py) | 254 | Smoke tests of each similarity engine's build(). | — |
 | [`tests/unit/test_engine_calibration_regression.py`](../../tests/unit/test_engine_calibration_regression.py) | 325 | The sigma fit of the RBF kernel on three engines' feature matrices, and the FAISS lookup of the two nearest-neighbour engines. | — |
 | [`tests/unit/test_fatigue_kernel_scan.py`](../../tests/unit/test_fatigue_kernel_scan.py) | 165 | The arithmetic of the offline fatigue-kernel scan (scripts/probes/fatigue_kernel_scan.py). | — |
 | [`tests/unit/test_fence_carry_and_margin.py`](../../tests/unit/test_fence_carry_and_margin.py) | 780 | Tests of the fence certification's three amendments on the fielding draw. | — |
@@ -802,11 +803,12 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_fence_sector_index.py`](../../tests/unit/test_fence_sector_index.py) | 79 | The sampler's one sector helper equals the two copies it replaced. | — |
 | [`tests/unit/test_fence_stage.py`](../../tests/unit/test_fence_stage.py) | 594 | Tests of the PARK GEOMETRY, the CARRY model and the FENCE STAGE. | — |
 | [`tests/unit/test_fielder_map.py`](../../tests/unit/test_fielder_map.py) | 403 | The per-position fielder map: the builder in `simulation/setup/resolve_lineup.py` that turns a resolved lineup into the `{defensive-slot name: player_id}` map `FieldSnapshot.from_game_state` consumes. | — |
-| [`tests/unit/test_fielder_oaa_jump_model.py`](../../tests/unit/test_fielder_oaa_jump_model.py) | 1,086 | Savant's per-position outs above average (OAA) and the outfield jump in the fielder model and its calibration. | — |
-| [`tests/unit/test_fielder_similarity.py`](../../tests/unit/test_fielder_similarity.py) | 1,348 | The fielder-to-fielder similarity engine, similarity/engines/fielder.py. | — |
+| [`tests/unit/test_fielder_oaa_jump_model.py`](../../tests/unit/test_fielder_oaa_jump_model.py) | 1,073 | Savant's per-position outs above average (OAA) and the outfield jump in the fielder model and its calibration. | — |
+| [`tests/unit/test_fielder_similarity.py`](../../tests/unit/test_fielder_similarity.py) | 1,350 | The fielder-to-fielder similarity engine, similarity/engines/fielder.py. | — |
 | [`tests/unit/test_fielding_and_baserunning_steps.py`](../../tests/unit/test_fielding_and_baserunning_steps.py) | 351 | The loop's **fielding** step and its **baserunning + steals** step (:class:`simulation.game.play_game.StateMachine`), plus the dropped-third-strike edge. | — |
 | [`tests/unit/test_fielding_draw.py`](../../tests/unit/test_fielding_draw.py) | 546 | The FIELDING draw's filters and weights (plan: docs/audit/2026-09-08-sim523-play-picker-redesign-plan.md, part C). | — |
 | [`tests/unit/test_filter_cells.py`](../../tests/unit/test_filter_cells.py) | 1,047 | Unit tests for the filter-cell measurement (`scripts/measure_filter_cells.py`). | — |
+| [`tests/unit/test_fit_all_engines.py`](../../tests/unit/test_fit_all_engines.py) | 82 | `fit_all_engines`, the one call of `make calibrate`'s fit (SIM-647 part 5). | — |
 | [`tests/unit/test_flag_registry.py`](../../tests/unit/test_flag_registry.py) | 138 | The `SIM_*` flag registry (`simulation/flags.py`). | — |
 | [`tests/unit/test_foul_tip_strike_three.py`](../../tests/unit/test_foul_tip_strike_three.py) | 301 | A two-strike foul tip or foul bunt is strike three in the pitch pool. | — |
 | [`tests/unit/test_game_page_grading.py`](../../tests/unit/test_game_page_grading.py) | 51 | The game page's betting box: each side graded on the real final. | — |
@@ -819,7 +821,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_incomplete_lineup_api.py`](../../tests/unit/test_incomplete_lineup_api.py) | 240 | A known game whose lineup rows do not make a playable game answers 503, not 404. | — |
 | [`tests/unit/test_inning_grid.py`](../../tests/unit/test_inning_grid.py) | 273 | The inning grid on the per-game result and the cached summary. | — |
 | [`tests/unit/test_invalid_state_detection.py`](../../tests/unit/test_invalid_state_detection.py) | 450 | The **invalid-state detection harness** for the simulation loop. | — |
-| [`tests/unit/test_lead_distance.py`](../../tests/unit/test_lead_distance.py) | 1,528 | Tests of lead distance in the stolen-base and baserunning models. | — |
+| [`tests/unit/test_lead_distance.py`](../../tests/unit/test_lead_distance.py) | 1,534 | Tests of lead distance in the stolen-base and baserunning models. | — |
 | [`tests/unit/test_linescore.py`](../../tests/unit/test_linescore.py) | 261 | Tests of the per-inning linescore and the team R/H/E in simulation.outputs.linescore. | — |
 | [`tests/unit/test_lineup_resolver.py`](../../tests/unit/test_lineup_resolver.py) | 621 | The runtime lineup / substitution resolver (`simulation/setup/resolve_lineup.py`): it reads the lineup store to BUILD a `GameState`. | — |
 | [`tests/unit/test_live_bridge.py`](../../tests/unit/test_live_bridge.py) | 258 | SIM-519 Part C — the live service: the Redis bridge, the heartbeat, the poll window, the Preview-to-Live hook and the vendor reads off the loop. | — |
@@ -835,7 +837,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_manager_draw.py`](../../tests/unit/test_manager_draw.py) | 652 | The manager decisions at the START of a plate appearance: the pitching change as a DRAW from an opportunity pool (the play-picker redesign plan: docs/audit/2026-09-08-sim523-play-picker-redesign-plan.md). | — |
 | [`tests/unit/test_manager_model.py`](../../tests/unit/test_manager_model.py) | 383 | The manager plumbing around the pitching-change draw: the **pitch count** and the **SIM_MANAGER gate** (the manager wiring in the production factory and the `simulate_game` passthrough). | — |
 | [`tests/unit/test_manager_profile_snapshot.py`](../../tests/unit/test_manager_profile_snapshot.py) | 461 | Tests that the API's runs read each manager's profile from the boot snapshot. | — |
-| [`tests/unit/test_manager_similarity.py`](../../tests/unit/test_manager_similarity.py) | 128 | The manager similarity engine's scores: range, symmetry, the three sub-scores, the usage weight and the empirical-Bayes prior. | — |
+| [`tests/unit/test_manager_similarity.py`](../../tests/unit/test_manager_similarity.py) | 129 | The manager similarity engine's scores: range, symmetry, the three sub-scores, the usage weight and the empirical-Bayes prior. | — |
 | [`tests/unit/test_manager_usage_score.py`](../../tests/unit/test_manager_usage_score.py) | 86 | The manager profile's USAGE columns: computed from real pitching changes, never NULL placeholders, and carried through the engine and the calibrator. | — |
 | [`tests/unit/test_market_calibration.py`](../../tests/unit/test_market_calibration.py) | 255 | The calibration layer's fit and the composite objective (no DB, no bundle): | — |
 | [`tests/unit/test_matchup_weight_cache.py`](../../tests/unit/test_matchup_weight_cache.py) | 341 | The full-pool weight cache has THREE lifetimes, not one. | — |
@@ -861,7 +863,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_odds_vocabulary.py`](../../tests/unit/test_odds_vocabulary.py) | 801 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
 | [`tests/unit/test_odds_writers.py`](../../tests/unit/test_odds_writers.py) | 1,032 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
 | [`tests/unit/test_openapi_snapshot.py`](../../tests/unit/test_openapi_snapshot.py) | 188 | The frontend's API snapshot matches the API (the API snapshot rule, SIM-573). | — |
-| [`tests/unit/test_outfield_arm_model.py`](../../tests/unit/test_outfield_arm_model.py) | 1,065 | Tests of the fielder engine's outfield arm group and its calibration. | — |
+| [`tests/unit/test_outfield_arm_model.py`](../../tests/unit/test_outfield_arm_model.py) | 1,052 | Tests of the fielder engine's outfield arm group and its calibration. | — |
 | [`tests/unit/test_outs_identity.py`](../../tests/unit/test_outs_identity.py) | 306 | Every out on a pitcher's line: the identity over whole games. | — |
 | [`tests/unit/test_pair_accuracy.py`](../../tests/unit/test_pair_accuracy.py) | 174 | Pairing two accuracy-comparison reports (scripts/pair_accuracy.py). | — |
 | [`tests/unit/test_park_factor_snapshot.py`](../../tests/unit/test_park_factor_snapshot.py) | 220 | Tests that the app holds no handle on the statistics DuckDB file. | — |
@@ -871,11 +873,11 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_pitch_result_split.py`](../../tests/unit/test_pitch_result_split.py) | 726 | Tests of the PITCH / PITCH-RESULT split (the play-picker redesign, SIM-523). | — |
 | [`tests/unit/test_pitch_result_vocabulary.py`](../../tests/unit/test_pitch_result_vocabulary.py) | 784 | The Data Lab reads each pitch result from the pitch-result code (the Data Lab vocabulary fix, SIM-571). | — |
 | [`tests/unit/test_pitcher_decisions.py`](../../tests/unit/test_pitcher_decisions.py) | 328 | Tests of the winning / losing / save pitcher attribution. | — |
-| [`tests/unit/test_pitcher_engine_calibration.py`](../../tests/unit/test_pitcher_engine_calibration.py) | 396 | The pitcher engine's arsenal calibration and its no-arsenal path. | — |
+| [`tests/unit/test_pitcher_engine_calibration.py`](../../tests/unit/test_pitcher_engine_calibration.py) | 399 | The pitcher engine's arsenal calibration and its no-arsenal path. | — |
 | [`tests/unit/test_pitcher_outs_credit.py`](../../tests/unit/test_pitcher_outs_credit.py) | 478 | Every out on a pitcher's line (the plan's tests 1 to 18). | — |
-| [`tests/unit/test_pitcher_similarity.py`](../../tests/unit/test_pitcher_similarity.py) | 890 | Tests of the pitcher engine (`similarity/engines/pitcher.py`) and its arsenal cache (`similarity/engines/arsenal_cache.py`). | — |
+| [`tests/unit/test_pitcher_similarity.py`](../../tests/unit/test_pitcher_similarity.py) | 892 | Tests of the pitcher engine (`similarity/engines/pitcher.py`) and its arsenal cache (`similarity/engines/arsenal_cache.py`). | — |
 | [`tests/unit/test_pitcher_similarity_contract.py`](../../tests/unit/test_pitcher_similarity_contract.py) | 87 | The pitcher engine's shape contract: `_score_pair` returns three scores (composite, arsenal, command), `SimilarityResult` carries no release-point score (the release point lives inside the GMM components), and `Arsena... | — |
-| [`tests/unit/test_pitcher_steal_similarity.py`](../../tests/unit/test_pitcher_steal_similarity.py) | 135 | The pitcher steal-prevention similarity engine's scores and its group weights. | — |
+| [`tests/unit/test_pitcher_steal_similarity.py`](../../tests/unit/test_pitcher_steal_similarity.py) | 137 | The pitcher steal-prevention similarity engine's scores and its group weights. | — |
 | [`tests/unit/test_play_pitcher_decisions.py`](../../tests/unit/test_play_pitcher_decisions.py) | 767 | The play names its own pitcher, and the win module reads it. | — |
 | [`tests/unit/test_play_recorder.py`](../../tests/unit/test_play_recorder.py) | 176 | Tests of simulation/outputs/record_plays.py: the capture of ONE game's ordered PlayResult stream, without changing the loop. | — |
 | [`tests/unit/test_play_snapshots.py`](../../tests/unit/test_play_snapshots.py) | 312 | The field/baserunner state and pitch-level play-by-play snapshot contracts in `simulation.outputs.field_snapshots`. | — |
@@ -913,6 +915,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_sim_store.py`](../../tests/unit/test_sim_store.py) | 467 | SIM-356 -- unit tests for db/sim_store.py (durable sim-result + pitch-snapshot persistence) and its two migrations (Alembic 0014 / DuckDB 0008). | — |
 | [`tests/unit/test_similarity_endpoint.py`](../../tests/unit/test_similarity_endpoint.py) | 561 | The pitcher similarity explorer endpoint (api/routes/similarity.py). | — |
 | [`tests/unit/test_similarity_explorer_adapters.py`](../../tests/unit/test_similarity_explorer_adapters.py) | 81 | The Similarity Explorer's engine adapters (`api/routes/similarity_explorer.py`). | — |
+| [`tests/unit/test_similarity_kernel.py`](../../tests/unit/test_similarity_kernel.py) | 248 | The kernel functions, the z-score functions and the arsenal distance functions (SIM-647 part 5). | — |
 | [`tests/unit/test_simulate_game_driver.py`](../../tests/unit/test_simulate_game_driver.py) | 353 | The **full-game driver** `simulate_game()` and its game-level loop control (regulation / walk-off / extra innings / ghost runner / deterministic seeding) in `simulation/game/play_game.py`. | — |
 | [`tests/unit/test_simulate_game_requires_lineup.py`](../../tests/unit/test_simulate_game_requires_lineup.py) | 127 | `simulate_game` refuses a game with no batting order BEFORE the first pitch. | — |
 | [`tests/unit/test_simulate_matchup.py`](../../tests/unit/test_simulate_matchup.py) | 236 | The one way in (`simulation/simulate_matchup.py`): a game id to a finished batch. | — |
@@ -941,7 +944,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_trusted_proxy.py`](../../tests/unit/test_trusted_proxy.py) | 167 | The rate limiter behind nginx counts a request against the real client's address. | — |
 | [`tests/unit/test_uncaught_strike_three.py`](../../tests/unit/test_uncaught_strike_three.py) | 220 | SIM-517 part A — the uncaught-strike-3 slice of the catcher receiving profile (`profiles.fill_late_columns.compute_catcher_uncaught_k3`). | — |
 | [`tests/unit/test_validate_props.py`](../../tests/unit/test_validate_props.py) | 529 | Validate prop PMFs (a probability for each count) and fit the win-probability reliability curve over synthetic, deterministic outcomes; derive real prop actuals from per-PA `events`. | — |
-| [`tests/unit/test_weighted_rbf_kernel.py`](../../tests/unit/test_weighted_rbf_kernel.py) | 69 | The shared `WeightedRBFSimilarity` kernel, an RBF kernel (radial basis function: a similarity that falls off with the weighted distance between two profiles): an identical pair scores 1, every score is in [0, 1], the... | — |
+| [`tests/unit/test_weighted_rbf_kernel.py`](../../tests/unit/test_weighted_rbf_kernel.py) | 67 | The weighted kernel (`weighted_kernel` and `kernel_score`), an RBF kernel (radial basis function: a similarity that falls off with the weighted distance between two profiles): an identical pair scores 1, every score i... | — |
 | [`tests/unit/test_win_probability.py`](../../tests/unit/test_win_probability.py) | 337 | Tests of the calibrated game win probability, :func:`simulation.outputs.win_probability.win_probability`. | — |
 | [`tests/unit/test_worker_forkserver.py`](../../tests/unit/test_worker_forkserver.py) | 51 | tests/unit/test_worker_forkserver.py — the worker pool's start method. | — |
 | [`tests/unit/test_worker_prewarm.py`](../../tests/unit/test_worker_prewarm.py) | 293 | The worker contracts the cold-worker `/simulate` speed rests on. | — |
@@ -955,7 +958,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/integration/test_schema_migrations.py`](../../tests/integration/test_schema_migrations.py) | 520 | Verifies that `alembic upgrade head` produces the complete production schema in a fresh PostgreSQL 15 database. | — |
 | [`tests/performance/__init__.py`](../../tests/performance/__init__.py) | 1 | Performance benchmark suite. | — |
 | [`tests/performance/bench_api_simulate.py`](../../tests/performance/bench_api_simulate.py) | 343 | The end-to-end `GET /api/games/{game_pk}/simulate` latency perf gate. | — |
-| [`tests/performance/bench_simulation.py`](../../tests/performance/bench_simulation.py) | 633 | The performance benchmark harness. | — |
+| [`tests/performance/bench_simulation.py`](../../tests/performance/bench_simulation.py) | 634 | The performance benchmark harness. | — |
 | [`tests/fixtures/mlb_game_feed/record_fixtures.py`](../../tests/fixtures/mlb_game_feed/record_fixtures.py) | 203 | Record trimmed league game feeds for the tests that parse the feed. | — |
 | [`tests/bp_recorded.py`](../../tests/bp_recorded.py) | 183 | The real BettingPros provider, fed by recorded real responses. | 11: `test_betting_load.py`, `test_odds_writers.py`, `test_live_pipeline.py` +8 |
 | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | 759 | MLB Baseball Simulation Platform — CI Pipeline (SIM-146) | — |

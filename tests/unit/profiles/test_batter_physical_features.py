@@ -11,8 +11,8 @@ Three of these tests guard failures that are SILENT in production:
   * a missing measurement that scores as an extreme instead of as neutral. A
     batter Savant has no row for must be draw-neutral; a zero bat speed would
     make him the slowest swinger in the league.
-  * the two scoring paths drifting apart. ``score_all`` feeds the nightly actor
-    matrix and ``_score_pair`` feeds ``query_pair``; nothing else compares them.
+  * the two scoring paths drifting apart. ``score_partition`` feeds the nightly
+    actor matrix and ``_score_pair`` feeds ``query_pair``; nothing else compares them.
 """
 
 from __future__ import annotations
@@ -217,13 +217,13 @@ def test_a_profile_with_no_savant_row_defaults_to_neutral_not_zero() -> None:
 
 def test_two_profiles_with_no_physical_data_score_a_perfect_physical_match() -> None:
     """NaN is zero distance in this kernel, which is what makes it neutral."""
-    from similarity.engines.batter import WeightedRBFSimilarity
+    from similarity.engines.kernel import kernel_score, weighted_kernel
 
-    rbf = WeightedRBFSimilarity(
+    rbf = weighted_kernel(
         sigma=1.0, reliability_weights=np.array([w for _, w in PHYSICAL_FEATURES])
     )
     nan_vec = np.full(len(PHYSICAL_FEATURES), np.nan)
-    assert rbf.score(nan_vec, nan_vec) == pytest.approx(1.0)
+    assert kernel_score(rbf, nan_vec, nan_vec) == pytest.approx(1.0)
 
 
 # ---------------------------------------------------------------------------

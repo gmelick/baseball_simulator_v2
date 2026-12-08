@@ -28,8 +28,9 @@ class TestCatcherEngine(unittest.TestCase):
             CatcherProfile,
             CatcherSimilarityEngine,
             FeatureNormalizer,
-            WeightedRBFSimilarity,
+            build_partition,
         )
+        from similarity.engines.kernel import weighted_kernel
 
         rng = np.random.default_rng(7)
         seasons = list(range(2023, 2023 + n_seasons))
@@ -79,20 +80,20 @@ class TestCatcherEngine(unittest.TestCase):
         }
         engine._normalizer = FeatureNormalizer()
         engine._partition = CatcherPartition()
-        engine._framing_rbf = WeightedRBFSimilarity(
+        engine._framing_rbf = weighted_kernel(
             RBF_SIGMA_FRAMING, np.array([w for _, w in FRAMING_FEATURES])
         )
-        engine._blocking_rbf = WeightedRBFSimilarity(
+        engine._blocking_rbf = weighted_kernel(
             RBF_SIGMA_BLOCKING, np.array([w for _, w in BLOCKING_FEATURES])
         )
-        engine._throwing_rbf = WeightedRBFSimilarity(
+        engine._throwing_rbf = weighted_kernel(
             RBF_SIGMA_THROWING, np.array([w for _, w in THROWING_FEATURES])
         )
-        engine._deterrence_rbf = WeightedRBFSimilarity(
+        engine._deterrence_rbf = weighted_kernel(
             RBF_SIGMA_DETERRENCE, np.array([w for _, w in DETERRENCE_FEATURES])
         )
         engine._normalizer.fit(profiles)
-        engine._partition.build(profiles, engine._normalizer)
+        build_partition(engine._partition, profiles, engine._normalizer)
         return engine
 
     def test_scores_in_range(self):

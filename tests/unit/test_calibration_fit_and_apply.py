@@ -417,7 +417,7 @@ class TestSigmaFieldsRoundTrip:
 
 
 class TestFitSigmaSentinel:
-    """The calibrator's sigma fit (``_fit_sigma``, in
+    """The sigma fit (``fit_sigma``, in
     ``similarity/fit_constants/fit_shared.py``) returns the 0.0 keep-the-default
     sentinel, not ``calibrate_sigma``'s 1.0, on a matrix with no spread.
 
@@ -427,24 +427,24 @@ class TestFitSigmaSentinel:
     """
 
     def test_zero_variance_matrix_returns_zero_sentinel(self):
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma
 
         # An all-zero z-scored matrix, what an all-NULL column produces. The
         # width 7 is the manager usage sub-score's feature count.
         zmat = np.zeros((50, 7), dtype=np.float64)
-        assert SimilarityCalibrator._fit_sigma(zmat, 0.50) == 0.0
+        assert fit_sigma(zmat, 0.50) == 0.0
 
     def test_empty_matrix_returns_zero_sentinel(self):
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma
 
-        assert SimilarityCalibrator._fit_sigma(np.zeros((0, 3)), 0.50) == 0.0
+        assert fit_sigma(np.zeros((0, 3)), 0.50) == 0.0
 
     def test_matrix_with_variance_calibrates_to_positive_sigma(self):
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma
 
         rng = np.random.default_rng(406)
         zmat = rng.normal(0.0, 1.0, size=(500, 4))
-        sigma = SimilarityCalibrator._fit_sigma(zmat, 0.50)
+        sigma = fit_sigma(zmat, 0.50)
         assert sigma > 0.0  # a real fit, not the 0.0 sentinel
 
     def test_sentinel_makes_engine_keep_default_on_degenerate_usage(self):
@@ -452,10 +452,10 @@ class TestFitSigmaSentinel:
         # 0.0, and the manager engine keeps RBF_SIGMA_USAGE.
         from similarity.engines import manager as manager_similarity
         from similarity.engines.manager import ManagerSimilarityEngine
-        from similarity.fit_constants.run_fit import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma
         from similarity.fit_constants.write_report import CalibrationReport
 
-        usage_sigma = SimilarityCalibrator._fit_sigma(np.zeros((30, 7)), 0.50)
+        usage_sigma = fit_sigma(np.zeros((30, 7)), 0.50)
         assert usage_sigma == 0.0
         eng = ManagerSimilarityEngine(duckdb_path=":memory:")
         eng.apply_calibration(CalibrationReport(sigma_manager_usage=usage_sigma))

@@ -17,8 +17,9 @@ Skip semantics
 --------------
 Two engines use optional native libraries: POT (``ot``, the optimal-transport
 library) and ``faiss-cpu``. A test of those engines skips, rather than fails,
-when its library is missing. Each engine exposes a ``_POT_AVAILABLE`` /
-``_FAISS_AVAILABLE`` flag for the check.
+when its library is missing. A flag tells: ``_POT_AVAILABLE`` in
+``similarity/engines/arsenal_distance.py``, and ``_FAISS_AVAILABLE`` in each
+FAISS engine.
 """
 
 from __future__ import annotations
@@ -94,12 +95,13 @@ class TestPitcherEngineBuild:
     def _import_or_skip():
         """Lazy-import the pitcher engine; skip when POT is missing."""
         try:
+            from similarity.engines import arsenal_distance as dist_mod
             from similarity.engines import pitcher as mod
         except ImportError as e:
             if "ot" in str(e):
                 pytest.skip(f"POT not installed: {e}")
             raise
-        if not getattr(mod, "_POT_AVAILABLE", True):
+        if not getattr(dist_mod, "_POT_AVAILABLE", True):
             pytest.skip("POT (ot) not installed — Python 3.13 has no wheel yet")
         return mod
 

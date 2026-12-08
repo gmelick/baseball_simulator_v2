@@ -38,8 +38,9 @@ def steal_engine():
         BaserunnerStealSimilarityEngine,
         FeatureNormalizer,
         StealPartition,
-        WeightedRBFSimilarity,
+        build_partition,
     )
+    from similarity.engines.kernel import weighted_kernel
 
     rng = np.random.default_rng(2026)
     n = 12
@@ -64,11 +65,11 @@ def steal_engine():
     engine._normalizer = FeatureNormalizer()
     engine._normalizer.fit(profiles)
     engine._partition = StealPartition()
-    engine._partition.build(profiles, engine._normalizer)
-    engine._tend_rbf = WeightedRBFSimilarity(
+    build_partition(engine._partition, profiles, engine._normalizer)
+    engine._tend_rbf = weighted_kernel(
         RBF_SIGMA_TENDENCY, np.array([w for _, w in TENDENCY_FEATURES])
     )
-    engine._succ_rbf = WeightedRBFSimilarity(
+    engine._succ_rbf = weighted_kernel(
         RBF_SIGMA_SUCCESS, np.array([w for _, w in SUCCESS_FEATURES])
     )
     return engine
@@ -95,8 +96,9 @@ def catcher_engine():
         CatcherProfile,
         CatcherSimilarityEngine,
         FeatureNormalizer,
-        WeightedRBFSimilarity,
+        build_partition,
     )
+    from similarity.engines.kernel import weighted_kernel
 
     rng = np.random.default_rng(2026)
     n = 12
@@ -125,17 +127,17 @@ def catcher_engine():
     engine._normalizer = FeatureNormalizer()
     engine._normalizer.fit(profiles)
     engine._partition = CatcherPartition()
-    engine._partition.build(profiles, engine._normalizer)
-    engine._framing_rbf = WeightedRBFSimilarity(
+    build_partition(engine._partition, profiles, engine._normalizer)
+    engine._framing_rbf = weighted_kernel(
         RBF_SIGMA_FRAMING, np.array([w for _, w in FRAMING_FEATURES])
     )
-    engine._blocking_rbf = WeightedRBFSimilarity(
+    engine._blocking_rbf = weighted_kernel(
         RBF_SIGMA_BLOCKING, np.array([w for _, w in BLOCKING_FEATURES])
     )
-    engine._throwing_rbf = WeightedRBFSimilarity(
+    engine._throwing_rbf = weighted_kernel(
         RBF_SIGMA_THROWING, np.array([w for _, w in THROWING_FEATURES])
     )
-    engine._deterrence_rbf = WeightedRBFSimilarity(
+    engine._deterrence_rbf = weighted_kernel(
         RBF_SIGMA_DETERRENCE, np.array([w for _, w in DETERRENCE_FEATURES])
     )
     return engine
@@ -149,6 +151,7 @@ def catcher_engine():
 @pytest.fixture(scope="module")
 def pitcher_steal_engine():
     """PitcherStealSimilarityEngine — 12 synthetic profiles, seed=2026."""
+    from similarity.engines.kernel import weighted_kernel
     from similarity.engines.pitcher_steal import (
         OUTCOME_FEATURES,
         RBF_SIGMA_OUTCOME,
@@ -156,7 +159,7 @@ def pitcher_steal_engine():
         PitcherStealPartition,
         PitcherStealProfile,
         PitcherStealSimilarityEngine,
-        WeightedRBFSimilarity,
+        build_partition,
     )
 
     rng = np.random.default_rng(2026)
@@ -181,10 +184,8 @@ def pitcher_steal_engine():
     engine._normalizer = FeatureNormalizer()
     engine._normalizer.fit(profiles)
     engine._partition = PitcherStealPartition()
-    engine._partition.build(profiles, engine._normalizer)
-    engine._out_rbf = WeightedRBFSimilarity(
-        RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES])
-    )
+    build_partition(engine._partition, profiles, engine._normalizer)
+    engine._out_rbf = weighted_kernel(RBF_SIGMA_OUTCOME, np.array([w for _, w in OUTCOME_FEATURES]))
     return engine
 
 
@@ -196,6 +197,7 @@ def pitcher_steal_engine():
 @pytest.fixture(scope="module")
 def manager_engine():
     """ManagerSimilarityEngine — 12 synthetic profiles, seed=2026."""
+    from similarity.engines.kernel import weighted_kernel
     from similarity.engines.manager import (
         AGGRESSION_FEATURES,
         PLATOON_FEATURES,
@@ -207,7 +209,7 @@ def manager_engine():
         ManagerPartition,
         ManagerProfile,
         ManagerSimilarityEngine,
-        WeightedRBFSimilarity,
+        build_partition,
     )
 
     rng = np.random.default_rng(2026)
@@ -233,15 +235,13 @@ def manager_engine():
     engine._normalizer = FeatureNormalizer()
     engine._normalizer.fit(profiles)
     engine._partition = ManagerPartition()
-    engine._partition.build(profiles, engine._normalizer)
+    build_partition(engine._partition, profiles, engine._normalizer)
     # Manager uses _agg_rbf / _plat_rbf (abbreviated names)
-    engine._usage_rbf = WeightedRBFSimilarity(
-        RBF_SIGMA_USAGE, np.array([w for _, w in USAGE_FEATURES])
-    )
-    engine._agg_rbf = WeightedRBFSimilarity(
+    engine._usage_rbf = weighted_kernel(RBF_SIGMA_USAGE, np.array([w for _, w in USAGE_FEATURES]))
+    engine._agg_rbf = weighted_kernel(
         RBF_SIGMA_AGGRESSION, np.array([w for _, w in AGGRESSION_FEATURES])
     )
-    engine._plat_rbf = WeightedRBFSimilarity(
+    engine._plat_rbf = weighted_kernel(
         RBF_SIGMA_PLATOON, np.array([w for _, w in PLATOON_FEATURES])
     )
     return engine

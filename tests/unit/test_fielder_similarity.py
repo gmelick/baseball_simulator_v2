@@ -8,7 +8,7 @@ position's league mean) pulls a thin sample toward that mean.
 
 The test groups:
   1. Configuration and constants — weight sums, feature lists, position groups
-  2. WeightedRBFSimilarity — the kernel the engine imports from
+  2. The weighted kernel (weighted_kernel) the engine imports from
      similarity/engines/kernel.py: its math, NaN handling, batch against scalar
   3. The thin-sample rule (profiles/shrink_to_league.py) at the fielder's prior —
      the share, the blend, the NaN fill
@@ -79,8 +79,10 @@ from similarity.engines.fielder import (
     FielderSimilarityEngine,
     PositionPartition,
     SimilarityResult,
-    WeightedRBFSimilarity,
+    build_partition,
+    score_partition,
 )
+from similarity.engines.kernel import kernel_score, kernel_scores, weighted_kernel
 
 # ============================================================================
 # Helpers — build profiles and engines without DuckDB
@@ -169,41 +171,41 @@ def _build_test_engine(
     engine._partitions = {pos: PositionPartition(pos) for pos in ALL_POSITIONS}
 
     # RBF scorers
-    engine._if_range_rbf = WeightedRBFSimilarity(
+    engine._if_range_rbf = weighted_kernel(
         sigma=RBF_SIGMA_IF_RANGE,
         reliability_weights=np.array([w for _, w in IF_RANGE_FEATURES]),
     )
-    engine._if_dp_rbf = WeightedRBFSimilarity(
+    engine._if_dp_rbf = weighted_kernel(
         sigma=RBF_SIGMA_IF_DP,
         reliability_weights=np.array(
             [w for _, w in IF_DP_FEATURES] + [w for _, w in IF_PIVOT_FEATURES]
         ),
     )
-    engine._if_dp_rbf_corner = WeightedRBFSimilarity(
+    engine._if_dp_rbf_corner = weighted_kernel(
         sigma=RBF_SIGMA_IF_DP,
         reliability_weights=np.array([w for _, w in IF_DP_FEATURES]),
     )
-    engine._if_error_rbf = WeightedRBFSimilarity(
+    engine._if_error_rbf = weighted_kernel(
         sigma=RBF_SIGMA_IF_ERRORS,
         reliability_weights=np.array([w for _, w in IF_ERROR_FEATURES]),
     )
-    engine._if_specialty_rbf = WeightedRBFSimilarity(
+    engine._if_specialty_rbf = weighted_kernel(
         sigma=RBF_SIGMA_IF_SPECIALTY,
         reliability_weights=np.array([w for _, w in IF_SPECIALTY_FEATURES]),
     )
-    engine._of_range_rbf = WeightedRBFSimilarity(
+    engine._of_range_rbf = weighted_kernel(
         sigma=RBF_SIGMA_OF_RANGE,
         reliability_weights=np.array([w for _, w in OF_RANGE_FEATURES]),
     )
-    engine._of_arm_rbf = WeightedRBFSimilarity(
+    engine._of_arm_rbf = weighted_kernel(
         sigma=RBF_SIGMA_OF_ARM,
         reliability_weights=np.array([w for _, w in OF_ARM_FEATURES]),
     )
-    engine._of_star_rbf = WeightedRBFSimilarity(
+    engine._of_star_rbf = weighted_kernel(
         sigma=RBF_SIGMA_OF_STARS,
         reliability_weights=np.array([w for _, w in OF_STAR_FEATURES]),
     )
-    engine._of_error_rbf = WeightedRBFSimilarity(
+    engine._of_error_rbf = weighted_kernel(
         sigma=RBF_SIGMA_OF_ERRORS,
         reliability_weights=np.array([w for _, w in OF_ERROR_FEATURES]),
     )
@@ -218,7 +220,7 @@ def _build_test_engine(
 
     engine._normalizer.fit(profiles_by_pos)
     for pos, partition in engine._partitions.items():
-        partition.build(profiles_by_pos.get(pos, []), engine._normalizer)
+        build_partition(partition, profiles_by_pos.get(pos, []), engine._normalizer)
 
     return engine
 
@@ -352,7 +354,7 @@ class TestConfig:
 
 
 # ============================================================================
-# 2. WeightedRBFSimilarity
+# 2. The weighted kernel
 # ============================================================================
 
 
@@ -361,56 +363,56 @@ class TestWeightedRBFSimilarity:
 
     def test_identical_vectors_score_one(self):
         weights = np.array([0.5, 0.5])
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=weights)
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=weights)
         x = np.array([1.0, 2.0])
-        assert rbf.score(x, x) == pytest.approx(1.0)
+        assert kernel_score(rbf, x, x) == pytest.approx(1.0)
 
     def test_score_range_zero_to_one(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.ones(3))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.ones(3))
         x = np.array([0.0, 0.0, 0.0])
         y = np.array([10.0, 10.0, 10.0])
-        s = rbf.score(x, y)
+        s = kernel_score(rbf, x, y)
         assert 0.0 <= s <= 1.0
 
     def test_score_decreases_with_distance(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.ones(2))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.ones(2))
         x = np.array([0.0, 0.0])
         y_near = np.array([0.1, 0.1])
         y_far = np.array([5.0, 5.0])
-        assert rbf.score(x, y_near) > rbf.score(x, y_far)
+        assert kernel_score(rbf, x, y_near) > kernel_score(rbf, x, y_far)
 
     def test_score_symmetric(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.array([0.3, 0.7]))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.array([0.3, 0.7]))
         x = np.array([1.0, 2.0])
         y = np.array([3.0, 4.0])
-        assert rbf.score(x, y) == pytest.approx(rbf.score(y, x))
+        assert kernel_score(rbf, x, y) == pytest.approx(kernel_score(rbf, y, x))
 
     def test_weights_normalized_to_sum_one(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.array([2.0, 8.0]))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.array([2.0, 8.0]))
         assert rbf.weights.sum() == pytest.approx(1.0)
         assert rbf.weights[0] == pytest.approx(0.2)
         assert rbf.weights[1] == pytest.approx(0.8)
 
     def test_zero_weights_fallback_uniform(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.array([0.0, 0.0]))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.array([0.0, 0.0]))
         assert rbf.weights.sum() == pytest.approx(1.0)
         assert rbf.weights[0] == pytest.approx(0.5)
 
     def test_gamma_formula(self):
-        rbf = WeightedRBFSimilarity(sigma=2.0, reliability_weights=np.ones(3))
+        rbf = weighted_kernel(sigma=2.0, reliability_weights=np.ones(3))
         assert rbf.gamma == pytest.approx(1.0 / (2.0 * 4.0))
 
     def test_nan_treated_as_neutral(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.ones(3))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.ones(3))
         x = np.array([1.0, np.nan, 3.0])
         y = np.array([1.0, 2.0, 3.0])
         # A NaN difference counts as 0, so only the measured features add distance.
-        s = rbf.score(x, y)
+        s = kernel_score(rbf, x, y)
         assert np.isfinite(s)
         assert s > 0.0
 
     def test_batch_matches_scalar(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.array([0.3, 0.5, 0.2]))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.array([0.3, 0.5, 0.2]))
         query = np.array([1.0, 2.0, 3.0])
         candidates = np.array(
             [
@@ -419,16 +421,16 @@ class TestWeightedRBFSimilarity:
                 [0.0, 0.0, 0.0],
             ]
         )
-        batch_scores = rbf.score_batch(query, candidates)
+        batch_scores = kernel_scores(rbf, query, candidates)
         for i in range(3):
-            scalar_score = rbf.score(query, candidates[i])
+            scalar_score = kernel_score(rbf, query, candidates[i])
             assert batch_scores[i] == pytest.approx(scalar_score, abs=1e-12)
 
     def test_batch_output_shape(self):
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.ones(4))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.ones(4))
         query = np.zeros(4)
         candidates = np.zeros((10, 4))
-        result = rbf.score_batch(query, candidates)
+        result = kernel_scores(rbf, query, candidates)
         assert result.shape == (10,)
 
     def test_higher_sigma_less_discriminating(self):
@@ -436,20 +438,20 @@ class TestWeightedRBFSimilarity:
         x = np.array([0.0, 0.0])
         y = np.array([2.0, 2.0])
         w = np.ones(2)
-        rbf_tight = WeightedRBFSimilarity(sigma=0.5, reliability_weights=w)
-        rbf_wide = WeightedRBFSimilarity(sigma=2.0, reliability_weights=w)
-        assert rbf_wide.score(x, y) > rbf_tight.score(x, y)
+        rbf_tight = weighted_kernel(sigma=0.5, reliability_weights=w)
+        rbf_wide = weighted_kernel(sigma=2.0, reliability_weights=w)
+        assert kernel_score(rbf_wide, x, y) > kernel_score(rbf_tight, x, y)
 
     def test_weighted_features_matter_more(self):
         """A feature with a higher weight moves the score more."""
         # The first feature gets 90% of the weight.
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.array([9.0, 1.0]))
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.array([9.0, 1.0]))
         base = np.array([0.0, 0.0])
         # A difference on feature 0 (the high weight).
         y_diff_f0 = np.array([2.0, 0.0])
         # The same difference on feature 1 (the low weight).
         y_diff_f1 = np.array([0.0, 2.0])
-        assert rbf.score(base, y_diff_f1) > rbf.score(base, y_diff_f0)
+        assert kernel_score(rbf, base, y_diff_f1) > kernel_score(rbf, base, y_diff_f0)
 
 
 # ============================================================================
@@ -667,11 +669,11 @@ class TestPositionPartition:
     def test_empty_partition_returns_empty(self):
         part = PositionPartition("SS")
         norm = FeatureNormalizer()
-        part.build([], norm)
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.ones(len(IF_RANGE_FEATURES)))
-        rbf2 = WeightedRBFSimilarity(sigma=1.0, reliability_weights=np.ones(2))
+        build_partition(part, [], norm)
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=np.ones(len(IF_RANGE_FEATURES)))
+        rbf2 = weighted_kernel(sigma=1.0, reliability_weights=np.ones(2))
         query = _make_if_profile()
-        results = part.score_all(query, norm, rbf, rbf, rbf2, rbf2)
+        results = score_partition(part, query, norm, rbf, rbf, rbf2, rbf2)
         assert results == []
 
     def test_build_stores_correct_count(self):
@@ -679,7 +681,7 @@ class TestPositionPartition:
         norm = FeatureNormalizer()
         norm.fit({"SS": profiles})
         part = PositionPartition("SS")
-        part.build(profiles, norm)
+        build_partition(part, profiles, norm)
         assert len(part.profiles) == len(profiles)
         assert len(part.keys) == len(profiles)
 

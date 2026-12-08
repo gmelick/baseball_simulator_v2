@@ -71,9 +71,9 @@ def test_calibrator_fits_seven_usage_features():
     # The manager calibrator (similarity/fit_constants/manager.py) slices 7 usage
     # columns (col(0, 7)) and starts the aggression and platoon slices after
     # them, so sigma_manager_usage fits over all seven features.
-    from similarity.fit_constants.run_fit import SimilarityCalibrator
+    from similarity.fit_constants.manager import fit_manager_constants
 
-    src = inspect.getsource(SimilarityCalibrator._calibrate_manager_params)
+    src = inspect.getsource(fit_manager_constants)
     assert "available_reliever_usage_rate" in src
     assert "col(0, 7)" in src, "usage slice must cover 7 features"
     assert "col(7, 5)" in src, "aggression slice must start at 7"
