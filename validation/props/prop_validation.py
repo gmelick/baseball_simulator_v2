@@ -74,6 +74,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import NDArray
 
+# The one set of the strikeout event labels (the K prop), shared with the pool's label check.
+from pools.check_pool_labels import _STRIKEOUT_EVENTS
+
 # Reuse the backtester's log-loss clip, so the binary and multi-class layers agree.
 from validation.backtesting.backtester import DEFAULT_N_BINS, OUTCOME_PROB_EPS
 
@@ -426,8 +429,6 @@ def pmf_coverage(
 #: MLB Stats API / Statcast per-PA `events` labels that are HITS, mapped to their
 #: total-bases value (for the H and TB props).
 _HIT_EVENTS: dict[str, int] = {"single": 1, "double": 2, "triple": 3, "home_run": 4}
-#: `events` labels that are pitcher strikeouts (the K prop).
-_STRIKEOUT_EVENTS = frozenset({"strikeout", "strikeout_double_play"})
 #: `events` labels counted as a pitcher walk (the BB prop). The intentional
 #: walk (``intent_walk``, the Statcast spelling) COUNTS: the sim's manager
 #: issues one as a per-PA draw, its box line counts it as a walk

@@ -69,6 +69,7 @@ from simulation.outputs.game_market_prices import (
     market_outcome,
     market_probability,
 )
+from validation.props.ground_truth import fetch_official_boxscore, fetch_pa_events
 from validation.props.prop_validation import (
     real_props_from_boxscore_rows,
     real_props_from_pa_events,
@@ -129,69 +130,6 @@ async def _fetch_official_grid(pool: Any, game_pk: int) -> dict[str, list[int]] 
     return {"home": list(grid["home"]), "away": list(grid["away"])}
 
 
-async def _fetch_pa_events(pool: Any, game_pk: int) -> list[tuple]:
-    """One ``(batter, pitcher, events)`` tuple per completed plate appearance (the
-    reader of ``scripts/validate_props.py``), for
-    :func:`simulation.prop_validation.real_props_from_pa_events`.
-
-    It is the fallback ground truth, read only for a game with no official
-    box-score rows (:func:`_fetch_prop_ground_truth`)."""
-    rows = await pool.fetch(
-        "SELECT batter, pitcher, events FROM raw.pitches "
-        "WHERE game_pk = $1 AND events IS NOT NULL AND events <> ''",
-        int(game_pk),
-    )
-    return [(r["batter"], r["pitcher"], r["events"]) for r in rows]
-
-
-#: Every column of ``raw.game_player_stats`` (migration 0023), read in full so
-#: :func:`simulation.prop_validation.real_props_from_boxscore_rows` sees the whole
-#: row and a new prop needs no second SELECT.
-_OFFICIAL_BOXSCORE_SQL = """
-    SELECT game_pk, player_id, team_id, side, season, game_date,
-           batting_order, position_code, played_bat, played_pitch,
-           pa, ab, r, h, b2, b3, hr, rbi, sb, cs, bb, k, hbp, sf, tb,
-           p_outs, p_h, p_r, p_er, p_bb, p_k, p_hr, p_pitches,
-           p_batters_faced, p_started, fetched_at
-    FROM raw.game_player_stats
-    WHERE game_pk = $1
-"""
-
-#: Set once the process has warned that the box-score table is missing (migration
-#: 0023 not applied); every game would log the same line otherwise. After the one
-#: warning every game falls back to the event label, and the report's per-source
-#: counts say so.
-_OFFICIAL_BOXSCORE_TABLE_MISSING_WARNED: bool = False
-
-
-async def _fetch_official_boxscore(pool: Any, game_pk: int) -> list[dict[str, Any]]:
-    """Every ``raw.game_player_stats`` row of one game: the official per-player box
-    score, one row per player who appeared.
-
-    Plain dicts keyed by the table's column names (the shape
-    :func:`simulation.prop_validation.real_props_from_boxscore_rows` reads). An
-    empty list means the game has no box-score rows, and the caller falls back to
-    the event label. A missing TABLE also reads as empty: the run then grades every
-    game on the fallback, warns once, and the report's per-source counts show zero
-    games on the official record.
-    """
-    global _OFFICIAL_BOXSCORE_TABLE_MISSING_WARNED
-    import asyncpg
-
-    try:
-        rows = await pool.fetch(_OFFICIAL_BOXSCORE_SQL, int(game_pk))
-    except asyncpg.exceptions.UndefinedTableError:
-        if not _OFFICIAL_BOXSCORE_TABLE_MISSING_WARNED:
-            _OFFICIAL_BOXSCORE_TABLE_MISSING_WARNED = True
-            log.warning(
-                "SIM-545: raw.game_player_stats does not exist on this database "
-                "(migration 0023 not applied). Every game grades its props on the "
-                "event-label fallback this run."
-            )
-        return []
-    return [dict(r) for r in rows]
-
-
 async def _fetch_prop_ground_truth(pool: Any, game_pk: int) -> PropGroundTruth:
     """One game's real per-player prop totals, from the best source the database
     holds.
@@ -203,7 +141,7 @@ async def _fetch_prop_ground_truth(pool: Any, game_pk: int) -> PropGroundTruth:
     carries. ``source`` says which path the game took; the run counts games per
     source for the report.
     """
-    rows = await _fetch_official_boxscore(pool, game_pk)
+    rows = await fetch_official_boxscore(pool, game_pk)
     if rows:
         batter_actuals, pitcher_actuals = real_props_from_boxscore_rows(rows)
         return PropGroundTruth(
@@ -212,7 +150,7 @@ async def _fetch_prop_ground_truth(pool: Any, game_pk: int) -> PropGroundTruth:
             source=GROUND_TRUTH_OFFICIAL,
             scorable_props=BOXSCORE_SCORED_PROPS,
         )
-    pa_events = await _fetch_pa_events(pool, game_pk)
+    pa_events = await fetch_pa_events(pool, game_pk)
     batter_actuals, pitcher_actuals = real_props_from_pa_events(pa_events)
     return PropGroundTruth(
         batter_actuals=batter_actuals,

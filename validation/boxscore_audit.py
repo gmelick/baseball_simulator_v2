@@ -54,6 +54,7 @@ from typing import Any
 
 from db.dsn import require_dsn  # noqa: E402
 from db.statcast_codes import sql_outs_recorded, sql_steal_success  # noqa: E402
+from pools.check_pool_labels import _STRIKEOUT_EVENTS
 from validation.props.prop_validation import real_props_from_boxscore_rows  # noqa: E402
 
 log = logging.getLogger("boxscore_audit")
@@ -70,7 +71,6 @@ PITCHER_STATS: tuple[str, ...] = ("K", "BB", "H_ALLOWED", "OUTS", "ER")
 #: Event label → total bases (the hit events).
 _HIT_BASES: dict[str, int] = {"single": 1, "double": 2, "triple": 3, "home_run": 4}
 _HIT_PROP: dict[str, str] = {"single": "1B", "double": "2B", "triple": "3B", "home_run": "HR"}
-_STRIKEOUT_EVENTS = frozenset({"strikeout", "strikeout_double_play"})
 #: Both walk labels count here: the box's ``baseOnBalls`` includes intentional walks.
 _WALK_EVENTS = frozenset({"walk", "intent_walk"})
 
