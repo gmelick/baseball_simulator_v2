@@ -46,7 +46,8 @@ if str(_ROOT) not in sys.path:
 from tests.bp_recorded import Recorded92857
 
 import betting.validate_odds as odds_row_guard
-import pipeline.live.ingestion.constants as live_constants
+import live.follow_games
+import live.settings as live_constants
 from betting.load_odds_to_db import (
     _odds_hash,
     _prop_odds_hash,
@@ -56,7 +57,7 @@ from betting.load_odds_to_db import (
     promote_closing_prop_rows,
 )
 from betting.markets import GAME_MARKET_KIND, GAME_MARKET_TYPES, PROP_STATS  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline, pregame_odds_cadence_s
+from live.follow_games import LiveIngestionPipeline, pregame_odds_cadence_s
 
 GAME_PK = 776465
 SCHEDULED_START = datetime(2026, 10, 9, 23, 5, tzinfo=UTC)
@@ -645,7 +646,7 @@ def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
     p._refresh_locks = {}
     p._last_resim_at_bat = {}
     p._completed_games = set()
-    p._builders = {}
+    p._play_histories = {}
     p._last_prop_fetch = {}
     for key, value in attrs.items():
         setattr(p, key, value)
@@ -706,39 +707,48 @@ class TestScheduleTrigger:
         assert order == ["mark", "watch"]
 
     @pytest.mark.asyncio
-    async def test_mark_closing_rows_passes_the_scheduled_start(self) -> None:
+    async def test_mark_closing_rows_passes_the_scheduled_start(self, monkeypatch) -> None:
         p = _bare_pipeline()
-        p.mark_closing_lines = AsyncMock(return_value=180)
-        p.mark_closing_prop_lines = AsyncMock(return_value=900)
+        mark_game = AsyncMock(return_value=180)
+        mark_prop = AsyncMock(return_value=900)
+        monkeypatch.setattr(live.follow_games, "mark_closing_lines", mark_game)
+        monkeypatch.setattr(live.follow_games, "mark_closing_prop_lines", mark_prop)
         before = datetime.now(UTC)
         counts = await p._mark_closing_rows(GAME_PK, {"gameDate": "2026-10-09T23:05:00Z"})
         assert counts == (180, 900)
-        for mock in (p.mark_closing_lines, p.mark_closing_prop_lines):
-            (game_pk, first_pitch_at), kwargs = mock.await_args
+        for mock in (mark_game, mark_prop):
+            (db, game_pk, first_pitch_at), kwargs = mock.await_args
+            assert db is p._db
             assert game_pk == GAME_PK
             assert first_pitch_at >= before and first_pitch_at.tzinfo is not None
             assert kwargs == {"scheduled_start": SCHEDULED_START}
 
     @pytest.mark.asyncio
-    async def test_mark_closing_rows_logs_the_counts_and_never_raises(self, caplog) -> None:
+    async def test_mark_closing_rows_logs_the_counts_and_never_raises(
+        self, caplog, monkeypatch
+    ) -> None:
         import logging
 
-        caplog.set_level(logging.INFO, logger="live_ingestion")
+        caplog.set_level(logging.INFO, logger="live.follow_games")
         p = _bare_pipeline()
-        p.mark_closing_lines = AsyncMock(side_effect=RuntimeError("db down"))
-        p.mark_closing_prop_lines = AsyncMock(return_value=12)
+        mark_prop = AsyncMock(return_value=12)
+        monkeypatch.setattr(
+            live.follow_games, "mark_closing_lines", AsyncMock(side_effect=RuntimeError("db down"))
+        )
+        monkeypatch.setattr(live.follow_games, "mark_closing_prop_lines", mark_prop)
         assert await p._mark_closing_rows(GAME_PK, {}) == (0, 12)
         assert "closing game rows not promoted for game 776465: db down" in caplog.text
         assert "closing rows promoted: game 776465, 0 game rows, 12 prop rows" in caplog.text
         # No schedule start: the stamp rule is not applied.
-        assert p.mark_closing_prop_lines.await_args.kwargs == {"scheduled_start": None}
+        assert mark_prop.await_args.kwargs == {"scheduled_start": None}
 
     @pytest.mark.asyncio
-    async def test_mark_closing_rows_without_a_pool_does_nothing(self) -> None:
+    async def test_mark_closing_rows_without_a_pool_does_nothing(self, monkeypatch) -> None:
         p = _bare_pipeline(_db=None)
-        p.mark_closing_lines = AsyncMock()
+        mark_game = AsyncMock()
+        monkeypatch.setattr(live.follow_games, "mark_closing_lines", mark_game)
         assert await p._mark_closing_rows(GAME_PK, {}) == (0, 0)
-        p.mark_closing_lines.assert_not_awaited()
+        mark_game.assert_not_awaited()
 
 
 # ===========================================================================

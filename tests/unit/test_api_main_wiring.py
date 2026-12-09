@@ -1,4 +1,4 @@
-"""The app wiring of api/main.py: the routers, the lifespan, CORS and the rate limit.
+"""The app wiring of api/app/main.py: the routers, the lifespan, CORS and the rate limit.
 
 Most tests build the app through ``create_app()`` and inspect its routes and
 middleware without entering the FastAPI lifespan. The lifespan opens a live
@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
-from api.auth import RateLimitMiddleware
+from api.app.auth import RateLimitMiddleware
 
 # ---------------------------------------------------------------------------
 # create_app() — import-time wiring (no live DB/Redis required)
@@ -36,7 +36,7 @@ def test_create_app_builds_without_live_connections(monkeypatch):
     happens at factory time; live connections only open inside the lifespan."""
     monkeypatch.delenv("BASEBALL_DB_DSN", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
-    from api.main import create_app
+    from api.app.main import create_app
 
     app = create_app()
     assert isinstance(app, FastAPI)
@@ -47,7 +47,7 @@ def test_the_ws_router_is_mounted(monkeypatch):
 
     create_app() always registers it, whatever LIVE_PIPELINE_ENABLED says."""
     monkeypatch.setenv("LIVE_PIPELINE_ENABLED", "false")
-    from api.main import create_app
+    from api.app.main import create_app
 
     app = create_app()
     paths = _route_paths(app)
@@ -60,10 +60,7 @@ def test_exact_exported_names_importable():
     """Pin the exact symbols that create_app() mounts.
 
     So this test, not the app boot, catches a rename in the pipeline module."""
-    from pipeline.live.live_ingestion_pipeline import (  # noqa: F401
-        LiveIngestionPipeline,
-        ws_router,
-    )
+    from live.app import ws_router
 
     # ws_router carries the websocket route.
     ws_paths = {getattr(r, "path", None) for r in ws_router.routes}
@@ -76,20 +73,20 @@ def test_pipeline_not_started_at_factory_time(monkeypatch):
     Only the lifespan starts it, when LIVE_PIPELINE_ENABLED=true. So app.state
     has no ``pipeline`` attribute before the lifespan runs."""
     monkeypatch.setenv("LIVE_PIPELINE_ENABLED", "false")
-    from api.main import create_app
+    from api.app.main import create_app
 
     app = create_app()
     assert getattr(app.state, "pipeline", None) is None
 
 
 def test_simulation_callback_seam_exists():
-    """The pipeline exposes the re-simulation seam that api/startup.py wires into.
+    """The pipeline exposes the re-simulation seam that api/app/startup.py wires into.
 
     The seam is a simulation_callback constructor argument and a
     _signal_resimulation method."""
     import inspect
 
-    from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+    from live.follow_games import LiveIngestionPipeline
 
     sig = inspect.signature(LiveIngestionPipeline.__init__)
     assert "simulation_callback" in sig.parameters
@@ -112,7 +109,7 @@ def test_lifespan_attaches_and_closes_sim_runner(monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock, MagicMock
 
-    import api.main as main_mod
+    import api.app.main as main_mod
 
     monkeypatch.setenv("BASEBALL_DB_DSN", "postgresql://x/y")
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
@@ -157,7 +154,7 @@ def test_lifespan_attaches_and_closes_sim_runner(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# The lifespan opens the SQL console's pool only on a read-only role (api/startup.py)
+# The lifespan opens the SQL console's pool only on a read-only role (api/app/startup.py)
 # ---------------------------------------------------------------------------
 
 _MAIN_DSN = "postgresql://baseball_app:app-secret@db:5432/baseball_sim"
@@ -172,8 +169,8 @@ def _ro_lifespan_setup(monkeypatch, role_check):
     """
     from unittest.mock import AsyncMock, MagicMock
 
-    import api.main as main_mod
-    import api.routes.sql_safety as sql_safety
+    import api.app.main as main_mod
+    import api.routes.data_lab.sql_safety as sql_safety
 
     monkeypatch.setenv("BASEBALL_DB_DSN", _MAIN_DSN)
     monkeypatch.setenv("BASEBALL_DB_RO_DSN", _RO_DSN)
@@ -227,7 +224,7 @@ def _drive_lifespan(app):
     """Enter and exit the lifespan; return what app.state held inside it."""
     import asyncio
 
-    import api.main as main_mod
+    import api.app.main as main_mod
 
     async def _drive():
         async with main_mod.lifespan(app):
@@ -237,7 +234,7 @@ def _drive_lifespan(app):
 
 
 def _role(**overrides):
-    from api.routes.sql_safety import ReadOnlyRoleCheck
+    from api.routes.data_lab.sql_safety import ReadOnlyRoleCheck
 
     fields = {
         "role": "baseball_ro",
@@ -308,7 +305,7 @@ def test_lifespan_refuses_a_role_that_can_write(monkeypatch):
 
 def test_health_reports_the_sql_console_state():
     """/health carries the console's pool state and role, never a DSN."""
-    from api.main import create_app
+    from api.app.main import create_app
 
     app = create_app()
     client = TestClient(app)  # no `with`: the lifespan does not run
@@ -341,7 +338,7 @@ def test_cors_is_not_wildcard_in_non_dev(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
     monkeypatch.delenv("FRONTEND_URL", raising=False)
-    from api.main import create_app
+    from api.app.main import create_app
 
     app = create_app()
     origins = _cors_origins(app)
@@ -353,7 +350,7 @@ def test_cors_uses_env_allowlist(monkeypatch):
     """CORS_ORIGINS (comma-separated) gives the allowlist as written."""
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("CORS_ORIGINS", "https://app.example.com, https://admin.example.com")
-    from api.main import create_app
+    from api.app.main import create_app
 
     app = create_app()
     origins = _cors_origins(app)

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.routes.betting_card as betting_card
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes.betting import router as betting_router
 
 GAME = 745001

@@ -1,6 +1,6 @@
 /**
  * assistant.ts — the streaming client (server-sent events) for the AI
- * assistant (api/routes/ai_assistant.py). The response to the POST streams
+ * assistant (api/routes/data_lab/ai_assistant.py). The response to the POST streams
  * `data: {json}` frames, each ended by a blank line. The parser turns them
  * into typed AssistantEvents and passes each one to an onEvent callback.
  */

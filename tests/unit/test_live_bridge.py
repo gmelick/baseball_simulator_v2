@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from pipeline.live import broadcast as bc
+from live import broadcast as bc
 
 
 class _PubSub:
@@ -108,9 +108,9 @@ def test_heartbeat_keys_and_status() -> None:
     assert redis.kv[bc.HEARTBEAT_KEY] == ("1000.0", 90)
     assert redis.kv[bc.WATCHING_KEY] == ("[1, 3]", 90)
     assert asyncio.run(bc.heartbeat_age_s(redis, now=1030.0)) == pytest.approx(30.0)
-    with patch("pipeline.live.broadcast.time.time", return_value=1030.0):
+    with patch("live.broadcast.time.time", return_value=1030.0):
         assert asyncio.run(bc.heartbeat_status(redis)) == "ok"
-    with patch("pipeline.live.broadcast.time.time", return_value=1200.0):
+    with patch("live.broadcast.time.time", return_value=1200.0):
         assert asyncio.run(bc.heartbeat_status(redis)) == "stale"
     assert asyncio.run(bc.heartbeat_status(_Redis())) == "absent"
 
@@ -121,14 +121,14 @@ def test_heartbeat_keys_and_status() -> None:
 
 
 def _pipeline() -> Any:
-    from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+    from live.follow_games import LiveIngestionPipeline
 
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = MagicMock()
     p._db.execute = AsyncMock()
     p._redis = _Redis()
     p._ws_clients = {}
-    p._builders = {}
+    p._play_histories = {}
     p._completed_games = set()
     return p
 
@@ -156,7 +156,7 @@ class _Http:
 
 
 def test_the_poll_reads_yesterday_to_tomorrow_in_eastern_time() -> None:
-    from pipeline.live import live_ingestion_pipeline as live
+    from live import follow_games as live
 
     p = _pipeline()
     p._http = _Http({"dates": []})
@@ -222,10 +222,15 @@ def test_messages_go_through_the_configured_publisher() -> None:
     assert redis.published[0][0] == "live:game:4"
 
 
-def test_vendor_reads_run_off_the_event_loop() -> None:
+def test_vendor_reads_run_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refresh reads the broadcast odds row on the vendor thread, not the loop."""
     import threading
 
+    from live import follow_games
+
     p = _pipeline()
+    p._refresh_locks = {}
+    p._last_resim_at_bat = {}
     seen: list[str] = []
 
     class _Provider:
@@ -234,8 +239,18 @@ def test_vendor_reads_run_off_the_event_loop() -> None:
             return {"game_pk": game_pk}
 
     p._odds = _Provider()
-    out = asyncio.run(p._fetch_odds(12))
-    assert out == {"game_pk": 12}
+    feed = {"gamePk": 12, "gameData": {"status": {"abstractGameState": "Live"}}, "liveData": {}}
+    p._fetch_feed = AsyncMock(return_value=feed)
+    monkeypatch.setattr(follow_games, "build_live_state", AsyncMock(return_value={}))
+    monkeypatch.setattr(follow_games, "write_live_state", AsyncMock())
+    p._cache_to_redis = AsyncMock()
+    p._persist_game_odds_cycle = AsyncMock(return_value=0)
+    p._persist_prop_odds_cycle = AsyncMock(return_value=0)
+    p._broadcast_message = AsyncMock()
+
+    asyncio.run(p._refresh_game_state(12))
+    payload = p._broadcast_message.await_args.args[1]
+    assert payload["odds"] == {"game_pk": 12}
     assert seen and seen[0].startswith("odds-vendor")
 
 
@@ -243,7 +258,7 @@ def test_the_websocket_retains_and_releases_the_bridge() -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from pipeline.live.live_ingestion_pipeline import ws_router
+    from live.app import ws_router
 
     app = FastAPI()
     app.include_router(ws_router)

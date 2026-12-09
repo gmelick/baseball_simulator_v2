@@ -66,12 +66,12 @@ The Makefile wraps each Python lane in `docker compose run --rm -v "$(CURDIR):/a
 | `make test-regression` | `pytest tests/regression/ -v --tb=short --timeout=60 -m regression` |
 | `make test-integration` | `pytest tests/integration/ -v --tb=short --timeout=120 -m integration` |
 | `make lint` / `make format` | `ruff check . --output-format=full` / `ruff format .` |
-| `make type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ pipeline/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports --python-version 3.13` |
+| `make type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports --python-version 3.13` |
 
 - **The mount.** The `-v "$(CURDIR):/app"` mount puts the whole checkout over the
   image's copy, so a run tests the checkout's `tests/`, `scripts/` and
-  `pyproject.toml`, not the last image build. Compose itself mounts only `api/`,
-  `pipeline/`, `similarity/`, `simulation/` and `db/`. A bare
+  `pyproject.toml`, not the last image build. Compose itself mounts the program
+  folders, not `tests/` or `scripts/`. A bare
   `docker compose run app pytest` without the mount still runs the image's copy.
 - **Name the files.** `make test-unit TESTS="tests/unit/test_x.py tests/unit/test_y.py"`
   runs only those files.
@@ -517,13 +517,13 @@ The tables group the 279 modules by the code they cover. "slow" marks a module w
 | [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py) | The Savant loader's season guards; the outs-above-average and jump boards |
 | [test_db_dsn.py](../../tests/unit/test_db_dsn.py) | The connection string has no default password |
 
-### The live service and the slate (`pipeline/live/`, `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`)
+### The live service and the slate (`live/`, `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`)
 
 | File | What it pins |
 |---|---|
-| [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/test_live_pipeline_setup.py) | The live ingestion pipeline |
-| [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/test_live_connection_manager.py), [test_live_game_state_builder.py](../../tests/unit/test_live_game_state_builder.py), [test_live_resimulate_cooldown.py](../../tests/unit/test_live_resimulate_cooldown.py) | The Redis bridge and heartbeat, the WebSocket fan-out, the game-state builder, the resimulate cooldown |
-| [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py) | The published-lineup writer |
+| [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/test_live_pipeline_setup.py) | The game follower and its app |
+| [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/test_live_connection_manager.py), [test_live_game_state_builder.py](../../tests/unit/test_live_game_state_builder.py), [test_live_resimulate_cooldown.py](../../tests/unit/test_live_resimulate_cooldown.py) | The Redis bridge and heartbeat, the WebSocket fan-out, the live game state (`build_live_state`), the resimulate cooldown |
+| [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py) | The posted-lineup load |
 | [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py) | The schedule client; the game feed parser and route |
 
 ### Odds and betting (`betting/`)
@@ -604,7 +604,7 @@ Node 20 and `npm ci`. A newer run on the same ref cancels an older one.
 | Job | What it runs | Needs |
 |---|---|---|
 | `lint` | `ruff check .` and `ruff format --check .` with ruff 0.16.7 | — |
-| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ pipeline/ api/ simulation/ betting/ operations/ db/` | — |
+| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/` | — |
 | `unit-tests` | the fast unit lane at `--timeout=30` with `--tb=native`, then the 80% coverage gate | — |
 | `slow-tests` | `tests/unit/ -m slow` at `--timeout=120` | — |
 | `regression` | `tests/regression/` at `--timeout=60` | `unit-tests` |

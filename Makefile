@@ -216,7 +216,7 @@ shell:
 # ---------------------------------------------------------------------------
 
 ## SIM-567 (the test lane's odds provider): compose mounts only the five code
-## dirs (api/, pipeline/, similarity/, simulation/, db/). The -v "$(CURDIR):/app"
+## dirs (api/, live/, similarity/, simulation/, db/ and the rest). The -v "$(CURDIR):/app"
 ## mount below puts the whole checkout over the image's copy, tests/, scripts/
 ## and pyproject.toml included. These targets then test the checkout, not the
 ## last image build. From a worktree, compose reads the worktree's own
@@ -232,7 +232,7 @@ TESTS = tests/unit/
 test: _require_env_file
 	docker compose run --rm -v "$(CURDIR):/app" app \
 	  pytest tests/ -v --tb=short --timeout=60 \
-	       --cov=similarity --cov=pipeline --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db \
+	       --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db \
 	       --cov-report=term-missing --cov-report=xml:coverage.xml
 
 ## Unit tests only — no live DB or Redis required, fast feedback loop
@@ -241,7 +241,7 @@ test: _require_env_file
 test-unit:
 	docker compose run --rm -v "$(CURDIR):/app" app \
 	  pytest $(TESTS) -v --tb=short --timeout=30 \
-	         --cov=similarity --cov=pipeline --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db \
+	         --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db \
 	         --cov-report=term-missing
 
 ## Regression tests — the engine invariant gate (no snapshots; CLAUDE.md §7).
@@ -272,7 +272,7 @@ format:
 ## Mypy: static type checking (same config as CI Job 2)
 type-check:
 	docker compose run --rm -v "$(CURDIR):/app" app \
-	  mypy similarity/ ingest/ profiles/ pools/ bundle/ pipeline/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports \
+	  mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports \
 	       --python-version 3.13
 
 # ---------------------------------------------------------------------------

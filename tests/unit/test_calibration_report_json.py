@@ -1,7 +1,7 @@
 """The calibration report's JSON form, the win-probability map and the engine build.
 
 The subjects are ``CalibrationReport`` (``similarity/fit_constants/write_report.py``),
-``CalibrationMap.from_report`` and ``api.state.build_all_engines``. The tests
+``CalibrationMap.from_report`` and ``api.app.state.build_all_engines``. The tests
 check three things, all without a live DuckDB:
 
   1. **The CalibrationReport.to_json/from_json round-trip is lossless.** A
@@ -13,7 +13,7 @@ check three things, all without a live DuckDB:
   2. **CalibrationMap.from_report.** A report with a fitted reliability curve
      yields a monotone ``CalibrationMap`` whose ``apply(p)`` differs from the
      identity at a test point. A report with no curve yields the
-     ``IDENTITY_CALIBRATION`` singleton. The tests also run the api.state
+     ``IDENTITY_CALIBRATION`` singleton. The tests also run the api.app.state
      loader ``load_calibration_report`` on a written JSON file, on the
      environment variable and on a missing path.
 
@@ -30,11 +30,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from api.state import (
-    ENGINE_REGISTRY,
-    build_all_engines,
-    load_calibration_report,
-)
+from api.app.state import ENGINE_REGISTRY, build_all_engines, load_calibration_report
 from similarity.fit_constants.write_report import CalibrationReport
 from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
 
@@ -168,7 +164,7 @@ class TestCalibrationPersistence:
 
 
 # ===========================================================================
-# 2. CalibrationMap.from_report + api.state loaders
+# 2. CalibrationMap.from_report + api.app.state loaders
 # ===========================================================================
 
 

@@ -537,7 +537,7 @@ def _wire_score_one_game(monkeypatch, pset: PropDistributionSet, prop_odds: dict
     """Stub every seam around the ground-truth choice so ``_score_one_game``
     runs with no lineup, no replay and no DuckDB.
 
-    ``_score_one_game`` lazy-imports one name from ``api.routes.games``; a
+    ``_score_one_game`` lazy-imports one name from ``api.routes.game``; a
     fake module in ``sys.modules`` supplies it, which keeps this test
     independent of the web framework the real module boots.
     """
@@ -551,9 +551,9 @@ def _wire_score_one_game(monkeypatch, pset: PropDistributionSet, prop_odds: dict
     async def _resolve_state(pool, game_pk):
         return fake_state
 
-    fake_games = types.ModuleType("api.routes.games")
+    fake_games = types.ModuleType("api.routes.game")
     fake_games._resolve_state_or_error = _resolve_state  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "api.routes.games", fake_games)
+    monkeypatch.setitem(sys.modules, "api.routes.game", fake_games)
 
     async def _park(state, pool, duck, game_pk):
         return 1.0

@@ -11,10 +11,10 @@ tests/unit/test_live_pipeline_bugs.py and tests/unit/test_odds_provider_ingestio
 Redis / aiohttp; no live DB / WS / server).
 
 Units covered:
-  * GameStateBuilder.build() — full parse of a feed/live payload into game_state
-  * GameStateBuilder incremental play-history caching (SIM-101)
-  * GameStateBuilder._infer_role role inference (SIM-102: SP/Opener/MRP/RP)
-  * GameStateBuilder._parse_linescore + _parse_roster (lineup/bullpen/bench split)
+  * build_live_state() — full parse of a feed/live payload into game_state
+  * parse_play_history() incremental play-history caching on a PlayHistory (SIM-101)
+  * infer_role role inference (SIM-102: SP/Opener/MRP/RP)
+  * parse_linescore + parse_roster (lineup/bullpen/bench split)
   * ConnectionManager — connect/disconnect/broadcast snapshot-safety + dead-conn
     cleanup (SIM-103)
   * LiveIngestionPipeline._refresh_game_state — the WS-signal → REST-refetch →
@@ -22,7 +22,7 @@ Units covered:
   * _persist_game_odds_cycle / _persist_prop_roles_cycle — the load through
     betting.load_odds_to_db (game_offers / prop_offers, then write_offers) and the cadence gate
   * mark_closing_lines / mark_closing_prop_lines — closing-line designation
-  * _collect_prop_player_roles (SIM-421)
+  * prop_roles_from_game_state (SIM-421)
   * _should_resimulate + _signal_resimulation callback dispatch
   * create_app manual /resimulate endpoint cooldown/429 (SIM-104)
   * __init__ runtime guards (SIM-106 sync-callback, SIM-153 missing DSN/Redis)
@@ -57,6 +57,11 @@ from tests.bp_recorded import (  # noqa: E402
     Recorded92857,
 )
 
+from betting.load_current_odds import (  # noqa: E402
+    mark_closing_lines,
+    mark_closing_prop_lines,
+    prop_roles_from_game_state,
+)
 from betting.load_odds_to_db import (  # noqa: E402
     _odds_hash,
     _prop_odds_hash,
@@ -65,13 +70,17 @@ from betting.load_odds_to_db import (  # noqa: E402
 )
 from betting.markets import PROP_ROLE_BATTER, PROP_ROLE_PITCHER  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
-from pipeline.live.ingestion.constants import RESIM_COOLDOWN_S  # noqa: E402
-from pipeline.live.ingestion.game_state_builder import GameStateBuilder  # noqa: E402
-from pipeline.live.ingestion.mlb_websocket import ConnectionManager  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import (  # noqa: E402
-    LiveIngestionPipeline,
-    create_app,
+from ingest.games.parse_live_state import (  # noqa: E402
+    PlayHistory,
+    build_live_state,
+    infer_role,
+    parse_play_history,
+    parse_roster,
 )
+from live.app import create_app
+from live.broadcast import ConnectionManager  # noqa: E402
+from live.follow_games import LiveIngestionPipeline
+from live.settings import RESIM_COOLDOWN_S  # noqa: E402
 
 # ===========================================================================
 # Helpers
@@ -96,7 +105,7 @@ def _bare_pipeline(**attrs) -> LiveIngestionPipeline:
     p._refresh_locks = {}
     p._last_resim_at_bat = {}
     p._completed_games = set()
-    p._builders = {}
+    p._play_histories = {}
     p._last_prop_fetch = {}
     for k, v in attrs.items():
         setattr(p, k, v)
@@ -131,15 +140,14 @@ def _make_player(pid: int, name: str, *, batting_order=None, position="", stats=
 
 
 # ===========================================================================
-# GameStateBuilder — build() full parse
+# build_live_state — full parse
 # ===========================================================================
 
 
-class TestGameStateBuilderBuild:
+class TestBuildLiveState:
     @pytest.mark.asyncio
     async def test_build_parses_core_state(self, mock_db_pool, sample_feed) -> None:
-        builder = GameStateBuilder(mock_db_pool)
-        state = await builder.build(sample_feed)
+        state = await build_live_state(mock_db_pool, PlayHistory(), sample_feed)
 
         assert state["game_pk"] == sample_feed["gamePk"]
         assert state["game_status"] == "Live"
@@ -156,8 +164,7 @@ class TestGameStateBuilderBuild:
         self, mock_db_pool, sample_feed
     ) -> None:
         # half == "Top" → away bats, home fields.
-        builder = GameStateBuilder(mock_db_pool)
-        state = await builder.build(sample_feed)
+        state = await build_live_state(mock_db_pool, PlayHistory(), sample_feed)
         assert state["batting_team_id"] == 111  # away
         assert state["fielding_team_id"] == 147  # home
 
@@ -165,8 +172,7 @@ class TestGameStateBuilderBuild:
     async def test_build_extracts_baserunners_and_participants(
         self, mock_db_pool, sample_feed
     ) -> None:
-        builder = GameStateBuilder(mock_db_pool)
-        state = await builder.build(sample_feed)
+        state = await build_live_state(mock_db_pool, PlayHistory(), sample_feed)
         assert state["on_1b"] == 301
         assert state["on_2b"] is None
         assert state["on_3b"] is None
@@ -178,8 +184,7 @@ class TestGameStateBuilderBuild:
     async def test_build_includes_play_history_and_linescore(
         self, mock_db_pool, sample_feed
     ) -> None:
-        builder = GameStateBuilder(mock_db_pool)
-        state = await builder.build(sample_feed)
+        state = await build_live_state(mock_db_pool, PlayHistory(), sample_feed)
         assert len(state["play_history"]) == 1
         entry = state["play_history"][0]
         # atBatIndex 41 → at_bat_number 42 (1-indexed).
@@ -198,8 +203,7 @@ class TestGameStateBuilderBuild:
         # Drop the currentPlay pitcher so resolution falls through to
         # linescore.defense.pitcher.
         sample_feed["liveData"]["plays"]["currentPlay"]["matchup"].pop("pitcher")
-        builder = GameStateBuilder(mock_db_pool)
-        state = await builder.build(sample_feed)
+        state = await build_live_state(mock_db_pool, PlayHistory(), sample_feed)
         assert state["current_pitcher_id"] == 999  # from linescore.defense
 
     @pytest.mark.asyncio
@@ -207,18 +211,17 @@ class TestGameStateBuilderBuild:
         self, mock_db_pool, sample_feed
     ) -> None:
         sample_feed["gameData"]["datetime"]["officialDate"] = "not-a-date"
-        builder = GameStateBuilder(mock_db_pool)
         # Must not raise — bad date degrades to None.
-        state = await builder.build(sample_feed)
+        state = await build_live_state(mock_db_pool, PlayHistory(), sample_feed)
         assert state["game_pk"] == sample_feed["gamePk"]
 
 
 # ===========================================================================
-# GameStateBuilder — _parse_roster lineup / bullpen / bench split
+# parse_roster — lineup / bullpen / bench split
 # ===========================================================================
 
 
-class TestGameStateBuilderRoster:
+class TestParseRoster:
     @pytest.mark.asyncio
     async def test_parse_roster_splits_lineup_bullpen_bench(self, mock_db_pool) -> None:
         boxscore = {
@@ -256,9 +259,8 @@ class TestGameStateBuilderRoster:
                 }
             }
         }
-        builder = GameStateBuilder(mock_db_pool)
-        lineup, bullpen, bench = await builder._parse_roster(
-            boxscore, game_pk=745000, side="home", team_id=147
+        lineup, bullpen, bench = await parse_roster(
+            mock_db_pool, boxscore, game_pk=745000, side="home", team_id=147
         )
         assert [p["player_id"] for p in lineup] == [1, 2]  # sorted by batting_order
         assert lineup[0]["batting_order"] == 1
@@ -283,15 +285,14 @@ class TestGameStateBuilderRoster:
                 }
             }
         }
-        builder = GameStateBuilder(mock_db_pool)
-        _, bullpen, _ = await builder._parse_roster(
-            boxscore, game_pk=745000, side="home", team_id=147
+        _, bullpen, _ = await parse_roster(
+            mock_db_pool, boxscore, game_pk=745000, side="home", team_id=147
         )
         assert bullpen[0]["available"] is True
 
 
 # ===========================================================================
-# GameStateBuilder — incremental play-history caching (SIM-101)
+# parse_play_history — incremental play-history caching (SIM-101)
 # ===========================================================================
 
 
@@ -307,58 +308,55 @@ class TestPlayHistoryIncrementalCache:
             "playEvents": [],
         }
 
-    def test_incremental_appends_only_new_plays(self, mock_db_pool) -> None:
-        builder = GameStateBuilder(mock_db_pool)
-        first = builder._parse_play_history([self._play(0), self._play(1)])
+    def test_incremental_appends_only_new_plays(self) -> None:
+        history = PlayHistory()
+        first = parse_play_history(history, [self._play(0), self._play(1)])
         assert len(first) == 2
-        assert builder._last_at_bat_index == 1
+        assert history.last_at_bat_index == 1
 
         # Same two plays + one new play → only the new one is appended.
-        second = builder._parse_play_history([self._play(0), self._play(1), self._play(2)])
+        second = parse_play_history(history, [self._play(0), self._play(1), self._play(2)])
         assert len(second) == 3
-        assert builder._last_at_bat_index == 2
+        assert history.last_at_bat_index == 2
 
-    def test_in_flight_play_is_replaced_not_duplicated(self, mock_db_pool) -> None:
-        builder = GameStateBuilder(mock_db_pool)
-        builder._parse_play_history([self._play(0, event="strikeout")])
-        assert len(builder._history) == 1
+    def test_in_flight_play_is_replaced_not_duplicated(self) -> None:
+        history = PlayHistory()
+        parse_play_history(history, [self._play(0, event="strikeout")])
+        assert len(history.history) == 1
         # Same atBatIndex, updated event — refresh the existing entry in place.
-        result = builder._parse_play_history([self._play(0, event="single")])
+        result = parse_play_history(history, [self._play(0, event="single")])
         assert len(result) == 1
         assert result[0]["event"] == "single"
 
-    def test_empty_plays_returns_cached_history(self, mock_db_pool) -> None:
-        builder = GameStateBuilder(mock_db_pool)
-        builder._parse_play_history([self._play(0)])
+    def test_empty_plays_returns_cached_history(self) -> None:
+        history = PlayHistory()
+        parse_play_history(history, [self._play(0)])
         # An empty refresh must not wipe the cache.
-        assert len(builder._parse_play_history([])) == 1
+        assert len(parse_play_history(history, [])) == 1
 
 
 # ===========================================================================
-# GameStateBuilder — role inference (SIM-102)
+# infer_role — role inference (SIM-102)
 # ===========================================================================
 
 
 class TestInferRole:
     def test_starter_is_sp(self) -> None:
-        assert GameStateBuilder._infer_role({"inningsPitched": "5.0"}, {}) == "SP"
+        assert infer_role({"inningsPitched": "5.0"}, {}) == "SP"
 
     def test_opener_is_opener(self) -> None:
         # IP < 4.0 but BF >= 9 → deliberate first-inning opener.
-        assert (
-            GameStateBuilder._infer_role({"inningsPitched": "2.0", "battersFaced": 9}, {})
-            == "Opener"
-        )
+        assert infer_role({"inningsPitched": "2.0", "battersFaced": 9}, {}) == "Opener"
 
     def test_multi_inning_relief_is_mrp(self) -> None:
-        assert GameStateBuilder._infer_role({"inningsPitched": "1.2"}, {}) == "MRP"
+        assert infer_role({"inningsPitched": "1.2"}, {}) == "MRP"
 
     def test_one_inning_specialist_is_rp(self) -> None:
-        assert GameStateBuilder._infer_role({"inningsPitched": "0.2"}, {}) == "RP"
+        assert infer_role({"inningsPitched": "0.2"}, {}) == "RP"
 
     def test_malformed_innings_pitched_degrades_to_rp(self) -> None:
         # Bad IP string must not raise.
-        assert GameStateBuilder._infer_role({"inningsPitched": "bad"}, {}) == "RP"
+        assert infer_role({"inningsPitched": "bad"}, {}) == "RP"
 
 
 # ===========================================================================
@@ -446,7 +444,7 @@ class TestRefreshGameState:
     async def test_refresh_orchestrates_full_cycle(
         self, mock_db_pool, mock_redis, sample_feed, monkeypatch
     ) -> None:
-        import pipeline.live.live_ingestion_pipeline as mod
+        import live.follow_games as mod
 
         # Mock the shared connection_manager broadcast so we don't need real WS.
         broadcast_calls: list = []
@@ -650,8 +648,7 @@ class TestClosingLines:
         ]
         db.fetch.side_effect = [rows, []]  # the read, then the existence check
         db.execute.return_value = "UPDATE 2"
-        pipeline = _bare_pipeline(_db=db)
-        n = await pipeline.mark_closing_lines(745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await mark_closing_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
         assert n == 2
         read_sql = db.fetch.await_args_list[0].args[0]
         assert "DISTINCT ON (market_type, book)" in read_sql
@@ -668,8 +665,7 @@ class TestClosingLines:
     async def test_mark_closing_lines_zero_when_no_rows(self) -> None:
         db = AsyncMock()
         db.fetch.return_value = []
-        pipeline = _bare_pipeline(_db=db)
-        n = await pipeline.mark_closing_lines(745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await mark_closing_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
         assert n == 0
         db.execute.assert_not_awaited()
 
@@ -677,8 +673,7 @@ class TestClosingLines:
     async def test_mark_closing_lines_second_call_promotes_nothing(self) -> None:
         db = AsyncMock()
         db.fetch.return_value = [_closing_game_row(1, "moneyline", "bp:12", line_type="closing")]
-        pipeline = _bare_pipeline(_db=db)
-        n = await pipeline.mark_closing_lines(745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await mark_closing_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
         assert n == 0
         db.execute.assert_not_awaited()
 
@@ -701,8 +696,7 @@ class TestClosingLines:
         prop["odds_hash"] = _prop_odds_hash(prop)
         db.fetch.side_effect = [[prop], []]
         db.execute.return_value = "UPDATE 1"
-        pipeline = _bare_pipeline(_db=db)
-        n = await pipeline.mark_closing_prop_lines(745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await mark_closing_prop_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
         assert n == 1
         assert "DISTINCT ON (player_id, prop_stat, book)" in db.fetch.await_args_list[0].args[0]
         sql = db.execute.await_args.args[0]
@@ -715,8 +709,8 @@ class TestClosingLines:
 
 
 class TestPropOddsCycle:
-    def test_collect_prop_player_roles_dedupes_and_filters(self, sample_game_state) -> None:
-        roles = LiveIngestionPipeline._collect_prop_player_roles(sample_game_state)
+    def test_prop_roles_from_game_state_dedupes_and_filters(self, sample_game_state) -> None:
+        roles = prop_roles_from_game_state(sample_game_state)
         ids = list(roles)
         # current_pitcher_id (999) first, then the lineups; order-stable, no dupes.
         assert ids[0] == 999
@@ -725,8 +719,8 @@ class TestPropOddsCycle:
         assert all(roles[pid] == "both" for pid in (401, 402, 501, 502))
         assert len(ids) == len(set(ids))
 
-    def test_collect_prop_player_roles_empty_when_no_players(self) -> None:
-        roles = LiveIngestionPipeline._collect_prop_player_roles(
+    def test_prop_roles_from_game_state_empty_when_no_players(self) -> None:
+        roles = prop_roles_from_game_state(
             {"current_pitcher_id": None, "home_lineup": [], "away_lineup": []}
         )
         assert roles == {}
@@ -861,7 +855,7 @@ class TestResimulateEndpoint:
     def test_resimulate_rate_limited_returns_429(self, monkeypatch) -> None:
         from fastapi.testclient import TestClient
 
-        import pipeline.live.live_ingestion_pipeline as mod
+        import live.follow_games as mod
 
         app = create_app(dsn="postgresql://x", redis_url="redis://x")
 
@@ -902,7 +896,7 @@ class TestResimulateEndpoint:
     def test_resimulate_sets_cooldown_and_uses_cache(self, monkeypatch) -> None:
         from fastapi.testclient import TestClient
 
-        import pipeline.live.live_ingestion_pipeline as mod
+        import live.follow_games as mod
 
         cached_state = {"inning": 4, "half": "Top"}
         redis = AsyncMock()

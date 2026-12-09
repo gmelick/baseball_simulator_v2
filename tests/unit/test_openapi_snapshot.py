@@ -39,7 +39,7 @@ from typing import Any
 import fastapi
 import pydantic
 
-from api.main import app
+from api.app.main import app
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SNAPSHOT = _ROOT / "frontend" / "openapi.json"

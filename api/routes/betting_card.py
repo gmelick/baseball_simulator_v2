@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes.betting_stored_odds import StoredRows, _read_stored_rows
 from betting.markets import book_display_name
 

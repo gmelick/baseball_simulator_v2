@@ -19,8 +19,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api import auth
-from api.auth import RateLimitMiddleware
+from api.app import auth
+from api.app.auth import RateLimitMiddleware
 
 _PROXY = "testclient"  # the host Starlette's TestClient connects from
 _CLIENT_A = "192.168.1.20"

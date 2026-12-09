@@ -1,4 +1,4 @@
-"""The browser session login (``api/auth.py`` and ``api/routes/auth.py``).
+"""The browser session login (``api/app/auth.py`` and ``api/routes/auth.py``).
 
 Covers:
   - the session token: mint and verify (``_mint_session_token``, ``_verify_session_token``)
@@ -24,7 +24,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from api.auth import (
+from api.app.auth import (
     SESSION_COOKIE_NAME,
     _b64url_encode,
     _get_secret_key,
@@ -73,8 +73,8 @@ def _build_client() -> TestClient:
         ).IDENTITY_CALIBRATION
         yield
 
-    with mock.patch("api.main.lifespan", _noop_lifespan):
-        from api.main import create_app
+    with mock.patch("api.app.main.lifespan", _noop_lifespan):
+        from api.app.main import create_app
 
         app = create_app()
 

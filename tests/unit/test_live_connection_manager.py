@@ -15,7 +15,7 @@ class TestBroadcastSnapshot:
         raise ``RuntimeError: Set changed size during iteration``.  We force a
         mutation during the simulated send and assert no crash + remaining
         client got the message."""
-        from pipeline.live.live_ingestion_pipeline import ConnectionManager
+        from live.broadcast import ConnectionManager
 
         cm = ConnectionManager()
         live_set = cm._subscriptions.setdefault(745001, set())

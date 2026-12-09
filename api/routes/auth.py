@@ -41,7 +41,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from fastapi.requests import Request
 from pydantic import BaseModel
 
-from api.auth import (
+from api.app.auth import (
     _auth_disabled,
     _authenticate,
     _get_auth_password,

@@ -44,7 +44,7 @@ env/
 # Tests are intentionally NOT excluded here.
 #
 # The runtime Dockerfile stage stays lean by listing exactly which
-# directories to COPY (api/, pipeline/, similarity/, simulator/, db/) —
+# directories to COPY (api/, live/, similarity/, simulation/, db/ and the rest) —
 # tests/ never lands in the runtime image regardless of .dockerignore.
 #
 # The dev stage, by contrast, does ``COPY tests/ /app/tests/`` so

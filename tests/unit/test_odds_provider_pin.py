@@ -32,7 +32,7 @@ if str(_ROOT) not in sys.path:
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
 from betting.load_odds_to_db import odds_source  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline  # noqa: E402
+from live.follow_games import LiveIngestionPipeline  # noqa: E402
 
 # The environment name comes from its reader, so a rename fails the conftest check.
 _KEY_ENV = BettingProsOddsProvider.API_KEY_ENV

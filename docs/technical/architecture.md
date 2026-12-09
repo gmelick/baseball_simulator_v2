@@ -100,8 +100,8 @@ draw; the draws use their own hard cells and Gaussian kernels instead.
 |---|---|---|---|
 | `db` | PostgreSQL 15 | 127.0.0.1:5432 | The `postgres_data` volume. Creates the app roles on a fresh volume (`db/roles/`). The scheduler runs the Postgres backup here as the `postgres` user. |
 | `redis` | Redis 7, password required, 256 MB, least-recently-used eviction | 127.0.0.1:6379 | The sim cache, the similarity cache, the live channels. |
-| `app` | `uvicorn api.main:app --reload` (the image's `dev` target) | 127.0.0.1:8000 | Postgres as `baseball_app`, and the read-only pool as `baseball_ro`; the `duckdb_data` volume at `/data`; Redis; `/backups` and `/offsite` read-only. Mounts `api/`, `pipeline/`, `betting/`, `ingest/`, `profiles/`, `pools/`, `bundle/`, `operations/`, `similarity/`, `simulation/`, `db/` from the checkout. |
-| `live` | `python -m pipeline.live.run_live` | none (8001 inside) | Postgres as `baseball_app`; publishes on Redis. Mounts the same folders as `app` except `similarity/`. |
+| `app` | `uvicorn api.app.main:app --reload` (the image's `dev` target) | 127.0.0.1:8000 | Postgres as `baseball_app`, and the read-only pool as `baseball_ro`; the `duckdb_data` volume at `/data`; Redis; `/backups` and `/offsite` read-only. Mounts `api/`, `live/`, `betting/`, `ingest/`, `profiles/`, `pools/`, `bundle/`, `operations/`, `similarity/`, `simulation/`, `db/` from the checkout. |
+| `live` | `python -m live.run_live` | none (8001 inside) | Postgres as `baseball_app`; publishes on Redis. Mounts the same folders as `app` except `similarity/`. |
 | `jobs` | `sleep infinity`: a container the scheduler execs the nightly jobs into, as `appuser` | none | Postgres as `baseball_app`; `/data` read-write; `/backups` and `/offsite` read-write. Mounts the same eleven folders as `app`. |
 | `nginx` | The built React app and the reverse proxy (`frontend/Dockerfile`, `deploy/nginx/nginx.conf`) | 80, every interface | Forwards to the app. |
 | `scheduler` | Ofelia, the cron (`deploy/ofelia/config.ini`) | none | The Docker socket, to exec jobs into `jobs`, `db` and `app`. |
@@ -149,7 +149,7 @@ See [Database](database.md) for every table.
 ## The process model
 
 **The app process.** One uvicorn process serves every route. Its lifespan
-([`api/main.py`](../../api/main.py), the steps in [`api/startup.py`](../../api/startup.py))
+([`api/app/main.py`](../../api/app/main.py), the steps in [`api/app/startup.py`](../../api/app/startup.py))
 runs in this order at boot:
 
 1. Check the environment, open the Postgres pool and the run registry, and mark every
@@ -166,7 +166,7 @@ runs in this order at boot:
 **The boot waits for a DuckDB writer.** When the nightly profile build holds the file,
 each engine build retries every 15 seconds for up to `SIM_BOOT_LOCK_WAIT_S` (default
 1,800 seconds), then fails (`retry_on_duckdb_lock` in
-[`api/state.py`](../../api/state.py)).
+[`api/app/state.py`](../../api/app/state.py)).
 
 **The worker pool.** [`simulation/run_batch.py`](../../simulation/run_batch.py)
 runs the games on a `ProcessPoolExecutor`. The pool starts each worker with
@@ -181,7 +181,7 @@ name), never a live object.
 
 **The pinned version.** Before the pool starts, the app resolves the bundle link and sets
 `BASEBALL_ENGINE_ARTIFACT_DIR` to that version folder
-([`api/bundle_watch.py`](../../api/bundle_watch.py)). The forkserver's workers inherit
+([`api/app/bundle_watch.py`](../../api/app/bundle_watch.py)). The forkserver's workers inherit
 the variable, so a worker that respawns after a rebuild still reads the version that
 matches the parent's shared arrays. The app also marks the version in use, so pruning
 keeps it.
@@ -211,7 +211,7 @@ answer:
    factor, the managers' profiles and the point-in-time cutoff (the day before the game,
    so the sampler never copies the game's own plays). The kwargs and the production
    factory's dotted name form a `GameSpec`.
-4. The run registry ([`api/sim_jobs.py`](../../api/sim_jobs.py)) inserts a
+4. The run registry ([`api/app/sim_jobs.py`](../../api/app/sim_jobs.py)) inserts a
    `sim.sim_runs` row as `queued`, or returns the queued or running row with the same
    spec, seed and N. `SIM_JOB_MAX_CONCURRENT` (default 1) jobs run at once.
 5. The job calls `BatchRunner.run_job` in a thread. The runner derives one seed per game
@@ -251,28 +251,29 @@ user's changes ([`simulation/what_if.py`](../../simulation/what_if.py),
 ## The live game-day path
 
 1. The `live` service polls the league schedule every 30 seconds and refreshes the
-   `live:heartbeat` key ([`pipeline/live/run_live.py`](../../pipeline/live/run_live.py),
-   [`pipeline/live/live_ingestion_pipeline.py`](../../pipeline/live/live_ingestion_pipeline.py)).
-2. For a game in Preview, the published-lineup writer stores the posted lineups as
+   `live:heartbeat` key ([`live/run_live.py`](../../live/run_live.py),
+   [`live/follow_games.py`](../../live/follow_games.py)). The service is a trigger: for each
+   game's status it calls the steps of `ingest/` and `betting/`.
+2. For a game in Preview, the posted-lineup load stores the posted lineups as
    `raw.game_lineups` rows with `source = 'published'`, so the game can be simulated
-   before first pitch ([`pipeline/live/lineup_writer.py`](../../pipeline/live/lineup_writer.py)).
+   before first pitch ([`ingest/lineups/load_posted_lineups.py`](../../ingest/lineups/load_posted_lineups.py)).
 3. For a live game, the league's WebSocket is only a change signal. On each message the
    service re-fetches the game's feed, rebuilds the game state, and writes `raw.games`
    and `sim.lineup_state`.
 4. The service stores every book's current BettingPros odds in `raw.game_odds` and
-   `raw.prop_odds` through `betting.load_odds_to_db`, and promotes each game's closing rows at first
+   `raw.prop_odds` through `betting.load_current_odds`, and promotes each game's closing rows at first
    pitch ([betting.md](betting.md)).
 5. The service publishes each browser-bound message on the Redis channel
    `live:game:{game_pk}`. The app's bridge subscribes while a browser watches the game
    and forwards each message to that browser's socket on `/ws/games/{game_pk}`
-   ([`pipeline/live/broadcast.py`](../../pipeline/live/broadcast.py)).
+   ([`live/broadcast.py`](../../live/broadcast.py)).
 
 The live path runs no simulation. A user starts every run.
 
 The slate reads the league itself. The app's league reader fetches the schedule of a date
 and one game's feed, and caches both
 ([`ingest/mlb/client.py`](../../ingest/mlb/client.py),
-[`api/routes/games_slate.py`](../../api/routes/games_slate.py)). The database adds the
+[`api/routes/slate.py`](../../api/routes/slate.py)). The database adds the
 lineup flag and each game's newest run. On a feed error the slate serves the stored
 listing.
 
@@ -315,5 +316,5 @@ new version. The app's bundle watch then restarts the app, which loads both. See
   scripts), `baseball_app` (rows in `raw` and `sim`, no schema change) and `baseball_ro` (SELECT on `raw`, for the SQL console, the assistant and the Data Lab's read routes). See
   [`db/roles/README.md`](../../db/roles/README.md).
 - Every API route and the WebSocket require a login: the session cookie, `X-API-Key` or a
-  Bearer key ([`api/auth.py`](../../api/auth.py)). `AUTH_DISABLED=1` is the one opt-out.
+  Bearer key ([`api/app/auth.py`](../../api/app/auth.py)). `AUTH_DISABLED=1` is the one opt-out.
 - Every password comes from `.env` with no default (`operations/gen_secrets.py`).

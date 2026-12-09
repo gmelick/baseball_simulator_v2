@@ -1,14 +1,14 @@
 """The game routes under ``/api/games``: the slate, /simulate, the override, the props.
 
 The tests also cover the status card and /live. The routes live in
-api/routes/games.py (/simulate, /simulate/with_override, the props),
-api/routes/games_slate.py (the slate, /status) and api/routes/games_feed.py
+api/routes/game.py (/simulate, /simulate/with_override, the props),
+api/routes/slate.py (the slate, /status) and api/routes/game_feed.py
 (/live). The games router includes the other two routers.
 
 ISOLATION STRATEGY
 ------------------
 These tests build a small FastAPI app with only the games router, not
-``api.main.create_app()``. So the similarity-engine lifespan and the live
+``api.app.main.create_app()``. So the similarity-engine lifespan and the live
 ingestion pipeline import never run. The router reads ``pg_pool``, ``sim_cache``
 (optional) and ``sim_factory_ref`` from ``app.state``. The tests attach them
 directly:
@@ -32,11 +32,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
-import api.routes.games_feed as games_feed
-import api.routes.games_slate as games_slate
+import api.routes.game as games_mod
+import api.routes.game_feed as games_feed
+import api.routes.slate as games_slate
 import simulation.simulate_matchup as matchup_mod
-from api.routes.games import router as games_router
+from api.routes.game import router as games_router
 from simulation.game_state import GameState
 from simulation.run_batch import InMemoryCache
 
@@ -330,7 +330,7 @@ def test_simulate_reuses_shared_sim_runner(patch_resolver):
     # _build_runner must hand back the SHARED runner instance (not a new one).
     from starlette.requests import Request as _Req
 
-    import api.routes.games as gm
+    import api.routes.game as gm
 
     scope = {"type": "http", "app": app}
     assert gm._build_runner(_Req(scope)) is shared
@@ -348,7 +348,7 @@ def test_simulate_falls_back_to_transient_runner_without_shared(patch_resolver):
     The other test apps attach no runner, so /simulate still works for them."""
     from starlette.requests import Request as _Req
 
-    import api.routes.games as gm
+    import api.routes.game as gm
     from simulation.run_batch import BatchRunner
 
     app = _build_app(pool=_FakePool())
@@ -545,7 +545,7 @@ class TestMultiSubstitutionOverride:
 
     def test_apply_override_helper_targeted_sub(self):
         """Unit-test _apply_override directly: targeted sub modifies the correct slot."""
-        from api.routes.games_models import RosterOverride, SubstitutionSlot
+        from api.routes.game_models import RosterOverride, SubstitutionSlot
 
         base = {
             "home_lineup": [1, 2, 3, 4, 5, 6, 7, 8, 9],

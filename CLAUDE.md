@@ -94,7 +94,7 @@
   `.running` mark.
 - **A rebuild runs while the app serves (SIM-524, SIM-563).** The app holds no handle on the
   DuckDB analytics file; it pins the bundle version it booted with and restarts itself when
-  the nightly build moves the bundle link (`api/bundle_watch.py`). A DuckDB writer still needs
+  the nightly build moves the bundle link (`api/app/bundle_watch.py`). A DuckDB writer still needs
   the file to itself: never run a second rebuild during the nightly one.
 - **The backup sets land in `BACKUP_DIR` (SIM-525).** `.env` sets
   `BACKUP_DIR=C:/Users/grego/Documents/baseball_backups`, a host folder outside Docker's disk
@@ -118,7 +118,7 @@
   `API_KEYS` value from `.env` and is gitignored. Without it the `baseball-sim-app` target shows
   DOWN. See `deploy/monitoring/secrets/README.md`.
 - **`scripts/` is NOT volume-mounted** into the running app container; only `api/`,
-  `ingest/`, `profiles/`, `pools/`, `bundle/`, `pipeline/`, `betting/`, `operations/`,
+  `ingest/`, `profiles/`, `pools/`, `bundle/`, `live/`, `betting/`, `operations/`,
   `similarity/`, `simulation/` and `db/` are. The
   nightly jobs and the backups live in `operations/`, so they are mounted. `scripts/` is baked
   into the image. Edits to `scripts/` reach the
@@ -334,7 +334,7 @@ and the three paths (a simulation request, game day, the nightly builds).
   `check_concentration.py` (the nightly actor score matrices), `fit_constants/` (`make
   calibrate`'s fit, `python -m similarity.fit_constants.run_fit`, one file per engine),
   `check_scores.py` (`python -m similarity.check_scores <engine>`, a check by hand) and
-  `backtesting/`. `api/state.py`'s `ENGINE_REGISTRY` builds the engines.
+  `backtesting/`. `api/app/state.py`'s `ENGINE_REGISTRY` builds the engines.
 - `ingest/` — the loaders of the raw data, as plain functions, one file per step (find,
   fetch, parse, check, write, record): `mlb/` (the MLB Stats API client, the schedule and
   the game feed), `games/` (the finished-game loader, the box score and the repair
@@ -358,15 +358,20 @@ and the three paths (a simulation request, game day, the nightly builds).
   `synthetic_bundle.py` is the no-database bundle. `similarity/build_pitcher_scores.py`
   builds the pitcher score matrix and `similarity/build_actor_scores.py` the actor score
   tables.
-- `pipeline/` — `live/` (the game-day service) and `bullpen_usage.py`. `live/ingestion/`
-  keeps the live odds hooks; they call `betting/load_odds_to_db.py`.
+- `live/` — the game-day service's watch loop only: `run_live.py` (`python -m live.run_live`),
+  `follow_games.py` (every 30 seconds, act on each game's status), `app.py` (its small web app),
+  `settings.py` (the cadences), `mlb_socket.py` (the league's change signal) and `broadcast.py`
+  (the Redis channel to the browsers). The work it triggers lives in `ingest/` (the live game
+  state, the lineups) and `betting/` (`load_current_odds.py`).
 - `betting/` — the odds and the pricing, one file per step: `markets.py` (our market names
   and book labels), `bettingpros/match_games.py` (the HTTP client and the game match),
   `bettingpros/fetch_odds.py` (one row per book), `validate_odds.py` (the load guard), `load_odds_to_db.py`
   (the one load path and the closing stamp), `historical_loader.py` (finished games; the nightly
   pass) and `pricing.py` (the no-vig probabilities, the edge, the EV and the bet signal).
-- `api/` — `main.py` and `startup.py` (the boot), `auth.py`, `state.py`, `sim_jobs.py`,
-  `bundle_watch.py`, `routes/` (`games*.py`, `betting*.py`, the Data Lab routes), `schemas/`.
+- `api/` — `app/` (`main.py` and `startup.py`, the boot: `uvicorn api.app.main:app`;
+  `auth.py`, `state.py`, `sim_jobs.py`, `bundle_watch.py` and the middleware), `routes/`
+  (`game.py`, `slate.py`, `game_feed.py`, `game_runs.py`, `game_models.py`, `betting*.py`,
+  `data_lab/` and `similarity/`) and `schemas/`.
 - `db/` — `schemas/`, `migrations/` (Alembic `versions/` and DuckDB `duckdb/`), `sim_store.py`
   (the replay file), `introspect.py` (the one table / column existence probe), `roles/`,
   `dsn.py` (the database address reader: `BASEBALL_DB_DSN`, with no default) and
@@ -509,9 +514,9 @@ make restore-postgres SET=<ts>  # restore one Postgres set (refuses a populated 
 Raw equivalents (target **Python 3.13**):
 
 ```
-pytest tests/unit/ -m "not slow" --cov=similarity --cov=pipeline --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db
+pytest tests/unit/ -m "not slow" --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db
 ruff check .   &&   ruff format --check .
-mypy similarity/ ingest/ profiles/ pools/ bundle/ pipeline/ api/ simulation/ betting/ operations/ db/   # CI scope; config in pyproject.toml
+mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/   # CI scope; config in pyproject.toml
 python scripts/docs_file_index.py                      # regenerate the file index (stdlib + git)
 ```
 

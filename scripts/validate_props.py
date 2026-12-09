@@ -321,7 +321,7 @@ def _close_quietly(con) -> None:
 
 
 async def run(args: argparse.Namespace) -> int:
-    from api.routes.games import _resolve_state_or_error
+    from api.routes.game import _resolve_state_or_error
     from simulation.outputs.win_probability import win_probability
     from simulation.setup.build_game_inputs import open_sim_duckdb, resolve_park_factor_onto_state
 

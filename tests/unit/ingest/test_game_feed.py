@@ -1,7 +1,7 @@
 """The card detail from the league's per-game feed.
 
 The tests cover the parser (``ingest/mlb/game_feed.py``) and the feed route
-(``api/routes/games_feed.py``). The fixtures in ``tests/fixtures/mlb_game_feed/`` are
+(``api/routes/game_feed.py``). The fixtures in ``tests/fixtures/mlb_game_feed/`` are
 real feeds. ``record_fixtures.py`` trims them to the subtrees that the parser reads.
 No fixture is a live game, so the live tests flip a recorded final feed's status to
 Live. The final feed's linescore still carries the last offense and defense, which
@@ -17,9 +17,9 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games_feed as games_feed
-from api.routes.games import router as games_router
-from api.routes.games_models import GameFeedCardModel
+import api.routes.game_feed as games_feed
+from api.routes.game import router as games_router
+from api.routes.game_models import GameFeedCardModel
 from ingest.mlb.game_feed import parse_game_feed
 from simulation.run_batch import InMemoryCache
 

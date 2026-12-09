@@ -145,10 +145,10 @@ code 1008.
 `<host>/ws/games/{gamePk}`. The game page passes `enabled = true` only for a live game.
 
 On the server, `game_state_ws` in
-[`pipeline/live/live_ingestion_pipeline.py`](../../pipeline/live/live_ingestion_pipeline.py) holds
+[`live/app.py`](../../live/app.py) holds
 the socket. The live service publishes each message on the Redis channel `live:game:{pk}`. The
 app subscribes while at least one browser watches that game and forwards each message
-([`pipeline/live/broadcast.py`](../../pipeline/live/broadcast.py)). The channel stores nothing: a
+([`live/broadcast.py`](../../live/broadcast.py)). The channel stores nothing: a
 browser that connects late gets the next message, and the page reads `/live` for the current state.
 
 | Message | What the hook does |
@@ -259,7 +259,7 @@ The JSON request helpers that every client except `auth.ts` and `assistant.ts` u
 [Source](../../frontend/src/api/games.ts) · 692 lines · Tests: [slate.spec.ts](../../frontend/e2e/slate.spec.ts), [gamepage.spec.ts](../../frontend/e2e/gamepage.spec.ts), [simulation.spec.ts](../../frontend/e2e/simulation.spec.ts)
 
 The client of the game routes (`/api/games`). Its interfaces mirror the models in
-`api/routes/games_models.py` and `api/schemas/` by hand.
+`api/routes/game_models.py` and `api/schemas/` by hand.
 
 | Function / class | What it does | Called from |
 |---|---|---|

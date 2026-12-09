@@ -289,7 +289,7 @@ class TestEdgeCases:
     def test_empty_index_build_raises(self):
         # The situation engine REFUSES to build an empty index: an empty matrix
         # normalizes to NaN, which would silently poison every situation
-        # similarity. build() raises, so api.state.build_all_engines SKIPS the
+        # similarity. build() raises, so api.app.state.build_all_engines SKIPS the
         # engine instead of registering a NaN-poisoned one.
         with pytest.raises(RuntimeError, match="degenerate empty index"):
             _build_engine([])

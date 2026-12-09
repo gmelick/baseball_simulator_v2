@@ -2,7 +2,8 @@
 Integration test: the live-pipeline game upsert supplies the season
 ===================================================================
 Drives the real ``LiveIngestionPipeline._upsert_game_record()``
-(pipeline/live/live_ingestion_pipeline.py) against the migrated schema.
+(live/follow_games.py), which writes the row through ``write_live_game_row()``
+(ingest/games/write_parent_rows.py), against the migrated schema.
 
 Why the season matters
 ----------------------
@@ -49,7 +50,7 @@ from typing import Any
 
 import pytest
 
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+from live.follow_games import LiveIngestionPipeline
 
 pytestmark = pytest.mark.integration
 

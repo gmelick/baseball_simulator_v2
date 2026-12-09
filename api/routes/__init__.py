@@ -4,7 +4,7 @@ api.routes
 
 The API's routers.
 
-``api.main.create_app`` includes each router, so a unit test can import one
+``api.app.main.create_app`` includes each router, so a unit test can import one
 router alone without booting the app. ``games`` and ``betting`` are aggregate
 routers that include sub-routers of their own (``games_slate``, ``games_feed``,
 ``games_runs``; ``betting_card``); ``_common`` holds the

@@ -6,7 +6,7 @@
  * backend. New code imports its types from here.
  *
  * Regenerate after any API contract change (run the export in the app image):
- *     python scripts/export_openapi.py     # api.main.app.openapi() → frontend/openapi.json
+ *     python scripts/export_openapi.py     # api.app.main.app.openapi() → frontend/openapi.json
  *     cd frontend && npm run gen:api        # openapi.json → src/api/schema.d.ts
  *
  * The hand-written clients in games.ts and betting.ts mirror these shapes;
@@ -30,7 +30,7 @@ export type SignalsResponse = Schemas['SignalsResponse']
 export type EdgeReport = Schemas['EdgeReportModel']
 export type BetSignal = Schemas['BetSignalModel']
 
-// Data-freshness surface (api/routes/data_health.py)
+// Data-freshness surface (api/routes/data_lab/data_health.py)
 export type DataFreshness = Schemas['DataFreshnessResponse']
 
 // Auth surface (api/routes/auth.py)

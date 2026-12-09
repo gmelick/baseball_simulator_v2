@@ -9,21 +9,21 @@ route except the login, the health probes and the API docs needs a login.
 
 ### The boot
 
-`uvicorn api.main:app` imports [main.py](../../api/main.py), whose `create_app()` builds the
+`uvicorn api.app.main:app` imports [main.py](../../api/app/main.py), whose `create_app()` builds the
 app without opening any connection. When the server starts, `lifespan()` runs these steps
 in order:
 
-1. `validate_environment()` ([env_check.py](../../api/env_check.py)) stops the boot when
+1. `validate_environment()` ([env_check.py](../../api/app/env_check.py)) stops the boot when
    `BASEBALL_DB_DSN`, `REDIS_URL`, `SECRET_KEY` or `AUTH_PASSWORD` is missing
    (`AUTH_DISABLED=1` skips the last two).
-2. `open_pg_pool()` ([state.py](../../api/state.py)) opens the main Postgres pool. The name
-   resolver and the run registry (`SimJobRegistry`, [sim_jobs.py](../../api/sim_jobs.py))
+2. `open_pg_pool()` ([state.py](../../api/app/state.py)) opens the main Postgres pool. The name
+   resolver and the run registry (`SimJobRegistry`, [sim_jobs.py](../../api/app/sim_jobs.py))
    attach to it. The registry marks every run a dead process left queued or running as
    `failed('restart')`.
 3. `open_redis_cache()` opens Redis and pings it. A failure stops the boot.
 4. `LeagueFeed()` ([league_feed.py](../../ingest/mlb/client.py)) attaches unless
    `SLATE_SCHEDULE_ENABLED=0`.
-5. `startup.build_engines()` ([startup.py](../../api/startup.py)) builds the pitcher engine
+5. `startup.build_engines()` ([startup.py](../../api/app/startup.py)) builds the pitcher engine
    (a failure stops the boot) and all eleven similarity engines (a failure skips that
    engine).
 6. `startup.load_calibration()` applies `/data/calibration.json` to the engines and sets the
@@ -47,8 +47,8 @@ source.
 ### A simulation request
 
 1. The browser calls `POST /api/games/{game_pk}/simulate`. The router-level `require_auth`
-   ([auth.py](../../api/auth.py)) checks the cookie or the key.
-2. `start_simulation_run()` ([games.py](../../api/routes/games.py)) calls
+   ([auth.py](../../api/app/auth.py)) checks the cookie or the key.
+2. `start_simulation_run()` ([games.py](../../api/routes/game.py)) calls
    `_resolve_state_or_error()`, which resolves the lineup into a `GameState` and marks its
    park factor unresolved.
 3. `_resolved_sim_kwargs()` looks the venue's park factor and both managers' profiles up and
@@ -68,14 +68,14 @@ source.
 ### The other request paths
 
 - **The slate and the real game.** `GET /api/games/{date}` reads the league schedule through
-  `LeagueFeed` and adds our stored data ([games_slate.py](../../api/routes/games_slate.py)).
+  `LeagueFeed` and adds our stored data ([games_slate.py](../../api/routes/slate.py)).
   `/feed`, `/feed/plays` and `/feed/state` read one cached copy of the league's per-game feed
-  ([games_feed.py](../../api/routes/games_feed.py)).
+  ([games_feed.py](../../api/routes/game_feed.py)).
 - **The prices.** `/api/betting/games/{game_pk}/edges` and `/signals` run (or read from the
   cache) a simulation, then price every side of the fifteen game markets
   ([betting.py](../../api/routes/betting.py), [betting_pricing.py](../../api/routes/betting_pricing.py)).
 - **The Data Lab.** The SQL console, the assistant, the analytics, the player search and the
-  schema tree run only on the read-only pool ([sql_safety.py](../../api/routes/sql_safety.py)).
+  schema tree run only on the read-only pool ([sql_safety.py](../../api/routes/data_lab/sql_safety.py)).
 - **The live socket.** `/ws/games/{game_pk}` forwards the `live` service's messages, which
   arrive on Redis through `RedisBridge`.
 
@@ -85,7 +85,7 @@ The OpenAPI snapshot is [frontend/openapi.json](../../frontend/openapi.json). "L
 valid session cookie, `X-API-Key` header or `Authorization: Bearer` key. "Read-only pool"
 means the route answers 503 when the lifespan has no read-only pool.
 
-### The game routes (`/api/games`, [games.py](../../api/routes/games.py) and its sub-routers)
+### The game routes (`/api/games`, [games.py](../../api/routes/game.py) and its sub-routers)
 
 | Method | Path | Returns | Access |
 |---|---|---|---|
@@ -156,7 +156,7 @@ means the route answers 503 when the lifespan has no read-only pool.
 
 ## Logging in
 
-[auth.py](../../api/auth.py) holds the one credential check. `require_auth` and
+[auth.py](../../api/app/auth.py) holds the one credential check. `require_auth` and
 `authenticate_websocket` both call `_authenticate()`, which tries the session cookie first,
 then an API key.
 
@@ -188,7 +188,7 @@ proxy that `TRUSTED_PROXY_HOSTS` names (compose sets `nginx`), the client addres
 |---|---|---|---|
 | `app.state.pg_pool` | `open_pg_pool(BASEBALL_DB_DSN)` | `baseball_app`: reads and writes `raw` and `sim`, no DDL (schema changes) | The game and betting routes, the run registry, the name resolver, `/metrics` |
 | `app.state.pg_pool_ro` | `startup.open_read_only_pool(BASEBALL_DB_RO_DSN)` | `baseball_ro`: reads `raw` only; `search_path = raw`; refused when the role is a superuser, can use `sim` or can insert into `raw.pitches` | The SQL console, the assistant, the analytics, the player search, the schema tree, the data freshness |
-| The analytics DuckDB file | The engine builds and the park-factor prime | Opened read-only, read, and closed. The app never holds the file, so the nightly rebuild can write it | `api.state.build_*`, `simulation.setup.build_game_inputs.prime_park_factor_source` |
+| The analytics DuckDB file | The engine builds and the park-factor prime | Opened read-only, read, and closed. The app never holds the file, so the nightly rebuild can write it | `api.app.state.build_*`, `simulation.setup.build_game_inputs.prime_park_factor_source` |
 | `app.state.replay_duckdb` | `db.sim_store.open_replay_store(REPLAY_DUCKDB_PATH)` | A DuckDB file of its own (`/data/replay.duckdb`), held writable by the app alone | The replay writes and reads in `games.py` |
 | `app.state.redis_client` | `open_redis_cache(REDIS_URL)` | The similarity payload cache, the live bridge, the live heartbeat | `similarity.py`, `startup.start_live_feed`, `/ready` |
 | `app.state.sim_cache` | `create_app()` through `simulation.run_batch.make_cache()` | Redis when a server answers, else an in-process cache; typed JSON only | `BatchRunner` (summaries for 60 s), the slate and feed caches |
@@ -223,9 +223,9 @@ so a production route reads both lookups from the boot snapshot.
 
 ## The app and its boot
 
-### `api/main.py`
+### `api/app/main.py`
 
-[Source](../../api/main.py) · 483 lines · Tests: [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_replay_store.py](../../tests/unit/test_replay_store.py), [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_openapi_snapshot.py](../../tests/unit/test_openapi_snapshot.py)
+[Source](../../api/app/main.py) · 483 lines · Tests: [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_replay_store.py](../../tests/unit/test_replay_store.py), [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_openapi_snapshot.py](../../tests/unit/test_openapi_snapshot.py)
 
 The app factory and the lifespan. `app = create_app()` at the bottom is what uvicorn serves.
 
@@ -246,11 +246,11 @@ lifespan sets `app.state.replay_duckdb` and never `app.state.sim_duckdb`.
 `if replay_enabled:` branch. The SPA catch-all `/{full_path:path}` must stay after every API
 route; Starlette matches routes in registration order.
 
-### `api/startup.py`
+### `api/app/startup.py`
 
-[Source](../../api/startup.py) · 459 lines · Tests: [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_worker_prewarm.py](../../tests/unit/test_worker_prewarm.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py)
+[Source](../../api/app/startup.py) · 459 lines · Tests: [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_worker_prewarm.py](../../tests/unit/test_worker_prewarm.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py)
 
-The lifespan's steps that no test patches, one function per step. They log under `api.main`,
+The lifespan's steps that no test patches, one function per step. They log under `api.app.main`,
 so the boot reads as one log.
 
 | Function / class | What it does | Called from |
@@ -272,17 +272,17 @@ process), `SIM_RESTART_ON_NEW_BUNDLE` (default off; production 1), `SIMILARITY_E
 the source module reaches it. Never set `LIVE_PIPELINE_ENABLED` on the compose stack: the
 `live` service is the one publisher.
 
-### `api/env_check.py`
+### `api/app/env_check.py`
 
-[Source](../../api/env_check.py) · 68 lines · Tests: [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py)
+[Source](../../api/app/env_check.py) · 68 lines · Tests: [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
 | `validate_environment()` | Raises `RuntimeError` when `BASEBALL_DB_DSN` or `REDIS_URL` is missing, then when `SECRET_KEY` or `AUTH_PASSWORD` is blank. A blank value counts as missing. With `AUTH_DISABLED=1` it logs one warning and skips the auth check. | `lifespan` (first step) |
 
-### `api/state.py`
+### `api/app/state.py`
 
-[Source](../../api/state.py) · 471 lines · Tests: [test_api_state.py](../../tests/unit/test_api_state.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py), [test_similarity_endpoint.py](../../tests/unit/test_similarity_endpoint.py)
+[Source](../../api/app/state.py) · 471 lines · Tests: [test_api_state.py](../../tests/unit/test_api_state.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py), [test_similarity_endpoint.py](../../tests/unit/test_similarity_endpoint.py)
 
 The builders of the resources the lifespan attaches. Each is a plain function, so a test runs
 it without the app.
@@ -307,9 +307,9 @@ it without the app.
 **Watch out:** `similarity_explorer.SCORE_ADAPTERS` and `DISTANCE_ENGINES` repeat the registry
 names by hand; an engine added here and not there is built but never shown.
 
-### `api/bundle_watch.py`
+### `api/app/bundle_watch.py`
 
-[Source](../../api/bundle_watch.py) · 147 lines · Tests: [test_bundle_versions.py](../../tests/unit/bundle/test_bundle_versions.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py)
+[Source](../../api/app/bundle_watch.py) · 147 lines · Tests: [test_bundle_versions.py](../../tests/unit/bundle/test_bundle_versions.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py)
 
 The app picks up a nightly rebuild by restarting itself. The bundle path
 `/data/play_pool/engine_artifacts` is a link to a version folder
@@ -339,9 +339,9 @@ The app's reader of the league's public endpoints, over one lazy `aiohttp` sessi
 
 **Flags:** `SLATE_FEED_TIMEOUT_S` (default 5 seconds).
 
-### `api/sim_jobs.py`
+### `api/app/sim_jobs.py`
 
-[Source](../../api/sim_jobs.py) · 365 lines · Tests: [test_sim_jobs.py](../../tests/unit/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../api/app/sim_jobs.py) · 365 lines · Tests: [test_sim_jobs.py](../../tests/unit/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
 
 The run registry (the run jobs of the live slate, SIM-519). A run is a `sim.sim_runs` row
 whose state goes queued → running → done, failed or cancelled.
@@ -357,9 +357,9 @@ whose state goes queued → running → done, failed or cancelled.
 
 **Flags:** `SIM_JOB_MAX_CONCURRENT` (default 1).
 
-### `api/auth.py`
+### `api/app/auth.py`
 
-[Source](../../api/auth.py) · 655 lines · Tests: [test_api_auth.py](../../tests/unit/test_api_auth.py), [test_api_auth_session.py](../../tests/unit/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_trusted_proxy.py](../../tests/unit/test_trusted_proxy.py)
+[Source](../../api/app/auth.py) · 655 lines · Tests: [test_api_auth.py](../../tests/unit/test_api_auth.py), [test_api_auth_session.py](../../tests/unit/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_trusted_proxy.py](../../tests/unit/test_trusted_proxy.py)
 
 The security primitives: the login check, the rate limit, the latency window and the CORS
 list. The section [Logging in](#logging-in) explains the model.
@@ -367,7 +367,7 @@ list. The section [Logging in](#logging-in) explains the model.
 | Function / class | What it does | Called from |
 |---|---|---|
 | `require_auth(request)` | The router-level dependency: returns `cookie:<sub>` or `api_key:key`, else raises 401 with `WWW-Authenticate`. | Every data router |
-| `authenticate_websocket(websocket)` | The same check on a handshake; closes with 1008 on failure. | `game_state_ws` in `pipeline/live/live_ingestion_pipeline.py` |
+| `authenticate_websocket(websocket)` | The same check on a handshake; closes with 1008 on failure. | `game_state_ws` in `live/app.py` |
 | `_authenticate(cookies, headers)` / `Principal` | The shared core: cookie first, then key. Never raises. | `require_auth`, `authenticate_websocket`, `routes/auth.me` |
 | `_auth_disabled()` | The one opt-out, `AUTH_DISABLED`. | `require_auth`, `authenticate_websocket`, `env_check`, `/health`, `routes/auth.me` |
 | `_mint_session_token` / `_verify_session_token` | The signed token: `<payload>.<signature>`, with `sub`, `iat` and `exp`. | `routes/auth.login`, `_authenticate` |
@@ -385,25 +385,25 @@ list. The section [Logging in](#logging-in) explains the model.
 `_get_auth_password` raise when the variable is blank. `tests/unit/test_route_auth_coverage.py`
 walks `app.routes` and fails on any data route without the gate.
 
-### `api/middleware.py`
+### `api/app/middleware.py`
 
-[Source](../../api/middleware.py) · 49 lines · Tests: [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_park_factor_snapshot.py](../../tests/unit/test_park_factor_snapshot.py)
+[Source](../../api/app/middleware.py) · 49 lines · Tests: [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_park_factor_snapshot.py](../../tests/unit/test_park_factor_snapshot.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
 | `ParkFactorSourceMiddleware` | Stamps `X-Park-Factor-Source` on every response: `duckdb:<n>` (real venue factors, `n` rows), `unavailable` (every simulation ran at a neutral 1.0) or `unknown` (no lifespan ran). It reads the live verdict of `simulation.setup.build_game_inputs` first, so the header follows a later re-read. | `create_app` |
 
-### `api/errors.py`
+### `api/app/errors.py`
 
-[Source](../../api/errors.py) · 59 lines · Tests: [test_api_error_envelope.py](../../tests/unit/test_api_error_envelope.py)
+[Source](../../api/app/errors.py) · 59 lines · Tests: [test_api_error_envelope.py](../../tests/unit/test_api_error_envelope.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
 | `install_exception_handlers(app)` | Turns an unhandled exception into `{detail, error_type: "internal_error", request_id}` with status 500 and logs the traceback under that id. `HTTPException` and validation errors keep FastAPI's own shapes. | `create_app` |
 
-### `api/serialization.py`
+### `api/app/serialization.py`
 
-[Source](../../api/serialization.py) · 140 lines · Tests: [test_api_schemas.py](../../tests/unit/test_api_schemas.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_cache_codec.py](../../tests/unit/test_cache_codec.py), [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py)
+[Source](../../api/app/serialization.py) · 140 lines · Tests: [test_api_schemas.py](../../tests/unit/test_api_schemas.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_cache_codec.py](../../tests/unit/test_cache_codec.py), [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -438,9 +438,9 @@ to a route's `description=`, needs `scripts/export_openapi.py` run in the app im
 
 ## The game routes
 
-### `api/routes/games.py`
+### `api/routes/game.py`
 
-[Source](../../api/routes/games.py) · 1674 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_projections_on_pool.py](../../tests/unit/test_projections_on_pool.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
+[Source](../../api/routes/game.py) · 1674 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_projections_on_pool.py](../../tests/unit/test_projections_on_pool.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
 
 The aggregate `/api/games` router (prefix, tag, login), every route that runs a simulation,
 the replay reads, and the seam those routes share. It includes `games_slate`, `games_feed` and
@@ -474,9 +474,9 @@ this module, so those calls stay here. `test_sim_kwargs.py` counts the resolving
 calls in this file (8) and in `betting.py` (1); a new park-blind call site fails it.
 `PRODUCTION_FACTORY_REF` stays a string: it is part of the cache keys.
 
-### `api/routes/games_slate.py`
+### `api/routes/slate.py`
 
-[Source](../../api/routes/games_slate.py) · 650 lines · Tests: [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_api_games.py](../../tests/unit/test_api_games.py)
+[Source](../../api/routes/slate.py) · 650 lines · Tests: [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_api_games.py](../../tests/unit/test_api_games.py)
 
 The day slate and one game's status card. The league schedule says which games exist; the
 database adds the lineup flag and its source, the venue city and the newest run.
@@ -491,9 +491,9 @@ database adds the lineup flag and its source, the venue city and the newest run.
 **Watch out:** Each stored read falls back to its older form before the migration that added
 its columns. A suspended game appears on its resume day too; the route keeps one card.
 
-### `api/routes/games_feed.py`
+### `api/routes/game_feed.py`
 
-[Source](../../api/routes/games_feed.py) · 397 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py), [test_api_games.py](../../tests/unit/test_api_games.py)
+[Source](../../api/routes/game_feed.py) · 397 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py), [test_api_games.py](../../tests/unit/test_api_games.py)
 
 The real game: one cached copy of the league's per-game feed, and the live service's stored
 state.
@@ -507,9 +507,9 @@ state.
 | `_feed_lineup_rows(payload)` | Both starting lineups as `raw.game_lineups` rows, built by `ingest.games.parse_game_details.build_starting_lineup_rows`. | `games.start_what_if` |
 | `get_live_game_state` | `GET /live`: `db.sim_store.load_live_game_state` from `sim.lineup_state`. 404 with no live row. | The game page |
 
-### `api/routes/games_runs.py`
+### `api/routes/game_runs.py`
 
-[Source](../../api/routes/games_runs.py) · 172 lines · Tests: [test_sim_jobs.py](../../tests/unit/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../api/routes/game_runs.py) · 172 lines · Tests: [test_sim_jobs.py](../../tests/unit/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
 
 The reads of a game's runs. The routes that start a run live in `games.py`.
 
@@ -521,9 +521,9 @@ The reads of a game's runs. The routes that start a run live in `games.py`.
 
 **Watch out:** `runs/latest` stays above `runs/{run_id}`; the router matches in order.
 
-### `api/routes/games_models.py`
+### `api/routes/game_models.py`
 
-[Source](../../api/routes/games_models.py) · 592 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py)
+[Source](../../api/routes/game_models.py) · 592 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py)
 
 The request and response models of `/api/games`: the slate (`GameCard`,
 `GamesOnDateResponse`, `GameCardAggregateResponse`), the feed (`GameFeedCardModel`,
@@ -599,9 +599,9 @@ The stored price source: each sportsbook's latest usable one-book row (`bp:<id>`
 
 ## The Data Lab and the similarity explorer
 
-### `api/routes/sql_safety.py`
+### `api/routes/data_lab/sql_safety.py`
 
-[Source](../../api/routes/sql_safety.py) · 699 lines · Tests: [test_sql_safety.py](../../tests/unit/test_sql_safety.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py)
+[Source](../../api/routes/data_lab/sql_safety.py) · 699 lines · Tests: [test_sql_safety.py](../../tests/unit/test_sql_safety.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py)
 
 The one read-only SQL path. The console and the assistant both run their SQL through it, so
 the assistant can do nothing the console cannot.
@@ -621,17 +621,17 @@ identifiers (`keep_identifiers=True`): `"pg_read_file"(...)` runs as `pg_read_fi
 imports at the top on purpose: a missing package fails the boot instead of turning the
 allowlist off.
 
-### `api/routes/sql_runner.py`
+### `api/routes/data_lab/sql_runner.py`
 
-[Source](../../api/routes/sql_runner.py) · 104 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py)
+[Source](../../api/routes/data_lab/sql_runner.py) · 104 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
 | `run_sql(request, body)` | `POST /api/sql/run` on the read-only pool. A rejected query and a database error are both 400 with the message as `detail`. | The SQL console |
 
-### `api/routes/ai_assistant.py`
+### `api/routes/data_lab/ai_assistant.py`
 
-[Source](../../api/routes/ai_assistant.py) · 367 lines · Tests: [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
+[Source](../../api/routes/data_lab/ai_assistant.py) · 367 lines · Tests: [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
 
 The optional Data Lab assistant. It writes read-only SQL, runs it through `sql_safety`, and
 narrates the result over server-sent events.
@@ -647,9 +647,9 @@ narrates the result over server-sent events.
 **Watch out:** The module never imports `anthropic`; the client lives on `app.state`, so the app
 boots without the package or the key.
 
-### `api/routes/analytics.py`
+### `api/routes/data_lab/analytics.py`
 
-[Source](../../api/routes/analytics.py) · 463 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_game_type_filter.py](../../tests/unit/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
+[Source](../../api/routes/data_lab/analytics.py) · 463 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_game_type_filter.py](../../tests/unit/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
 
 Nine parameterised summaries of `raw.pitches` on the read-only pool. Each query is bounded by
 `season` (an indexed filter on a table of about ten million rows) and leaves out the flagged
@@ -668,9 +668,9 @@ vocabulary, SIM-571), never the `description` display text. The whiff here is Ba
 Savant's: a foul tip counts. A new season route without `_filter_game_type` fails
 `test_game_type_filter.py`.
 
-### `api/routes/players.py`
+### `api/routes/data_lab/players.py`
 
-[Source](../../api/routes/players.py) · 155 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
+[Source](../../api/routes/data_lab/players.py) · 155 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -680,9 +680,9 @@ Savant's: a foul tip counts. A new season route without `_filter_game_type` fail
 **Watch out:** Keep the `public.` prefix: the read-only pool's `search_path` is `raw`, so a bare
 `similarity()` fails and the search silently loses its ranking.
 
-### `api/routes/schema_introspect.py`
+### `api/routes/data_lab/schema_introspect.py`
 
-[Source](../../api/routes/schema_introspect.py) · 95 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
+[Source](../../api/routes/data_lab/schema_introspect.py) · 95 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -690,17 +690,17 @@ Savant's: a foul tip counts. A new season route without `_filter_game_type` fail
 
 **Watch out:** A migration that changes a `raw` column shows here only after an app restart.
 
-### `api/routes/data_health.py`
+### `api/routes/data_lab/data_health.py`
 
-[Source](../../api/routes/data_health.py) · 118 lines · Tests: [test_api_data_health.py](../../tests/unit/test_api_data_health.py), [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
+[Source](../../api/routes/data_lab/data_health.py) · 118 lines · Tests: [test_api_data_health.py](../../tests/unit/test_api_data_health.py), [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
 | `get_data_freshness(request)` | `GET /api/data/freshness`: the newest ingest from `raw.etl_data_freshness`, the totals and the games and pitches per season. An empty store returns zeros. | The data badge |
 
-### `api/routes/similarity.py`
+### `api/routes/similarity/similarity.py`
 
-[Source](../../api/routes/similarity.py) · 490 lines · Tests: [test_similarity_endpoint.py](../../tests/unit/test_similarity_endpoint.py)
+[Source](../../api/routes/similarity/similarity.py) · 490 lines · Tests: [test_similarity_endpoint.py](../../tests/unit/test_similarity_endpoint.py)
 
 The pitcher similarity explorer. The route is thin; the binning and the diagnostic are pure
 helpers that `similarity_explorer.py` reuses.
@@ -714,9 +714,9 @@ helpers that `similarity_explorer.py` reuses.
 **Watch out:** Keep this module free of numpy, so both routers import in a lint-only job.
 `docs/similarity_visualization_spec.md` is the route's design.
 
-### `api/routes/similarity_explorer.py`
+### `api/routes/similarity/similarity_explorer.py`
 
-[Source](../../api/routes/similarity_explorer.py) · 726 lines · Tests: [test_similarity_explorer_adapters.py](../../tests/unit/test_similarity_explorer_adapters.py)
+[Source](../../api/routes/similarity/similarity_explorer.py) · 726 lines · Tests: [test_similarity_explorer_adapters.py](../../tests/unit/test_similarity_explorer_adapters.py)
 
 The explorer across all eleven engines. Eight score engines return a 0-to-1 composite with
 sub-scores; three distance engines (situation, pitch-to-pitch, batted ball) return a distance
@@ -783,10 +783,10 @@ a hand-written writer with the same series names.
 
 ## Routes defined outside `api/`
 
-`create_app()` includes one router from the live pipeline package:
+`create_app()` includes one router from the live service's folder:
 
 - `ws_router` (`/ws/games/{game_pk}`, in
-  [live_ingestion_pipeline.py](../../pipeline/live/live_ingestion_pipeline.py)): the handler
+  [live/app.py](../../live/app.py)): the handler
   checks the handshake, registers the socket with `connection_manager`, asks the bridge to
   subscribe to the game's Redis channel, and answers `ping` with `pong`. With no message for
   30 seconds it sends a `ping`.
