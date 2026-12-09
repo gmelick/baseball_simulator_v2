@@ -44,7 +44,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ingest.games.parse_game_details import build_starting_lineup_rows, parse_height
+from ingest.games.parse_game_details import build_starting_lineup_rows
+from ingest.games.write_parent_rows import PLAYER_UPSERT_SQL_ASYNCPG, player_row
 from ingest.mlb import client as mlb_client
 from ingest.mlb.schedule import LIVE, SCHEDULED, card_state, parse_game
 
@@ -155,7 +156,7 @@ async def _load_preview_lineup(
     rows: list[Row] = []
     source: str | None = None
     if game.lineups_posted:
-        feed = await get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
+        feed = await get_json(mlb_client.game_feed_url(game.game_pk))
         rows = [
             r
             for r in build_starting_lineup_rows(game.game_pk, game.season, feed)
@@ -205,7 +206,7 @@ async def _load_live_lineup(
         ):
             memory.live_done.add(game.game_pk)
             return None
-    feed = await get_json(mlb_client.GAME_FEED_URL.format(game_pk=game.game_pk))
+    feed = await get_json(mlb_client.game_feed_url(game.game_pk))
     rows: list[Row] = list(build_starting_lineup_rows(game.game_pk, game.season, feed))
     teams = {game.away.team_id, game.home.team_id}
     for team in teams:
@@ -304,7 +305,11 @@ async def _projected_rows(db: Any, game: Any, probables: Mapping[int, int]) -> l
 
 
 async def _ensure_players(db: Any, get_json: GetJson, player_ids: set[int]) -> None:
-    """Add any player the database does not know, from the league's people endpoint."""
+    """Add any player the database does not know, from the league's people endpoint.
+
+    The row and the upsert are the game loader's (:func:`player_row`). A conflict (a race
+    with the loader) refreshes the stored row.
+    """
     async with db.acquire() as conn:
         known = {
             int(r["player_id"])
@@ -320,32 +325,12 @@ async def _ensure_players(db: Any, get_json: GetJson, player_ids: set[int]) -> N
         if not people:
             raise ValueError(f"the league has no person {pid}")
         person = people[0]
-        bats = (person.get("batSide") or {}).get("code")
-        throws = (person.get("pitchHand") or {}).get("code")
-        if not bats or not throws:
+        row = player_row(pid, person)
+        if row is None:
             raise ValueError(f"player {pid} has no handedness; not guessing it")
-        name = person.get("fullName") or ""
+        name = row[1]
         async with db.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO raw.players (
-                    player_id, full_name, first_name, last_name, birth_date,
-                    bats, throws, primary_position, height_inches, weight_lbs, mlb_debut_date
-                ) VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10, $11::date)
-                ON CONFLICT (player_id) DO NOTHING
-                """,
-                pid,
-                name,
-                person.get("firstName") or name,
-                person.get("lastName") or name,
-                person.get("birthDate"),
-                bats,
-                throws,
-                ((person.get("primaryPosition") or {}).get("abbreviation") or "UT")[:5],
-                parse_height(person.get("height")),
-                person.get("weight"),
-                person.get("mlbDebutDate"),
-            )
+            await conn.execute(PLAYER_UPSERT_SQL_ASYNCPG, *row)
         log.info("lineup writer: added player %s (%s)", pid, name)
 
 

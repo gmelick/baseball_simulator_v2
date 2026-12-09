@@ -537,7 +537,7 @@ class LiveIngestionPipeline:
         rate-limiting mitigation in the risk register.
         """
         try:
-            return await self._http.get_json(mlb_client.GAME_FEED_URL.format(game_pk=game_pk))
+            return await self._http.get_json(mlb_client.game_feed_url(game_pk))
         except aiohttp.ClientError as exc:
             log.warning("feed/live fetch failed game %s: %s — trying cache", game_pk, exc)
 

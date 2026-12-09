@@ -45,6 +45,17 @@ VENUES_URL = f"{API_V1}/venues"
 VENUE_URL = f"{API_V1}/venues/{{venue_id}}"
 COACHES_URL = f"{API_V1}/teams/{{team_id}}/coaches"
 
+
+def game_feed_url(game_pk: int, *, alignment: bool = False) -> str:
+    """The address of one game's live feed.
+
+    ``alignment`` adds ``hydrate=alignment``: the nine fielders of each pitch. The game
+    loader stores them; the live service builds its state without them.
+    """
+    url = GAME_FEED_URL.format(game_pk=game_pk)
+    return url + "?hydrate=alignment" if alignment else url
+
+
 #: The statuses a read retries: a time-out, "too early", the rate limit, and
 #: every 5xx. Any other status is the server's final answer.
 RETRYABLE_STATUSES = frozenset({408, 425, 429})
