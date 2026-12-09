@@ -30,14 +30,14 @@ from profiles.shrink_to_league import (
 REPO = Path(__file__).resolve().parents[3]
 
 ENGINE_MODULES = (
-    "similarity.engines.pitcher_similarity",
-    "similarity.engines.batter_similarity",
-    "similarity.engines.catcher_similarity",
-    "similarity.engines.manager_similarity",
-    "similarity.engines.fielder_similarity",
-    "similarity.engines.baserunner_similarity",
-    "similarity.engines.baserunner_steal_similarity",
-    "similarity.engines.pitcher_steal_similarity",
+    "similarity.engines.pitcher",
+    "similarity.engines.batter",
+    "similarity.engines.catcher",
+    "similarity.engines.manager",
+    "similarity.engines.fielder",
+    "similarity.engines.baserunner",
+    "similarity.engines.baserunner_steal",
+    "similarity.engines.pitcher_steal",
 )
 
 

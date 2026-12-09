@@ -28,7 +28,7 @@ def build_pitcher_sim_matrix(
     ``limit`` scores only the first N profiles, for a check. Returns the number of
     profiles scored.
     """
-    from similarity.engines.pitcher_similarity import PitcherSimilarityEngine
+    from similarity.engines.pitcher import PitcherSimilarityEngine
 
     engine = PitcherSimilarityEngine(duckdb_path=duckdb_path)
     engine.build()

@@ -39,7 +39,7 @@ from api.routes.similarity import (
 
 @dataclass(frozen=True)
 class _StubResult:
-    """Duck-types similarity.engines.pitcher_similarity.SimilarityResult."""
+    """Duck-types similarity.engines.pitcher.SimilarityResult."""
 
     pitcher_id: int
     season: int

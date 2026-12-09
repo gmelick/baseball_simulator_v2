@@ -23,7 +23,7 @@ What this file pins:
 * the loader reads the five new columns through the column guard, tolerates a
   table without them, and builds end to end on a canonical-schema DuckDB;
 * an infield profile's range vector is six long;
-* ``score_all`` and ``query_pair`` agree on a centre-field partition with
+* ``score_partition`` and ``query_pair`` agree on a centre-field partition with
   mixed missing jumps;
 * a stale five-weight range calibration is refused for both groups;
 * the calibrator's outfield SELECT names the nine range columns in order and
@@ -50,7 +50,7 @@ import pytest
 duckdb = pytest.importorskip("duckdb")
 
 import profiles.constants as profile_constants
-from similarity.engines.fielder_similarity import (  # noqa: E402
+from similarity.engines.fielder import (
     ALL_POSITIONS,
     EB_N_PRIOR,
     IF_RANGE_FEATURES,
@@ -61,7 +61,10 @@ from similarity.engines.fielder_similarity import (  # noqa: E402
     OF_STAR_FEATURES,
     FielderProfile,
     FielderSimilarityEngine,
+    build_partition,
 )
+from similarity.fit_constants.fielder import fit_fielder_constants
+from similarity.fit_constants.fit_shared import fit_sigma, zscore_matrix
 
 REPO = Path(__file__).resolve().parents[2]
 SCHEMA_SQL = REPO / "db" / "schemas" / "02_duckdb_schema.sql"
@@ -142,7 +145,7 @@ def _assemble(engine: FielderSimilarityEngine) -> None:
         by_pos[p.position].append(p)
     engine._normalizer.fit(by_pos)
     for pos, partition in engine._partitions.items():
-        partition.build(by_pos.get(pos, []), engine._normalizer)
+        build_partition(partition, by_pos.get(pos, []), engine._normalizer)
 
 
 class _FakeResult:
@@ -682,7 +685,7 @@ class TestScoring:
 
 class TestApplyCalibration:
     def test_a_stale_five_weight_range_report_is_refused_for_both_groups(self, caplog) -> None:
-        from similarity.calibration.report import CalibrationReport
+        from similarity.fit_constants.write_report import CalibrationReport
 
         engine = FielderSimilarityEngine(duckdb_path=":memory:")
         stale = CalibrationReport(
@@ -712,7 +715,7 @@ class TestApplyCalibration:
         assert engine.query_pair((1, "CF", 2024), (2, "CF", 2024)) is not None
 
     def test_a_nine_weight_and_a_six_weight_range_report_apply(self) -> None:
-        from similarity.calibration.report import CalibrationReport
+        from similarity.fit_constants.write_report import CalibrationReport
 
         engine = FielderSimilarityEngine(duckdb_path=":memory:")
         nine = np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.5, 0.9, 0.7, 0.8])
@@ -837,12 +840,10 @@ def _nullify_nan(rows: list[tuple]) -> list[tuple]:
 
 class TestCalibrator:
     def test_the_two_selects_name_the_range_columns_in_the_groups_order(self) -> None:
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         conn = _RoutingConn(_if_calibration_rows(120, seed=31), _of_calibration_rows(120, seed=32))
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        cal._calibrate_fielder_params(conn, [2023, 2024, 2025], 0.5, CalibrationReport())
+        fit_fielder_constants(conn, [2023, 2024, 2025], 0.5, CalibrationReport())
 
         of_sql = _sql_words([q for q in conn.queries if "'LF'" in q][0])
         of_range = of_sql.split("sample_batted_balls, ")[1].split(", fielding_error_rate")[0]
@@ -854,46 +855,37 @@ class TestCalibrator:
         assert "jump_" not in if_sql
 
     def test_the_range_sigma_fits_over_the_rows_that_carry_every_feature(self) -> None:
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         of_rows = _of_calibration_rows(120, seed=33)
         if_rows = _if_calibration_rows(120, seed=34)
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        report = cal._calibrate_fielder_params(
+        report = fit_fielder_constants(
             _RoutingConn(if_rows, of_rows), [2023, 2024, 2025], 0.5, CalibrationReport()
         )
         assert report.sigma_of_range > 0.0 and report.sigma_if_range > 0.0
 
         of_measured = np.array([r[4:13] for r in of_rows if r[10] is not None], dtype=np.float64)
-        assert report.sigma_of_range == pytest.approx(
-            cal._fit_sigma(cal._zscore_matrix(of_measured), 0.5)
-        )
+        assert report.sigma_of_range == pytest.approx(fit_sigma(zscore_matrix(of_measured), 0.5))
         if_measured = np.array([r[4:10] for r in if_rows if r[9] is not None], dtype=np.float64)
-        assert report.sigma_if_range == pytest.approx(
-            cal._fit_sigma(cal._zscore_matrix(if_measured), 0.5)
-        )
+        assert report.sigma_if_range == pytest.approx(fit_sigma(zscore_matrix(if_measured), 0.5))
         # More unmeasured rows do not move either sigma (a zero-filled fit would).
         more_of = of_rows + [r[:10] + (None, None, None) + r[13:] for r in of_rows[:60]]
         more_if = if_rows + [r[:9] + (None,) + r[10:] for r in if_rows[:60]]
-        again = cal._calibrate_fielder_params(
+        again = fit_fielder_constants(
             _RoutingConn(more_if, more_of), [2023, 2024, 2025], 0.5, CalibrationReport()
         )
         assert again.sigma_of_range == pytest.approx(report.sigma_of_range)
         assert again.sigma_if_range == pytest.approx(report.sigma_if_range)
         # The blocks after the range still read their own columns.
         err = np.array([r[13:15] for r in of_rows], dtype=np.float64)
-        assert report.sigma_of_errors == pytest.approx(cal._fit_sigma(cal._zscore_matrix(err), 0.5))
+        assert report.sigma_of_errors == pytest.approx(fit_sigma(zscore_matrix(err), 0.5))
         arm = np.array([r[15:18] for r in of_rows], dtype=np.float64)
-        assert report.sigma_of_arm == pytest.approx(cal._fit_sigma(cal._zscore_matrix(arm), 0.5))
+        assert report.sigma_of_arm == pytest.approx(fit_sigma(zscore_matrix(arm), 0.5))
         if_err = np.array([r[10:12] for r in if_rows], dtype=np.float64)
-        assert report.sigma_if_errors == pytest.approx(
-            cal._fit_sigma(cal._zscore_matrix(if_err), 0.5)
-        )
+        assert report.sigma_if_errors == pytest.approx(fit_sigma(zscore_matrix(if_err), 0.5))
 
     def test_the_range_sigma_keeps_the_sentinel_under_twenty_measured_rows(self, caplog) -> None:
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         of_rows = _of_calibration_rows(120, seed=35, jump_every=8)
         thin_of = [r[:10] + (None, None, None) + r[13:] for r in of_rows[:101]] + of_rows[101:]
@@ -902,7 +894,7 @@ class TestCalibrator:
         thin_if = [r[:9] + (None,) + r[10:] for r in if_rows[:101]] + if_rows[101:]
         assert sum(r[9] is not None for r in thin_if) < 20
         with caplog.at_level(logging.WARNING, logger="similarity_calibration"):
-            report = SimilarityCalibrator(duckdb_path=":memory:")._calibrate_fielder_params(
+            report = fit_fielder_constants(
                 _RoutingConn(thin_if, thin_of), [2023, 2024, 2025], 0.5, CalibrationReport()
             )
         assert report.sigma_of_range == 0.0, "the keep-default sentinel"
@@ -948,7 +940,7 @@ class TestCalibrator:
         and exactly 0.5 — its insufficient-data default, above the 0.1
         floor — for the column that never pairs. The report layer overrides
         that 0.5 (the next test)."""
-        from similarity.calibration.fitting import calibrate_reliability_weights
+        from similarity.fit_constants.fit_shared import calibrate_reliability_weights
 
         by_key = self._range_with_a_nan_reaction(37)
         matrix = np.array(list(by_key.values()), dtype=np.float64)
@@ -966,12 +958,11 @@ class TestCalibrator:
         reaction column keeps the module default (0.775) with a warning that
         names it; the repeating route still reads near 1; the sigma has no
         measured row and keeps the sentinel."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rows = _nullify_nan(_paired_cf_rows(self._range_with_a_nan_reaction(37)))
         with caplog.at_level(logging.WARNING, logger="similarity_calibration"):
-            report = SimilarityCalibrator(duckdb_path=":memory:")._calibrate_fielder_params(
+            report = fit_fielder_constants(
                 _RoutingConn([], rows), [2023, 2024], 0.5, CalibrationReport()
             )
         w = report.reliability_weights_of_range
@@ -989,13 +980,12 @@ class TestCalibrator:
         """One season only: no pair anywhere. The infield and outfield Savant
         entries keep their module defaults with a warning each; the five
         original components are not this rule's business."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         of_rows = [r for r in _of_calibration_rows(120, seed=38) if r[2] == 2023]
         if_rows = [r for r in _if_calibration_rows(120, seed=39) if r[2] == 2023]
         with caplog.at_level(logging.WARNING, logger="similarity_calibration"):
-            report = SimilarityCalibrator(duckdb_path=":memory:")._calibrate_fielder_params(
+            report = fit_fielder_constants(
                 _RoutingConn(if_rows, of_rows), [2023], 0.5, CalibrationReport()
             )
         assert report.reliability_weights_of_range[5] == OF_RANGE_FEATURES[5][1]
@@ -1010,8 +1000,7 @@ class TestCalibrator:
         on the rows at or over JUMP_ALPHA_PRIOR_PLAYS it reads near 1. The
         five original components and Savant's figure keep every pair: they
         repeat on every row here and read 1."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.write_report import CalibrationReport
 
         rng = np.random.default_rng(40)
         by_key: dict[tuple[int, int], list[float]] = {}
@@ -1025,7 +1014,7 @@ class TestCalibrator:
                 plays[(pid, season)] = 5 if thin else 40
         assert JUMP_ALPHA_PRIOR_PLAYS == 25
         rows = _paired_cf_rows(by_key, plays=plays)
-        report = SimilarityCalibrator(duckdb_path=":memory:")._calibrate_fielder_params(
+        report = fit_fielder_constants(
             _RoutingConn([], rows), [2023, 2024], 0.5, CalibrationReport()
         )
         w = report.reliability_weights_of_range
@@ -1037,7 +1026,7 @@ class TestCalibrator:
         # Every pair at 5 plays: the jump trio has no reliable pair and
         # keeps the module defaults.
         thin_only = _paired_cf_rows(by_key, plays=5)
-        thin_report = SimilarityCalibrator(duckdb_path=":memory:")._calibrate_fielder_params(
+        thin_report = fit_fielder_constants(
             _RoutingConn([], thin_only), [2023, 2024], 0.5, CalibrationReport()
         )
         assert thin_report.reliability_weights_of_range[6:9].tolist() == [
@@ -1050,9 +1039,8 @@ class TestCalibrator:
         200 chances and 5 plays the arm fit runs (its floor is 50 chances);
         swapped — 5 chances and 200 plays — it does not. A trailing read
         (``r[-1]``) would give the opposite answer on both."""
-        from similarity.calibration.report import CalibrationReport
-        from similarity.engines.fielder_similarity import ARM_ALPHA_PRIOR_CHANCES
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.engines.fielder import ARM_ALPHA_PRIOR_CHANCES
+        from similarity.fit_constants.write_report import CalibrationReport
 
         assert ARM_ALPHA_PRIOR_CHANCES == 50
         rng = np.random.default_rng(41)
@@ -1061,15 +1049,14 @@ class TestCalibrator:
             for pid in range(9500, 9530)
             for season in (2023, 2024)
         }
-        cal = SimilarityCalibrator(duckdb_path=":memory:")
-        right = cal._calibrate_fielder_params(
+        right = fit_fielder_constants(
             _RoutingConn([], _paired_cf_rows(by_key, chances=200, plays=5)),
             [2023, 2024],
             0.5,
             CalibrationReport(),
         )
         assert right.reliability_weights_of_arm is not None
-        swapped = cal._calibrate_fielder_params(
+        swapped = fit_fielder_constants(
             _RoutingConn([], _paired_cf_rows(by_key, chances=5, plays=200)),
             [2023, 2024],
             0.5,

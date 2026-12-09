@@ -84,9 +84,8 @@ exclude                = ["tests/", "db/migrations/"]
 [tool.coverage.run]
 source = ["similarity", "pipeline", "simulation", "betting", "api", "ingest", "profiles", "pools", "bundle", "operations", "db"]
 omit = [
-    "similarity/similarity_calibration.py",
-    "similarity/calibration/*",
-    "similarity/similarity_diagnostics.py",
+    "similarity/fit_constants/*",
+    "similarity/check_scores.py",
     "ingest/parks/fill_missing_venues.py",
     "*/migrations/*",
     # Live-infra wiring + integration/real-DB paths: exercised by the SIM-371

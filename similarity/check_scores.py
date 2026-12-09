@@ -15,8 +15,8 @@ kinds of fault:
 - **Symmetry.** score(A, B) must equal score(B, A) within 1e-6 on random
   pairs.
 
-Each engine's ``__main__`` block runs its check and prints the report:
-``run_batter_diagnostics``, ``run_fielder_diagnostics``,
+``python -m similarity.check_scores <engine>`` builds one engine and prints its
+check: ``run_batter_diagnostics``, ``run_fielder_diagnostics``,
 ``run_baserunner_diagnostics``, or ``run_generic_diagnostics`` for an engine
 keyed by ``(player_id, season)`` with named sub-scores (the catcher, the
 manager and the two steal engines).
@@ -819,3 +819,73 @@ def run_generic_diagnostics(
 
     report.elapsed_sec = time.time() - t0
     return report
+
+
+# ============================================================================
+# The command: run one engine's check by hand
+# ============================================================================
+
+#: The engines the command checks, as (module, class).
+COMMAND_ENGINES: dict[str, tuple[str, str]] = {
+    "batter": ("similarity.engines.batter", "BatterSimilarityEngine"),
+    "fielder": ("similarity.engines.fielder", "FielderSimilarityEngine"),
+    "baserunner": ("similarity.engines.baserunner", "BaserunnerSimilarityEngine"),
+    "baserunner_steal": ("similarity.engines.baserunner_steal", "BaserunnerStealSimilarityEngine"),
+    "catcher": ("similarity.engines.catcher", "CatcherSimilarityEngine"),
+    "manager": ("similarity.engines.manager", "ManagerSimilarityEngine"),
+    "pitcher_steal": ("similarity.engines.pitcher_steal", "PitcherStealSimilarityEngine"),
+}
+
+#: The sub-scores and the report label of each engine the generic check runs on.
+GENERIC_SUB_SCORES: dict[str, tuple[list[str], str]] = {
+    "baserunner_steal": (["tendency_score", "lead_score", "success_score"], "BaserunnerSteal"),
+    "catcher": (
+        ["framing_score", "blocking_score", "throwing_score", "deterrence_score"],
+        "Catcher",
+    ),
+    "manager": (["usage_score", "aggression_score", "platoon_score"], "Manager"),
+    "pitcher_steal": (["outcome_score", "hold_score"], "PitcherSteal"),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Build one engine from a DuckDB file and print its check.
+
+    python -m similarity.check_scores batter --seasons 2024 2025
+    """
+    import argparse
+    import importlib
+    import os
+
+    parser = argparse.ArgumentParser(description="Run one similarity engine's score check.")
+    parser.add_argument("engine", choices=sorted(COMMAND_ENGINES))
+    parser.add_argument(
+        "--duckdb-path",
+        default=os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb"),
+    )
+    parser.add_argument(
+        "--seasons", type=int, nargs="+", default=None, help="default: every season"
+    )
+    parser.add_argument("--queries", type=int, default=50, help="the profiles to query")
+    args = parser.parse_args(argv)
+
+    module, cls = COMMAND_ENGINES[args.engine]
+    engine = getattr(importlib.import_module(module), cls)(duckdb_path=args.duckdb_path)
+    engine.build(seasons=args.seasons)
+    if args.engine == "batter":
+        report = run_batter_diagnostics(engine, n_query_samples=args.queries)
+    elif args.engine == "fielder":
+        report = run_fielder_diagnostics(engine, n_query_samples=args.queries)
+    elif args.engine == "baserunner":
+        report = run_baserunner_diagnostics(engine, n_query_samples=args.queries)
+    else:
+        names, label = GENERIC_SUB_SCORES[args.engine]
+        report = run_generic_diagnostics(
+            engine, sub_score_names=names, n_query_samples=args.queries, engine_name=label
+        )
+    print(report)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

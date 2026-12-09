@@ -3,7 +3,7 @@
 The engine scores a pair of runner-seasons from 0 (unlike) to 1 (identical).
 The steal draw weights its rows by this score (the actor matrix
 ``runner_steal``). The engine is apart from the extra-base engine
-(``baserunner_similarity.py``) because the skills differ:
+(``baserunner.py``) because the skills differ:
 
   * An extra base is a read made during the play: a fly ball or a line
     drive, then a go or a stop.
@@ -30,7 +30,7 @@ docs/audit/2026-09-16-sim531-lead-distance-build-plan.md):
   3. Success (10%): how often an attempt arrives safe. It repeats at only
      0.13-0.26, close to noise, so it carries the smallest weight.
 
-Each sub-score is a Gaussian kernel (RBF, ``similarity/engines/rbf_kernel.py``):
+Each sub-score is a Gaussian kernel (RBF, ``similarity/engines/kernel.py``):
 score = exp(-d² / 2σ²) over the group's z-scored features (a z-score is the
 value minus the population mean, over the population standard deviation).
 
@@ -81,11 +81,17 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.engines.rbf_kernel import WeightedRBFSimilarity
-from similarity.similarity_diagnostics import run_generic_diagnostics
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore_measured,
+    kernel_score,
+    kernel_scores,
+    weighted_kernel,
+    zscore,
+)
 
 if TYPE_CHECKING:
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -234,37 +240,20 @@ class FeatureNormalizer:
         if not profiles:
             return
 
-        def _fit(vecs: list[NDArray]) -> tuple[NDArray, NDArray]:
-            mat = np.array(vecs, dtype=np.float64)
-            # A column no profile measured (the lead on a database without the
-            # Savant load) gets mean 0 and standard deviation 1, so the
-            # normalizer never emits a NaN statistic.
-            measured = np.isfinite(mat).any(axis=0)
-            m = np.zeros(mat.shape[1], dtype=np.float64)
-            s = np.ones(mat.shape[1], dtype=np.float64)
-            if measured.any():
-                m[measured] = np.nanmean(mat[:, measured], axis=0)
-                s[measured] = np.nanstd(mat[:, measured], axis=0)
-            s[s == 0] = 1.0
-            return m, s
-
-        self.tendency_mean, self.tendency_std = _fit([p.tendency_vec for p in profiles])
-        self.success_mean, self.success_std = _fit([p.success_vec for p in profiles])
-        self.lead_mean, self.lead_std = _fit([p.lead_vec for p in profiles])
-
-    def _norm(self, vec: NDArray, mean: NDArray | None, std: NDArray | None) -> NDArray:
-        if mean is None:
-            return vec
-        return np.nan_to_num((vec - mean) / std, nan=0.0)
+        self.tendency_mean, self.tendency_std = fit_zscore_measured(
+            [p.tendency_vec for p in profiles]
+        )
+        self.success_mean, self.success_std = fit_zscore_measured([p.success_vec for p in profiles])
+        self.lead_mean, self.lead_std = fit_zscore_measured([p.lead_vec for p in profiles])
 
     def normalize_tendency(self, v: NDArray) -> NDArray:
-        return self._norm(v, self.tendency_mean, self.tendency_std)
+        return zscore(v, self.tendency_mean, self.tendency_std)
 
     def normalize_success(self, v: NDArray) -> NDArray:
-        return self._norm(v, self.success_mean, self.success_std)
+        return zscore(v, self.success_mean, self.success_std)
 
     def normalize_lead(self, v: NDArray) -> NDArray:
-        return self._norm(v, self.lead_mean, self.lead_std)
+        return zscore(v, self.lead_mean, self.lead_std)
 
 
 # ============================================================================
@@ -272,102 +261,105 @@ class FeatureNormalizer:
 # ============================================================================
 
 
+@dataclass(slots=True)
 class StealPartition:
     """Every steal profile, with its z-scored feature matrices for scoring a
     query against all of them at once."""
 
-    def __init__(self) -> None:
-        self.profiles: list[BaserunnerStealProfile] = []
-        self.keys: list[tuple[int, int]] = []
-        self._tendency_mat: NDArray | None = None
-        self._success_mat: NDArray | None = None
-        self._lead_mat: NDArray | None = None
-        self._lead_has: NDArray | None = None
-        self._eb_alphas: NDArray | None = None
+    profiles: list[BaserunnerStealProfile] = field(default_factory=list)
+    keys: list[tuple[int, int]] = field(default_factory=list)
+    tendency_mat: NDArray | None = None
+    success_mat: NDArray | None = None
+    lead_mat: NDArray | None = None
+    lead_has: NDArray | None = None
+    eb_alphas: NDArray | None = None
 
-    def build(self, profiles: list[BaserunnerStealProfile], norm: FeatureNormalizer) -> None:
-        self.profiles = profiles
-        self.keys = [(p.player_id, p.season) for p in profiles]
-        if not profiles:
-            return
-        self._tendency_mat = np.array([norm.normalize_tendency(p.tendency_vec) for p in profiles])
-        self._success_mat = np.array([norm.normalize_success(p.success_vec) for p in profiles])
-        self._lead_mat = np.array([norm.normalize_lead(p.lead_vec) for p in profiles])
-        self._lead_has = np.array([bool(p.has_lead) for p in profiles], dtype=bool)
-        self._eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
 
-    def score_all(
-        self,
-        query: BaserunnerStealProfile,
-        norm: FeatureNormalizer,
-        tend_rbf: WeightedRBFSimilarity,
-        succ_rbf: WeightedRBFSimilarity,
-        lead_rbf: WeightedRBFSimilarity | None = None,
-    ) -> list[SimilarityResult]:
-        """Score ``query`` against every profile but its own.
+def build_partition(
+    partition: StealPartition, profiles: list[BaserunnerStealProfile], norm: FeatureNormalizer
+) -> None:
+    """Fill the record: the z-scored tendency, success and lead rows of every profile, and each α."""
+    partition.profiles = profiles
+    partition.keys = [(p.player_id, p.season) for p in profiles]
+    if not profiles:
+        return
+    partition.tendency_mat = np.array([norm.normalize_tendency(p.tendency_vec) for p in profiles])
+    partition.success_mat = np.array([norm.normalize_success(p.success_vec) for p in profiles])
+    partition.lead_mat = np.array([norm.normalize_lead(p.lead_vec) for p in profiles])
+    partition.lead_has = np.array([bool(p.has_lead) for p in profiles], dtype=bool)
+    partition.eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
 
-        A pair scores over the groups BOTH sides have. With a lead on both
-        sides the composite blends all three groups. Without one it blends
-        tendency and success, their weights renormalized to sum to one. The
-        composite is then multiplied by the square root of the pair's lower α.
-        ``lead_rbf`` defaults to the module bandwidth, for an engine built
-        without one (the no-DB test fixtures).
-        """
-        if not self.profiles:
-            return []
-        if lead_rbf is None:
-            lead_rbf = _default_lead_rbf()
 
-        query_key = (query.player_id, query.season)
-        q_tend = norm.normalize_tendency(query.tendency_vec)
-        q_succ = norm.normalize_success(query.success_vec)
+def score_partition(
+    partition: StealPartition,
+    query: BaserunnerStealProfile,
+    norm: FeatureNormalizer,
+    tend_rbf: Kernel,
+    succ_rbf: Kernel,
+    lead_rbf: Kernel | None = None,
+) -> list[SimilarityResult]:
+    """Score ``query`` against every profile but its own.
 
-        tend_scores = tend_rbf.score_batch(q_tend, self._tendency_mat)
-        succ_scores = succ_rbf.score_batch(q_succ, self._success_mat)
+    A pair scores over the groups BOTH sides have. With a lead on both
+    sides the composite blends all three groups. Without one it blends
+    tendency and success, their weights renormalized to sum to one. The
+    composite is then multiplied by the square root of the pair's lower α.
+    ``lead_rbf`` defaults to the module bandwidth, for an engine built
+    without one (the no-DB test fixtures).
+    """
+    if not partition.profiles:
+        return []
+    if lead_rbf is None:
+        lead_rbf = _default_lead_rbf()
 
-        without_lead = (WEIGHT_TENDENCY * tend_scores + WEIGHT_SUCCESS * succ_scores) / (
-            WEIGHT_TENDENCY + WEIGHT_SUCCESS
+    query_key = (query.player_id, query.season)
+    q_tend = norm.normalize_tendency(query.tendency_vec)
+    q_succ = norm.normalize_success(query.success_vec)
+
+    tend_scores = kernel_scores(tend_rbf, q_tend, partition.tendency_mat)
+    succ_scores = kernel_scores(succ_rbf, q_succ, partition.success_mat)
+
+    without_lead = (WEIGHT_TENDENCY * tend_scores + WEIGHT_SUCCESS * succ_scores) / (
+        WEIGHT_TENDENCY + WEIGHT_SUCCESS
+    )
+    lead_has = (
+        partition.lead_has
+        if partition.lead_has is not None
+        else np.zeros(len(partition.profiles), dtype=bool)
+    )
+    both = lead_has & bool(getattr(query, "has_lead", False))
+    if both.any() and partition.lead_mat is not None:
+        q_lead = norm.normalize_lead(query.lead_vec)
+        lead_scores = kernel_scores(lead_rbf, q_lead, partition.lead_mat)
+        full = (
+            WEIGHT_TENDENCY * tend_scores + WEIGHT_LEAD * lead_scores + WEIGHT_SUCCESS * succ_scores
         )
-        lead_has = (
-            self._lead_has
-            if self._lead_has is not None
-            else np.zeros(len(self.profiles), dtype=bool)
+        composite = np.where(both, full, without_lead)
+    else:
+        lead_scores = None
+        composite = without_lead
+
+    pair_conf = np.minimum(query.eb_alpha, partition.eb_alphas)
+    composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
+
+    return [
+        SimilarityResult(
+            player_id=partition.profiles[i].player_id,
+            season=partition.profiles[i].season,
+            score=float(composite[i]),
+            tendency_score=float(tend_scores[i]),
+            success_score=float(succ_scores[i]),
+            sample_steal_attempts=partition.profiles[i].sample_steal_attempts,
+            lead_score=(float(lead_scores[i]) if lead_scores is not None and both[i] else None),
         )
-        both = lead_has & bool(getattr(query, "has_lead", False))
-        if both.any() and self._lead_mat is not None:
-            q_lead = norm.normalize_lead(query.lead_vec)
-            lead_scores = lead_rbf.score_batch(q_lead, self._lead_mat)
-            full = (
-                WEIGHT_TENDENCY * tend_scores
-                + WEIGHT_LEAD * lead_scores
-                + WEIGHT_SUCCESS * succ_scores
-            )
-            composite = np.where(both, full, without_lead)
-        else:
-            lead_scores = None
-            composite = without_lead
-
-        pair_conf = np.minimum(query.eb_alpha, self._eb_alphas)
-        composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
-
-        return [
-            SimilarityResult(
-                player_id=self.profiles[i].player_id,
-                season=self.profiles[i].season,
-                score=float(composite[i]),
-                tendency_score=float(tend_scores[i]),
-                success_score=float(succ_scores[i]),
-                sample_steal_attempts=self.profiles[i].sample_steal_attempts,
-                lead_score=(float(lead_scores[i]) if lead_scores is not None and both[i] else None),
-            )
-            for i in range(len(self.profiles))
-            if self.keys[i] != query_key
-        ]
+        for i in range(len(partition.profiles))
+        if partition.keys[i] != query_key
+    ]
 
 
-def _default_lead_rbf() -> WeightedRBFSimilarity:
+def _default_lead_rbf() -> Kernel:
     """The lead kernel at the module bandwidth."""
-    return WeightedRBFSimilarity(RBF_SIGMA_LEAD, np.array([w for _, w in LEAD_FEATURES]))
+    return weighted_kernel(RBF_SIGMA_LEAD, np.array([w for _, w in LEAD_FEATURES]))
 
 
 # ============================================================================
@@ -404,11 +396,11 @@ class BaserunnerStealSimilarityEngine:
         # table has no asof_date column or every row's value is NULL.
         self._asof_date = None
 
-        self._tend_rbf = WeightedRBFSimilarity(
+        self._tend_rbf = weighted_kernel(
             RBF_SIGMA_TENDENCY,
             np.array([w for _, w in TENDENCY_FEATURES]),
         )
-        self._succ_rbf = WeightedRBFSimilarity(
+        self._succ_rbf = weighted_kernel(
             RBF_SIGMA_SUCCESS,
             np.array([w for _, w in SUCCESS_FEATURES]),
         )
@@ -441,16 +433,16 @@ class BaserunnerStealSimilarityEngine:
             v = float(getattr(report, field, 0.0) or 0.0)
             return v if v > 0.0 else current
 
-        self._tend_rbf = WeightedRBFSimilarity(
+        self._tend_rbf = weighted_kernel(
             _sig("sigma_baserunner_steal_tendency", self._tend_rbf.sigma),
             np.array([w for _, w in TENDENCY_FEATURES]),
         )
-        self._succ_rbf = WeightedRBFSimilarity(
+        self._succ_rbf = weighted_kernel(
             _sig("sigma_baserunner_steal_success", self._succ_rbf.sigma),
             np.array([w for _, w in SUCCESS_FEATURES]),
         )
         lead_rbf = getattr(self, "_lead_rbf", None) or _default_lead_rbf()
-        self._lead_rbf = WeightedRBFSimilarity(
+        self._lead_rbf = weighted_kernel(
             _sig("sigma_baserunner_steal_lead", lead_rbf.sigma),
             np.array([w for _, w in LEAD_FEATURES]),
         )
@@ -485,7 +477,7 @@ class BaserunnerStealSimilarityEngine:
         self._apply_shrinkage()
         all_profiles = list(self._profiles.values())
         self._normalizer.fit(all_profiles)
-        self._partition.build(all_profiles, self._normalizer)
+        build_partition(self._partition, all_profiles, self._normalizer)
 
         log.info(
             "BaserunnerStealSimilarityEngine built: %d profiles in %.2fs.",
@@ -701,7 +693,8 @@ class BaserunnerStealSimilarityEngine:
             )
             return []
 
-        results = self._partition.score_all(
+        results = score_partition(
+            self._partition,
             profile,
             self._normalizer,
             self._tend_rbf,
@@ -723,21 +716,24 @@ class BaserunnerStealSimilarityEngine:
             return None
 
         norm = self._normalizer
-        tend_s = self._tend_rbf.score(
+        tend_s = kernel_score(
+            self._tend_rbf,
             norm.normalize_tendency(pa.tendency_vec),
             norm.normalize_tendency(pb.tendency_vec),
         )
-        succ_s = self._succ_rbf.score(
+        succ_s = kernel_score(
+            self._succ_rbf,
             norm.normalize_success(pa.success_vec),
             norm.normalize_success(pb.success_vec),
         )
-        # The same arithmetic as ``StealPartition.score_all``: the three-group
+        # The same arithmetic as ``score_partition``: the three-group
         # blend when both sides carry a lead, else the two-group blend
         # renormalized. A test holds the two paths equal.
         lead_s: float | None = None
         if getattr(pa, "has_lead", False) and getattr(pb, "has_lead", False):
             lead_rbf = getattr(self, "_lead_rbf", None) or _default_lead_rbf()
-            lead_s = lead_rbf.score(
+            lead_s = kernel_score(
+                lead_rbf,
                 norm.normalize_lead(pa.lead_vec),
                 norm.normalize_lead(pb.lead_vec),
             )
@@ -776,20 +772,3 @@ class BaserunnerStealSimilarityEngine:
 
     def profile_ids(self) -> list[tuple[int, int]]:
         return list(self._profiles.keys())
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = BaserunnerStealSimilarityEngine(
-        duckdb_path="../../db/schemas/baseball_simulator.duckdb"
-    )
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    report = run_generic_diagnostics(
-        engine,
-        sub_score_names=["tendency_score", "lead_score", "success_score"],
-        n_query_samples=50,
-        engine_name="BaserunnerSteal",
-    )
-    print(report)

@@ -32,14 +32,14 @@ from __future__ import annotations
 
 import numpy as np
 
-from similarity.calibration.report import CalibrationReport
-from similarity.engines.baserunner_similarity import BaserunnerSimilarityEngine
-from similarity.engines.baserunner_steal_similarity import BaserunnerStealSimilarityEngine
-from similarity.engines.batter_similarity import BatterSimilarityEngine
-from similarity.engines.catcher_similarity import CatcherSimilarityEngine
-from similarity.engines.fielder_similarity import FielderSimilarityEngine
-from similarity.engines.manager_similarity import ManagerSimilarityEngine
-from similarity.engines.pitcher_steal_similarity import PitcherStealSimilarityEngine
+from similarity.engines.baserunner import BaserunnerSimilarityEngine
+from similarity.engines.baserunner_steal import BaserunnerStealSimilarityEngine
+from similarity.engines.batter import BatterSimilarityEngine
+from similarity.engines.catcher import CatcherSimilarityEngine
+from similarity.engines.fielder import FielderSimilarityEngine
+from similarity.engines.manager import ManagerSimilarityEngine
+from similarity.engines.pitcher_steal import PitcherStealSimilarityEngine
+from similarity.fit_constants.write_report import CalibrationReport
 
 
 def _gamma(sigma: float) -> float:
@@ -136,7 +136,7 @@ class TestFielderApplyCalibration:
         assert eng._of_error_rbf.sigma == 0.75
 
     def test_dp_composite_concatenates_dp_and_pivot_weights(self):
-        from similarity.engines.fielder_similarity import IF_DP_FEATURES, IF_PIVOT_FEATURES
+        from similarity.engines.fielder import IF_DP_FEATURES, IF_PIVOT_FEATURES
 
         eng = FielderSimilarityEngine(duckdb_path=":memory:")
         # Arrays of the real lengths: IF_DP_FEATURES (3) and IF_PIVOT_FEATURES (1).
@@ -160,7 +160,7 @@ class TestFielderApplyCalibration:
         # feed the fitted DP weights to BOTH the middle (_if_dp_rbf) and the
         # corner (_if_dp_rbf_corner) kernels. Each array falls back on its own;
         # the missing pivot never reverts the whole joined vector.
-        from similarity.engines.fielder_similarity import IF_DP_FEATURES, IF_PIVOT_FEATURES
+        from similarity.engines.fielder import IF_DP_FEATURES, IF_PIVOT_FEATURES
 
         eng = FielderSimilarityEngine(duckdb_path=":memory:")
         dp = np.array([5.0, 6.0, 7.0])
@@ -183,7 +183,7 @@ class TestFielderApplyCalibration:
     def test_reliability_weights_fallback_keeps_module_default(self):
         # A report with a sigma but NO reliability-weight field leaves the
         # kernel's weights at the normalized module default (the None branch of _wts).
-        from similarity.engines.fielder_similarity import OF_ARM_FEATURES
+        from similarity.engines.fielder import OF_ARM_FEATURES
 
         eng = FielderSimilarityEngine(duckdb_path=":memory:")
         eng.apply_calibration(CalibrationReport(sigma_of_arm=0.6))
@@ -222,7 +222,7 @@ class TestBaserunnerApplyCalibration:
         assert (eng._speed_rbf.sigma, eng._agg_rbf.sigma, eng._success_rbf.sigma) == before
 
     def test_reliability_weights_override_when_present(self):
-        from similarity.engines.baserunner_similarity import AGGRESSION_FEATURES
+        from similarity.engines.baserunner import AGGRESSION_FEATURES
 
         eng = BaserunnerSimilarityEngine(duckdb_path=":memory:")
         n = len(AGGRESSION_FEATURES)
@@ -417,8 +417,8 @@ class TestSigmaFieldsRoundTrip:
 
 
 class TestFitSigmaSentinel:
-    """The calibrator's sigma fit (``_fit_sigma``, in
-    ``similarity/calibration/base.py``) returns the 0.0 keep-the-default
+    """The sigma fit (``fit_sigma``, in
+    ``similarity/fit_constants/fit_shared.py``) returns the 0.0 keep-the-default
     sentinel, not ``calibrate_sigma``'s 1.0, on a matrix with no spread.
 
     An example is a database whose manager usage columns are all NULL. A
@@ -427,35 +427,35 @@ class TestFitSigmaSentinel:
     """
 
     def test_zero_variance_matrix_returns_zero_sentinel(self):
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma
 
         # An all-zero z-scored matrix, what an all-NULL column produces. The
         # width 7 is the manager usage sub-score's feature count.
         zmat = np.zeros((50, 7), dtype=np.float64)
-        assert SimilarityCalibrator._fit_sigma(zmat, 0.50) == 0.0
+        assert fit_sigma(zmat, 0.50) == 0.0
 
     def test_empty_matrix_returns_zero_sentinel(self):
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma
 
-        assert SimilarityCalibrator._fit_sigma(np.zeros((0, 3)), 0.50) == 0.0
+        assert fit_sigma(np.zeros((0, 3)), 0.50) == 0.0
 
     def test_matrix_with_variance_calibrates_to_positive_sigma(self):
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.fit_constants.fit_shared import fit_sigma
 
         rng = np.random.default_rng(406)
         zmat = rng.normal(0.0, 1.0, size=(500, 4))
-        sigma = SimilarityCalibrator._fit_sigma(zmat, 0.50)
+        sigma = fit_sigma(zmat, 0.50)
         assert sigma > 0.0  # a real fit, not the 0.0 sentinel
 
     def test_sentinel_makes_engine_keep_default_on_degenerate_usage(self):
         # End to end: an all-zero usage matrix fits 0.0, the report carries
         # 0.0, and the manager engine keeps RBF_SIGMA_USAGE.
-        from similarity.calibration.report import CalibrationReport
-        from similarity.engines import manager_similarity
-        from similarity.engines.manager_similarity import ManagerSimilarityEngine
-        from similarity.similarity_calibration import SimilarityCalibrator
+        from similarity.engines import manager as manager_similarity
+        from similarity.engines.manager import ManagerSimilarityEngine
+        from similarity.fit_constants.fit_shared import fit_sigma
+        from similarity.fit_constants.write_report import CalibrationReport
 
-        usage_sigma = SimilarityCalibrator._fit_sigma(np.zeros((30, 7)), 0.50)
+        usage_sigma = fit_sigma(np.zeros((30, 7)), 0.50)
         assert usage_sigma == 0.0
         eng = ManagerSimilarityEngine(duckdb_path=":memory:")
         eng.apply_calibration(CalibrationReport(sigma_manager_usage=usage_sigma))

@@ -17,7 +17,7 @@ class TestSituationEngine(unittest.TestCase):
     def _make_engine(self, n_situations: int = 2000) -> object:
         from scipy.spatial import KDTree
 
-        from similarity.engines.situation_similarity import (
+        from similarity.engines.situation import (
             NearestSituation,
             SituationNormalizer,
             SituationSimilarityEngine,
@@ -77,7 +77,7 @@ class TestSituationEngine(unittest.TestCase):
         return engine
 
     def test_query_returns_k_results(self):
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         engine = self._make_engine()
         q = SituationVector(
@@ -97,7 +97,7 @@ class TestSituationEngine(unittest.TestCase):
         self.assertEqual(len(results), 20)
 
     def test_results_sorted_by_distance_ascending(self):
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         engine = self._make_engine()
         q = SituationVector(
@@ -119,7 +119,7 @@ class TestSituationEngine(unittest.TestCase):
 
     def test_nearest_situation_has_small_distance(self):
         """The closest match to any query should have a small but non-negative distance."""
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         engine = self._make_engine()
         q = SituationVector(
@@ -139,7 +139,7 @@ class TestSituationEngine(unittest.TestCase):
         self.assertGreaterEqual(results[0].distance, 0.0)
 
     def test_play_ids_non_empty(self):
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         engine = self._make_engine()
         q = SituationVector(
@@ -161,7 +161,7 @@ class TestSituationEngine(unittest.TestCase):
 
     def test_batch_query_matches_individual(self):
         """Batch query results should match individual query results."""
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         engine = self._make_engine()
         situations = [
@@ -190,7 +190,7 @@ class TestSituationEngine(unittest.TestCase):
 
     def test_k_capped_at_index_size(self):
         """Requesting more than index_size results should not raise — returns index_size."""
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         engine = self._make_engine(n_situations=100)
         q = SituationVector(
@@ -210,7 +210,7 @@ class TestSituationEngine(unittest.TestCase):
         self.assertLessEqual(len(results), 100)
 
     def test_feature_vector_length(self):
-        from similarity.engines.situation_similarity import SITUATION_FEATURES, SituationVector
+        from similarity.engines.situation import SITUATION_FEATURES, SituationVector
 
         q = SituationVector(
             inning=1,
@@ -230,7 +230,7 @@ class TestSituationEngine(unittest.TestCase):
 
     def test_score_differential_clipped(self):
         """score_differential beyond ±5 should be clipped to ±5."""
-        from similarity.engines.situation_similarity import SCORE_DIFF_CLIP, SituationVector
+        from similarity.engines.situation import SCORE_DIFF_CLIP, SituationVector
 
         q_extreme = SituationVector(
             inning=1,
