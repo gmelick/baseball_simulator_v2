@@ -131,7 +131,7 @@ log = logging.getLogger("pitcher_similarity")
 #     for the comprehensive sweep of the tunable parameters (SIM-548), not a feature.
 #   * Savant's per-pitch arm angle is stored in raw.savant_pitch_tracking and
 #     stays unread.
-# tests/unit/test_arm_angle_decision.py guards the decision;
+# tests/unit/similarity/test_arm_angle_decision.py guards the decision;
 # scripts/probes/arm_angle_probe.py re-runs the numbers.
 GMM_FEATURE_NAMES = [
     "velo",
@@ -1254,7 +1254,7 @@ class PitcherSimilarityEngine:
         (composite, arsenal, command), each in [0, 1]. The engine has no
         release sub-score: the GMM means carry the release point.
         ``TestScoreProperties.test_score_pair_returns_three_subscores`` in
-        tests/unit/test_pitcher_similarity.py holds the shape.
+        tests/unit/similarity/test_pitcher_similarity.py holds the shape.
         """
         key_q = (query.pitcher_id, query.season)
         key_c = (candidate.pitcher_id, candidate.season)

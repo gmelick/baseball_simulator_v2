@@ -3,7 +3,7 @@ regression gate (the engine invariant tests).
 
 Every engine is built through ``__new__``, so no DuckDB file is needed: the
 same pattern as the unit tests of each engine (for example
-``tests/unit/test_catcher_similarity_scores.py``). The fixtures put the
+``tests/unit/similarity/test_catcher_similarity_scores.py``). The fixtures put the
 synthetic profiles in after construction.
 
 Seeded random data (seed=2026) gives the same inputs on every run.

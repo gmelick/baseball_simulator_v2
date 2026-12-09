@@ -471,7 +471,7 @@ def replay_and_test(
     :class:`HistoricalGame` list from the real box scores and pass a production
     ``state_machine_factory``. With no database the tests run a
     self-consistency or reference check instead
-    (``tests/unit/test_replay_chi_squared.py``).
+    (``tests/unit/validation/test_replay_chi_squared.py``).
     """
     actual = [int(hg.runs) for hg in historical_games]
     simulated = replay_historical_games(

@@ -9,7 +9,7 @@ next DuckDB migration ticket updates the prose in the same commit as the bump.
 
 The truth is ``db/schemas/duckdb_schema_version.txt``. The first test holds that
 file equal to the newest numbered file under ``db/migrations/duckdb/``
-(``tests/unit/test_sim_store.py`` checks it too). The rest ask that the prose agree.
+(``tests/unit/simulation/test_sim_store.py`` checks it too). The rest ask that the prose agree.
 
 The patterns are deliberately narrow: they match the phrases that state the
 CURRENT schema version, not the historical mentions of the migration that

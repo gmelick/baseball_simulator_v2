@@ -119,7 +119,7 @@ snapshot rule (SIM-573), in the same commit:
 3. Update the hand-written interface that mirrors the changed model.
 4. Commit `openapi.json` and `schema.d.ts` with the API change.
 
-Two checks hold the rule. [`tests/unit/test_openapi_snapshot.py`](../../tests/unit/test_openapi_snapshot.py)
+Two checks hold the rule. [`tests/unit/api/test_openapi_snapshot.py`](../../tests/unit/api/test_openapi_snapshot.py)
 fails when `openapi.json` differs from the app's schema. The CI `frontend` job fails when
 `schema.d.ts` differs from a fresh generation.
 

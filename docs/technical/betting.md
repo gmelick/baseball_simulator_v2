@@ -100,7 +100,7 @@ The package docstring only: one line per module. Import every name from its own 
 
 ### `betting/markets.py`
 
-[Source](../../betting/markets.py) · 453 lines · Tests: [test_odds_vocabulary.py](../../tests/unit/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/test_odds_book_vocabulary.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py)
+[Source](../../betting/markets.py) · 453 lines · Tests: [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/betting/test_odds_book_vocabulary.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
 
 The names every odds reader and writer shares. The module is constants and small pure
 functions.
@@ -128,7 +128,7 @@ one is missing.
 
 ### `betting/bettingpros/match_games.py`
 
-[Source](../../betting/bettingpros/match_games.py) · 215 lines · Tests: [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py)
+[Source](../../betting/bettingpros/match_games.py) · 215 lines · Tests: [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py)
 
 The rules that match a BettingPros event to an MLB game. Every name here is a constant, a
 record or a function of its arguments only: none reads the network or a cache. The
@@ -146,7 +146,7 @@ functions. The module logs as `betting.bettingpros`.
 
 ### `betting/bettingpros/fetch_odds.py`
 
-[Source](../../betting/bettingpros/fetch_odds.py) · 1,512 lines · Tests: [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/test_odds_provider_pin.py)
+[Source](../../betting/bettingpros/fetch_odds.py) · 1,512 lines · Tests: [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
 
 Gets BettingPros' odds for a game and builds one row per book. The module holds the
 market ids, the first-five rules, the pure functions that turn a market's selections into
@@ -204,7 +204,7 @@ half the live cadence; 0 turns the caches off). `BETTINGPROS_MAX_RETRIES` (defau
 
 ### `betting/validate_odds.py`
 
-[Source](../../betting/validate_odds.py) · 426 lines · Tests: [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py), [test_odds_writers.py](../../tests/unit/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py)
+[Source](../../betting/validate_odds.py) · 426 lines · Tests: [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py)
 
 The load guard: it refuses a row that no single book could post. The module does no I/O.
 
@@ -220,7 +220,7 @@ formula. `zero_price` runs first, so the formula never sees a price of 0.
 
 ### `betting/load_odds_to_db.py`
 
-[Source](../../betting/load_odds_to_db.py) · 796 lines · Tests: [test_odds_writers.py](../../tests/unit/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py), [test_odds_last_seen.py](../../tests/unit/test_odds_last_seen.py), [test_odds_loader_retry.py](../../tests/unit/test_odds_loader_retry.py), [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py)
+[Source](../../betting/load_odds_to_db.py) · 796 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py)
 
 The one load path, the insert statements, the odds hash and the closing stamp.
 
@@ -244,7 +244,7 @@ that first posts in play) can take an in-play row on a later promotion.
 
 ### `betting/load_current_odds.py`
 
-[Source](../../betting/load_current_odds.py) · 342 lines · Tests: [test_odds_writers.py](../../tests/unit/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py)
+[Source](../../betting/load_current_odds.py) · 342 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
 
 One game's current lines, every book: what the live service adds to the load path. The
 live follower decides when (its one-minute and ten-minute clocks, [Live service](live.md));
@@ -267,7 +267,7 @@ these functions do the load when it calls them.
 
 ### `betting/historical_loader.py`
 
-[Source](../../betting/historical_loader.py) · 810 lines · Tests: [test_historical_odds_load.py](../../tests/unit/test_historical_odds_load.py), [test_odds_writers.py](../../tests/unit/test_odds_writers.py), [test_odds_loader_retry.py](../../tests/unit/test_odds_loader_retry.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_vocabulary.py](../../tests/unit/test_odds_vocabulary.py)
+[Source](../../betting/historical_loader.py) · 810 lines · Tests: [test_historical_odds_load.py](../../tests/unit/betting/test_historical_odds_load.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py)
 
 Loads the odds of finished games. By default it picks only the Final games of the seasons
 that are missing odds: a game with no stored row at one of the run's line types. An
@@ -308,7 +308,7 @@ Run: `make load-historical-odds FLAGS="--seasons 2024"`, or
 
 ### `betting/pricing.py`
 
-[Source](../../betting/pricing.py) · 611 lines · Tests: [test_bet_signal_pricing.py](../../tests/unit/test_bet_signal_pricing.py), [test_bet_signal_run_line.py](../../tests/unit/test_bet_signal_run_line.py), [test_bet_signal.py](../../tests/unit/test_bet_signal.py), [test_segment_edges.py](../../tests/unit/test_segment_edges.py), [test_live_run_lines.py](../../tests/unit/test_live_run_lines.py)
+[Source](../../betting/pricing.py) · 611 lines · Tests: [test_bet_signal_pricing.py](../../tests/unit/simulation/test_bet_signal_pricing.py), [test_bet_signal_run_line.py](../../tests/unit/betting/test_bet_signal_run_line.py), [test_bet_signal.py](../../tests/unit/betting/test_bet_signal.py), [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py), [test_live_run_lines.py](../../tests/unit/simulation/test_live_run_lines.py)
 
 The pricing math. It is plain arithmetic: no database, no random numbers and no odds
 fetch. The caller passes the prices in. The module has seven sections, in this order.

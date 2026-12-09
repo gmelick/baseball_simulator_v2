@@ -563,7 +563,7 @@ Open defects are rows in `BACKLOG.xlsx`. The Phase-5-close defect list, the 2026
 bring-up record and the steal-volume history are in `docs/archive/CLAUDE-md-history.md`.
 
 `tests/acceptance/bands.py` sizes two band floors on the magnitudes below, and the acceptance
-tests cite them as "CLAUDE.md §11". `tests/unit/test_sim_kwargs.py` fails when this
+tests cite them as "CLAUDE.md §11". `tests/unit/simulation/test_sim_kwargs.py` fails when this
 section stops saying "Runs run ~7-8% low". Change that sentence only with a re-calibration.
 
 - **Runs run ~7-8% low (down from ~12% pre-fix).** This was the run-conversion gap after the
@@ -666,6 +666,6 @@ ticket description, docstring, and inline comment.
   parameter, a field or a route's description. In the same commit, run
   `python scripts/export_openapi.py` in the app image with the checkout mounted, never on the
   host: the host's Pydantic 2.10 drops `additionalProperties: true`. Then run
-  `cd frontend && npm run gen:api`. `tests/unit/test_openapi_snapshot.py` and a step of
+  `cd frontend && npm run gen:api`. `tests/unit/api/test_openapi_snapshot.py` and a step of
   the CI frontend job fail on a stale `frontend/openapi.json` or `schema.d.ts`.
 - Keep the docs current in the same commit as the code (§7, Documentation).

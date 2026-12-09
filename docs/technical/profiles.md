@@ -151,7 +151,7 @@ which carries a stamp from inside that season.
     `asof_date`. [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py)
     holds the migration and the schema file to that order.
   - The runner insert ends with `asof_date`, then `XB_COLUMN_ORDER`.
-    [test_lead_distance.py](../../tests/unit/test_lead_distance.py) holds the table's tail
+    [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py) holds the table's tail
     and the `SELECT` to `BASERUNNER_TAIL_COLUMNS`.
   - The fielder insert ends with `sprint_speed`, `asof_date`, then
     `OAA_JUMP_COLUMN_ORDER`.
@@ -355,7 +355,7 @@ nightly build replaces rows by key.
 
 ### `profiles/build_running_game_profiles.py`
 
-[Source](../../profiles/build_running_game_profiles.py) · 605 lines · Tests: [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
+[Source](../../profiles/build_running_game_profiles.py) · 605 lines · Tests: [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_steal_labels.py](../../tests/unit/profiles/test_steal_labels.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
 
 Three tables: the runner's season profile and the two tables of the steal engines.
 
@@ -378,7 +378,7 @@ feed records step-offs only from 2023, so an earlier step-off rate is 0.
 
 ### `profiles/build_manager_profiles.py`
 
-[Source](../../profiles/build_manager_profiles.py) · 380 lines · Tests: [test_manager_usage_score.py](../../tests/unit/test_manager_usage_score.py), [test_manager_defensive_subs.py](../../tests/unit/test_manager_defensive_subs.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
+[Source](../../profiles/build_manager_profiles.py) · 380 lines · Tests: [test_manager_usage_score.py](../../tests/unit/similarity/test_manager_usage_score.py), [test_manager_defensive_subs.py](../../tests/unit/profiles/test_manager_defensive_subs.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py)
 
 `derived.manager_season_metrics`: the manager engine's usage, aggression and platoon
 tendencies. The batting manager owns the offensive calls. The fielding manager owns the
@@ -517,7 +517,7 @@ double-play rate.
 
 ### `profiles/field_geometry.py`
 
-[Source](../../profiles/field_geometry.py) · 290 lines · Tests: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_simulation_constants.py](../../tests/unit/test_simulation_constants.py)
+[Source](../../profiles/field_geometry.py) · 290 lines · Tests: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_simulation_constants.py](../../tests/unit/simulation/test_simulation_constants.py)
 
 A shared part of steps 5 and 6: the defensive constants and the field geometry. Positions
 are in Statcast's hit coordinates (`hc_x`, `hc_y`); `hc_y` grows toward home plate.
@@ -601,7 +601,7 @@ the constant 0.08. The pickoff columns are NULL.
 
 ### `profiles/fill_late_columns.py`
 
-[Source](../../profiles/fill_late_columns.py) · 210 lines · Tests: [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py)
+[Source](../../profiles/fill_late_columns.py) · 210 lines · Tests: [test_uncaught_strike_three.py](../../tests/unit/pools/test_uncaught_strike_three.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py)
 
 The columns a season aggregate cannot fill itself. Both functions update the rows an
 aggregate wrote.
@@ -668,7 +668,7 @@ rows the builder's insert read. A check query that errors logs a warning and pas
 
 ### `profiles/compute_league_averages.py`
 
-[Source](../../profiles/compute_league_averages.py) · 230 lines · Tests: [test_league_average_profiles.py](../../tests/unit/profiles/test_league_average_profiles.py), [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py)
+[Source](../../profiles/compute_league_averages.py) · 230 lines · Tests: [test_league_average_profiles.py](../../tests/unit/profiles/test_league_average_profiles.py), [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py)
 
 `derived.league_averages`, the target the engines pull a thin profile toward.
 
@@ -694,7 +694,7 @@ the fielder table holds no catcher, so no `fielder_C` row exists.
 
 ### `profiles/sql.py`
 
-[Source](../../profiles/sql.py) · 366 lines · Tests: [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_barrel_definition.py](../../tests/unit/profiles/test_barrel_definition.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
+[Source](../../profiles/sql.py) · 366 lines · Tests: [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_barrel_definition.py](../../tests/unit/profiles/test_barrel_definition.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py), [test_foul_tip_strike_three.py](../../tests/unit/pools/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/simulation/test_hit_by_pitch.py), [test_pitch_result_vocabulary.py](../../tests/unit/api/test_pitch_result_vocabulary.py)
 
 The SQL fragments the profile and pool builds share. The pitch-result fragments render
 from the code sets in [`db/statcast_codes.py`](../../db/statcast_codes.py).
@@ -720,7 +720,7 @@ refuses the insert. Its two-strike branch must come before its foul branch.
 
 ### `profiles/constants.py`
 
-[Source](../../profiles/constants.py) · 69 lines · Tests: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_outfield_arm_model.py](../../tests/unit/test_outfield_arm_model.py), [test_fielder_oaa_jump_model.py](../../tests/unit/test_fielder_oaa_jump_model.py)
+[Source](../../profiles/constants.py) · 69 lines · Tests: [test_player_profile_computor.py](../../tests/unit/profiles/test_player_profile_computor.py), [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_outfield_arm_model.py](../../tests/unit/similarity/test_outfield_arm_model.py), [test_fielder_oaa_jump_model.py](../../tests/unit/similarity/test_fielder_oaa_jump_model.py)
 
 The sample floors, the priors and the column orders of two positional inserts.
 
@@ -735,8 +735,8 @@ The sample floors, the priors and the column orders of two positional inserts.
 constants only feed the tests, so change both together. The fielder engine keeps its own
 copies of the arm and jump priors
 ([`similarity/engines/fielder.py`](../../similarity/engines/fielder.py)).
-[test_outfield_arm_model.py](../../tests/unit/test_outfield_arm_model.py) and
-[test_fielder_oaa_jump_model.py](../../tests/unit/test_fielder_oaa_jump_model.py) hold the
+[test_outfield_arm_model.py](../../tests/unit/similarity/test_outfield_arm_model.py) and
+[test_fielder_oaa_jump_model.py](../../tests/unit/similarity/test_fielder_oaa_jump_model.py) hold the
 copies equal.
 
 ### `profiles/shrink_to_league.py`

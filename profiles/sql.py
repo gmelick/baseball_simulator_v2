@@ -49,7 +49,7 @@ def sql_date_cutoff(asof: date | str | None) -> str:
 # NON_SWING_TYPES (through SQL_WHIFF and SQL_SWING). So a pitcher's whiff rate
 # and the pool the simulator draws from describe the same events.
 # `tests/unit/profiles/test_profile_code_sets.py` and
-# `tests/unit/test_foul_tip_strike_three.py` run the expression and fail if the
+# `tests/unit/pools/test_foul_tip_strike_three.py` run the expression and fail if the
 # two ever diverge.
 # ---------------------------------------------------------------------------
 

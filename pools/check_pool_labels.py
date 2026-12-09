@@ -31,7 +31,7 @@ tolerance is 0.5% (:data:`LABEL_CHECK_TOLERANCE`).
 The check cannot see two kinds of mislabel. The count machine treats a called
 and a swinging strike alike, and every in-play sub-type alike, so a swap
 inside either group moves no chain rate. The unit truth tables
-(``tests/unit/test_foul_tip_strike_three.py``) guard those.
+(``tests/unit/pools/test_foul_tip_strike_three.py``) guard those.
 
 THE POPULATION RULE
 ===================
