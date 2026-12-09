@@ -14,7 +14,7 @@ opportunity pool, which gains two columns in migration 0031:
 The layers, in the order the run book meets them (design §4, tests 22-24):
 
   * the migration and the version file;
-  * the builder (``_build_steal_opportunity_pool``) over an in-memory DuckDB
+  * the builder (``build_steal_opportunity_pool``) over an in-memory DuckDB
     that uses the REAL table DDL from ``db/schemas/02_duckdb_schema.sql``;
   * the guard that stops the builder on a table without the two columns;
   * the export (``build_steal_pool_artifact``) and the loader
@@ -41,8 +41,8 @@ from bundle.worker_pools import (
     STEAL_PITCH_CLASSES,
     steal_pitch_class_codes,
 )
-from pools.pool_metadata import recency_weight
-from profiles.build_profiles import PlayerProfileComputor
+from pools.build_steal_opportunity_pool import build_steal_opportunity_pool
+from pools.weight_by_recency import recency_weight
 from simulation.game_state import PITCH_OUTCOMES
 
 REPO = Path(__file__).resolve().parents[2]
@@ -249,9 +249,8 @@ class _Db:
         return eid
 
     def build(self, seasons: list[int] | None = None, *, recorder: _Recorder | None = None):
-        comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-        comp._conn = recorder if recorder is not None else self.c
-        comp._build_steal_opportunity_pool(seasons or [2024], incremental=False)
+        conn = recorder if recorder is not None else self.c
+        build_steal_opportunity_pool(conn, seasons or [2024], incremental=False)
 
     def pickoff_rows(self) -> list[dict]:
         cur = self.c.execute(f"SELECT * FROM {TABLE} WHERE is_pickoff_row ORDER BY pitch_id DESC")
@@ -328,7 +327,7 @@ class TestTheSelectMatchesTheDdl:
         new columns after the pickoff labels and before its FROM."""
         import inspect
 
-        src = inspect.getsource(PlayerProfileComputor._build_steal_opportunity_pool)
+        src = inspect.getsource(build_steal_opportunity_pool)
         union = src.rindex("UNION ALL")
 
         def order(text: str, *patterns: str) -> list[int]:

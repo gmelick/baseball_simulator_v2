@@ -9,11 +9,12 @@ Covers:
   - Logistic helpers (_fit_logistic_model, _predict_proba, _quick_auc)
   - GMM fitting helpers (_fit_gmm_for_pitcher, _label_component)
   - build_run_expectancy_matrix with a mocked DuckDB connection
-  - PlayerProfileComputor lifecycle (__init__, _connect, _close, _run_schema_ddl,
-    _delete_seasons, run() with all heavy ETL methods backed by a stubbed
-    DuckDB connection that returns empty DataFrames so the early-exit
-    branches inside each _compute_* method are exercised)
-  - LeagueAverageProfiles.compute() with mocked DuckDB connection
+  - The build's connection and run: open_connection, apply_schema,
+    delete_seasons, and run() / build_all() with every step on a stubbed
+    DuckDB connection. The stub returns empty DataFrames, so each step
+    takes its early exit.
+  - compute_league_averages() and main()'s league-average pass, with a
+    mocked DuckDB connection
 
 All DuckDB / PostgreSQL access is replaced with a MagicMock that simulates
 the shapes the production code expects (fetchall / fetchdf returning empty
@@ -23,6 +24,7 @@ brittle data-shape assertions).
 
 from __future__ import annotations
 
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -30,36 +32,38 @@ import pandas as pd
 import pytest
 
 from profiles import build_profiles as ppc
-from profiles.arsenal_fit import (  # noqa: E402
-    GMM_FEATURE_NAMES,
-    GMM_MIN_K,
-    _fit_gmm_for_pitcher,
-    _label_component,
-)
+from profiles.build_run_expectancy import RE24_APPROX, build_run_expectancy_matrix
+from profiles.clear_seasons import delete_seasons
+from profiles.compute_league_averages import compute_league_averages
+from profiles.connection import apply_schema, open_connection
 from profiles.constants import (  # noqa: E402
     MIN_BATTER_PA,
     MIN_PITCHER_PITCHES,
     PARK_PRIOR_PA,
 )
-from profiles.defense import (  # noqa: E402
+from profiles.field_geometry import (
     AVG_FIELDER_POS,
     AVG_THROW_VELO,
     HC_SCALE,
-    _classify_direction_of,
-    _estimate_gb_travel_time,
-    _estimate_hang_time,
-    _euclidean_hc,
-    _fit_logistic_model,
-    _hc_to_feet,
-    _predict_proba,
-    _quick_auc,
-    _throw_time,
+    classify_direction_of,
+    estimate_gb_travel_time,
+    estimate_hang_time,
+    euclidean_hc,
+    fit_logistic_model,
+    hc_to_feet,
+    predict_proba,
+    quick_auc,
+    throw_seconds,
 )
-from profiles.league_averages import LeagueAverageProfiles  # noqa: E402
-from profiles.leverage import (  # noqa: E402
-    RE24_APPROX,
-    build_run_expectancy_matrix,
+from profiles.fit_arsenals import (
+    GMM_FEATURE_NAMES,
+    GMM_MIN_K,
+    _fit_gmm_for_pitcher,
+    _label_component,
 )
+from profiles.fit_play_models import compute_infield_oaa, compute_outfield_catch_probability
+from profiles.score_catcher_pitches import compute_catcher_blocking, compute_catcher_framing
+from profiles.score_fielder_plays import compute_dp_metrics
 from profiles.sql import (  # noqa: E402
     BARREL_MAX_LA,
     BARREL_MIN_LA,
@@ -120,78 +124,78 @@ class TestModuleConstants:
 
 class TestGeometricHelpers:
     def test_hc_to_feet(self):
-        assert _hc_to_feet(HC_SCALE) == pytest.approx(1.0)
-        assert _hc_to_feet(0) == 0.0
+        assert hc_to_feet(HC_SCALE) == pytest.approx(1.0)
+        assert hc_to_feet(0) == 0.0
 
     def test_euclidean_hc(self):
-        assert _euclidean_hc(0, 0, 3, 4) == pytest.approx(5.0)
-        assert _euclidean_hc(1, 1, 1, 1) == 0.0
+        assert euclidean_hc(0, 0, 3, 4) == pytest.approx(5.0)
+        assert euclidean_hc(1, 1, 1, 1) == 0.0
 
     def test_throw_time_positive_velo(self):
-        t = _throw_time(distance_ft=100.0, velo_mph=85.0)
+        t = throw_seconds(distance_ft=100.0, velo_mph=85.0)
         # 85 mph = 124.69 ft/s; 100 / 124.69 ≈ 0.802
         assert t == pytest.approx(100.0 / (85.0 * 1.467), rel=0.01)
 
     def test_throw_time_zero_velo_returns_sentinel(self):
-        assert _throw_time(distance_ft=50.0, velo_mph=0) == 999.0
+        assert throw_seconds(distance_ft=50.0, velo_mph=0) == 999.0
 
     def test_throw_time_negative_velo_returns_sentinel(self):
-        assert _throw_time(distance_ft=50.0, velo_mph=-5) == 999.0
+        assert throw_seconds(distance_ft=50.0, velo_mph=-5) == 999.0
 
 
 class TestEstimateHangTime:
     def test_returns_none_for_none_inputs(self):
-        assert _estimate_hang_time(None, 30.0) is None
-        assert _estimate_hang_time(95.0, None) is None
+        assert estimate_hang_time(None, 30.0) is None
+        assert estimate_hang_time(95.0, None) is None
 
     def test_returns_none_for_zero_speed(self):
-        assert _estimate_hang_time(0, 30.0) is None
+        assert estimate_hang_time(0, 30.0) is None
 
     def test_returns_none_for_out_of_range_angle(self):
-        assert _estimate_hang_time(95.0, -45) is None
-        assert _estimate_hang_time(95.0, 100) is None
+        assert estimate_hang_time(95.0, -45) is None
+        assert estimate_hang_time(95.0, 100) is None
 
     def test_high_angle_pops_up_long_hang(self):
         # A weak popup (high angle, low speed) hangs longer than a line drive
-        popup = _estimate_hang_time(80.0, 70.0)
-        line_drive = _estimate_hang_time(95.0, 12.0)
+        popup = estimate_hang_time(80.0, 70.0)
+        line_drive = estimate_hang_time(95.0, 12.0)
         assert popup is not None and line_drive is not None
         assert popup > line_drive
 
     def test_drag_factor_branches(self):
         """Exercise each drag-factor branch (angle bands)."""
         for la in (5, 15, 30, 55):
-            out = _estimate_hang_time(95.0, la)
+            out = estimate_hang_time(95.0, la)
             assert out is not None
             assert out >= 0.5  # the min-clamp in the function
 
     def test_hang_time_minimum_clamp(self):
         # Any reasonable input should return at least 0.5 seconds
-        out = _estimate_hang_time(95.0, 25.0)
+        out = estimate_hang_time(95.0, 25.0)
         assert out >= 0.5
 
 
 class TestEstimateGbTravelTime:
     def test_returns_none_for_none_or_zero_speed(self):
-        assert _estimate_gb_travel_time(None, 10, 60) is None
-        assert _estimate_gb_travel_time(0, 10, 60) is None
+        assert estimate_gb_travel_time(None, 10, 60) is None
+        assert estimate_gb_travel_time(0, 10, 60) is None
 
     def test_returns_none_for_zero_distance(self):
-        assert _estimate_gb_travel_time(85.0, 10, 0) is None
+        assert estimate_gb_travel_time(85.0, 10, 0) is None
 
     def test_realistic_ground_ball_returns_finite(self):
         # A 95-mph ground ball travelling 80 ft to shortstop
-        t = _estimate_gb_travel_time(95.0, -5, 80)
+        t = estimate_gb_travel_time(95.0, -5, 80)
         assert t is not None
         assert t > 0
 
     def test_ball_stops_before_reaching_distance(self):
         # Soft ground ball over a long distance — discriminant could go negative
-        out = _estimate_gb_travel_time(20.0, -5, 500.0)
+        out = estimate_gb_travel_time(20.0, -5, 500.0)
         assert out is None or out > 0  # either stop or valid time
 
     def test_min_time_clamp(self):
-        t = _estimate_gb_travel_time(120.0, -5, 20)
+        t = estimate_gb_travel_time(120.0, -5, 20)
         assert t >= 0.1
 
 
@@ -203,40 +207,40 @@ class TestEstimateGbTravelTime:
 class TestClassifyDirection:
     def test_outfielder_going_back(self):
         # Ball deeper (smaller y) than fielder
-        cat, going_back = _classify_direction_of(125, 80, 125, 50, "CF")
+        cat, going_back = classify_direction_of(125, 80, 125, 50, "CF")
         assert going_back is True
         assert cat == "deep"
 
     def test_outfielder_charging(self):
         # Ball in front of fielder (larger y)
-        cat, going_back = _classify_direction_of(125, 80, 125, 100, "CF")
+        cat, going_back = classify_direction_of(125, 80, 125, 100, "CF")
         assert going_back is False
         assert cat == "charging"
 
     def test_outfielder_glove_side_lf(self):
-        cat, _ = _classify_direction_of(80, 115, 90, 116, "LF")
+        cat, _ = classify_direction_of(80, 115, 90, 116, "LF")
         assert cat in ("glove_side", "arm_side")
 
     def test_outfielder_glove_side_rf(self):
-        cat, _ = _classify_direction_of(170, 115, 160, 116, "RF")
+        cat, _ = classify_direction_of(170, 115, 160, 116, "RF")
         assert cat in ("glove_side", "arm_side")
 
     def test_infielder_charging(self):
-        cat, going_back = _classify_direction_of(112, 152, 112, 170, "SS")
+        cat, going_back = classify_direction_of(112, 152, 112, 170, "SS")
         assert cat == "charging"
         assert going_back is False
 
     def test_infielder_going_back(self):
-        cat, going_back = _classify_direction_of(112, 152, 112, 130, "SS")
+        cat, going_back = classify_direction_of(112, 152, 112, 130, "SS")
         assert cat == "deep"
         assert going_back is True
 
     def test_infielder_lateral_ss(self):
-        cat, _ = _classify_direction_of(112, 152, 130, 152, "SS")
+        cat, _ = classify_direction_of(112, 152, 130, 152, "SS")
         assert cat in ("glove_side", "arm_side")
 
     def test_infielder_lateral_2b(self):
-        cat, _ = _classify_direction_of(141, 152, 120, 152, "2B")
+        cat, _ = classify_direction_of(141, 152, 120, 152, "2B")
         assert cat in ("glove_side", "arm_side")
 
 
@@ -250,19 +254,19 @@ class TestFitLogisticModel:
         rng = np.random.default_rng(0)
         X = rng.normal(size=(50, 2))
         y = np.zeros(50)
-        assert _fit_logistic_model(X, y) is None
+        assert fit_logistic_model(X, y) is None
 
     def test_all_one_class_returns_none(self):
         # 200 samples but all positive — y.sum() == 200, (1-y).sum() == 0
         X = np.random.default_rng(1).normal(size=(200, 2))
         y = np.ones(200)
-        assert _fit_logistic_model(X, y) is None
+        assert fit_logistic_model(X, y) is None
 
     def test_fits_balanced_data(self):
         rng = np.random.default_rng(42)
         X = rng.normal(size=(500, 2))
         y = (X[:, 0] + X[:, 1] > 0).astype(int)
-        model = _fit_logistic_model(X, y)
+        model = fit_logistic_model(X, y)
         assert model is not None
         # Has the attached scaler attribute
         assert hasattr(model, "_scaler")
@@ -271,9 +275,9 @@ class TestFitLogisticModel:
         rng = np.random.default_rng(42)
         X = rng.normal(size=(500, 2))
         y = (X[:, 0] + X[:, 1] > 0).astype(int)
-        model = _fit_logistic_model(X, y)
+        model = fit_logistic_model(X, y)
         assert model is not None
-        probs = _predict_proba(model, X)
+        probs = predict_proba(model, X)
         assert probs.shape == (500,)
         # Probabilities are in (0, 1)
         assert np.all((probs >= 0) & (probs <= 1))
@@ -283,14 +287,14 @@ class TestQuickAuc:
     def test_perfect_separation(self):
         y_true = np.array([0, 0, 1, 1])
         y_score = np.array([0.1, 0.2, 0.8, 0.9])
-        auc = _quick_auc(y_true, y_score)
+        auc = quick_auc(y_true, y_score)
         assert auc == pytest.approx(1.0)
 
     def test_random_around_half(self):
         rng = np.random.default_rng(0)
         y_true = rng.integers(0, 2, size=100)
         y_score = rng.uniform(size=100)
-        auc = _quick_auc(y_true, y_score)
+        auc = quick_auc(y_true, y_score)
         # AUC for random scores should be near 0.5
         assert 0.3 < auc < 0.7
 
@@ -424,7 +428,7 @@ class TestBuildReMatrix:
 
 
 # ===========================================================================
-# PlayerProfileComputor — lifecycle (mocked DuckDB)
+# The build's connection and run — lifecycle (mocked DuckDB)
 # ===========================================================================
 
 
@@ -439,43 +443,64 @@ def _stub_mock_conn() -> MagicMock:
     return conn
 
 
-class TestComputorLifecycle:
-    def test_init(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        assert c._pg_dsn == "postgresql://x"
-        assert c._duckdb_path == "/tmp/y.duckdb"
-        assert c._conn is None
-        assert c._re_matrix == {}
+class TestBuildLifecycle:
+    def test_run_opens_one_connection_runs_the_steps_and_closes_it(self):
+        """run() opens the DuckDB file with the Postgres address, hands the
+        connection to build_all(), and closes it."""
+        stub = _stub_mock_conn()
+        with (
+            patch("profiles.build_profiles.open_connection", return_value=stub) as opened,
+            patch("profiles.build_profiles.build_all") as build_all,
+        ):
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024])
+        opened.assert_called_once_with("/tmp/y.duckdb", "postgresql://x")
+        build_all.assert_called_once_with(stub, [2024], full_rebuild=False, asof=None)
+        stub.close.assert_called_once()
 
-    def test_close_when_no_conn_noop(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        c._close()  # should not raise
-        assert c._conn is None
+    def test_build_all_hands_the_run_expectancy_matrix_to_the_double_play_step(self):
+        """The double-play step reads the run-expectancy matrix that
+        build_all() builds first. No matrix exists before build_all() runs."""
+        stub = _stub_mock_conn()
+        matrix = {(0, 0b000): 0.48}
+        with (
+            patch("profiles.build_profiles.build_run_expectancy_matrix", return_value=matrix),
+            patch("profiles.build_profiles.compute_dp_metrics") as dp_step,
+        ):
+            ppc.build_all(stub, [2024])
+        dp_step.assert_called_once_with(stub, [2024], asof=None, re_matrix=matrix)
 
-    def test_connect_opens_and_attaches_postgres(self):
-        with patch("profiles.build_profiles.duckdb.connect") as mock_connect:
+    def test_run_closes_the_connection_when_a_step_raises(self):
+        stub = _stub_mock_conn()
+        with (
+            patch("profiles.build_profiles.open_connection", return_value=stub),
+            patch("profiles.build_profiles.build_all", side_effect=RuntimeError("step failed")),
+            pytest.raises(RuntimeError, match="step failed"),
+        ):
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024])
+        stub.close.assert_called_once()
+
+    def test_open_connection_opens_and_attaches_postgres(self):
+        with patch("profiles.connection.duckdb.connect") as mock_connect:
             mock_connect.return_value = _stub_mock_conn()
-            c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-            c._connect()
-            assert c._conn is not None
+            conn = open_connection("/tmp/y.duckdb", "postgresql://x")
+            assert conn is mock_connect.return_value
+            mock_connect.assert_called_once_with("/tmp/y.duckdb")
             # Confirm we installed/loaded the postgres extension and ATTACHed
-            executed = [call.args[0] for call in c._conn.execute.call_args_list]
+            executed = [call.args[0] for call in conn.execute.call_args_list]
             assert any("INSTALL postgres" in sql for sql in executed)
             assert any("ATTACH" in sql for sql in executed)
-            c._close()
-            assert c._conn is None
+            # The caller owns the connection: open_connection leaves it open.
+            conn.close.assert_not_called()
 
-    def test_run_schema_ddl_skips_when_schema_present(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        c._conn = _stub_mock_conn()
-        # First execute() succeeds → schema is present → method returns early
-        c._run_schema_ddl()
+    def test_apply_schema_skips_when_schema_present(self):
+        conn = _stub_mock_conn()
+        # First execute() succeeds → schema is present → the function returns early
+        apply_schema(conn)
         # Confirm the probe SQL was issued
-        first_sql = c._conn.execute.call_args_list[0].args[0]
+        first_sql = conn.execute.call_args_list[0].args[0]
         assert "pitcher_season_metrics" in first_sql
 
-    def test_run_schema_ddl_applies_schema_file_when_missing(self, tmp_path, monkeypatch):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
+    def test_apply_schema_applies_schema_file_when_missing(self, tmp_path, monkeypatch):
         # First call to execute() raises (schema missing); subsequent calls succeed.
         conn = MagicMock()
         result_ok = MagicMock()
@@ -487,7 +512,6 @@ class TestComputorLifecycle:
             return result_ok
 
         conn.execute.side_effect = execute_side
-        c._conn = conn
 
         # Stage a fake schema file under the expected path.
         schema_dir = tmp_path / "db" / "schemas"
@@ -495,13 +519,12 @@ class TestComputorLifecycle:
         schema_dir.joinpath("02_duckdb_schema.sql").write_text("-- empty DDL")
         monkeypatch.chdir(tmp_path)
 
-        c._run_schema_ddl()
+        apply_schema(conn)
         # The DDL contents (or fallback CREATE SCHEMA) should have been executed.
         all_sql = " ".join(call.args[0] for call in conn.execute.call_args_list)
         assert "DDL" in all_sql or "SCHEMA" in all_sql
 
-    def test_run_schema_ddl_fallback_when_no_file(self, tmp_path, monkeypatch):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
+    def test_apply_schema_fallback_when_no_file(self, tmp_path, monkeypatch):
         conn = MagicMock()
         result_ok = MagicMock()
         result_ok.fetchall.return_value = []
@@ -512,43 +535,39 @@ class TestComputorLifecycle:
             return result_ok
 
         conn.execute.side_effect = execute_side
-        c._conn = conn
 
         # No schema file present in cwd
         monkeypatch.chdir(tmp_path)
-        c._run_schema_ddl()
+        apply_schema(conn)
         all_sql = " ".join(call.args[0] for call in conn.execute.call_args_list)
         # Fallback path creates schemas explicitly
         assert "CREATE SCHEMA IF NOT EXISTS derived" in all_sql
 
     def test_delete_seasons_executes_per_table(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-        c._conn = _stub_mock_conn()
-        c._delete_seasons([2023, 2024])
-        sqls = [call.args[0] for call in c._conn.execute.call_args_list]
+        conn = _stub_mock_conn()
+        delete_seasons(conn, [2023, 2024])
+        sqls = [call.args[0] for call in conn.execute.call_args_list]
         # Should issue DELETE for at least the seasoned derived tables
         assert any("DELETE FROM derived.pitcher_season_metrics" in s for s in sqls)
         assert any("DELETE FROM derived.batter_season_metrics" in s for s in sqls)
 
 
 # ===========================================================================
-# PlayerProfileComputor.run() smoke test — exercises every _compute_* method
+# run() smoke test — exercises every step of build_all()
 # ===========================================================================
 
 
-class TestComputorRunSmoke:
+class TestBuildRunSmoke:
     def test_run_smoke_completes_with_stubbed_conn(self):
         """Exercise the full run() pipeline with a stubbed connection that
-        returns empty DataFrames everywhere — every `_compute_*` method should
-        early-exit on insufficient data without raising."""
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-
-        # Patch duckdb.connect so _connect() returns our stub
+        returns empty DataFrames everywhere — every step should early-exit
+        on insufficient data without raising."""
+        # Patch duckdb.connect so open_connection() returns our stub
         stub = _stub_mock_conn()
 
         with (
             patch(
-                "profiles.build_profiles.duckdb.connect",
+                "profiles.connection.duckdb.connect",
                 return_value=stub,
             ),
             patch(
@@ -556,21 +575,19 @@ class TestComputorRunSmoke:
                 return_value={},
             ),
         ):
-            # No seasons → defaults to current year
-            c.run(seasons=[2024], full_rebuild=False)
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024], full_rebuild=False)
 
         # Connection should have been opened and closed
-        assert c._conn is None
+        stub.close.assert_called_once()
         # ATTACH was executed at least once
         executed = [call.args[0] for call in stub.execute.call_args_list]
         assert any("ATTACH" in sql for sql in executed)
 
     def test_run_with_full_rebuild_calls_delete(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
         stub = _stub_mock_conn()
         with (
             patch(
-                "profiles.build_profiles.duckdb.connect",
+                "profiles.connection.duckdb.connect",
                 return_value=stub,
             ),
             patch(
@@ -578,50 +595,70 @@ class TestComputorRunSmoke:
                 return_value={},
             ),
         ):
-            c.run(seasons=[2024], full_rebuild=True)
+            ppc.run("postgresql://x", "/tmp/y.duckdb", seasons=[2024], full_rebuild=True)
         sqls = [call.args[0] for call in stub.execute.call_args_list]
         assert any("DELETE" in s for s in sqls)
 
     def test_run_default_seasons_uses_current_year(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
         stub = _stub_mock_conn()
         with (
             patch(
-                "profiles.build_profiles.duckdb.connect",
+                "profiles.connection.duckdb.connect",
                 return_value=stub,
             ),
             patch(
                 "profiles.build_profiles.build_run_expectancy_matrix",
                 return_value={},
             ),
+            patch("profiles.build_profiles.build_all", wraps=ppc.build_all) as build_all,
         ):
-            c.run()  # no seasons argument
-        assert c._conn is None  # closed cleanly
+            ppc.run("postgresql://x", "/tmp/y.duckdb")  # no seasons argument
+        assert build_all.call_args.args[1] == [date.today().year]
+        stub.close.assert_called_once()  # closed cleanly
 
 
 # ===========================================================================
-# LeagueAverageProfiles
+# The league averages
 # ===========================================================================
 
 
-class TestLeagueAverageProfiles:
-    def test_init(self):
-        lap = LeagueAverageProfiles(duckdb_path="/tmp/y.duckdb")
-        assert lap._path == "/tmp/y.duckdb"
+class TestLeagueAverages:
+    def test_main_runs_the_league_average_pass_on_the_duckdb_file_and_closes_it(self):
+        """main() opens the DuckDB file at --duckdb-path for the league
+        averages and closes the connection after the pass."""
+        stub = _stub_mock_conn()
+        argv = [
+            "--seasons",
+            "2024",
+            "2025",
+            "--dsn",
+            "postgresql://x",
+            "--duckdb-path",
+            "/tmp/y.duckdb",
+        ]
+        with (
+            patch("profiles.build_profiles.run") as run,
+            patch("profiles.build_profiles.duckdb.connect", return_value=stub) as mock_connect,
+        ):
+            ppc.main(argv)
+        run.assert_called_once_with(
+            "postgresql://x", "/tmp/y.duckdb", seasons=[2024, 2025], full_rebuild=False, asof=None
+        )
+        mock_connect.assert_called_once_with("/tmp/y.duckdb")
+        sqls = [call.args[0] for call in stub.execute.call_args_list]
+        assert any("INSERT OR REPLACE INTO derived.league_averages" in s for s in sqls)
+        # Close was called on the connection the league-average pass opened
+        stub.close.assert_called_once()
 
     def test_compute_runs_all_inserts(self):
         stub = _stub_mock_conn()
-        with patch("profiles.build_profiles.duckdb.connect", return_value=stub):
-            lap = LeagueAverageProfiles(duckdb_path="/tmp/y.duckdb")
-            lap.compute(seasons=[2024, 2025])
+        compute_league_averages(stub, seasons=[2024, 2025])
         sqls = [call.args[0] for call in stub.execute.call_args_list]
         # Pitcher, batter, and 8 position-specific fielder inserts
         assert any("'pitcher'" in s for s in sqls)
         assert any("'batter'" in s for s in sqls)
         assert any("fielder_C" in s for s in sqls)
         assert any("fielder_RF" in s for s in sqls)
-        # Close was called on the connection (DuckDB context manager pattern)
-        stub.close.assert_called_once()
 
 
 # ===========================================================================
@@ -713,8 +750,8 @@ def _make_outfield_plays_df(n: int = 800) -> pd.DataFrame:
     )
 
 
-class TestComputorIterationPaths:
-    """Exercise the pandas/sklearn iteration paths inside `_compute_*` methods
+class TestStepIterationPaths:
+    """Exercise the pandas/sklearn iteration paths inside the `compute_*` steps
     by supplying real DataFrames via a side_effect-based mock conn."""
 
     def _make_method_conn(self, df: pd.DataFrame) -> MagicMock:
@@ -732,42 +769,36 @@ class TestComputorIterationPaths:
         return conn
 
     def test_catcher_framing_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_taken_pitches_df())
-        c._compute_catcher_framing(seasons=[2024])
+        conn = self._make_method_conn(_make_taken_pitches_df())
+        compute_catcher_framing(conn, seasons=[2024])
         # The conn should have been used to register the framing_agg frame
-        c._conn.register.assert_called()
+        conn.register.assert_called()
 
     def test_catcher_framing_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
         # Only 10 rows → below the 1000-row threshold → early return
-        c._conn = self._make_method_conn(_make_taken_pitches_df(n=10))
-        c._compute_catcher_framing(seasons=[2024])
-        c._conn.register.assert_not_called()
+        conn = self._make_method_conn(_make_taken_pitches_df(n=10))
+        compute_catcher_framing(conn, seasons=[2024])
+        conn.register.assert_not_called()
 
     def test_catcher_blocking_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_blocking_pitches_df())
-        c._compute_catcher_blocking(seasons=[2024])
-        c._conn.register.assert_called()
+        conn = self._make_method_conn(_make_blocking_pitches_df())
+        compute_catcher_blocking(conn, seasons=[2024])
+        conn.register.assert_called()
 
     def test_catcher_blocking_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_blocking_pitches_df(n=20))
-        c._compute_catcher_blocking(seasons=[2024])
-        c._conn.register.assert_not_called()
+        conn = self._make_method_conn(_make_blocking_pitches_df(n=20))
+        compute_catcher_blocking(conn, seasons=[2024])
+        conn.register.assert_not_called()
 
     def test_outfield_catch_probability_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_outfield_plays_df())
-        c._compute_outfield_catch_probability(seasons=[2024])
-        # Method may have registered intermediate frames
+        conn = self._make_method_conn(_make_outfield_plays_df())
+        compute_outfield_catch_probability(conn, seasons=[2024])
+        # The step may have registered intermediate frames
         # (just ensuring it completed without raising is the win here)
 
     def test_outfield_catch_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_method_conn(_make_outfield_plays_df(n=10))
-        c._compute_outfield_catch_probability(seasons=[2024])
+        conn = self._make_method_conn(_make_outfield_plays_df(n=10))
+        compute_outfield_catch_probability(conn, seasons=[2024])
         # Just verify no crash
 
 
@@ -867,26 +898,21 @@ class TestInfieldOAAAndDP:
         return conn
 
     def test_infield_oaa_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_infield_plays_df(n=10)])
-        c._compute_infield_oaa(seasons=[2024])
+        conn = self._make_seq_conn([_make_infield_plays_df(n=10)])
+        compute_infield_oaa(conn, seasons=[2024])
 
     def test_infield_oaa_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_infield_plays_df(n=800), _make_sprint_speed_df(n=200)])
-        c._compute_infield_oaa(seasons=[2024])
+        conn = self._make_seq_conn([_make_infield_plays_df(n=800), _make_sprint_speed_df(n=200)])
+        compute_infield_oaa(conn, seasons=[2024])
 
     def test_dp_metrics_below_threshold_skips(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_dp_plays_df(n=10)])
-        c._re_matrix = {}
-        c._compute_dp_metrics(seasons=[2024])
+        conn = self._make_seq_conn([_make_dp_plays_df(n=10)])
+        compute_dp_metrics(conn, seasons=[2024], re_matrix={})
 
     def test_dp_metrics_iterates(self):
-        c = ppc.PlayerProfileComputor(pg_dsn="x", duckdb_path="/tmp/y.duckdb")
-        c._conn = self._make_seq_conn([_make_dp_plays_df(n=400), _make_sprint_speed_df(n=200)])
+        conn = self._make_seq_conn([_make_dp_plays_df(n=400), _make_sprint_speed_df(n=200)])
         # Provide a small run-expectancy matrix so re_start/re_end lookups work
-        c._re_matrix = {
+        re_matrix = {
             (0, 0b001): 0.83,
             (1, 0b001): 0.50,
             (2, 0b001): 0.22,
@@ -894,4 +920,4 @@ class TestInfieldOAAAndDP:
             (1, 0b000): 0.26,
             (2, 0b000): 0.10,
         }
-        c._compute_dp_metrics(seasons=[2024])
+        compute_dp_metrics(conn, seasons=[2024], re_matrix=re_matrix)

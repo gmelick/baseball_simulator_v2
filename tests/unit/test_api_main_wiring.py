@@ -209,7 +209,7 @@ def _ro_lifespan_setup(monkeypatch, role_check):
     # and the bundle load, so no test loads the real bundle or starts workers
     # (that raised the pytest process's peak memory past the 2 GB single-process
     # budget, SIM-280).
-    import bundle.versions as bundle_versions
+    import bundle.find_version as bundle_versions
     import simulation.batch_runner as batch_runner
     from bundle.load_bundle import EngineArtifacts
 

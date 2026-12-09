@@ -2,7 +2,7 @@
 The manager profile's USAGE columns: computed from real pitching changes, never
 NULL placeholders, and carried through the engine and the calibrator.
 
-``_compute_manager_profiles`` is one large SQL query over ``pg.raw.pitches``,
+``compute_manager_profiles`` is one large SQL query over ``pg.raw.pitches``,
 so it has no live-database unit test; its values are checked against real data
 on the stack. These tests read the source instead. They assert that the usage
 columns come from the pitcher-stint CTEs (common table expressions, the
@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import inspect
 
-from profiles.build_profiles import PlayerProfileComputor
+from profiles.build_manager_profiles import compute_manager_profiles
 
-_SRC = inspect.getsource(PlayerProfileComputor._compute_manager_profiles)
+_SRC = inspect.getsource(compute_manager_profiles)
 _USAGE_COLS = (
     "starter_avg_pitch_count",
     "starter_pull_pct_before_100",

@@ -7,8 +7,8 @@ under test, mirroring the seams:
 
   * the destination SQL helpers (``sql_runner_dest`` / ``sql_batter_dest``) —
     the encoding the SIM-511 draw applies;
-  * the computor builds (``_build_outcome_pool``'s transition tail +
-    ``_build_advancement_opportunity_pool``) run against the REAL DDL text
+  * the pool builds (``build_outcome_pool``'s transition tail +
+    ``build_advancement_opportunity_pool``) run against the REAL DDL text
     from ``db/schemas/02_duckdb_schema.sql``, so a positional-INSERT drift
     between the DDL and the builder SELECT turns these red (the 0012 trap);
   * the artifact round-trip (``build_advancement_pool_artifact`` /
@@ -29,7 +29,8 @@ from bundle.export_advancement_pool import build_advancement_pool_artifact
 from bundle.export_batted_ball_pool import build_battedball_pool_artifact
 from bundle.load_bundle import EngineArtifacts
 from db.statcast_codes import sql_batter_dest, sql_runner_dest
-from profiles.build_profiles import PlayerProfileComputor
+from pools.build_advancement_pool import build_advancement_opportunity_pool
+from pools.build_batted_ball_pool import build_outcome_pool
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_SQL = (REPO_ROOT / "db" / "schemas" / "02_duckdb_schema.sql").read_text(encoding="utf-8")
@@ -267,9 +268,7 @@ def _op_pitch(
 
 
 def _op_build(c) -> None:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = c
-    comp._build_outcome_pool([2024], incremental=False)
+    build_outcome_pool(c, [2024], incremental=False)
 
 
 class TestTheOutcomePoolTransitionTail:
@@ -475,9 +474,7 @@ def _op_row(
 
 
 def _adv_build(c) -> None:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = c
-    comp._build_advancement_opportunity_pool([2024], incremental=False)
+    build_advancement_opportunity_pool(c, [2024], incremental=False)
 
 
 def _adv_rows(c, *cols: str) -> list[tuple]:

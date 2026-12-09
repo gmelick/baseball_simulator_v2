@@ -58,7 +58,7 @@ import numpy as np
 import pytest
 from tests.script_loader import REPO, load_script, script_path
 
-import bundle.common as artifacts_common
+import pools.choose_seasons as artifacts_common
 
 measure_filter_cells = load_script("measure_filter_cells")
 _MODULE_PATH = str(script_path("measure_filter_cells"))

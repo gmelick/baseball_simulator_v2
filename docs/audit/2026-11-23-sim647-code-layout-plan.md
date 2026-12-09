@@ -623,6 +623,9 @@ present; the one function keeps the own value. The profiles hold no such cell.
 5. **Part 3b, `profiles/`, `pools/` and `bundle/` by step, as functions.** The pitcher score
    build moves to `similarity/build_pitcher_scores.py`. The pools' transaction ticket fits here
    (SIM-661).
+   Built 2026-12-08 on the branch `sim647-part3b-build-by-step`, stacked on part 1b; not
+   merged. SIM-661 is fixed there. The build comparison on the frozen database waits for
+   Docker (`docs/audit/records/2026-12-08-sim647-part3b-build-by-step-proof.md`).
 6. **Part 4, `simulation/`.** Step A moves the files into `setup/`, `game/`, `draws/` and
    `outputs/`. Then the class merge: `sim_loop.py` and its six mixin files become
    `game/play_game.py` (about 2,400 lines), and `full_pool_sampler.py` and its eight mixin

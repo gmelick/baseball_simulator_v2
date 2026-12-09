@@ -266,7 +266,7 @@ docker compose exec -T app python -c "import duckdb; c = duckdb.connect('/data/b
 
 The version file must equal the newest file's number under
 `db/migrations/duckdb/`. The builder version of each pool must be the one in
-[`pools/pool_metadata.py`](pools/pool_metadata.py)
+[`pools/record_builds.py`](pools/record_builds.py)
 (`POOL_BUILDER_VERSION`).
 
 A DuckDB writer opens the file only when no other process holds it, read-only

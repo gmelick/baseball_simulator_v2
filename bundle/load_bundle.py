@@ -1,66 +1,45 @@
-"""Load the engine-artifact bundle from disk: the pools, the score tables and the reference data."""
+"""Run the bundle load, steps 1 to 3: ``EngineArtifacts.load`` in the parent and every worker.
+
+Load step 1 (``take_shared_views``) takes each array from the parent's shared view, else
+from the file. Load step 2 (``read_pools``, ``read_scores``, ``read_documents``) reads the
+pools, the score tables and the documents. Load step 3 (``worker_pools``) holds the pool
+classes the readers fill.
+"""
 
 from __future__ import annotations
-
-import json
-import os
 
 import duckdb
 import numpy as np
 
-from bundle.common import read_json
-from bundle.export_actor_embeddings import load_actor_embeddings
-from bundle.export_advancement_pool import (
-    load_advancement_pools,
-)
-from bundle.export_batted_ball_pool import (
-    load_battedball_pools,
-)
-from bundle.export_pitch_pool import load_pitch_pools
-from bundle.export_pitcher_scores import load_pitcher_sim
-from bundle.export_pitching_change_pool import load_change_pool
-from bundle.export_steal_pool import load_steal_pools
-from bundle.reference_tables import (
+from bundle.read_documents import (
     IBB_RATES_FILE,
     VENUE_RUN_FACTORS_FILE,
-    _read_reference_rows,
     ibb_rates_from_rows,
+    read_json,
+    read_reference_rows,
     venue_run_factors_from_rows,
 )
+from bundle.read_pools import (
+    load_advancement_pools,
+    load_battedball_pools,
+    load_change_pool,
+    load_pitch_pools,
+    load_steal_pools,
+)
+from bundle.read_scores import load_actor_embeddings, load_actor_sim, load_pitcher_sim
 from bundle.worker_pools import (
-    _ACTOR_EMB_SHAREABLE_ATTRS,
-    _ADV_POOL_SHAREABLE_ATTRS,
-    _BB_POOL_SHAREABLE_ATTRS,
-    _CHANGE_POOL_SHAREABLE_ATTRS,
-    _HAND_POOL_SHAREABLE_ATTRS,
-    _STEAL_POOL_SHAREABLE_ATTRS,
+    ACTOR_EMB_SHAREABLE_ATTRS,
+    ADV_POOL_SHAREABLE_ATTRS,
+    BB_POOL_SHAREABLE_ATTRS,
+    CHANGE_POOL_SHAREABLE_ATTRS,
+    HAND_POOL_SHAREABLE_ATTRS,
+    STEAL_POOL_SHAREABLE_ATTRS,
     AdvancementPool,
     BattedBallPool,
     ChangePool,
     HandPool,
     StealPool,
 )
-
-
-def _load_actor_sim(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict]:
-    """Load the actor score matrices, each from its shared view when one exists.
-
-    Returns {role: {"index": {key: row}, "matrix": array}}, or {} when the bundle has none.
-    """
-    actor_sim: dict[str, dict] = {}
-    sim_dir = os.path.join(art_dir, "actor_sim")
-    sim_manifest = read_json(sim_dir, "manifest.json") or {}
-    for name in sim_manifest.get("sizes", {}):
-        p = os.path.join(sim_dir, f"{name}.npz")
-        if not os.path.exists(p):
-            continue
-        z = np.load(p, allow_pickle=False)
-        mv = views.get(f"actor_sim.{name}.matrix")
-        actor_sim[name] = {
-            "index": json.loads(str(z["index"])),
-            "matrix": mv if isinstance(mv, np.ndarray) else z["matrix"],
-        }
-    return actor_sim
 
 
 class EngineArtifacts:
@@ -96,8 +75,8 @@ class EngineArtifacts:
     ):
         self.pools: dict[str, HandPool] = pools
         #: The intentional-walk (IBB) rate per cell and the venue run factors, read from
-        #: the bundle. ``has_reference`` is False on a bundle without them; the worker then
-        #: reads DuckDB.
+        #: the bundle. ``has_reference`` is True when the bundle holds either file; on a
+        #: bundle with neither, the worker reads DuckDB.
         self.ibb_rates = ibb_rates
         self.venue_run_factors = venue_run_factors
         self.has_reference = has_reference
@@ -145,7 +124,7 @@ class EngineArtifacts:
 
         A key reads ``"<prefix>.<sub>.<attr>"``, for example ``"pool.R.geom"`` or
         ``"actor_emb.batter.vecs"``; a pool with no sub-key (the change pool, the pitcher
-        similarity matrix) reads ``"<prefix>.<attr>"``. The ``_*_SHAREABLE_ATTRS`` tuples of
+        similarity matrix) reads ``"<prefix>.<attr>"``. The ``*_SHAREABLE_ATTRS`` tuples of
         :mod:`bundle.worker_pools` name the attributes.
 
         An object-dtype array and the ``pitcher_sim`` dict cannot go through shared memory,
@@ -154,15 +133,15 @@ class EngineArtifacts:
         """
         # (key prefix, {sub-key: object}, attributes); an empty sub-key adds no part.
         groups: tuple[tuple[str, dict, tuple[str, ...]], ...] = (
-            ("pool", self.pools, _HAND_POOL_SHAREABLE_ATTRS),
-            ("bb_pool", self.bb_pools, _BB_POOL_SHAREABLE_ATTRS),
-            ("actor_emb", self.actor_emb, _ACTOR_EMB_SHAREABLE_ATTRS),
-            ("steal_pool", self.steal_pools, _STEAL_POOL_SHAREABLE_ATTRS),
-            ("adv_pool", self.adv_pools, _ADV_POOL_SHAREABLE_ATTRS),
+            ("pool", self.pools, HAND_POOL_SHAREABLE_ATTRS),
+            ("bb_pool", self.bb_pools, BB_POOL_SHAREABLE_ATTRS),
+            ("actor_emb", self.actor_emb, ACTOR_EMB_SHAREABLE_ATTRS),
+            ("steal_pool", self.steal_pools, STEAL_POOL_SHAREABLE_ATTRS),
+            ("adv_pool", self.adv_pools, ADV_POOL_SHAREABLE_ATTRS),
             (
                 "change_pool",
                 {"": self.change_pool} if self.change_pool is not None else {},
-                _CHANGE_POOL_SHAREABLE_ATTRS,
+                CHANGE_POOL_SHAREABLE_ATTRS,
             ),
             ("pitcher_sim", {"": {"matrix": self.pitcher_sim_matrix}}, ("matrix",)),
             ("actor_sim", self.actor_sim, ("matrix",)),
@@ -205,11 +184,11 @@ class EngineArtifacts:
         finally:
             con.close()
         ps_index, ps_matrix = load_pitcher_sim(art_dir, views)
-        actor_sim = _load_actor_sim(art_dir, views)
+        actor_sim = load_actor_sim(art_dir, views)
         actor_emb = load_actor_embeddings(art_dir, views)
-        # A bundle may lack the reference tables; the worker then reads DuckDB.
-        ibb_rows = _read_reference_rows(art_dir, IBB_RATES_FILE)
-        venue_rows = _read_reference_rows(art_dir, VENUE_RUN_FACTORS_FILE)
+        # A bundle may lack the reference tables; with neither file, the worker reads DuckDB.
+        ibb_rows = read_reference_rows(art_dir, IBB_RATES_FILE)
+        venue_rows = read_reference_rows(art_dir, VENUE_RUN_FACTORS_FILE)
         return cls(
             pools,
             pitcher_sim_index=ps_index,

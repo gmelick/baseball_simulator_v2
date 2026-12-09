@@ -30,12 +30,12 @@ Why this file was rewritten
 The previous version was **structurally incapable of failing** against the
 production code: it defined its own `_FLIP_SQL` literal, its own Python
 reference helper and its own in-memory table, so reverting
-`_build_outcome_pool` left every test green. It also enshrined the inverted
+`build_outcome_pool` left every test green. It also enshrined the inverted
 premise in a test named
 `test_switch_hitter_uses_per_pa_bat_hand_not_roster_bats`.
 
 These tests now extract the CASE expression from the **live production source**
-(`inspect.getsource(PlayerProfileComputor._build_outcome_pool)`) and execute
+(`inspect.getsource(build_outcome_pool)`) and execute
 that text against an in-memory DuckDB. Reverting the production query turns
 them red.
 
@@ -65,14 +65,14 @@ import duckdb
 
 
 def _production_flip_case() -> str:
-    """Pull the live `pull_relative_spray_angle` CASE out of the computor source.
+    """Pull the live `pull_relative_spray_angle` CASE out of the pool builder's source.
 
     Deliberately not a copy: a copied literal is what made the previous version
     of this file unfalsifiable.
     """
-    from profiles.build_profiles import PlayerProfileComputor
+    from pools.build_batted_ball_pool import build_outcome_pool
 
-    src = inspect.getsource(PlayerProfileComputor._build_outcome_pool)
+    src = inspect.getsource(build_outcome_pool)
     alias = "AS pull_relative_spray_angle"
     assert alias in src, "pull_relative_spray_angle projection not found — retarget this test"
     head = src[: src.index(alias)]

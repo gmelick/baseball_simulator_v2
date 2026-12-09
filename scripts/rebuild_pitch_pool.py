@@ -181,11 +181,11 @@ from pitch_pool_rebuild.export import (  # noqa: E402
 )
 from pitch_pool_rebuild.preflight import _preflight  # noqa: E402
 
-from bundle.common import last_n_seasons
 from db.dsn import attach_pg  # noqa: E402
 from db.statcast_codes import STRIKE_THREE_FOUL_TYPES
-from pools.pool_metadata import POOL_BUILDER_VERSION, pool_builder_versions
-from profiles.build_profiles import PlayerProfileComputor
+from pools.build_pitch_pool import build_pitch_pool
+from pools.choose_seasons import last_n_seasons
+from pools.record_builds import POOL_BUILDER_VERSION, pool_builder_versions
 from profiles.sql import sql_seasons
 
 # ---------------------------------------------------------------------------
@@ -350,9 +350,9 @@ def _rebuild(args: argparse.Namespace, t0: float) -> int:
         if use_tx:
             con.execute("BEGIN TRANSACTION")
         try:
-            comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-            comp._conn = con
-            comp._build_pitch_pool(seasons, incremental=False)
+            # The script keeps its own undo (its transaction, or the snapshot with
+            # --no-transaction), so the builder opens no transaction (SIM-661).
+            build_pitch_pool(con, seasons, incremental=False, own_transaction=False)
             _log(f"  rebuilt in {(time.time() - t) / 60:.1f} min")
             _log("=== 3. checks ===")
             ok_a = _check_rows(con, seasons, before)

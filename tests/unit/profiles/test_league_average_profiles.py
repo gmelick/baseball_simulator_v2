@@ -1,10 +1,10 @@
 """
 test_league_average_profiles.py
 ============================
-Regression test for Data Engineer ticket SIM-162 — LeagueAverageProfiles.
+Regression test for Data Engineer ticket SIM-162 — the league averages.
 
-`LeagueAverageProfiles.compute(seasons)`
-(profiles/build_profiles.py) reads five `derived.*` season-metric
+`compute_league_averages(conn, seasons)`
+(profiles/compute_league_averages.py) reads five `derived.*` season-metric
 tables and writes one league-average row per (entity_type, season) into
 `derived.league_averages`.  Only rows with `below_minimum_sample = FALSE` feed
 the averages.
@@ -18,10 +18,11 @@ The five entity types and their source tables:
     catcher    <- derived.catcher_season_metrics
 
 This test builds a real temporary DuckDB file with the minimal schema and a few
-synthetic rows for each source table, runs compute() end-to-end, and asserts
-that EVERY entity type produced at least one non-empty league-average insert.
-The point is to lock that compute() never silently produces an empty insert for
-any entity type (the failure mode that motivated SIM-162).
+synthetic rows for each source table, runs compute_league_averages()
+end-to-end, and asserts that EVERY entity type produced at least one non-empty
+league-average insert. The point is to lock that the function never silently
+produces an empty insert for any entity type (the failure mode that motivated
+SIM-162).
 
 Run with:
     pytest tests/unit/profiles/test_league_average_profiles.py -v
@@ -63,8 +64,8 @@ _MANAGER_COLS = (
 
 
 def _build_source_tables(path: str) -> None:
-    """Create the minimal derived.* schema + synthetic rows that compute()
-    needs to populate every entity type.
+    """Create the minimal derived.* schema + synthetic rows that
+    compute_league_averages() needs to populate every entity type.
 
     For each metric table we insert a couple of qualifying rows
     (below_minimum_sample = FALSE) per season, plus one disqualified row
@@ -255,9 +256,9 @@ def _build_source_tables(path: str) -> None:
         conn.close()
 
 
-class TestLeagueAverageProfilesCompute(unittest.TestCase):
-    """SIM-162: compute() must produce non-empty inserts for all entity
-    types (five, plus the manager since SIM-427)."""
+class TestComputeLeagueAverages(unittest.TestCase):
+    """SIM-162: compute_league_averages() must produce non-empty inserts for
+    all entity types (five, plus the manager since SIM-427)."""
 
     def setUp(self):
         fd, self._db_path = tempfile.mkstemp(suffix=".duckdb")
@@ -272,9 +273,13 @@ class TestLeagueAverageProfilesCompute(unittest.TestCase):
                     os.remove(p)
 
     def _run_compute(self):
-        from profiles.league_averages import LeagueAverageProfiles
+        from profiles.compute_league_averages import compute_league_averages
 
-        LeagueAverageProfiles(self._db_path).compute(SEASONS)
+        conn = duckdb.connect(self._db_path)
+        try:
+            compute_league_averages(conn, SEASONS)
+        finally:
+            conn.close()
 
     def _fetch_league_averages(self):
         conn = duckdb.connect(self._db_path)
@@ -290,7 +295,7 @@ class TestLeagueAverageProfilesCompute(unittest.TestCase):
         # Should not raise.
         self._run_compute()
         rows = self._fetch_league_averages()
-        self.assertGreater(len(rows), 0, "compute() produced no rows at all")
+        self.assertGreater(len(rows), 0, "compute_league_averages() produced no rows at all")
 
     def test_every_entity_type_has_nonempty_insert(self):
         self._run_compute()

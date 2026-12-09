@@ -62,12 +62,12 @@ def _old_keep_own_rule(raw, avg, n, prior):
 
 
 def _old_receiving_frame_rate(cs, n, league, prior):
-    """The called-strike rate of ``bundle/catcher_receiving.py``."""
+    """The called-strike rate of ``bundle/export_catcher_receiving.py``."""
     return (float(cs) + league * prior) / (float(n) + prior)
 
 
 def _old_receiving_block_ratio(actual, expected, prior):
-    """The got-away ratio of ``bundle/catcher_receiving.py``."""
+    """The got-away ratio of ``bundle/export_catcher_receiving.py``."""
     return (actual + prior) / (expected + prior)
 
 
@@ -304,12 +304,12 @@ class TestOneCopy:
     def test_the_other_sites_call_the_function(self):
         """The two profile statements and the receiving file import the rule, and write none."""
         for rel, name in (
-            ("profiles/park_factors.py", "shrink_counts_to_league_sql"),
-            ("profiles/catcher.py", "shrink_counts_to_league_sql"),
-            ("bundle/catcher_receiving.py", "shrink_counts_to_league"),
+            ("profiles/build_park_factors.py", "shrink_counts_to_league_sql"),
+            ("profiles/fill_late_columns.py", "shrink_counts_to_league_sql"),
+            ("bundle/export_catcher_receiving.py", "shrink_counts_to_league"),
         ):
             text = (REPO / rel).read_text(encoding="utf-8")
             assert f"{name}(" in text, rel
-        receiving = (REPO / "bundle/catcher_receiving.py").read_text(encoding="utf-8")
+        receiving = (REPO / "bundle/export_catcher_receiving.py").read_text(encoding="utf-8")
         assert "+ RECV_FRAME_PRIOR)" not in receiving
         assert "+ RECV_BLOCK_PRIOR)" not in receiving

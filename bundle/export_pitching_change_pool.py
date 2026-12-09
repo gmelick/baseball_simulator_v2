@@ -1,4 +1,4 @@
-"""Export the pitching-change opportunity pool for the manager draw, and load it in a worker.
+"""Build step 2: export the pitching-change opportunity pool that the manager draw reads.
 
 A row is a plate-appearance boundary while a pitcher is on the mound, changed or not: the
 rows with no change give the draw its denominator. ``derived.at_bat_situations`` gives the
@@ -10,7 +10,8 @@ replaced him.
 
 The export writes ``manager_pool/change.sit.npy``, ``change.meta.parquet``, the reliever
 role table ``roles.parquet`` and ``manifest.json``. The fielding manager and the incoming
-arm's rest come from one Postgres read.
+arm's rest come from one Postgres read. ``bundle.read_pools.load_change_pool`` reads the
+files.
 """
 
 from __future__ import annotations
@@ -21,15 +22,8 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.common import (
-    float_columns,
-    meta_column,
-    optional_meta_column,
-    recency_column,
-    take_view,
-    write_json,
-)
-from bundle.worker_pools import ChangePool
+from bundle.select_columns import float_columns
+from bundle.write_files import write_json
 from db.introspect import duck_columns
 from profiles.sql import sql_seasons
 
@@ -43,7 +37,7 @@ _CHANGE_SIT_COLS = ["pitch_count", "batters_faced", "inning", "outs", "runners_s
 def _default_game_context(seasons: list[int]) -> tuple[dict, dict, dict] | None:
     """Read each game's two managers and every appearance's rest from Postgres.
 
-    This is the builder's one Postgres read (``pipeline.bullpen_usage``). Returns the
+    This is the export's one Postgres read (``pipeline.bullpen_usage``). Returns the
     ``(managers, usage, throws)`` triple, or None when no DSN is set or the read fails.
     The pool then holds -1 in the manager and rest columns, and the log says so.
     """
@@ -198,8 +192,9 @@ def build_pitching_change_pool(
     )
     con.unregister("_change_ctx")
     # The reliever role table: per incoming arm and season, his entries, his share of
-    # high-leverage entries and his mean entry inning. High leverage is inning 7 or later
-    # within two runs, the manager computor's own bucket.
+    # high-leverage entries and his mean entry inning. High leverage here is inning 7 or
+    # later within two runs. The manager profile's own test is narrower: within one run
+    # (``_SQL_HIGH_LEVERAGE`` in ``profiles/build_manager_profiles.py``).
     con.execute(
         "COPY (SELECT incoming_id AS pitcher_id, season, count(*) AS n_entries, "
         "avg(CASE WHEN inning >= 7 AND abs(score_diff) <= 2 THEN 1.0 ELSE 0.0 END) "
@@ -253,65 +248,3 @@ def build_pitching_change_pool(
         n_roles,
     )
     return manifest
-
-
-def load_change_pool(
-    con: duckdb.DuckDBPyConnection, art_dir: str, views: dict[str, np.ndarray]
-) -> tuple[ChangePool | None, dict[str, tuple[int, float, float]] | None]:
-    """Load the change pool and the reliever role table; (None, None) with no manager pool.
-
-    The role table maps ``"pitcher_id:season"`` to (entries, high-leverage share, mean
-    entry inning); it is None when the bundle has no ``roles.parquet``.
-    """
-    change_pool: ChangePool | None = None
-    change_roles: dict[str, tuple[int, float, float]] | None = None
-    mp_dir = os.path.join(art_dir, "manager_pool")
-    if os.path.exists(os.path.join(mp_dir, "manifest.json")):
-        cm = con.execute(
-            f"SELECT * FROM read_parquet('{os.path.join(mp_dir, 'change.meta.parquet')}')"
-        ).fetchnumpy()
-
-        change_pool = ChangePool(
-            sit=take_view(views, "change_pool.sit", os.path.join(mp_dir, "change.sit.npy")),
-            pitcher_id=meta_column(views, "change_pool.pitcher_id", cm, "pitcher_id", np.int64),
-            incoming_id=meta_column(views, "change_pool.incoming_id", cm, "incoming_id", np.int64),
-            season=meta_column(views, "change_pool.season", cm, "season", np.int64),
-            is_starter=meta_column(views, "change_pool.is_starter", cm, "is_starter", np.int8),
-            new_half=meta_column(views, "change_pool.new_half", cm, "new_half", np.int8),
-            changed=meta_column(views, "change_pool.changed", cm, "changed", np.int8),
-            recency=recency_column(views, "change_pool.recency", cm),
-            # A column an older bundle lacks stays None.
-            manager_id=optional_meta_column(
-                views, "change_pool.manager_id", cm, "manager_id", np.int64, -1
-            ),
-            in_days_rest=optional_meta_column(
-                views, "change_pool.in_days_rest", cm, "in_days_rest", np.int8, -1
-            ),
-            in_pitched_2d=optional_meta_column(
-                views, "change_pool.in_pitched_2d", cm, "in_pitched_2d", np.int8, -1
-            ),
-            in_pitches_3d=optional_meta_column(
-                views, "change_pool.in_pitches_3d", cm, "in_pitches_3d", np.int16, -1
-            ),
-            in_throws=optional_meta_column(
-                views, "change_pool.in_throws", cm, "in_throws", np.int8, -1
-            ),
-            game_ymd=optional_meta_column(
-                views, "change_pool.game_ymd", cm, "game_ymd", np.int32, -1
-            ),
-        )
-        # A date column that is NULL on every row (a pitch pool without dates) must read
-        # as ABSENT, so a cutoff refuses instead of admitting every row through the -1 fill.
-        if change_pool.game_ymd is not None and not (change_pool.game_ymd > 0).any():
-            change_pool.game_ymd = None
-        roles_path = os.path.join(mp_dir, "roles.parquet")
-        if os.path.exists(roles_path):
-            rr = con.execute(
-                f"SELECT pitcher_id, season, n_entries, hi_lev_share, mean_entry_inning "
-                f"FROM read_parquet('{roles_path}')"
-            ).fetchall()
-            change_roles = {
-                f"{int(pid)}:{int(se)}": (int(ne), float(hs), float(mi))
-                for pid, se, ne, hs, mi in rr
-            }
-    return change_pool, change_roles

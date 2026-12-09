@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 import similarity.build_score_tables as ea
-from bundle.common import _savez_plain
+from bundle.write_files import _savez_plain
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 #: The bundle loader: ``EngineArtifacts.load`` and the per-artifact loaders it calls.

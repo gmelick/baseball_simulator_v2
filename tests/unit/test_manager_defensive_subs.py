@@ -33,9 +33,9 @@ import duckdb
 
 def _fld_agg_sql() -> str:
     """The `fld_agg` CTE body, taken from the production source, comments stripped."""
-    from profiles.build_profiles import PlayerProfileComputor
+    from profiles.build_manager_profiles import compute_manager_profiles
 
-    src = inspect.getsource(PlayerProfileComputor._compute_manager_profiles)
+    src = inspect.getsource(compute_manager_profiles)
     assert "fld_agg AS (" in src, "fld_agg CTE moved — retarget this test"
     body = src[src.index("fld_agg AS (") :]
     body = body[: body.index("\n            ),")]
@@ -150,9 +150,9 @@ class TestRateDenominatorUnchanged(unittest.TestCase):
     def test_rate_is_still_per_game(self):
         """n_def_sub_late / n_fld_games — the numerator's unit changed, so confirm
         the denominator is still games, not PAs or pitches."""
-        from profiles.build_profiles import PlayerProfileComputor
+        from profiles.build_manager_profiles import compute_manager_profiles
 
-        src = inspect.getsource(PlayerProfileComputor._compute_manager_profiles)
+        src = inspect.getsource(compute_manager_profiles)
         line = next(
             ln for ln in src.splitlines() if "defensive_sub_rate_late_innings" in ln and "/" in ln
         )

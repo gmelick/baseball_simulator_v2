@@ -11,9 +11,9 @@ from typing import Any
 
 import numpy as np
 
-import pools.pool_metadata as pool_meta
-from bundle.versions import bundle_link
-from pools.build_steal_pool import MIGRATION_0031
+import pools.record_builds as pool_meta
+from bundle.find_version import bundle_link
+from pools.build_steal_opportunity_pool import MIGRATION_0031
 
 #: The repository root (this file is scripts/<package>/<module>.py).
 _ROOT = Path(__file__).resolve().parents[2]

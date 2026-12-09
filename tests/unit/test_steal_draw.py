@@ -9,7 +9,7 @@ gate. A gate in front of the decision cut production to ZERO steals from
 
 Three layers, mirroring the seams:
 
-  * the computor build (`_build_steal_opportunity_pool`) over an in-memory
+  * the pool build (`build_steal_opportunity_pool`) over an in-memory
     DuckDB emulating pg.raw.pitches — the opportunity filter, the lead-runner
     mapping, and the flag selection per target base;
   * the artifact round-trip (`build_steal_pool_artifact` ->
@@ -32,13 +32,13 @@ import pytest
 from bundle.export_steal_pool import build_steal_pool_artifact
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import StealPool
-from profiles.build_profiles import PlayerProfileComputor
+from pools.build_steal_opportunity_pool import build_steal_opportunity_pool
 from simulation.full_pool_sampler import FullPoolSampler
 from simulation.game_state import GameState, Half, PlayResult, Team
 from simulation.sim_loop import StateMachine
 
 # ---------------------------------------------------------------------------
-# The computor build
+# The pool build
 # ---------------------------------------------------------------------------
 
 _POOL_DDL = """
@@ -156,9 +156,7 @@ def _pitch(
 
 
 def _build(c) -> None:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = c
-    comp._build_steal_opportunity_pool([2024], incremental=False)
+    build_steal_opportunity_pool(c, [2024], incremental=False)
 
 
 class TestTheComputorBuild:
