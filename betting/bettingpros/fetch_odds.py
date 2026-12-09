@@ -1,7 +1,10 @@
 """Get BettingPros' odds for an MLB game and build one row per book.
 
-The module holds BettingPros' market ids, the first-five rules, the offer reads, the
-row building and the provider class.
+The module holds BettingPros' market ids, the first-five rules, the pure functions that
+turn a market's selections into rows, and the provider class. The class holds every step
+that reads its settings, its caches or the network: the reads, the caches, the game
+match, the offers and the first-five checks. The API root and the error text of a failed
+read sit beside the class.
 """
 
 from __future__ import annotations
@@ -9,15 +12,20 @@ from __future__ import annotations
 import logging
 import os
 import time
+import urllib.parse
 from collections.abc import Callable, Mapping
-from datetime import UTC, date, datetime
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, TypeVar
 
 from betting.bettingpros.match_games import (
-    EventMatchMixin,
-    ProviderBase,
+    _MAX_EVENT_TIME_DELTA,
+    _MAX_SINGLE_EVENT_DELTA,
+    _lone_schedule,
+    _match_game_two,
     _normalize_name,
+    _parse_schedule,
     _parse_utc,
+    _same_team_events,
     _ScheduleInfo,
 )
 from betting.markets import (
@@ -31,6 +39,8 @@ from betting.markets import (
     book_label,
 )
 from betting.pricing import implied_prob_from_american
+from ingest.mlb import client as mlb_client
+from ingest.mlb.client import RetryPolicy
 
 log = logging.getLogger("betting.bettingpros")
 
@@ -319,15 +329,657 @@ def _opt_float(value: Any) -> float | None:
         return None
 
 
+# ---------------------------------------------------------------------------
+# The sides and the rows: pure functions of one market's selections
+# ---------------------------------------------------------------------------
+
+
+def _game_sides(
+    kind: str,
+    selections: list[dict[str, Any]],
+    home_abbrev: Any,
+    away_abbrev: Any,
+) -> dict[str, dict[str, Any]]:
+    """Return the market's selections keyed by side; the first selection of a side wins.
+
+    A moneyline or run line names the team in ``participant``.
+    The tie of a three-way moneyline carries ``selection == 'draw'``.
+    The vendor sometimes adds an unrelated yes / no pair to the first-five moneyline.
+    Those selections have no participant and no ``draw``, so the function skips them.
+    A total has an over and an under side; a yes / no market has a yes and a no side.
+    """
+    sides: dict[str, dict[str, Any]] = {}
+    for sel in selections:
+        key: str | None = None
+        if kind in ("moneyline", "three_way", "runline"):
+            participant = sel.get("participant")
+            if participant and participant == home_abbrev:
+                key = "home"
+            elif participant and participant == away_abbrev:
+                key = "away"
+            elif kind == "three_way":
+                name = str(sel.get("selection") or sel.get("label") or "").lower()
+                key = "draw" if name == "draw" else None
+        elif kind == "total":
+            label = str(sel.get("label") or sel.get("selection") or "").lower()
+            key = "over" if "over" in label else "under" if "under" in label else None
+        elif kind == "yes_no":
+            name = str(sel.get("selection") or sel.get("label") or "").lower()
+            key = name if name in ("yes", "no") else None
+        if key is not None and key not in sides:
+            sides[key] = sel
+    return sides
+
+
+def _prop_sides(offer: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return a prop offer's over and under selections, keyed ``over`` / ``under``."""
+    sides: dict[str, dict[str, Any]] = {}
+    for sel in offer.get("selections", []):
+        label = str(sel.get("label") or sel.get("selection") or "").lower()
+        key = "over" if "over" in label else "under" if "under" in label else None
+        if key is not None and key not in sides:
+            sides[key] = sel
+    return sides
+
+
+def _fill(kind: str, row: dict[str, Any], quote: Mapping[str, _Quote]) -> None:
+    """Write one book's quote into the columns of the market kind.
+
+    Each market fills only its own columns; two markets never share one row.
+    A total, yes / no or prop row also gets ``over_line`` / ``under_line``.
+    The load guard (``betting/validate_odds.py``) reads those two lines.
+    """
+
+    def cost(key: str) -> float | None:
+        return quote[key][0] if key in quote else None
+
+    def line(key: str) -> float | None:
+        return quote[key][1] if key in quote else None
+
+    if kind in ("moneyline", "three_way"):
+        row["home_ml"], row["away_ml"] = cost("home"), cost("away")
+        if kind == "three_way":
+            row["draw_ml"] = cost("draw")
+    elif kind == "runline":
+        row["home_spread"], row["home_spread_ml"] = line("home"), cost("home")
+        row["away_spread"], row["away_spread_ml"] = line("away"), cost("away")
+    elif kind == "total":
+        row["over_ml"], row["under_ml"] = cost("over"), cost("under")
+        row["over_line"], row["under_line"] = line("over"), line("under")
+        row["total_line"] = line("over")
+    elif kind == "yes_no":
+        # "A run in the first inning: yes" is "over 0.5 first-inning runs".
+        row["over_ml"], row["under_ml"] = cost("yes"), cost("no")
+        row["over_line"], row["under_line"] = line("yes"), line("no")
+        priced = row["over_ml"] is not None or row["under_ml"] is not None
+        row["total_line"] = 0.5 if priced else None
+    elif kind == "prop":
+        row["over_ml"], row["under_ml"] = cost("over"), cost("under")
+        row["over_line"], row["under_line"] = line("over"), line("under")
+        row["line"] = line("over") if line("over") is not None else line("under")
+
+
+def _rows(
+    base: Mapping[str, Any],
+    kind: str,
+    sides: Mapping[str, dict[str, Any]],
+    line_type: str,
+    *,
+    excluded: frozenset[int] = frozenset(),
+    opener_is_twin: bool = False,
+) -> list[dict[str, Any]]:
+    """Return one row per book for a market's sides.
+
+    Each row is a copy of ``base`` with one book's prices and ``book = 'bp:<id>'``.
+    A market that lacks a required side gets no rows.
+
+    On ``'opening'`` the function returns at most one row, the opener's.
+    Every required side must name the same opening book, or the market gets no row.
+    A three-way tie joins the row only when the same book opened the tie.
+    An excluded opener, or an opener that copies its first-inning opener, gets no row.
+    The stamp ``book_line_at`` is the newest ``created`` of the row's sides.
+
+    On another line type, each book with a usable line on every required side gets a row.
+    The rows keep the payload's book order; the vendor's blend appears as ``bp:0``.
+    The stamp is the newest ``updated`` of the row's sides.
+    """
+    required = _REQUIRED_SIDES[kind]
+    optional = tuple(k for k in _OPTIONAL_SIDES.get(kind, ()) if k in sides)
+    if any(k not in sides for k in required):
+        return []
+
+    def make_row(book_id: int, quote: Mapping[str, _Quote]) -> dict[str, Any]:
+        row = dict(base)
+        row["book"] = book_label(book_id)
+        row["book_id"] = book_id
+        _fill(kind, row, quote)
+        stamps = [s for s in (_stamp(q[2]) for q in quote.values()) if s is not None]
+        row["book_line_at"] = max(stamps) if stamps else None
+        return row
+
+    if line_type == "opening":
+        quote: dict[str, _Quote] = {}
+        openers: set[int] = set()
+        for key in required:
+            ol = sides[key].get("opening_line") or {}
+            opener_id, cost = _opt_int(ol.get("book_id")), _opt_float(ol.get("cost"))
+            if opener_id is None or cost is None:
+                return []
+            openers.add(opener_id)
+            quote[key] = (cost, _opt_float(ol.get("line")), ol.get("created"))
+        if len(openers) != 1:
+            return []  # two openers: no one book opened the market
+        opener = openers.pop()
+        if opener in excluded or opener_is_twin:
+            return []
+        for key in optional:
+            ol = sides[key].get("opening_line") or {}
+            cost = _opt_float(ol.get("cost"))
+            if _opt_int(ol.get("book_id")) == opener and cost is not None:
+                quote[key] = (cost, _opt_float(ol.get("line")), ol.get("created"))
+        return [make_row(opener, quote)]
+
+    book_ids = _books_on({k: sides[k] for k in required})
+    rows: list[dict[str, Any]] = []
+    for book_id in book_ids:
+        if book_id in excluded:
+            continue
+        lines = {k: _book_line(sides[k], book_id) for k in (*required, *optional)}
+        if any(lines[k] is None for k in required):
+            continue
+        quote = {
+            k: (_opt_float(ln.get("cost")), _opt_float(ln.get("line")), ln.get("updated"))
+            for k, ln in lines.items()
+            if ln is not None
+        }
+        rows.append(make_row(book_id, quote))
+    return rows
+
+
 #: The most ``/offers`` pages read for one (event, market). The API pages
 #: at 10 offers, and a batter market fills two to three pages. The cap only
 #: stops a pager that never ends.
 _MAX_OFFER_PAGES = 20
 
 
-class OfferRowsMixin(EventMatchMixin):
-    """Turn an event's offers into odds rows, one row per book."""
+#: The key type and the payload type of a time-to-live cache (see ``_store``).
+_K = TypeVar("_K")
+_V = TypeVar("_V")
 
+
+# ---------------------------------------------------------------------------
+# The provider
+# ---------------------------------------------------------------------------
+
+
+#: The BettingPros v3 API root.
+_BP_BASE = "https://api.bettingpros.com/v3"
+
+
+def _describe_error(exc: BaseException, url: str, api_key: str | None) -> str:
+    """The error for a log line, with the URL's query and the API key taken out."""
+    text = f"{type(exc).__name__}: {exc}".replace(url, mlb_client.log_target(url))
+    if api_key:
+        text = text.replace(api_key, "<api key>")
+    return text
+
+
+class BettingProsOddsProvider:
+    """The BettingPros odds provider.
+
+    ``offers_cache_ttl_s`` is the cache lifetime in seconds; ``None`` reads
+    ``ODDS_OFFERS_CACHE_TTL_S`` (default 30). ``max_retries`` and
+    ``retry_wait_s`` set the retries and the first wait; ``None`` reads
+    ``BETTINGPROS_MAX_RETRIES`` (default 0) and ``BETTINGPROS_RETRY_WAIT_S``
+    (default 2.0). ``clock`` and ``sleep`` are injectable for tests.
+
+    ``read_failures`` counts each failed read the provider caught. A normal
+    absence (no event, no offer, a matcher decline) does not count. The
+    historical loader keeps a game whose count grew off its done-list.
+    """
+
+    # ------------------------------------------------- the settings and the constructor
+    API_KEY_ENV = "ODDS_API_KEY"
+    MAX_RETRIES_ENV = "BETTINGPROS_MAX_RETRIES"
+    RETRY_WAIT_ENV = "BETTINGPROS_RETRY_WAIT_S"
+    DEFAULT_MAX_RETRIES = 0
+    #: The first wait in seconds; it doubles per retry.
+    DEFAULT_RETRY_WAIT_S = 2.0
+    #: The longest wait before one retry, a ``Retry-After`` included.
+    RETRY_WAIT_CAP_S = 60.0
+    OFFERS_CACHE_TTL_ENV = "ODDS_OFFERS_CACHE_TTL_S"
+    DEFAULT_OFFERS_CACHE_TTL_S = 30.0
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        timeout: float = 15.0,
+        offers_cache_ttl_s: float | None = None,
+        clock: Callable[[], float] | None = None,
+        max_retries: int | None = None,
+        retry_wait_s: float | None = None,
+        sleep: Callable[[float], None] | None = None,
+    ) -> None:
+        self._api_key = api_key or os.environ.get(self.API_KEY_ENV)
+        self._timeout = timeout
+        if offers_cache_ttl_s is None:
+            offers_cache_ttl_s = float(
+                os.environ.get(self.OFFERS_CACHE_TTL_ENV, self.DEFAULT_OFFERS_CACHE_TTL_S)
+            )
+        self._offers_cache_ttl_s = float(offers_cache_ttl_s)
+        self._clock: Callable[[], float] = clock or time.monotonic
+        if max_retries is None:
+            max_retries = int(os.environ.get(self.MAX_RETRIES_ENV, self.DEFAULT_MAX_RETRIES))
+        if retry_wait_s is None:
+            retry_wait_s = float(os.environ.get(self.RETRY_WAIT_ENV, self.DEFAULT_RETRY_WAIT_S))
+        self._max_retries: int = self.DEFAULT_MAX_RETRIES
+        self._retry_wait_s: float = self.DEFAULT_RETRY_WAIT_S
+        self.set_retry_policy(max_retries, retry_wait_s)
+        self._retry_sleep: Callable[[float], None] = sleep or time.sleep
+        self.read_failures = 0
+
+        # Found lookups, kept for the process lifetime.
+        self._event_cache: dict[int, dict[str, Any]] = {}
+        self._game_meta_cache: dict[int, tuple[str, str, str, datetime | None]] = {}
+        self._game_schedule_cache: dict[int, _ScheduleInfo] = {}
+        self._player_name_cache: dict[int, str] = {}
+        # Failed lookups and payloads, kept for one time-to-live: (stored_at, payload).
+        self._failed_lookups: dict[tuple[str, int], tuple[float, None]] = {}
+        self._offers_cache: dict[tuple[int, int], tuple[float, list[dict[str, Any]]]] = {}
+        self._events_by_date_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        # The first-five exclusions already logged, per (event, market, book).
+        self._f5_logged: set[tuple[int, int, str]] = set()
+
+    def set_retry_policy(self, max_retries: int, retry_wait_s: float) -> None:
+        """Set the number of retries of a transient read failure and the first wait.
+
+        ``max_retries`` is a whole number, 0 or more (0 means one attempt).
+        ``retry_wait_s`` is 0 or more seconds. Any other value raises
+        ``ValueError``.
+        """
+        if max_retries < 0 or int(max_retries) != max_retries:
+            raise ValueError(f"max_retries must be a whole number >= 0, not {max_retries!r}")
+        if not retry_wait_s >= 0:  # a NaN fails this test too
+            raise ValueError(f"retry_wait_s must be >= 0 seconds, not {retry_wait_s!r}")
+        self._max_retries = int(max_retries)
+        self._retry_wait_s = float(retry_wait_s)
+
+    # ----------------------------------------------------------- the client (the reads)
+    def _http_get_json(self, url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
+        """GET ``url`` and decode its JSON body. Every vendor and MLB read uses it.
+
+        The read goes through the one client (``ingest.mlb.client``) with this
+        provider's policy: up to ``max_retries`` retries of a transient failure,
+        a wait that doubles from ``retry_wait_s`` and stops at
+        :attr:`RETRY_WAIT_CAP_S`. Each retry logs one INFO line without the
+        query or the API key. After the last retry the original error raises.
+        """
+        return mlb_client.get_json(
+            url,
+            headers=headers,
+            timeout_s=self._timeout,
+            policy=RetryPolicy(self._max_retries, self._retry_wait_s, self.RETRY_WAIT_CAP_S),
+            sleep=self._retry_sleep,
+            logger=log,
+            label="BettingPros",
+            describe=lambda exc: _describe_error(exc, url, self._api_key),
+        )
+
+    def _bp_get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        """GET a BettingPros v3 endpoint (the network seam stubbed in tests)."""
+        if not self._api_key:
+            raise RuntimeError(
+                f"BettingProsOddsProvider needs an API key — set {self.API_KEY_ENV}."
+            )
+        qs = urllib.parse.urlencode(params)
+        url = f"{_BP_BASE}/{path}?{qs}"
+        return self._http_get_json(
+            url, headers={"x-api-key": self._api_key, "Content-Type": "application/json"}
+        )
+
+    def _mlb_get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        """GET an MLB Stats API endpoint (the network seam stubbed in tests)."""
+        qs = urllib.parse.urlencode(params)
+        return self._http_get_json(f"{mlb_client.API_V1}/{path}?{qs}")
+
+    # ----------------------------------------------------------------------- the caches
+    def _is_fresh(self, stored_at: float) -> bool:
+        """True while a cache entry stored at ``stored_at`` is inside the time-to-live."""
+        return self._clock() - stored_at < self._offers_cache_ttl_s
+
+    def _failed_recently(self, kind: str, key: int) -> bool:
+        """True while a failed ``kind`` lookup of ``key`` is inside the time-to-live.
+
+        ``kind`` is ``'game'``, ``'event'`` or ``'player'``.
+        """
+        hit = self._failed_lookups.get((kind, int(key)))
+        return hit is not None and self._is_fresh(hit[0])
+
+    def _note_failed_lookup(self, kind: str, key: int) -> None:
+        """Keep a failed lookup for one time-to-live (see :meth:`_failed_recently`)."""
+        self._store(self._failed_lookups, (kind, int(key)), None)
+
+    def _store(self, cache: dict[_K, tuple[float, _V]], key: _K, payload: _V) -> None:
+        """Put ``payload`` in ``cache`` under ``key`` after dropping every stale entry.
+
+        The drop holds a cache to one time-to-live's worth of entries.
+        A time-to-live of 0 stores nothing.
+        """
+        if self._offers_cache_ttl_s <= 0:
+            return
+        stale = [k for k, (stored_at, _) in cache.items() if not self._is_fresh(stored_at)]
+        for k in stale:
+            del cache[k]
+        cache[key] = (self._clock(), payload)
+
+    def forget_failed_lookups(self) -> None:
+        """Drop every stored failed lookup, so the next call reads again.
+
+        The historical loader calls this before each game. Without it, a
+        failure stored in one game cuts the next game short without a count
+        in ``read_failures``.
+        """
+        self._failed_lookups.clear()
+
+    def forget_game(self, game_pk: int) -> None:
+        """Drop every cached fact of one game, so the next call reads it again.
+
+        A game postponed or suspended after its lookup otherwise keeps its old
+        start and event. The live pipeline calls this for such a game.
+        """
+        key = int(game_pk)
+        self._game_meta_cache.pop(key, None)
+        self._game_schedule_cache.pop(key, None)
+        self._event_cache.pop(key, None)
+        self._failed_lookups.pop(("game", key), None)
+        self._failed_lookups.pop(("event", key), None)
+
+    # ------------------------------------------------------------------- the game match
+    def _resolve_game_meta(self, game_pk: int) -> tuple[str, str, str, datetime | None] | None:
+        """``game_pk`` → (official local date, home name, away name, UTC start).
+
+        The date comes from ``officialDate``, never from the UTC ``gameDate``.
+        A West-Coast night game passes midnight UTC, so ``gameDate`` names the
+        next day's slate.
+
+        The meta comes from the played schedule entry (:func:`_parse_schedule`).
+        The same parse fills ``_game_schedule_cache``. A found game stays
+        cached for the process lifetime. A failure returns ``None`` and stays
+        for one time-to-live. A read that raised counts in ``read_failures``.
+        """
+        if game_pk in self._game_meta_cache:
+            return self._game_meta_cache[game_pk]
+        if self._failed_recently("game", game_pk):
+            return None
+        meta: tuple[str, str, str, datetime | None] | None = None
+        read_done = False
+        try:
+            data = self._mlb_get("schedule", {"sportId": 1, "gamePk": game_pk})
+            read_done = True
+            meta, info = _parse_schedule(data)
+            self._game_schedule_cache[game_pk] = info
+            if info.never_played:
+                log.info(
+                    "BettingPros: every schedule entry of game_pk %s is postponed "
+                    "(the game was not played); matching on its first entry",
+                    game_pk,
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BettingPros: could not resolve game_pk %s: %s", game_pk, exc)
+            if not read_done:
+                self.read_failures += 1  # the schedule read failed
+        if meta is not None:
+            self._game_meta_cache[game_pk] = meta
+        else:
+            self._note_failed_lookup("game", game_pk)
+        return meta
+
+    def _events_for_date(self, date_str: str) -> list[dict[str, Any]]:
+        """The BettingPros events of one date, from the per-date cache while fresh.
+
+        A read failure raises to the caller and is not cached.
+        """
+        hit = self._events_by_date_cache.get(date_str)
+        if hit is not None and self._is_fresh(hit[0]):
+            return hit[1]
+        data = self._bp_get("events", {"sport": "MLB", "date": date_str})
+        events = list(data.get("events", []))
+        self._store(self._events_by_date_cache, date_str, events)
+        return events
+
+    def _resolve_event(self, game_pk: int) -> dict[str, Any] | None:
+        """``game_pk`` → its BettingPros event, or ``None``.
+
+        With a known start, :meth:`_match_by_start` picks the event. Without
+        one, the method takes a lone same-team event and refuses two.
+
+        A matched event stays cached for the process lifetime. No match stays
+        for one time-to-live. A failed slate read counts in ``read_failures``;
+        no match does not.
+        """
+        if game_pk in self._event_cache:
+            return self._event_cache[game_pk]
+        if self._failed_recently("event", game_pk):
+            return None
+        event: dict[str, Any] | None = None
+        meta = self._resolve_game_meta(game_pk)
+        if meta is not None:
+            date_str, home_name, away_name, game_dt = meta
+            home_n, away_n = _normalize_name(home_name), _normalize_name(away_name)
+            read_done = False
+            try:
+                slate = self._events_for_date(date_str)
+                read_done = True
+                candidates = _same_team_events(slate, home_n, away_n)
+                if game_dt is not None:
+                    info = self._game_schedule_cache.get(game_pk) or _lone_schedule(
+                        date_str, game_dt
+                    )
+                    event = self._match_by_start(
+                        game_pk, candidates, info, date_str, game_dt, home_n, away_n
+                    )
+                elif len(candidates) == 1:
+                    # No start to check against, but only one team match: take it.
+                    event = candidates[0]
+                elif len(candidates) > 1:
+                    # Two or more matches and no start to tell them apart: refuse.
+                    log.warning(
+                        "BettingPros: %d events matched game_pk %s (double-header) but "
+                        "the game's own start time is unknown — refusing to guess which",
+                        len(candidates),
+                        game_pk,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("BettingPros: event lookup failed for game_pk %s: %s", game_pk, exc)
+                if not read_done:
+                    self.read_failures += 1  # the events read failed
+        if event is not None:
+            self._event_cache[game_pk] = event
+        else:
+            self._note_failed_lookup("event", game_pk)
+        return event
+
+    def _match_by_start(
+        self,
+        game_pk: int,
+        played: list[dict[str, Any]],
+        info: _ScheduleInfo,
+        date_str: str,
+        game_dt: datetime,
+        home_n: str,
+        away_n: str,
+    ) -> dict[str, Any] | None:
+        """The vendor event of a game with a known start, or ``None``.
+
+        ``played`` holds the same-team events of the played date's slate. The
+        method adds the same-team events of each later slate in
+        ``info.slate_dates``. The event with the smallest gap to any start of
+        the game wins; the played slate wins a tie.
+
+        * A gap of 2 hours or less is a match.
+        * The single-event rule takes a gap of up to 12 hours (a WARNING).
+          The event must be the only same-team event on the played slate, and
+          the game is not a double-header.
+        * Any other gap is no match (a WARNING).
+
+        Game 2 of a straight double-header with no listed start goes to
+        :func:`_match_game_two`. When a later slate fails to read, the method
+        counts the failure and uses the 2-hour rule only.
+        """
+        if info.start_unknown:
+            return _match_game_two(game_pk, played, info)
+        candidates = list(played)
+        slate_of = {id(e): date_str for e in played}
+        seen = {e.get("id") for e in played if e.get("id") is not None}
+        extra_failed = False
+        for extra_date in info.slate_dates[1:]:
+            if extra_date == date_str:
+                continue
+            try:
+                extra = self._events_for_date(extra_date)
+            except Exception as exc:  # noqa: BLE001
+                log.warning(
+                    "BettingPros: the %s slate (a later date of game_pk %s) could not be "
+                    "read; matching on the slates read, by the two-hour rule only: %s",
+                    extra_date,
+                    game_pk,
+                    exc,
+                )
+                self.read_failures += 1  # a later date's slate read failed
+                extra_failed = True
+                continue
+            for e in _same_team_events(extra, home_n, away_n):
+                key = e.get("id")
+                if key is not None and key in seen:
+                    continue
+                if key is not None:
+                    seen.add(key)
+                candidates.append(e)
+                slate_of[id(e)] = extra_date
+        if not candidates:
+            return None
+        anchors = (game_dt, *(a for a in info.anchor_starts if a != game_dt))
+
+        def _gap(candidate: dict[str, Any]) -> tuple[timedelta, int]:
+            """(the smallest gap to a start, the index of that start)."""
+            c_dt = _parse_utc(str(candidate.get("scheduled", "")))
+            if c_dt is None:
+                return timedelta.max, 0
+            gaps = [abs(c_dt - a) for a in anchors]
+            nearest = min(range(len(gaps)), key=gaps.__getitem__)
+            return gaps[nearest], nearest
+
+        best = min(candidates, key=lambda c: _gap(c)[0])
+        best_gap, anchor_i = _gap(best)
+        from_played = slate_of[id(best)] == date_str
+        event: dict[str, Any] | None = None
+        if best_gap <= _MAX_EVENT_TIME_DELTA:
+            event = best
+            if len(candidates) > 1:
+                log.info(
+                    "BettingPros: %d events matched game_pk %s (double-header); "
+                    "picked scheduled=%s (%s from the real start time)",
+                    len(candidates),
+                    game_pk,
+                    event.get("scheduled"),
+                    best_gap,
+                )
+        else:
+            best_dt = _parse_utc(str(best.get("scheduled", "")))
+            played_gap = None if best_dt is None else abs(best_dt - game_dt)
+            if (
+                from_played
+                and len(played) == 1
+                and info.double_header in (None, "N")
+                and not extra_failed
+                and played_gap is not None
+                and played_gap <= _MAX_SINGLE_EVENT_DELTA
+            ):
+                event = best
+                log.warning(
+                    "BettingPros: game_pk %s matched event %s (scheduled=%s) by the "
+                    "single-event rule. The event is %s from the real start %s, over the "
+                    "%s limit. It is the two teams' only event that day, so the vendor "
+                    "kept another start time for the game. The load guard drops a "
+                    "closing price stamped more than 15 minutes after the real first pitch",
+                    game_pk,
+                    best.get("id"),
+                    best.get("scheduled"),
+                    played_gap,
+                    game_dt,
+                    _MAX_EVENT_TIME_DELTA,
+                )
+            else:
+                log.warning(
+                    "BettingPros: closest event (scheduled=%s) for game_pk %s is "
+                    "%s from the real start time — over the %s sanity limit, "
+                    "treating as unmatched rather than risk the wrong game",
+                    best.get("scheduled"),
+                    game_pk,
+                    best_gap,
+                    _MAX_EVENT_TIME_DELTA,
+                )
+        if event is not None and (info.played_entry > 0 or not from_played or anchor_i > 0):
+            notes = []
+            if info.played_entry > 0:
+                notes.append(
+                    f"the game was postponed from {info.postponed_start} and made up "
+                    f"(schedule entry {info.played_entry + 1} of {info.n_entries})"
+                )
+            if anchor_i > 0:
+                notes.append(f"the event matches the resumption at {anchors[anchor_i]}")
+            if not from_played:
+                notes.append(f"the event sits on a later date's slate, not on {date_str}'s")
+            log.info(
+                "BettingPros: game_pk %s matched event %s (scheduled=%s) on the %s slate: %s",
+                game_pk,
+                event.get("id"),
+                event.get("scheduled"),
+                slate_of[id(event)],
+                "; ".join(notes),
+            )
+        return event
+
+    def _game_meta_fields(
+        self, game_pk: int, event: Mapping[str, Any] | None = None
+    ) -> tuple[datetime | None, date | None, str | None]:
+        """(start as aware UTC, official date, official date text) for a game.
+
+        The load guard reads the start. Game 2 of a straight double-header
+        with no listed start takes ``event``'s start instead of MLB's
+        placeholder. The vendor's start is an estimate, so an early game 2
+        can let an in-play price pass the guard.
+        """
+        meta = self._resolve_game_meta(game_pk)
+        if meta is None:
+            return None, None, None
+        date_str, _home, _away, game_dt = meta
+        info = self._game_schedule_cache.get(game_pk)
+        if event is not None and info is not None and info.start_unknown:
+            vendor_start = _parse_utc(str(event.get("scheduled", "")))
+            if vendor_start is not None:
+                game_dt = vendor_start
+        start = None if game_dt is None else game_dt.replace(tzinfo=UTC)
+        try:
+            official = date.fromisoformat(date_str)
+        except (TypeError, ValueError):
+            official = None
+        return start, official, date_str
+
+    def _postponed_start(self, game_pk: int) -> datetime | None:
+        """The original start of a game postponed and made up later, as aware UTC.
+
+        The method gives ``None`` for any other game, or when the schedule
+        facts are missing. The load guard refuses a price stamped no later
+        than 15 minutes after this start.
+        """
+        info = self._game_schedule_cache.get(game_pk)
+        if info is None or info.postponed_start is None:
+            return None
+        return info.postponed_start.replace(tzinfo=UTC)
+
+    # ----------------------------------------------------------------------- the offers
     def _offers(self, event_id: int, market_id: int) -> list[dict[str, Any]]:
         """Every offer of one (event, market), from the offers cache while fresh.
 
@@ -382,6 +1034,42 @@ class OfferRowsMixin(EventMatchMixin):
             offers.extend(more.get("offers", []))
         return offers, True
 
+    def _selections(self, event_id: int, market_id: int) -> list[dict[str, Any]]:
+        """Return the selections of the one offer of a game market."""
+        try:
+            offers = self._offers(event_id, market_id)  # Cached per (event, market)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BettingPros: offers fetch failed (market %s): %s", market_id, exc)
+            self.read_failures += 1
+            return []
+        return offers[0].get("selections", []) if offers else []
+
+    def _team_offer_selections(
+        self, event_id: int, market_id: int, team_abbrev: Any
+    ) -> list[dict[str, Any]]:
+        """Return the selections of one team's offer in a team-total market.
+
+        A team-total market holds one offer per team.
+        Each offer names its team in ``team_id`` and again as its only participant.
+        The name is the abbreviation the event uses for ``home`` or ``visitor``.
+        The method returns ``[]`` when the team has no offer.
+        """
+        try:
+            offers = self._offers(event_id, market_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BettingPros: team offers fetch failed (market %s): %s", market_id, exc)
+            self.read_failures += 1
+            return []
+        if not team_abbrev:
+            return []
+        for offer in offers:
+            if offer.get("team_id") == team_abbrev:
+                return offer.get("selections", [])
+            ids = {p.get("id") for p in offer.get("participants", [])}
+            if team_abbrev in ids:
+                return offer.get("selections", [])
+        return []
+
     def _resolve_player_name(self, player_id: int) -> str | None:
         """MLB ``player_id`` → normalized full name.
 
@@ -409,168 +1097,29 @@ class OfferRowsMixin(EventMatchMixin):
             self._player_name_cache[player_id] = name
         return name
 
-    @staticmethod
-    def _game_sides(
-        kind: str,
-        selections: list[dict[str, Any]],
-        home_abbrev: Any,
-        away_abbrev: Any,
-    ) -> dict[str, dict[str, Any]]:
-        """Return the market's selections keyed by side; the first selection of a side wins.
+    def _find_player_offer(
+        self, event_id: int, market_id: int, player_name: str
+    ) -> dict[str, Any] | None:
+        """Return the prop offer whose participant matches ``player_name``, or ``None``."""
+        try:
+            offers = self._offers(event_id, market_id)  # Cached per (event, market)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BettingPros: prop offers fetch failed (market %s): %s", market_id, exc)
+            self.read_failures += 1
+            return None
+        for offer in offers:
+            for part in offer.get("participants", []):
+                player = part.get("player") or {}
+                first = player.get("first_name", "")
+                last = player.get("last_name", "")
+                if _normalize_name(f"{first} {last}") == player_name:
+                    return offer
+                # Without a first and last name, use the participant's display name.
+                if part.get("name") and _normalize_name(part["name"]) == player_name:
+                    return offer
+        return None
 
-        A moneyline or run line names the team in ``participant``.
-        The tie of a three-way moneyline carries ``selection == 'draw'``.
-        The vendor sometimes adds an unrelated yes / no pair to the first-five moneyline.
-        Those selections have no participant and no ``draw``, so the method skips them.
-        A total has an over and an under side; a yes / no market has a yes and a no side.
-        """
-        sides: dict[str, dict[str, Any]] = {}
-        for sel in selections:
-            key: str | None = None
-            if kind in ("moneyline", "three_way", "runline"):
-                participant = sel.get("participant")
-                if participant and participant == home_abbrev:
-                    key = "home"
-                elif participant and participant == away_abbrev:
-                    key = "away"
-                elif kind == "three_way":
-                    name = str(sel.get("selection") or sel.get("label") or "").lower()
-                    key = "draw" if name == "draw" else None
-            elif kind == "total":
-                label = str(sel.get("label") or sel.get("selection") or "").lower()
-                key = "over" if "over" in label else "under" if "under" in label else None
-            elif kind == "yes_no":
-                name = str(sel.get("selection") or sel.get("label") or "").lower()
-                key = name if name in ("yes", "no") else None
-            if key is not None and key not in sides:
-                sides[key] = sel
-        return sides
-
-    @staticmethod
-    def _prop_sides(offer: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-        """Return a prop offer's over and under selections, keyed ``over`` / ``under``."""
-        sides: dict[str, dict[str, Any]] = {}
-        for sel in offer.get("selections", []):
-            label = str(sel.get("label") or sel.get("selection") or "").lower()
-            key = "over" if "over" in label else "under" if "under" in label else None
-            if key is not None and key not in sides:
-                sides[key] = sel
-        return sides
-
-    @staticmethod
-    def _fill(kind: str, row: dict[str, Any], quote: Mapping[str, _Quote]) -> None:
-        """Write one book's quote into the columns of the market kind.
-
-        Each market fills only its own columns; two markets never share one row.
-        A total, yes / no or prop row also gets ``over_line`` / ``under_line``.
-        The load guard (``betting/validate_odds.py``) reads those two lines.
-        """
-
-        def cost(key: str) -> float | None:
-            return quote[key][0] if key in quote else None
-
-        def line(key: str) -> float | None:
-            return quote[key][1] if key in quote else None
-
-        if kind in ("moneyline", "three_way"):
-            row["home_ml"], row["away_ml"] = cost("home"), cost("away")
-            if kind == "three_way":
-                row["draw_ml"] = cost("draw")
-        elif kind == "runline":
-            row["home_spread"], row["home_spread_ml"] = line("home"), cost("home")
-            row["away_spread"], row["away_spread_ml"] = line("away"), cost("away")
-        elif kind == "total":
-            row["over_ml"], row["under_ml"] = cost("over"), cost("under")
-            row["over_line"], row["under_line"] = line("over"), line("under")
-            row["total_line"] = line("over")
-        elif kind == "yes_no":
-            # "A run in the first inning: yes" is "over 0.5 first-inning runs".
-            row["over_ml"], row["under_ml"] = cost("yes"), cost("no")
-            row["over_line"], row["under_line"] = line("yes"), line("no")
-            priced = row["over_ml"] is not None or row["under_ml"] is not None
-            row["total_line"] = 0.5 if priced else None
-        elif kind == "prop":
-            row["over_ml"], row["under_ml"] = cost("over"), cost("under")
-            row["over_line"], row["under_line"] = line("over"), line("under")
-            row["line"] = line("over") if line("over") is not None else line("under")
-
-    def _rows(
-        self,
-        base: Mapping[str, Any],
-        kind: str,
-        sides: Mapping[str, dict[str, Any]],
-        line_type: str,
-        *,
-        excluded: frozenset[int] = frozenset(),
-        opener_is_twin: bool = False,
-    ) -> list[dict[str, Any]]:
-        """Return one row per book for a market's sides.
-
-        Each row is a copy of ``base`` with one book's prices and ``book = 'bp:<id>'``.
-        A market that lacks a required side gets no rows.
-
-        On ``'opening'`` the method returns at most one row, the opener's.
-        Every required side must name the same opening book, or the market gets no row.
-        A three-way tie joins the row only when the same book opened the tie.
-        An excluded opener, or an opener that copies its first-inning opener, gets no row.
-        The stamp ``book_line_at`` is the newest ``created`` of the row's sides.
-
-        On another line type, each book with a usable line on every required side gets a row.
-        The rows keep the payload's book order; the vendor's blend appears as ``bp:0``.
-        The stamp is the newest ``updated`` of the row's sides.
-        """
-        required = _REQUIRED_SIDES[kind]
-        optional = tuple(k for k in _OPTIONAL_SIDES.get(kind, ()) if k in sides)
-        if any(k not in sides for k in required):
-            return []
-
-        def make_row(book_id: int, quote: Mapping[str, _Quote]) -> dict[str, Any]:
-            row = dict(base)
-            row["book"] = book_label(book_id)
-            row["book_id"] = book_id
-            self._fill(kind, row, quote)
-            stamps = [s for s in (_stamp(q[2]) for q in quote.values()) if s is not None]
-            row["book_line_at"] = max(stamps) if stamps else None
-            return row
-
-        if line_type == "opening":
-            quote: dict[str, _Quote] = {}
-            openers: set[int] = set()
-            for key in required:
-                ol = sides[key].get("opening_line") or {}
-                opener_id, cost = _opt_int(ol.get("book_id")), _opt_float(ol.get("cost"))
-                if opener_id is None or cost is None:
-                    return []
-                openers.add(opener_id)
-                quote[key] = (cost, _opt_float(ol.get("line")), ol.get("created"))
-            if len(openers) != 1:
-                return []  # two openers: no one book opened the market
-            opener = openers.pop()
-            if opener in excluded or opener_is_twin:
-                return []
-            for key in optional:
-                ol = sides[key].get("opening_line") or {}
-                cost = _opt_float(ol.get("cost"))
-                if _opt_int(ol.get("book_id")) == opener and cost is not None:
-                    quote[key] = (cost, _opt_float(ol.get("line")), ol.get("created"))
-            return [make_row(opener, quote)]
-
-        book_ids = _books_on({k: sides[k] for k in required})
-        rows: list[dict[str, Any]] = []
-        for book_id in book_ids:
-            if book_id in excluded:
-                continue
-            lines = {k: _book_line(sides[k], book_id) for k in (*required, *optional)}
-            if any(lines[k] is None for k in required):
-                continue
-            quote = {
-                k: (_opt_float(ln.get("cost")), _opt_float(ln.get("line")), ln.get("updated"))
-                for k, ln in lines.items()
-                if ln is not None
-            }
-            rows.append(make_row(book_id, quote))
-        return rows
-
+    # ------------------------------------------------------------ the first-five checks
     def _f1_selections(self, event_id: int, market_id: int) -> list[dict[str, Any]]:
         """Return the selections of the first-inning market that matches a first-five market.
 
@@ -771,6 +1320,7 @@ class OfferRowsMixin(EventMatchMixin):
         )
         return True
 
+    # ------------------------------------------------------------------------- the rows
     def _game_market_rows(
         self, game_pk: int, line_type: str, market_type: str
     ) -> list[dict[str, Any]]:
@@ -821,7 +1371,7 @@ class OfferRowsMixin(EventMatchMixin):
             selections = self._team_offer_selections(event_id, market_id, team_abbrev)
         else:
             selections = self._selections(event_id, market_id)
-        sides = self._game_sides(kind, selections, home_abbrev, away_abbrev)
+        sides = _game_sides(kind, selections, home_abbrev, away_abbrev)
         required = _REQUIRED_SIDES[kind]
         if any(k not in sides for k in required):
             return []
@@ -845,12 +1395,9 @@ class OfferRowsMixin(EventMatchMixin):
             )
             self.read_failures += 1  # The first-inning read failed
             return []
-        rows = self._rows(
-            base, kind, sides, line_type, excluded=excluded, opener_is_twin=opener_is_twin
-        )
+        rows = _rows(base, kind, sides, line_type, excluded=excluded, opener_is_twin=opener_is_twin)
         return rows
 
-    # -------------------------------------------------------------- prop rows
     def _prop_market_rows(
         self, game_pk: int, player_id: int, prop_stat: str, line_type: str
     ) -> list[dict[str, Any]]:
@@ -893,135 +1440,9 @@ class OfferRowsMixin(EventMatchMixin):
         offer = self._find_player_offer(event["id"], _PROP_MARKET_IDS[prop_stat], player_name)
         if offer is None:
             return []
-        return self._rows(base, "prop", self._prop_sides(offer), line_type)
+        return _rows(base, "prop", _prop_sides(offer), line_type)
 
-    # --------------------------------------------------------------- internals
-    def _selections(self, event_id: int, market_id: int) -> list[dict[str, Any]]:
-        """Return the selections of the one offer of a game market."""
-        try:
-            offers = self._offers(event_id, market_id)  # Cached per (event, market)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: offers fetch failed (market %s): %s", market_id, exc)
-            self.read_failures += 1
-            return []
-        return offers[0].get("selections", []) if offers else []
-
-    def _team_offer_selections(
-        self, event_id: int, market_id: int, team_abbrev: Any
-    ) -> list[dict[str, Any]]:
-        """Return the selections of one team's offer in a team-total market.
-
-        A team-total market holds one offer per team.
-        Each offer names its team in ``team_id`` and again as its only participant.
-        The name is the abbreviation the event uses for ``home`` or ``visitor``.
-        The method returns ``[]`` when the team has no offer.
-        """
-        try:
-            offers = self._offers(event_id, market_id)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: team offers fetch failed (market %s): %s", market_id, exc)
-            self.read_failures += 1
-            return []
-        if not team_abbrev:
-            return []
-        for offer in offers:
-            if offer.get("team_id") == team_abbrev:
-                return offer.get("selections", [])
-            ids = {p.get("id") for p in offer.get("participants", [])}
-            if team_abbrev in ids:
-                return offer.get("selections", [])
-        return []
-
-    def _find_player_offer(
-        self, event_id: int, market_id: int, player_name: str
-    ) -> dict[str, Any] | None:
-        """Return the prop offer whose participant matches ``player_name``, or ``None``."""
-        try:
-            offers = self._offers(event_id, market_id)  # Cached per (event, market)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: prop offers fetch failed (market %s): %s", market_id, exc)
-            self.read_failures += 1
-            return None
-        for offer in offers:
-            for part in offer.get("participants", []):
-                player = part.get("player") or {}
-                first = player.get("first_name", "")
-                last = player.get("last_name", "")
-                if _normalize_name(f"{first} {last}") == player_name:
-                    return offer
-                # Without a first and last name, use the participant's display name.
-                if part.get("name") and _normalize_name(part["name"]) == player_name:
-                    return offer
-        return None
-
-
-class BettingProsOddsProvider(OfferRowsMixin, ProviderBase):
-    """The BettingPros odds provider.
-
-    ``offers_cache_ttl_s`` is the cache lifetime in seconds; ``None`` reads
-    ``ODDS_OFFERS_CACHE_TTL_S`` (default 30). ``max_retries`` and
-    ``retry_wait_s`` set the retries and the first wait; ``None`` reads
-    ``BETTINGPROS_MAX_RETRIES`` (default 0) and ``BETTINGPROS_RETRY_WAIT_S``
-    (default 2.0). ``clock`` and ``sleep`` are injectable for tests.
-
-    ``read_failures`` counts each failed read the provider caught. A normal
-    absence (no event, no offer, a matcher decline) does not count. The
-    historical loader keeps a game whose count grew off its done-list.
-    """
-
-    API_KEY_ENV = "ODDS_API_KEY"
-    MAX_RETRIES_ENV = "BETTINGPROS_MAX_RETRIES"
-    RETRY_WAIT_ENV = "BETTINGPROS_RETRY_WAIT_S"
-    DEFAULT_MAX_RETRIES = 0
-    #: The first wait in seconds; it doubles per retry.
-    DEFAULT_RETRY_WAIT_S = 2.0
-    #: The longest wait before one retry, a ``Retry-After`` included.
-    RETRY_WAIT_CAP_S = 60.0
-    OFFERS_CACHE_TTL_ENV = "ODDS_OFFERS_CACHE_TTL_S"
-    DEFAULT_OFFERS_CACHE_TTL_S = 30.0
-
-    def __init__(
-        self,
-        api_key: str | None = None,
-        *,
-        timeout: float = 15.0,
-        offers_cache_ttl_s: float | None = None,
-        clock: Callable[[], float] | None = None,
-        max_retries: int | None = None,
-        retry_wait_s: float | None = None,
-        sleep: Callable[[float], None] | None = None,
-    ) -> None:
-        self._api_key = api_key or os.environ.get(self.API_KEY_ENV)
-        self._timeout = timeout
-        if offers_cache_ttl_s is None:
-            offers_cache_ttl_s = float(
-                os.environ.get(self.OFFERS_CACHE_TTL_ENV, self.DEFAULT_OFFERS_CACHE_TTL_S)
-            )
-        self._offers_cache_ttl_s = float(offers_cache_ttl_s)
-        self._clock: Callable[[], float] = clock or time.monotonic
-        if max_retries is None:
-            max_retries = int(os.environ.get(self.MAX_RETRIES_ENV, self.DEFAULT_MAX_RETRIES))
-        if retry_wait_s is None:
-            retry_wait_s = float(os.environ.get(self.RETRY_WAIT_ENV, self.DEFAULT_RETRY_WAIT_S))
-        self._max_retries: int = self.DEFAULT_MAX_RETRIES
-        self._retry_wait_s: float = self.DEFAULT_RETRY_WAIT_S
-        self.set_retry_policy(max_retries, retry_wait_s)
-        # Not _sleep: the census probe's subclass uses that name for its rate limit.
-        self._retry_sleep: Callable[[float], None] = sleep or time.sleep
-        self.read_failures = 0
-
-        # Found lookups, kept for the process lifetime.
-        self._event_cache: dict[int, dict[str, Any]] = {}
-        self._game_meta_cache: dict[int, tuple[str, str, str, datetime | None]] = {}
-        self._game_schedule_cache: dict[int, _ScheduleInfo] = {}
-        self._player_name_cache: dict[int, str] = {}
-        # Failed lookups and payloads, kept for one time-to-live: (stored_at, payload).
-        self._failed_lookups: dict[tuple[str, int], tuple[float, None]] = {}
-        self._offers_cache: dict[tuple[int, int], tuple[float, list[dict[str, Any]]]] = {}
-        self._events_by_date_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-        # The first-five exclusions already logged, per (event, market, book).
-        self._f5_logged: set[tuple[int, int, str]] = set()
-
+    # --------------------------------------------------------------- the public methods
     def get_odds_by_book(
         self,
         game_pk: int,

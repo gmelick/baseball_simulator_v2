@@ -649,6 +649,8 @@ present; the one function keeps the own value. The profiles hold no such cell.
    The twin merge is on its own branch, `sim647-part6-twins`, for the owner (SIM-692)
    (`docs/audit/records/2026-12-08-sim647-part6-live-and-api-proof.md`).
 9. **Part 7, `validation/`.** Then the odds provider's mixins.
+   Built 2026-12-08 on the branch `sim647-part7-validation`, stacked on part 6; not merged.
+   SIM-618 is fixed there (`docs/audit/records/2026-12-08-sim647-part7-validation-proof.md`).
 
 ### 10.6 The owner's decisions of 2026-12-05
 

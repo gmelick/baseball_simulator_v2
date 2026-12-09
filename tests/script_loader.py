@@ -3,13 +3,17 @@
 ``scripts/`` is not a package, so a test imports a script by its file path. A
 general tool lives in ``scripts/``; a one-off probe, rebuild or backfill lives in
 ``scripts/probes/``. :func:`load_script` looks in both, puts the repository root
-and ``scripts/`` on ``sys.path`` (a script imports its siblings, such as
-``sim_stats``, by name), and registers the module in ``sys.modules`` before it
-runs, so a slots dataclass in the script can resolve its own module.
+and ``scripts/`` on ``sys.path`` (a script imports its stage package by name),
+and registers the module in ``sys.modules`` before it runs, so a slots dataclass
+in the script can resolve its own module.
 
-A large tool keeps its stages in a package beside it (``scripts/accuracy/`` for
-``scripts/accuracy_comparison.py``). A test imports a stage module by its dotted
-name after :func:`scripts_on_path`, as the tool itself does.
+A large tool keeps its stages in a package beside it
+(``scripts/steal_pool_rebuild/`` for ``scripts/rebuild_steal_pool.py``). A test
+imports a stage module by its dotted name after :func:`scripts_on_path`, as the
+tool itself does.
+
+A measuring tool lives in the package ``validation/``. A test imports it by its
+package name (``from validation import sim_stats``), not with this loader.
 
 ``scripts/`` is baked into the app image and is not bind-mounted, so a container
 run without the checkout mounted over ``/app`` reads an old copy.
@@ -29,7 +33,7 @@ PROBES = SCRIPTS / "probes"
 
 def scripts_on_path() -> None:
     """Put the repository root and ``scripts/`` on ``sys.path``, so a test can
-    import a script's sibling or a stage package (``from accuracy import report``)."""
+    import a script's stage package (``from steal_pool_rebuild import common``)."""
     for entry in (str(REPO), str(SCRIPTS)):
         if entry not in sys.path:
             sys.path.insert(0, entry)

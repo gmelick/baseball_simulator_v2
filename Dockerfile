@@ -84,6 +84,7 @@ COPY pools/       ./pools/
 COPY bundle/      ./bundle/
 COPY operations/  ./operations/
 COPY db/          ./db/
+COPY validation/  ./validation/
 COPY scripts/     ./scripts/
 COPY alembic.ini  ./alembic.ini
 

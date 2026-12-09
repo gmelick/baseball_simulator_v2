@@ -5,7 +5,7 @@ Validate prop PMFs (a probability for each count) and fit the
 win-probability reliability curve over synthetic, deterministic outcomes;
 derive real prop actuals from per-PA ``events``.
 
-Covers ``simulation.prop_validation``:
+Covers ``validation.props.prop_validation``:
 
   1. Binary calibration metrics (win prob / over-under are binary events):
      calibrated → ~0 ECE (expected calibration error, the mean gap between the
@@ -22,7 +22,7 @@ Covers ``simulation.prop_validation``:
   5. Report JSON round-trip + the aggregator/curve write-back.
   6. Real prop actuals from ``raw.pitches.events`` (the event-label fallback
      for a game with no official box-score rows) + pairing with sim PMFs.
-  7. ``scripts/validate_props.py`` contract guards: they lock the script's
+  7. ``validation/props/validate_props.py`` contract guards: they lock the script's
      seams to the batch runner and the per-game results without a live DB.
 
 All synthetic — no DB, no engines, no FAISS. A fixed RNG seed pins the numbers.
@@ -31,11 +31,10 @@ All synthetic — no DB, no engines, no FAISS. A fixed RNG seed pins the numbers
 from __future__ import annotations
 
 import numpy as np
-from tests.script_loader import load_script
 
 from simulation.outputs.prop_distributions import PropDistribution
 from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
-from simulation.prop_validation import (
+from validation.props.prop_validation import (
     DEFAULT_PROP_LINES,
     DERIVABLE_BATTER_PROPS,
     DERIVABLE_PITCHER_PROPS,
@@ -401,8 +400,8 @@ class TestRealPropsFromEvents:
         # fallback counts is a walk on the sim's line, and every walk the
         # sim's line counts has a Statcast label the fallback recognises.
         from simulation.game.play_game import StateMachine
-        from simulation.prop_validation import _WALK_EVENTS
         from simulation.vocabulary import STATCAST_EVENT_ALIASES
+        from validation.props.prop_validation import _WALK_EVENTS
 
         canonical = {STATCAST_EVENT_ALIASES[label] for label in _WALK_EVENTS}
         assert canonical == set(StateMachine._BB_CANONICAL)
@@ -481,7 +480,7 @@ class TestPairPropsForValidation:
 
 
 # ===========================================================================
-# 7. scripts/validate_props.py contract guards
+# 7. validation/props/validate_props.py contract guards
 #    (they lock the script's seams to the batch runner and the per-game
 #    results without a live DB).
 # ===========================================================================
@@ -516,7 +515,7 @@ class TestValidateScriptContract:
     def test_validate_props_script_imports_and_parses_args(self):
         import inspect
 
-        mod = load_script("validate_props")
+        from validation.props import validate_props as mod
 
         args = mod.parse_args(["--seasons", "2024", "--no-props", "--max-games", "5"])
         assert args.seasons == [2024]

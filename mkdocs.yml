@@ -64,6 +64,7 @@ nav:
       - Betting: betting.md
       - API: api.md
       - Frontend: frontend.md
+      - "Measuring the model": validation.md
       - Scripts: scripts.md
       - Tests and CI: tests.md
 

@@ -256,7 +256,7 @@ def band_centres() -> tuple[dict[str, float], str]:
         spec.loader.exec_module(mod)
         refs = mod.POOL_REFERENCES
         return {k: float(refs[k].centre) for k in FALLBACK_CENTRES}, str(path)
-    except Exception as exc:  # noqa: BLE001 - FALLBACK_CENTRES holds the 2026-09 values
+    except Exception as exc:  # FALLBACK_CENTRES holds the 2026-09 values
         return dict(FALLBACK_CENTRES), f"the script's copy ({type(exc).__name__}: {exc})"
 
 
@@ -342,7 +342,7 @@ def print_next_steps() -> None:
         "  5. the running-game census of the design's run book (both arms on the balanced "
         "45 games x 20): the census tool is no longer in the tree; git history holds it"
     )
-    _log("  6. the ten-game smoke (scripts/sim_stats.py, 10 x 50): no collapse")
+    _log("  6. the ten-game smoke (validation/sim_stats.py, 10 x 50): no collapse")
     _log(
         "  7. the lane (45 x 130, tests/acceptance/test_production_bands.py); "
         "update the steal centres in tests/acceptance/bands.py first if the lines above say MOVED"

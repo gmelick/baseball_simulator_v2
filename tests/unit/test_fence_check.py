@@ -1,5 +1,5 @@
 """SIM-478/479/480 — the fence certification script's metrics on fixtures
-with KNOWN answers (``scripts/fence_check.py``).
+with KNOWN answers (``validation/fence_check.py``).
 
 No DuckDB, no Postgres, no network: the pure functions take numpy arrays
 and a geometry document. The 200-ball fixture (20 home runs, 180 kept
@@ -10,20 +10,11 @@ runs as clamped balls, so its answers differ in a known way."""
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(_ROOT), str(_ROOT / "scripts")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-import fence_check as fc  # noqa: E402
-
-from bundle.read_documents import PARK_N_SECTORS, PARK_SPRAY_MIN  # noqa: E402
+from bundle.read_documents import PARK_N_SECTORS, PARK_SPRAY_MIN
+from validation import fence_check as fc
 
 CENTRE = 0.0  # spray 0: sector 5 on the eleven-sector grid, sector 4 on the nine
 LINE_LEFT = -50.0  # beyond the old grid; sector 0 on the eleven-sector grid
@@ -530,7 +521,7 @@ def test_park_table_needs_three_venues_for_r():
 def test_counters_read_keeps_the_six_entry_contract():
     # [over, short, band, passed, no matching rows, not an air ball]; a ground
     # ball counts in both [1] and [5]. Every share is over the air balls — the
-    # harness's denominator (``scripts/sim_stats.py``), so one lane reads the
+    # harness's denominator (``validation/sim_stats.py``), so one lane reads the
     # same no-matching-rows share in both scripts.
     c = fc.counters_read([90, 800, 0, 1, 3, 500])
     assert c["born"] == 891 and c["air"] == 391

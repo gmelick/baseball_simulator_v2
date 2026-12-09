@@ -2,8 +2,8 @@
 tests/unit/test_accuracy_comparison.py
 ===============================================
 Unit tests for the sim-vs-closing-line accuracy comparison
-(``scripts/accuracy_comparison.py``). The comparison is the platform's headline
-market-accuracy metric.
+(``validation/accuracy/accuracy_comparison.py``). The comparison is the
+platform's headline market-accuracy metric.
 
 What the comparison does, in plain words: for every game or player prop with a
 closing betting price, compare the simulator's own probability and the
@@ -30,40 +30,43 @@ import dataclasses
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-accuracy_comparison = load_script("accuracy_comparison")
-
-from accuracy import replay as replay_mod  # noqa: E402
-from accuracy.confidence import _bootstrap_paired_diff_ci  # noqa: E402
-from accuracy.grading import (  # noqa: E402
+from simulation.outputs.prop_distributions import (  # noqa: E402
+    PropDistribution,
+    PropDistributionSet,
+)
+from simulation.outputs.summarize_runs import (  # noqa: E402
+    ConfidenceInterval,
+    GameSimSummary,
+)
+from simulation.outputs.win_probability import (  # noqa: E402
+    TieHandling,
+    WinProbability,
+)
+from validation.accuracy import accuracy_comparison
+from validation.accuracy import replay as replay_mod
+from validation.accuracy.confidence import _bootstrap_paired_diff_ci
+from validation.accuracy.grading import (
     RUN_LINE_SCORING_VERSION,
     score_game_accuracy,
     score_prop_accuracy,
     warn_market_shapes,
 )
-from accuracy.pricing import ClosingPrices, _closing_prices  # noqa: E402
-from accuracy.records import (  # noqa: E402
+from validation.accuracy.pricing import ClosingPrices, _closing_prices
+from validation.accuracy.records import (
     BOXSCORE_SCORED_PROPS,
     EVENT_LABEL_SCORED_PROPS,
     AccuracyRecord,
     run_line_market_key,
     trust_label,
 )
-from accuracy.replay import _score_one_game  # noqa: E402
-from accuracy.report import (  # noqa: E402
+from validation.accuracy.replay import _score_one_game
+from validation.accuracy.report import (
     _accuracy_row_for,
     aggregate_accuracy_comparison,
     format_accuracy_comparison,
 )
-from accuracy.selection import bundle_provenance  # noqa: E402
-
-from simulation.outputs.prop_distributions import (  # noqa: E402
-    PropDistribution,
-    PropDistributionSet,
-)
-from simulation.outputs.summarize_runs import ConfidenceInterval, GameSimSummary  # noqa: E402
-from simulation.outputs.win_probability import TieHandling, WinProbability  # noqa: E402
+from validation.accuracy.selection import bundle_provenance
 
 #: Each ground-truth source grades its own prop set (``BOXSCORE_SCORED_PROPS``,
 #: ``EVENT_LABEL_SCORED_PROPS``). The scorer takes the set of the game it scores.

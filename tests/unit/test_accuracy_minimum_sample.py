@@ -2,7 +2,7 @@
 tests/unit/test_accuracy_minimum_sample.py
 ================================================
 Unit tests for the stated MINIMUM SAMPLE SIZE of the accuracy reports that
-need one (``scripts/accuracy/confidence.py``): the sim-vs-closing-line
+need one (``validation/accuracy/confidence.py``): the sim-vs-closing-line
 accuracy comparison and the hypothetical dollar return.
 
 In plain words: a small sample can look like real skill by pure chance. Each
@@ -34,11 +34,8 @@ import math
 import numpy as np
 import pytest
 from scipy.stats import norm
-from tests.script_loader import scripts_on_path
 
-scripts_on_path()
-
-from accuracy.confidence import (  # noqa: E402
+from validation.accuracy.confidence import (
     DETECTION_MARGIN,
     MIN_CLUSTERS_FOR_INFERENCE,
     MIN_DETECTABLE_EDGE,
@@ -49,8 +46,8 @@ from accuracy.confidence import (  # noqa: E402
     _minimum_paired_observations,
     _z_two_sided,
 )
-from accuracy.records import AccuracyRecord  # noqa: E402
-from accuracy.report import (  # noqa: E402
+from validation.accuracy.records import AccuracyRecord
+from validation.accuracy.report import (
     _accuracy_row_for,
     aggregate_accuracy_comparison,
     format_accuracy_comparison,
@@ -538,8 +535,8 @@ def test_accuracy_row_for_to_jsonable_is_valid_json_even_when_underpowered():
 
 
 def test_detection_margin_matches_bands_py():
-    """scripts/accuracy/confidence.py re-declares DETECTION_MARGIN rather
-    than importing it (tests/ and scripts/ are separate deployables), so
+    """validation/accuracy/confidence.py re-declares DETECTION_MARGIN rather
+    than importing it (tests/ and validation/ are separate deployables), so
     nothing else keeps the two in sync. A change to one constant without the
     other fails here."""
     from tests.acceptance import bands

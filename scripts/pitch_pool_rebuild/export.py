@@ -257,7 +257,7 @@ def _copy_coding(rollback_dir: str, moves: tuple[list[int], list[str]]) -> str:
             ).fetchone()
             f, o, n = row if row is not None else (0, 0, 0)
             found, n_old, n_new = found + int(f), n_old + int(o), n_new + int(n)
-    except Exception as exc:  # noqa: BLE001 - the rollback text must still print
+    except Exception as exc:  # the rollback text must still print
         return f"NOT READ ({type(exc).__name__}: {exc}); read the copy before you roll back"
     finally:
         mem.close()
@@ -597,7 +597,7 @@ def _print_next_steps() -> None:
     _log("  5. the census on the pool window, strict (exit 1 on a label-check FAIL):")
     _log(
         '       MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" '
-        "app python scripts/pool_window_census.py --windows W1 --strict"
+        "app python -m validation.pool_window_census --windows W1 --strict"
     )
     _log(
         "     then restate the four band centres (K_PA, BB_PA, HBP_PA, PITCHES_PA) in "
@@ -621,7 +621,7 @@ def _print_next_steps() -> None:
     )
     _log(
         '       MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" '
-        "app python scripts/balanced_game_set.py --slates 3 "
+        "app python -m validation.balanced_game_set --slates 3 "
         "--json-out /app/results/sim553/sim553_game_set_after.json"
     )
     _log(
@@ -630,6 +630,6 @@ def _print_next_steps() -> None:
     )
     _log(
         '       MSYS_NO_PATHCONV=1 docker compose run --rm -T -v "$PWD:/app" '
-        "app python scripts/sim_stats.py --json-out /app/results/sim553/sim553_smoke_after.json "
+        "app python -m validation.sim_stats --json-out /app/results/sim553/sim553_smoke_after.json "
         f"{_smoke_games()}"
     )

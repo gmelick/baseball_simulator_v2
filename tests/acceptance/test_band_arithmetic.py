@@ -156,27 +156,27 @@ def test_box_channels_and_home_win_pct_partition_the_lane() -> None:
 # ---------------------------------------------------------------------------
 
 
-#: Printed on every drift failure. ``scripts/`` is baked into the app image and
-#: NOT bind-mounted (CLAUDE.md section 2a), so a container run can read a
-#: months-old copy and blame the wrong file.
+#: Printed on every drift failure. Compose mounts ``validation/`` but not
+#: ``tests/`` (CLAUDE.md section 2a), so a container run can read a months-old
+#: copy of ``bands.py`` and blame the wrong file.
 _STALE_IMAGE_HINT = (
-    "  If you are in the app container: scripts/ is baked into the image and is NOT\n"
-    '  bind-mounted, so this may be a stale image copy. Re-run with -v "$PWD/scripts:\n'
-    '  /app/scripts" before you change anything in bands.py.'
+    "  If you are in the app container: tests/ is baked into the image and is NOT\n"
+    '  mounted, so bands.py may be a stale image copy. Re-run with -v "$PWD:/app"\n'
+    "  before you change anything in bands.py."
 )
 
 
 def _sim_stats_path() -> Path:
-    """``scripts/sim_stats.py``, found relative to this package, not to the CWD."""
-    return Path(bands.__file__).resolve().parents[2] / "scripts" / "sim_stats.py"
+    """``validation/sim_stats.py``, found relative to this package, not to the CWD."""
+    return Path(bands.__file__).resolve().parents[2] / "validation" / "sim_stats.py"
 
 
 def _top_level_assignments(path: Path) -> dict[str, object]:
     """Every top-level ``NAME = <literal>`` in ``path``, as ``{name: value}``.
 
-    Parses rather than imports. ``scripts/`` has no ``__init__.py``, and
-    ``sim_stats.py`` pulls in asyncpg and the whole simulator at module level, so
-    importing it here would drag the entire platform into a pure-arithmetic test.
+    Parses rather than imports. ``sim_stats.py`` pulls in asyncpg and the whole
+    simulator at module level, so importing it here would drag the entire
+    platform into a pure-arithmetic test.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: dict[str, object] = {}
@@ -195,18 +195,18 @@ def _top_level_assignments(path: Path) -> dict[str, object]:
 
 
 def test_restated_mlb_constants_match_sim_stats() -> None:
-    """The restated MLB rates equal the named constants of ``scripts/sim_stats.py``.
+    """The restated MLB rates equal the named constants of ``validation/sim_stats.py``.
 
     ``bands.py`` restates ``_MLB_2025`` and ``_MLB_HOME_WIN_PCT`` instead of
-    importing them, for the three reasons its docstring gives. A restatement rots
+    importing them, for the two reasons its docstring gives. A restatement rots
     when somebody edits one copy, and this test fails then. The citation names
-    the constant (``scripts/sim_stats.py::_MLB_2025``), not a line, so an edit
+    the constant (``validation/sim_stats.py::_MLB_2025``), not a line, so an edit
     elsewhere in the file cannot break it.
 
-    ``scripts/`` is baked into the app image and is NOT bind-mounted, so a
-    container run without ``-v "$PWD:/app"`` reads whatever
-    ``scripts/sim_stats.py`` looked like when the image was last built. A red here
-    therefore has TWO possible causes, and ``_STALE_IMAGE_HINT`` names both.
+    Compose mounts ``validation/`` but not ``tests/``, so a container run without
+    ``-v "$PWD:/app"`` compares the image's old ``bands.py`` with the checkout's
+    ``sim_stats.py``. A red here therefore has TWO possible causes, and
+    ``_STALE_IMAGE_HINT`` names both.
     """
     path = _sim_stats_path()
     assert path.is_file(), (
@@ -219,7 +219,7 @@ def test_restated_mlb_constants_match_sim_stats() -> None:
     assert "_MLB_2025" in found, f"_MLB_2025 is no longer a top-level assignment in {path}"
     value = found["_MLB_2025"]
     assert value == bands.RESTATED_MLB_2025, (
-        "bands.RESTATED_MLB_2025 has drifted from scripts/sim_stats.py::_MLB_2025.\n"
+        "bands.RESTATED_MLB_2025 has drifted from validation/sim_stats.py::_MLB_2025.\n"
         f"  read from:  {path}\n"
         f"  sim_stats:  {value}\n  bands:      {bands.RESTATED_MLB_2025}\n"
         f"{_STALE_IMAGE_HINT}"

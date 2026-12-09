@@ -51,7 +51,7 @@ THE CALIBRATION METHOD
      treated as well-calibrated until a reliability curve says otherwise.  The
      app builds the map from the reliability curve in its calibration report
      (:meth:`CalibrationMap.from_report`), and
-     :func:`simulation.prop_validation.fit_reliability_curve` fits that curve.
+     :func:`validation.props.prop_validation.fit_reliability_curve` fits that curve.
      This module only applies the fitted map; it does not fit one.
 
   4. **Confidence interval (the shape of the run summary's intervals).**
@@ -139,7 +139,7 @@ class CalibrationMap:
         The report carries a fitted reliability curve as
         ``report.reliability_curve``: a list of ``(predicted_p, observed_p)``
         anchor points, each in [0, 1]
-        (:func:`simulation.prop_validation.write_reliability_curve_to_calibration_report`
+        (:func:`validation.props.prop_validation.write_reliability_curve_to_calibration_report`
         writes it). This method turns those points into a monotone
         **piecewise-linear** p -> p map:
 

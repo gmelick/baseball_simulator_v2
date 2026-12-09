@@ -19,11 +19,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-calib = load_script("calibrate_markets")
-skill = load_script("market_skill")
-
+from validation.accuracy import calibrate_markets as calib
+from validation.accuracy import market_skill as skill
 
 # ---------------------------------------------------------------------------
 # (a) the logistic fit converges on an over-spread market

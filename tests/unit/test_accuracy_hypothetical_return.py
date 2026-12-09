@@ -2,7 +2,7 @@
 tests/unit/test_accuracy_hypothetical_return.py
 ================================================
 Unit tests for the hypothetical dollar return, an OPT-IN companion report to
-the accuracy comparison in ``scripts/accuracy_comparison.py``.
+the accuracy comparison in ``validation/accuracy/accuracy_comparison.py``.
 
 What the report does, in plain words: an accuracy score (Brier, log loss) is
 the right instrument for the team but a hard one for a non-technical reader
@@ -27,15 +27,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-accuracy_comparison = load_script("accuracy_comparison")
-
-from accuracy.confidence import (  # noqa: E402
+from validation.accuracy import accuracy_comparison
+from validation.accuracy.confidence import (
     MIN_DETECTABLE_EDGE,
     _bootstrap_paired_diff_ci,
 )
-from accuracy.hypothetical_return import (  # noqa: E402
+from validation.accuracy.hypothetical_return import (
     DEFAULT_RETURN_EDGE_THRESHOLD,
     ReturnRecord,
     _bootstrap_mean_ci,
@@ -45,7 +43,7 @@ from accuracy.hypothetical_return import (  # noqa: E402
     format_hypothetical_return,
     score_hypothetical_return,
 )
-from accuracy.records import AccuracyRecord  # noqa: E402
+from validation.accuracy.records import AccuracyRecord
 
 parse_args = accuracy_comparison.parse_args
 

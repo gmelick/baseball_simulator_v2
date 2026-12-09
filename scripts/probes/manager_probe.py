@@ -69,21 +69,26 @@ for _p in (str(_ROOT), str(_ROOT / "scripts")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import numpy as np  # noqa: E402
-from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state  # noqa: E402
+import numpy as np
 
-from betting.markets import (  # noqa: E402
+from betting.markets import (
     STORED_BOOK_FILTER_SQL,
     bettable_labels,
     graded_book_labels,
     graded_row_order_sql,
 )
-from simulation.game.box_score import BoxScore  # noqa: E402
-from simulation.game.play_game import simulate_game  # noqa: E402
-from simulation.game.values import times_through_order  # noqa: E402
-from simulation.game_state import Team  # noqa: E402
-from simulation.make_workers import production_machine_factory  # noqa: E402
-from simulation.run_batch import GameSpec  # noqa: E402
+from simulation.game.box_score import BoxScore
+from simulation.game.play_game import simulate_game
+from simulation.game.values import times_through_order
+from simulation.game_state import Team
+from simulation.make_workers import production_machine_factory
+from simulation.run_batch import GameSpec
+from validation.sim_stats import (
+    FACTORY_REF,
+    open_sim_duckdb,
+    resolve_state,
+    sim_kwargs_from_state,
+)
 
 
 def _load_scan_module() -> Any:
@@ -304,7 +309,7 @@ async def _box_reference(seasons: list[int]) -> dict[str, Any]:
     team-game, the starters' pitches (mean, SD) and outs."""
     try:
         conn = await _pg_connect()
-    except Exception as exc:  # noqa: BLE001 — the reference is optional
+    except Exception as exc:  # the reference is optional
         print(
             f"  box reference unavailable ({type(exc).__name__}: {exc}); the 2024 constants stand in"
         )
@@ -362,7 +367,7 @@ async def _k_lines(game_pks: list[int]) -> dict[tuple[int, int], float]:
     SIM-555: the graded book's line (:data:`K_LINES_SQL`)."""
     try:
         conn = await _pg_connect()
-    except Exception as exc:  # noqa: BLE001 — the line is optional
+    except Exception as exc:  # the line is optional
         print(f"  strikeout lines unavailable ({type(exc).__name__}: {exc})")
         return {}
     try:
@@ -459,7 +464,7 @@ def _pool_reference(fp: Any, manager_ids: list[int]) -> dict[str, Any]:
 def run(args: argparse.Namespace) -> int:
     arm = Arm.parse(args.arm)
     os.environ["SIM_BULLPEN_SOURCE"] = arm.pen  # the resolver's switch (this process only)
-    set_path = _ROOT / "scripts" / "data" / "balanced_game_set.json"
+    set_path = _ROOT / "validation" / "balanced_game_set.json"
     if args.game_pks:
         game_pks = [int(g) for g in args.game_pks]
         seasons = sorted({int(s) for s in (args.seasons or [2024])})
@@ -476,7 +481,7 @@ def run(args: argparse.Namespace) -> int:
     )
     duck = open_sim_duckdb()
     try:
-        states = [asyncio.run(_resolve(gp, duck)) for gp in game_pks]
+        states = [asyncio.run(resolve_state(gp, duck)) for gp in game_pks]
     finally:
         if duck is not None:
             duck.close()
@@ -505,7 +510,7 @@ def run(args: argparse.Namespace) -> int:
     for gp, state in zip(game_pks, states, strict=True):
         kw = sim_kwargs_from_state(state)
         machine = production_machine_factory(
-            0, GameSpec(machine_factory=_FACTORY, sim_kwargs=dict(kw))
+            0, GameSpec(machine_factory=FACTORY_REF, sim_kwargs=dict(kw))
         )
         if machine.manager is None:
             raise SystemExit("SIM_MANAGER is off in this process; the probe needs the manager gate")

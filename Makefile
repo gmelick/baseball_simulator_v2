@@ -192,7 +192,7 @@ calibrate: _require_env_file
 ## FLAGS="--seasons 2024 --max-games 50".  Typical full run:
 ## FLAGS="--seasons 2023 2024 --iterations 100 --write-calibration".
 validate-props: _require_env_file
-	docker compose run --rm app python scripts/validate_props.py $(FLAGS)
+	docker compose run --rm app python -m validation.props.validate_props $(FLAGS)
 
 ## Offline (SIM-435): backfill OPENING + CLOSING odds for Final games into
 ## raw.game_odds / raw.prop_odds so the accuracy comparison has closing lines
@@ -232,7 +232,7 @@ TESTS = tests/unit/
 test: _require_env_file
 	docker compose run --rm -v "$(CURDIR):/app" app \
 	  pytest tests/ -v --tb=short --timeout=60 \
-	       --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db \
+	       --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db --cov=validation \
 	       --cov-report=term-missing --cov-report=xml:coverage.xml
 
 ## Unit tests only — no live DB or Redis required, fast feedback loop
@@ -241,7 +241,7 @@ test: _require_env_file
 test-unit:
 	docker compose run --rm -v "$(CURDIR):/app" app \
 	  pytest $(TESTS) -v --tb=short --timeout=30 \
-	         --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db \
+	         --cov=similarity --cov=live --cov=simulation --cov=betting --cov=api --cov=ingest --cov=profiles --cov=pools --cov=bundle --cov=operations --cov=db --cov=validation \
 	         --cov-report=term-missing
 
 ## Regression tests — the engine invariant gate (no snapshots; CLAUDE.md §7).
@@ -272,7 +272,7 @@ format:
 ## Mypy: static type checking (same config as CI Job 2)
 type-check:
 	docker compose run --rm -v "$(CURDIR):/app" app \
-	  mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports \
+	  mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ validation/ --ignore-missing-imports \
 	       --python-version 3.13
 
 # ---------------------------------------------------------------------------

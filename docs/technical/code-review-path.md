@@ -314,7 +314,8 @@ a weight.
 4. [similarity/fit_constants/run_fit.py](../../similarity/fit_constants/run_fit.py)
    and [similarity/fit_constants/](../../similarity/fit_constants/): the fit behind
    `make calibrate`.
-5. [similarity/backtesting/](../../similarity/backtesting/): the backtester.
+5. [validation/backtesting/](../../validation/backtesting/): the backtester. It lives with
+   the measuring tools of stage 14; no engine imports it.
 
 **Check.**
 
@@ -455,9 +456,10 @@ the edge and the expected value. The files follow the steps of the work.
 
 1. [betting/markets.py](../../betting/markets.py): our market names and book labels.
 2. [betting/bettingpros/match_games.py](../../betting/bettingpros/match_games.py): the
-   HTTP client, and the match of an MLB game to its BettingPros event.
+   schedule parse and the pure rules that match an MLB game to its BettingPros event.
 3. [betting/bettingpros/fetch_odds.py](../../betting/bettingpros/fetch_odds.py): the
-   vendor's market ids, the first-five rules and one row per book.
+   provider (the HTTP client, the caches, the match), the vendor's market ids, the
+   first-five rules and one row per book.
 4. [betting/validate_odds.py](../../betting/validate_odds.py): the load guard.
 5. [betting/load_odds_to_db.py](../../betting/load_odds_to_db.py): the one load path, the odds hash and the
    closing stamp.
@@ -618,16 +620,16 @@ pools, and backfill data. Most of them are run by hand.
 
 **Read in this order.**
 
-1. [scripts/sim_stats.py](../../scripts/sim_stats.py): the short smoke run of the
+1. [validation/sim_stats.py](../../validation/sim_stats.py): the short smoke run of the
    simulator, and the gate it applies.
-2. [scripts/balanced_game_set.py](../../scripts/balanced_game_set.py): the 45 games the
+2. [validation/balanced_game_set.py](../../validation/balanced_game_set.py): the 45 games the
    acceptance lane grades on.
-3. [scripts/accuracy_comparison.py](../../scripts/accuracy_comparison.py) with
-   [scripts/accuracy/](../../scripts/accuracy/), and
-   [scripts/pair_accuracy.py](../../scripts/pair_accuracy.py): the model against the
+3. [validation/accuracy/accuracy_comparison.py](../../validation/accuracy/accuracy_comparison.py)
+   with the rest of [validation/accuracy/](../../validation/accuracy/), among them
+   [pair_accuracy.py](../../validation/accuracy/pair_accuracy.py): the model against the
    closing line.
-4. [scripts/designed_experiment.py](../../scripts/designed_experiment.py): the one fit
-   of every weight together.
+4. [validation/weight_fit/designed_experiment.py](../../validation/weight_fit/designed_experiment.py):
+   the one fit of every weight together.
 5. The pool rebuilds, the loaders and the probes, as you need them.
 
 **Check.**
@@ -639,7 +641,7 @@ pools, and backfill data. Most of them are run by hand.
 `test_designed_experiment.py`, `test_smoke_outs_gate.py`, `test_steal_pool_rebuild.py`,
 `test_fence_check.py`.
 
-**Reference.** [Scripts](scripts.md).
+**Reference.** [Measuring the model](validation.md), [Scripts](scripts.md).
 
 <a id="stage-15"></a>
 

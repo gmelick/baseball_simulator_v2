@@ -78,7 +78,7 @@ error that looks like a feature before a formal lane does.
 - The hard filters of every draw: which facts of the situation a pool cell must match
   ([loop cheat sheet](docs/technical/sim-loop-cheat-sheet.md)).
 - The domain checks of the acceptance bands (`tests/acceptance/bands.py`) and of the
-  short smoke run (`scripts/sim_stats.py`).
+  short smoke run (`validation/sim_stats.py`).
 - The rules of baseball in the loop: the count, the dropped third strike, the running
   game on the pitch, the ghost runner, the walk-off.
 - The run-value constants: 0.75 runs per out saved by an infielder, 0.90 by an
@@ -111,7 +111,7 @@ weights, calibration and validation.
 - The weight functions in `simulation/draws/kernels.py`.
 - The arsenal model (`profiles/fit_arsenals.py`).
 - Calibration: `make calibrate`, `make validate-props`, `/data/calibration.json`.
-- The designed experiment (`scripts/designed_experiment.py`): the one fit of every
+- The designed experiment (`validation/weight_fit/designed_experiment.py`): the one fit of every
   weight together.
 
 **Guards.**
@@ -239,8 +239,8 @@ adds the simulations, projections and odds on top.
 - `api/routes/betting*.py`: the edges and signals routes.
 - The market vocabulary: the fifteen player-prop markets and the fifteen game markets
   in `betting/markets.py`.
-- The accuracy comparison (`scripts/accuracy_comparison.py`, `scripts/accuracy/`,
-  `scripts/pair_accuracy.py`).
+- The accuracy comparison (`validation/accuracy/accuracy_comparison.py`, `validation/accuracy/`,
+  `validation/accuracy/pair_accuracy.py`).
 
 **Guards.**
 

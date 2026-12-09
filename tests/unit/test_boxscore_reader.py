@@ -17,11 +17,12 @@ import math
 import os
 from datetime import date
 
-from tests.script_loader import REPO, load_script
+from tests.script_loader import REPO
 
 from ingest.games.parse_box_score import parse_boxscore
 from simulation.outputs.prop_distributions import PropDistribution
-from simulation.prop_validation import (
+from validation import boxscore_audit as audit
+from validation.props.prop_validation import (
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
     DEFAULT_PROP_LINES,
@@ -30,8 +31,6 @@ from simulation.prop_validation import (
     pair_props_for_validation,
     real_props_from_boxscore_rows,
 )
-
-audit = load_script("boxscore_audit")
 
 _FIXTURE = os.path.join(str(REPO), "tests", "fixtures", "mlb", "boxscore_746437.json")
 GAME_PK = 746437

@@ -69,7 +69,7 @@ Two known residuals are not label errors:
 
 WHO USES IT
 ===========
-  * ``scripts/pool_window_census.py`` — the census that sets the band centres
+  * ``validation/pool_window_census.py`` — the census that sets the band centres
     in ``tests/acceptance/bands.py`` prints the label check per window.
   * ``scripts/rebuild_pitch_pool.py`` — the pool rebuild stops before
     the export when the check fails.
