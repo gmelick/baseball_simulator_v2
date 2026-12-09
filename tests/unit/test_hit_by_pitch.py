@@ -22,9 +22,9 @@ import numpy as np
 import pools.record_builds as pool_meta
 import profiles.sql as profile_sql
 from pools.build_pitch_pool import build_pitch_pool
+from simulation.game.play_game import StateMachine
+from simulation.game.values import EVENT_HIT_BY_PITCH, advance_count
 from simulation.game_state import PITCH_OUTCOMES, Bases, GameState, PlayResult
-from simulation.loop.values import EVENT_HIT_BY_PITCH, advance_count
-from simulation.sim_loop import StateMachine
 
 
 class TestTheCountMachine:

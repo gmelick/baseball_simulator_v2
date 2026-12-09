@@ -19,11 +19,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
-import simulation.lineup_resolver as lr
+import simulation.setup.resolve_lineup as lr
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
 from simulation.game_state import Half
-from simulation.lineup_resolver import (
+from simulation.setup.resolve_lineup import (
     LineupIncompleteError,
     LineupNotIngestedError,
     LineupResolutionError,
@@ -184,7 +184,7 @@ def _app() -> FastAPI:
     app.include_router(games_router)
     app.state.pg_pool = _Pool()
     app.state.sim_cache = None
-    app.state.sim_factory_ref = "simulation.batch_runner:rng_driven_machine_factory"
+    app.state.sim_factory_ref = "simulation.run_batch:rng_driven_machine_factory"
     return app
 
 
@@ -198,7 +198,7 @@ def _raising(exc: Exception):
 class TestTheApiMapping:
     def test_simulate_answers_503_with_retry_after_for_an_incomplete_lineup(self, monkeypatch):
         monkeypatch.setattr(
-            games_mod,
+            matchup_mod,
             "resolve_game_state",
             _raising(
                 LineupIncompleteError(
@@ -213,7 +213,9 @@ class TestTheApiMapping:
 
     def test_the_boxscore_route_takes_the_same_mapping(self, monkeypatch):
         monkeypatch.setattr(
-            games_mod, "resolve_game_state", _raising(LineupIncompleteError("empty batting order"))
+            matchup_mod,
+            "resolve_game_state",
+            _raising(LineupIncompleteError("empty batting order")),
         )
         resp = TestClient(_app()).get(f"/api/games/{GAME_PK}/boxscore?n_iterations=3")
         assert resp.status_code == 503
@@ -221,7 +223,7 @@ class TestTheApiMapping:
 
     def test_an_unpublished_lineup_still_answers_503(self, monkeypatch):
         monkeypatch.setattr(
-            games_mod, "resolve_game_state", _raising(LineupNotIngestedError("not yet published"))
+            matchup_mod, "resolve_game_state", _raising(LineupNotIngestedError("not yet published"))
         )
         resp = TestClient(_app()).get(f"/api/games/{GAME_PK}/simulate?n_iterations=3")
         assert resp.status_code == 503
@@ -229,7 +231,7 @@ class TestTheApiMapping:
 
     def test_an_unknown_game_still_answers_404(self, monkeypatch):
         monkeypatch.setattr(
-            games_mod,
+            matchup_mod,
             "resolve_game_state",
             _raising(LineupResolutionError("not found in raw.games")),
         )

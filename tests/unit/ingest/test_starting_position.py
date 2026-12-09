@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from ingest.games.parse_game_details import build_starting_lineup_rows
 from ingest.mlb.game_feed import starting_position
-from simulation.lineup_resolver import build_team_defense_map, resolve_lineup_from_rows
+from simulation.setup.resolve_lineup import build_team_defense_map, resolve_lineup_from_rows
 
 HOME, AWAY = 134, 119  # Pittsburgh, Los Angeles (NL) — the real game 823372's sides
 

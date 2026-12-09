@@ -31,7 +31,7 @@ import numpy as np
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import BattedBallPool, HandPool
 from bundle.write_files import _savez_plain
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
 
 # 3 same-hand pitchers in the similarity index; the pool is drawn from them.
 _INDEX = {"100:2024": 0, "101:2024": 1, "102:2024": 2}

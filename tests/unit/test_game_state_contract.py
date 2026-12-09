@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from simulation.game.run_value import re24_value
 from simulation.game_state import (
     BALLS_FOR_WALK,
     OUTS_PER_INNING,
@@ -21,7 +22,6 @@ from simulation.game_state import (
     PlayResult,
     Team,
 )
-from simulation.run_resolution import re24_value
 
 # ===========================================================================
 # Construction

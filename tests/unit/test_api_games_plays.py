@@ -32,14 +32,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
 from db import sim_store
 from simulation.game_state import GameState
 
 # The no-DB, picklable factory. The app's factory ref points here, so /simulate
 # (and the recorded representative game) run over the in-memory synthetic bundle.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------
@@ -123,7 +123,7 @@ def patch_resolver(monkeypatch):
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _small_game_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
     return _fake_resolve_game_state
 
 
@@ -137,7 +137,7 @@ def _sample_snapshots() -> list[dict]:
 
     Each item has the jsonable dict shape that the route hands store_state_snapshots."""
     from api.serialization import to_jsonable
-    from simulation.snapshots import StateAtPitch
+    from simulation.outputs.field_snapshots import StateAtPitch
 
     snaps = []
     seq = 0

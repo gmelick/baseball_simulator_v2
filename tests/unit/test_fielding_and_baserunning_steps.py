@@ -2,7 +2,7 @@
 test_fielding_and_baserunning_steps.py
 ======================
 The loop's **fielding** step and its **baserunning + steals** step
-(:class:`simulation.sim_loop.StateMachine`), plus the dropped-third-strike edge.
+(:class:`simulation.game.play_game.StateMachine`), plus the dropped-third-strike edge.
 
 These tests run with NO DuckDB: every batted ball is drawn through the
 PRODUCTION in-play path (the transition draw) from a fixed-play
@@ -29,9 +29,9 @@ import numpy as np
 import pytest
 
 from bundle.synthetic_bundle import fixed_play_artifacts, synthetic_sampler
+from simulation.game.play_game import StateMachine
+from simulation.game.values import EVENT_STRIKEOUT, EVENT_WALK, STEAL_CAUGHT, STEAL_SAFE
 from simulation.game_state import Bases, GameState, Half
-from simulation.loop.values import EVENT_STRIKEOUT, EVENT_WALK, STEAL_CAUGHT, STEAL_SAFE
-from simulation.sim_loop import StateMachine
 
 SEASON = 2024
 PITCHER = 477132

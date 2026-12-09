@@ -65,37 +65,40 @@ calls yet. The deep review does that.
    `startSimRun` in [frontend/src/api/games.ts](../../frontend/src/api/games.ts) sends
    `POST /api/games/{game_pk}/simulate`.
 2. **The route.** `start_simulation_run` in
-   [api/routes/games.py](../../api/routes/games.py) checks the login and
-   hands the request to the run-job registry.
+   [api/routes/games.py](../../api/routes/games.py) checks the login. It sets up the
+   matchup through the steps of
+   [simulation/simulate_matchup.py](../../simulation/simulate_matchup.py), the one way
+   in. Then it hands the run to the run-job registry.
 3. **The run job.** `SimJobRegistry.submit` and `SimJobRegistry._play` in
    [api/sim_jobs.py](../../api/sim_jobs.py) record a durable row in `sim.sim_runs`,
    queue the job, and run it on a thread so the API stays responsive.
 4. **The runner.** `BatchRunner.run_job` in
-   [simulation/batch_runner.py](../../simulation/batch_runner.py) splits the 100 games
+   [simulation/run_batch.py](../../simulation/run_batch.py) splits the 100 games
    across a pool of worker processes. Each worker plays one game in `_run_one`.
 5. **The worker's sampler.** `_build_full_pool_sampler` in
-   [simulation/production_factory.py](../../simulation/production_factory.py) builds
+   [simulation/make_workers.py](../../simulation/make_workers.py) builds
    the sampler once per worker, from the bundle of pools and score matrices on disk
    (`EngineArtifacts.load` in
    [bundle/load_bundle.py](../../bundle/load_bundle.py)).
 6. **One game.** `simulate_game` in
-   [simulation/sim_loop.py](../../simulation/sim_loop.py) sets up the two lineups and
-   calls `step_pitch` until the game ends.
+   [simulation/game/play_game.py](../../simulation/game/play_game.py) sets up the two
+   lineups and calls `step_pitch` until the game ends.
 7. **One pitch.** `StateMachine.step_pitch` in the same file runs the decisions of one
    pitch in order: the pitching change, the pickoff, the pitch, its result, the steal,
    then the play that ends the plate appearance.
 8. **One draw.** `FullPoolSampler.draw` in
-   [simulation/sampler/pitch.py](../../simulation/sampler/pitch.py) picks one real
+   [simulation/draws/sampler.py](../../simulation/draws/sampler.py) picks one real
    pitch from the pool of real pitches, weighted by how much the real pitcher, batter
    and situation resemble the live ones. The drawn row IS the pitch.
 9. **The summary.** `GameSimSummary.from_results` in
-   [simulation/results.py](../../simulation/results.py) folds the 100 games into win
-   rates, score distributions and the inning-by-inning scores.
+   [simulation/outputs/summarize_runs.py](../../simulation/outputs/summarize_runs.py)
+   folds the 100 games into win rates, score distributions and the inning-by-inning
+   scores.
 10. **The props and the markets.** `PropDistributionSet` in
-    [simulation/prop_distributions.py](../../simulation/prop_distributions.py) turns
-    the box scores into a distribution per player statistic.
+    [simulation/outputs/prop_distributions.py](../../simulation/outputs/prop_distributions.py)
+    turns the box scores into a distribution per player statistic.
     `market_probability` in
-    [simulation/game_market_distributions.py](../../simulation/game_market_distributions.py)
+    [simulation/outputs/game_market_prices.py](../../simulation/outputs/game_market_prices.py)
     prices each game market from the inning-by-inning scores.
 11. **The edge.** `get_game_edges` in [api/routes/betting.py](../../api/routes/betting.py)
     compares the model's probabilities with the bookmaker's prices through
@@ -127,10 +130,11 @@ and off.
 1. [simulation/game_state.py](../../simulation/game_state.py): `Bases`, `GameState` and
    `PlayResult`. `Bases.assert_transition` checks that no runner appears or vanishes
    on a play.
-2. [simulation/loop/values.py](../../simulation/loop/values.py): the count machine
+2. [simulation/game/values.py](../../simulation/game/values.py): the count machine
    `advance_count`, the random streams `spawn_rng_streams`, and the small value
    objects the loop passes around.
-3. [simulation/constants.py](../../simulation/constants.py): the shared constants.
+3. [simulation/vocabulary.py](../../simulation/vocabulary.py): the outcome names, the
+   position names and the defensive run values.
 4. [simulation/flags.py](../../simulation/flags.py): the registry of every `SIM_*`
    switch, with its type, its default and its meaning. Code reads a switch only through
    `read_bool`, `read_int`, `read_float` or `read_str`.
@@ -157,24 +161,25 @@ it resolves the ball in play, the walk or the strikeout, then credits the box sc
 
 **Read in this order.**
 
-1. [simulation/sim_loop.py](../../simulation/sim_loop.py): `StateMachine.step_pitch`
-   first, then `_commit_run_delta` (the one place a play becomes runs and outs),
-   `_record_outs` (the one writer of a pitcher's outs), `_end_of_pa`,
-   `advance_half_inning` and `simulate_game`.
-2. [simulation/loop/terminals.py](../../simulation/loop/terminals.py): the walk, the hit
-   by pitch, the intentional walk, the strikeout and the dropped third strike.
-3. [simulation/loop/running_game.py](../../simulation/loop/running_game.py): the
-   pickoff before the pitch, the steal after the pitch's result, and the runner's
-   advance on a pitch that gets away.
-4. [simulation/loop/in_play.py](../../simulation/loop/in_play.py): the ball in play,
-   applied as the drawn real play's whole base-out change, then the extra-base draws.
-5. [simulation/loop/manager.py](../../simulation/loop/manager.py): the pitching change
-   and the intentional walk.
-6. [simulation/loop/credit.py](../../simulation/loop/credit.py) and
-   [simulation/loop/boxscore.py](../../simulation/loop/boxscore.py): the box score.
-7. [simulation/run_resolution.py](../../simulation/run_resolution.py) (`resolve_runs`)
-   and [simulation/start_state.py](../../simulation/start_state.py) (a game that starts
-   at a real plate appearance, for the "what if" feature).
+1. [simulation/game/play_game.py](../../simulation/game/play_game.py):
+   `StateMachine.step_pitch` first, then `_commit_run_delta` (the one place a play
+   becomes runs and outs), `_record_outs` (the one writer of a pitcher's outs),
+   `_end_of_pa`, `advance_half_inning` and `simulate_game`.
+2. The rest of the same file, one section at a time. The plate appearances that end
+   without a ball in play: the walk, the hit by pitch, the intentional walk, the
+   strikeout and the dropped third strike (`_resolve_walk` to `_force_on_reach`).
+3. The running game: the pickoff before the pitch, the steal after the pitch's result,
+   and the runner's advance on a pitch that gets away (`_resolve_got_away_advance` to
+   `_steal_opportunity_draw`).
+4. The ball in play, applied as the drawn real play's whole base-out change, then the
+   extra-base draws (`_full_pool_fielding` to `_resolve_in_play`).
+5. The manager's decisions: the pitching change and the intentional walk
+   (`compute_leverage` to `_pick_reliever`).
+6. The box score: the credit `_accumulate_pa` in the same file, and
+   [simulation/game/box_score.py](../../simulation/game/box_score.py).
+7. [simulation/game/run_value.py](../../simulation/game/run_value.py) (`resolve_runs`)
+   and [simulation/setup/start_from_play.py](../../simulation/setup/start_from_play.py)
+   (a game that starts at a real plate appearance, for the "what if" feature).
 
 **Check.**
 
@@ -207,25 +212,22 @@ ones, and picks one row at random by that weight.
 
 **Read in this order.**
 
-1. [simulation/full_pool_sampler.py](../../simulation/full_pool_sampler.py): the
-   constructor. It calls one `_init_*` method per draw module.
-2. [simulation/sampler/base.py](../../simulation/sampler/base.py) and
-   [simulation/sampler/kernels.py](../../simulation/sampler/kernels.py): the shared
+1. [simulation/draws/sampler.py](../../simulation/draws/sampler.py): the constructor.
+   It calls one `_init_*` method per draw.
+2. The sampler's shared machinery in the same file, and
+   [simulation/draws/kernels.py](../../simulation/draws/kernels.py): the shared
    attributes and the weight functions.
-3. [simulation/sampler/pitch.py](../../simulation/sampler/pitch.py): `new_half_inning`,
-   `new_plate_appearance` and `draw`, the pitch draw through the cell index.
-4. [simulation/sampler/pitch_result.py](../../simulation/sampler/pitch_result.py): the
-   second half of the pitch, the result of the drawn pitch.
-5. [simulation/sampler/fielding.py](../../simulation/sampler/fielding.py) and
-   [simulation/sampler/fence.py](../../simulation/sampler/fence.py): the batted-ball
-   draw (`battedball_draw`) and the check of each air ball against the live park's
-   fence.
-6. [simulation/sampler/steal.py](../../simulation/sampler/steal.py): `pickoff_draw` and
-   `steal_draw`.
-7. [simulation/sampler/advancement.py](../../simulation/sampler/advancement.py): the
-   extra-base decisions.
-8. [simulation/sampler/manager.py](../../simulation/sampler/manager.py):
-   `pitching_change_draw` and `relief_arm_draw`.
+3. The pitch draw: `new_half_inning`, `new_plate_appearance` and `draw`, through the
+   cell index of [simulation/draws/filter_cells.py](../../simulation/draws/filter_cells.py).
+4. The pitch-result draw (`result_weights`, `_result_draw`): the second half of the
+   pitch, the result of the drawn pitch.
+5. The fielding draw (`battedball_new_pa`, `battedball_draw`) and the fence stage
+   (`fence_decision`): the batted-ball draw and the check of each air ball against the
+   live park's fence.
+6. The pickoff and steal draws: `pickoff_draw` and `steal_draw`.
+7. The advancement draws (`advancement_draw`): the extra-base decisions.
+8. The pitching-change draw and the reliever draw: `pitching_change_draw` and
+   `relief_arm_draw`.
 9. [bundle/synthetic_bundle.py](../../bundle/synthetic_bundle.py): the
    in-memory bundle the tests draw from. It shows the shape of every pool in a few
    hundred lines.
@@ -410,18 +412,21 @@ code turns the games into win probabilities, a distribution for each player stat
 
 **Read in this order.**
 
-1. [simulation/sim_kwargs.py](../../simulation/sim_kwargs.py) and
-   [simulation/lineup_resolver.py](../../simulation/lineup_resolver.py): what a game
-   needs, read from the database.
-2. [simulation/production_factory.py](../../simulation/production_factory.py) and
-   [simulation/batch_runner.py](../../simulation/batch_runner.py): the per-worker
+1. [simulation/simulate_matchup.py](../../simulation/simulate_matchup.py): the one way
+   in, a game id to a finished batch.
+2. [simulation/setup/build_game_inputs.py](../../simulation/setup/build_game_inputs.py),
+   [simulation/setup/resolve_lineup.py](../../simulation/setup/resolve_lineup.py) and
+   [simulation/setup/resolve_pen.py](../../simulation/setup/resolve_pen.py): what a
+   game needs, read from the database.
+3. [simulation/make_workers.py](../../simulation/make_workers.py) and
+   [simulation/run_batch.py](../../simulation/run_batch.py): the per-worker
    sampler and the worker pool.
-3. [simulation/results.py](../../simulation/results.py),
-   [simulation/prop_distributions.py](../../simulation/prop_distributions.py),
-   [simulation/game_market_distributions.py](../../simulation/game_market_distributions.py)
-   and [simulation/win_probability.py](../../simulation/win_probability.py).
-4. [simulation/whatif.py](../../simulation/whatif.py),
-   [simulation/play_recorder.py](../../simulation/play_recorder.py) and
+4. [simulation/outputs/summarize_runs.py](../../simulation/outputs/summarize_runs.py),
+   [simulation/outputs/prop_distributions.py](../../simulation/outputs/prop_distributions.py),
+   [simulation/outputs/game_market_prices.py](../../simulation/outputs/game_market_prices.py)
+   and [simulation/outputs/win_probability.py](../../simulation/outputs/win_probability.py).
+5. [simulation/what_if.py](../../simulation/what_if.py),
+   [simulation/outputs/record_plays.py](../../simulation/outputs/record_plays.py) and
    [db/sim_store.py](../../db/sim_store.py): the "what if" changes and the stored
    replay of one simulated game.
 

@@ -9,7 +9,7 @@ The data:
     ``times_through_order`` to ``sim.pitch_pool``, appended LAST (the pool
     INSERT is positional);
   * the builder's two fatigue window expressions agree with the live helper
-    ``simulation.loop.values.times_through_order`` — one definition, both sides;
+    ``simulation.game.values.times_through_order`` — one definition, both sides;
   * the artifact exports the three pitch-pool columns and the batted-ball
     pool's producing-pitch geometry (``pgeom``, NaN preserved) + ``pitcher_id``;
     the loader reads them, a bundle without them still loads (fields None), and
@@ -48,10 +48,10 @@ from bundle.export_pitch_pool import build_pitch_pool_artifact
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import BattedBallPool, HandPool
 from pools.build_pitch_pool import build_pitch_pool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game.play_game import StateMachine
+from simulation.game.values import times_through_order
 from simulation.game_state import Bases, GameState, Half, Team
-from simulation.loop.values import times_through_order
-from simulation.sim_loop import StateMachine
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _MIGRATION = REPO_ROOT / "db" / "migrations" / "duckdb" / "0023_sim518_pitch_pool_conditioning.sql"

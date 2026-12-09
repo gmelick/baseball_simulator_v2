@@ -121,7 +121,7 @@ class TestWithinPitcherReference:
 
 class TestSubcellIds:
     def test_ids_match_the_sampler_cell_algebra(self) -> None:
-        from simulation.filter_cells import N_BAND, N_COUNT, N_OUTS, score_band
+        from simulation.draws.filter_cells import N_BAND, N_COUNT, N_OUTS, score_band
 
         rng = np.random.default_rng(4)
         n = 500

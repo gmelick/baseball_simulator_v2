@@ -36,7 +36,7 @@ from api.state import (
     load_calibration_report,
 )
 from similarity.calibration.report import CalibrationReport
-from simulation.win_probability import IDENTITY_CALIBRATION, CalibrationMap
+from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap
 
 # ---------------------------------------------------------------------------
 # Helpers

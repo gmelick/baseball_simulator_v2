@@ -3,8 +3,8 @@ test_shared_memory_attach.py
 =======================
 The **shared-memory zero-copy ATTACH** of the read-only payload (the
 engine-artifact arrays) into worker processes:
-:func:`simulation.batch_runner.publish_shared_arrays` (parent) +
-:func:`~simulation.batch_runner._worker_init` (worker attach).
+:func:`simulation.run_batch.publish_shared_arrays` (parent) +
+:func:`~simulation.run_batch._worker_init` (worker attach).
 
 These run with NO live DuckDB/FAISS-on-disk and NO Redis.  The always-on tests use
 an IN-PROCESS attach (deterministic, fast) plus ONE single spawned worker; heavy
@@ -29,8 +29,8 @@ from multiprocessing import shared_memory
 import numpy as np
 import pytest
 
-import simulation.batch_runner as br
-from simulation.batch_runner import (
+import simulation.run_batch as br
+from simulation.run_batch import (
     BatchRunner,
     SharedArrayDescriptor,
     get_shared_view,

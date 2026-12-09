@@ -89,7 +89,7 @@ from pools.check_pool_labels import (  # noqa: E402
     run_label_check,
     solve_chain,
 )
-from simulation.sim_kwargs import open_sim_duckdb  # noqa: E402
+from simulation.setup.build_game_inputs import open_sim_duckdb  # noqa: E402
 
 #: The three windows as SQL predicates (alias-free; every pool table carries
 #: season + game_date).

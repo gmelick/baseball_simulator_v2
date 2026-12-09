@@ -20,7 +20,7 @@ from datetime import date
 from tests.script_loader import REPO, load_script
 
 from ingest.games.parse_box_score import parse_boxscore
-from simulation.prop_distributions import PropDistribution
+from simulation.outputs.prop_distributions import PropDistribution
 from simulation.prop_validation import (
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
@@ -166,11 +166,11 @@ class TestReaderOnHandRows:
     def test_prop_tuples_grade_every_priced_prop_by_membership(self):
         """The box grades exactly the props the simulator prices; order is not a contract.
 
-        The display order belongs to ``simulation.prop_distributions``
+        The display order belongs to ``simulation.outputs.prop_distributions``
         (``BATTER_PROPS`` / ``PITCHER_PROPS``); nothing renders from these
         tuples, so the comparison is by set, never by position.
         """
-        from simulation.prop_distributions import BATTER_PROPS, PITCHER_PROPS
+        from simulation.outputs.prop_distributions import BATTER_PROPS, PITCHER_PROPS
 
         assert set(BOXSCORE_BATTER_PROPS) == set(BATTER_PROPS)
         assert set(BOXSCORE_PITCHER_PROPS) == set(PITCHER_PROPS)

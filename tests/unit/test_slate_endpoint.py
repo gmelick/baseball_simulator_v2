@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 import api.routes.games_slate as games_slate
 from api.routes.games import router as games_router
 from api.routes.games_models import GamesOnDateResponse
-from simulation.batch_runner import InMemoryCache
+from simulation.run_batch import InMemoryCache
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "mlb_schedule"
 

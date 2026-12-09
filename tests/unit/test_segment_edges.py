@@ -40,7 +40,7 @@ from tests.bp_recorded import GAME_92857, GAME_99026, Recorded92857, Recorded990
 
 import api.routes.betting_pricing as pricing
 import api.routes.betting_stored_odds as stored_odds
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes import betting as betting_routes
 from api.routes.betting import router as betting_router
 from betting.markets import GAME_MARKET_KIND, GAME_MARKET_NAMES, GAME_MARKET_TYPES
@@ -54,12 +54,12 @@ from betting.pricing import (
     three_way_edge_report,
 )
 from betting.validate_odds import check_row
-from simulation.game_market_distributions import SegmentRuns, side_probabilities
 from simulation.game_state import GameState
-from simulation.results import GameSimSummary
-from simulation.win_probability import win_probability
+from simulation.outputs.game_market_prices import SegmentRuns, side_probabilities
+from simulation.outputs.summarize_runs import GameSimSummary
+from simulation.outputs.win_probability import win_probability
 
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 GAME_PK = 745001
 
 
@@ -568,7 +568,7 @@ def test_legacy_markets_unchanged(monkeypatch):
     async def _resolve(conn, game_pk, **kwargs):
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _resolve)
     app = FastAPI()
     app.include_router(betting_router)
     app.state.pg_pool = _StubPool()

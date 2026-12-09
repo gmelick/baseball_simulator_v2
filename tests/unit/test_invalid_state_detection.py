@@ -6,7 +6,7 @@ The **invalid-state detection harness** for the simulation loop.
 WHAT THIS IS
 ------------
 A test-only harness that drives **N complete games** through
-``simulation.sim_loop.simulate_game()`` with VARIED per-game seeds and asserts
+``simulation.game.play_game.simulate_game()`` with VARIED per-game seeds and asserts
 that NO invalid state is ever reached -- not just at the final state but at
 every *committed* state transition the loop produces. The default is 1,000
 games (the acceptance criterion); the ``SIM326_GAMES`` env var or the ``n``
@@ -50,11 +50,11 @@ import numpy as np
 import pytest
 
 from bundle.synthetic_bundle import league_artifacts, synthetic_sampler
-from simulation.batch_runner import _inplay_model_for
+from simulation.game.box_score import GameSimResult
+from simulation.game.play_game import StateMachine, simulate_game
+from simulation.game.values import REGULATION_INNINGS
 from simulation.game_state import Bases, GameState, Half, Team
-from simulation.loop.boxscore import GameSimResult
-from simulation.loop.values import REGULATION_INNINGS
-from simulation.sim_loop import StateMachine, simulate_game
+from simulation.run_batch import _inplay_model_for
 
 # ---------------------------------------------------------------------------
 # Tunables

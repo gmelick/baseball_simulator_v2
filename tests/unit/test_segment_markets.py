@@ -2,7 +2,7 @@
 
 The owner ruled on 2026-09-12 that the platform prices every game market in
 the odds tables (the prop-market work, SIM-421).
-``simulation/game_market_distributions.py`` turns per-iteration inning grids
+``simulation/outputs/game_market_prices.py`` turns per-iteration inning grids
 into the probability each segment / team market needs, and
 the accuracy comparison (``scripts/accuracy/grading.py``) grades those markets against the official inning
 grid. These tests pin the conventions (strict over, push, the three-way tie,
@@ -18,7 +18,7 @@ from tests.script_loader import scripts_on_path
 
 from betting.markets import FULL_GAME_MARKET_TYPES, GAME_MARKET_TYPES
 from betting.pricing import DEFAULT_ONE_SIDED_MARGIN, run_line_is_pair
-from simulation.game_market_distributions import (
+from simulation.outputs.game_market_prices import (
     AWAY_FIRST,
     HOME_FIRST,
     NOBODY_FIRST,
@@ -582,8 +582,8 @@ class TestFromRealPlays:
     }
 
     def test_recorded_plays_produce_grids_that_match_the_results(self):
-        from simulation.linescore import linescore_from_plays
-        from simulation.play_recorder import record_game_plays
+        from simulation.outputs.linescore import linescore_from_plays
+        from simulation.outputs.record_plays import record_game_plays
 
         results, grids = [], []
         for seed in (7, 42, 99):

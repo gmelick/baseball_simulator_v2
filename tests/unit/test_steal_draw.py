@@ -33,9 +33,9 @@ from bundle.export_steal_pool import build_steal_pool_artifact
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import StealPool
 from pools.build_steal_opportunity_pool import build_steal_opportunity_pool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game.play_game import StateMachine
 from simulation.game_state import GameState, Half, PlayResult, Team
-from simulation.sim_loop import StateMachine
 
 # ---------------------------------------------------------------------------
 # The pool build

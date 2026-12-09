@@ -495,8 +495,8 @@ def test_bench_phase4_simulation_loop(benchmark):
     under PERF_STRICT_LOOP (PERF_STRICT=1 AND PERF_STRICT_SANDBOX=1 — CI
     hardware); soft elsewhere.
     """
+    from simulation.game.play_game import StateMachine
     from simulation.game_state import GameState
-    from simulation.sim_loop import StateMachine
 
     rng = np.random.default_rng(335)
 
@@ -539,7 +539,7 @@ def test_bench_phase4_simulation_loop(benchmark):
 #
 # Times the BatchRunner fan-out/fan-in for a small N-game Monte-Carlo batch on
 # the in-process (max_workers=1) path, with NO live DB.  The picklable no-DB
-# factory (simulation.batch_runner.rng_driven_machine_factory) builds the
+# factory (simulation.run_batch.rng_driven_machine_factory) builds the
 # production StateMachine over a FullPoolSampler.  The sampler reads the
 # in-memory league bundle (bundle/synthetic_bundle.py).  Every pitch and
 # every batted ball is a real full-pool draw.  The loop records real outs.  The
@@ -576,7 +576,7 @@ def test_bench_phase4_batch_runner(benchmark):
     and per-pitch throughput <= SIM_LOOP_PER_PITCH_BUDGET_MS (§3).
     Both HARD only under PERF_STRICT_LOOP (CI hardware); soft otherwise.
     """
-    from simulation.batch_runner import BatchRunner, GameSpec, _run_one, derive_seed
+    from simulation.run_batch import BatchRunner, GameSpec, _run_one, derive_seed
 
     _BATCH_N = 3  # small batch — enough to exercise fan-in without a slow bench
     _BASE_SEED = 335
@@ -585,7 +585,7 @@ def test_bench_phase4_batch_runner(benchmark):
     # No inning cap: the game ends by its own rules (a decided game, extras
     # allowed), the contract production plays.
     spec = GameSpec(
-        machine_factory="simulation.batch_runner:rng_driven_machine_factory",
+        machine_factory="simulation.run_batch:rng_driven_machine_factory",
         sim_kwargs={
             "away_lineup": _BENCH5_AWAY_LINEUP,
             "home_lineup": _BENCH5_HOME_LINEUP,

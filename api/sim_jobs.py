@@ -13,7 +13,7 @@ slate, SIM-519):
   runner; the host is core-bound, so one at a time finishes the first sooner.
   The others wait as ``queued`` with their position.
 * **Progress and cancel are real.** The runner plays the games in chunks
-  (:meth:`simulation.batch_runner.BatchRunner.run_job`); after each chunk the
+  (:meth:`simulation.run_batch.BatchRunner.run_job`); after each chunk the
   job writes ``progress_done`` and checks the cancel flag. A cancelled run keeps
   what it played.
 * **Durable results.** A finished run stores its summary, every player's prop

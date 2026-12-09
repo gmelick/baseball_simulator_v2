@@ -35,13 +35,14 @@ from fastapi.testclient import TestClient
 import api.routes.games as games_mod
 import api.routes.games_feed as games_feed
 import api.routes.games_slate as games_slate
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
-from simulation.batch_runner import InMemoryCache
 from simulation.game_state import GameState
+from simulation.run_batch import InMemoryCache
 
 # The no-DB, picklable factory. The app's factory ref points here, so /simulate
 # runs a real batch over the in-memory synthetic bundle, with no DuckDB.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------
@@ -126,14 +127,14 @@ def _build_app(*, pool, cache=None, factory_ref=NO_DB_FACTORY_REF) -> FastAPI:
 
 @pytest.fixture
 def patch_resolver(monkeypatch):
-    """Monkeypatch resolve_game_state (as imported into the games module).
+    """Monkeypatch resolve_game_state (as imported into simulation.simulate_matchup).
 
     The fake returns a fixed small GameState, with no live Postgres or DuckDB."""
 
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _small_game_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
     return _fake_resolve_game_state
 
 
@@ -276,12 +277,12 @@ def test_simulate_no_pool_is_503():
 
 def test_simulate_unknown_game_is_404(monkeypatch):
     """A LineupResolutionError from the resolver -> 404, not 500."""
-    from simulation.lineup_resolver import LineupResolutionError
+    from simulation.setup.resolve_lineup import LineupResolutionError
 
     async def _raise(conn, game_pk, **kwargs):
         raise LineupResolutionError(f"game_pk={game_pk} not found")
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _raise)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _raise)
     app = _build_app(pool=_FakePool())
     client = TestClient(app)
     resp = client.get("/api/games/999999/simulate?n_iterations=3")
@@ -292,7 +293,7 @@ def test_simulate_lineup_not_ingested_is_503(monkeypatch):
     """LineupNotIngestedError (the game exists, its lineup is not published) -> 503.
 
     The answer is 503 Service Unavailable with a Retry-After header, not 404 or 500."""
-    from simulation.lineup_resolver import LineupNotIngestedError
+    from simulation.setup.resolve_lineup import LineupNotIngestedError
 
     async def _raise(conn, game_pk, **kwargs):
         raise LineupNotIngestedError(
@@ -300,7 +301,7 @@ def test_simulate_lineup_not_ingested_is_503(monkeypatch):
             "lineup not yet published — try again closer to game time."
         )
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _raise)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _raise)
     app = _build_app(pool=_FakePool())
     client = TestClient(app)
     resp = client.get("/api/games/745001/simulate?n_iterations=3")
@@ -319,8 +320,8 @@ def test_simulate_reuses_shared_sim_runner(patch_resolver):
     """When the lifespan attached a long-lived app.state.sim_runner, /simulate reuses it.
 
     The route builds no fresh BatchRunner per request."""
-    from simulation.batch_runner import BatchRunner
-    from simulation.batch_runner import InMemoryCache as _IMC
+    from simulation.run_batch import BatchRunner
+    from simulation.run_batch import InMemoryCache as _IMC
 
     shared = BatchRunner(cache=_IMC(), max_workers=1)
     app = _build_app(pool=_FakePool())
@@ -348,7 +349,7 @@ def test_simulate_falls_back_to_transient_runner_without_shared(patch_resolver):
     from starlette.requests import Request as _Req
 
     import api.routes.games as gm
-    from simulation.batch_runner import BatchRunner
+    from simulation.run_batch import BatchRunner
 
     app = _build_app(pool=_FakePool())
     assert getattr(app.state, "sim_runner", None) is None  # none attached
@@ -544,7 +545,6 @@ class TestMultiSubstitutionOverride:
 
     def test_apply_override_helper_targeted_sub(self):
         """Unit-test _apply_override directly: targeted sub modifies the correct slot."""
-        from api.routes.games import _apply_override
         from api.routes.games_models import RosterOverride, SubstitutionSlot
 
         base = {
@@ -557,7 +557,7 @@ class TestMultiSubstitutionOverride:
                 SubstitutionSlot(batting_order=1, player_id=888, side="away"),
             ]
         )
-        result = _apply_override(base, override)
+        result = matchup_mod.apply_roster_override(base, override)
         # Slot 4 (1-indexed) = slot 3 (0-indexed)
         assert result["home_lineup"][3] == 999
         # Slot 1 (1-indexed) = slot 0 (0-indexed)
@@ -592,7 +592,7 @@ def test_resolve_factory_ref_precedence(monkeypatch):
     # 3. module default when neither set.
     monkeypatch.delenv("SIM_MACHINE_FACTORY_REF", raising=False)
     req3 = _Req(SimpleNamespace(sim_factory_ref=None))
-    assert games_mod.resolve_factory_ref(req3) == games_mod.PRODUCTION_FACTORY_REF
+    assert games_mod.resolve_factory_ref(req3) == matchup_mod.PRODUCTION_FACTORY_REF
 
 
 # ===========================================================================
@@ -753,7 +753,7 @@ class TestGameCardEnrichment:
         """The cache round-trip (model_dump → **cached) keeps the enrichment fields.
 
         The second call does not drop them."""
-        from simulation.batch_runner import InMemoryCache as _IMC
+        from simulation.run_batch import InMemoryCache as _IMC
 
         cache = _IMC()
         app = _build_app(pool=_FakePool(rows=_ENRICHED_CANNED_ROWS), cache=cache)
@@ -1012,7 +1012,7 @@ def _make_fake_pset():
     """
     import numpy as np
 
-    from simulation.prop_distributions import PropDistribution, PropDistributionSet
+    from simulation.outputs.prop_distributions import PropDistribution, PropDistributionSet
 
     k_dist = PropDistribution(
         player_id=600001,
@@ -1042,10 +1042,10 @@ class TestPlayerPropEdge:
         async def _fake_resolve(conn, game_pk, **kwargs):
             return _small_game_state()
 
-        monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve)
+        monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve)
 
         pset = _make_fake_pset()
-        monkeypatch.setattr(games_mod, "_build_prop_set", lambda **kw: pset)
+        monkeypatch.setattr(games_mod, "run_matchup_props", lambda **kw: pset)
 
         return _build_app(pool=pool or _FakePool())
 
@@ -1202,7 +1202,7 @@ class TestPlayerPropEdge:
         async def _fake_resolve(conn, game_pk, **kwargs):
             return _small_game_state()
 
-        monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve)
+        monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve)
         app = FastAPI()
         app.include_router(games_router)
         app.state.pg_pool = None

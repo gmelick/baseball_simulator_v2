@@ -12,13 +12,13 @@ the project's hybrid Postgres/DuckDB convention:
 
   1. **Postgres -- sim-run result history** (``sim.sim_runs``, Alembic 0014).
      One row per Monte-Carlo run holding the full
-     :class:`simulation.results.GameSimSummary` as a ``to_jsonable`` JSONB dict.
+     :class:`simulation.outputs.summarize_runs.GameSimSummary` as a ``to_jsonable`` JSONB dict.
      Backs the /simulate result lookup and "last N sims of game X" history.
      Accessed async via an asyncpg connection.
 
   2. **DuckDB -- pitch-level play-stream** (``sim.play_stream``, DuckDB 0008).
      One row per pitch, keyed by ``(run_id, sequence)``, carrying exactly the
-     fields needed to rebuild a :class:`simulation.snapshots.PlayByPlayEntry`
+     fields needed to rebuild a :class:`simulation.outputs.field_snapshots.PlayByPlayEntry`
      (and thus a whole ``PlayByPlay``) without replaying the sim. Backs GET
      .../plays and GET .../state/{at_bat}/{pitch}. Accessed sync via a
      duckdb connection.
@@ -47,7 +47,7 @@ DESIGN
 PLAY-ROW SCHEMA (the dict shape store_play_stream writes / load_play_stream returns)
 ------------------------------------------------------------------------------
 Each play entry is a plain dict. The required keys are the
-:class:`~simulation.snapshots.PlayByPlayEntry` constructor inputs; build one
+:class:`~simulation.outputs.field_snapshots.PlayByPlayEntry` constructor inputs; build one
 straight from a ``PlayByPlayEntry`` (e.g. ``dataclasses.asdict(entry)``) or a
 ``PlayResult`` + indices. Keys (column <- dict key):
 
@@ -429,7 +429,7 @@ def store_play_stream(
 
     ``play_entries`` is an iterable of play-row dicts (see the PLAY-ROW SCHEMA in
     the module docstring) -- typically ``dataclasses.asdict(entry)`` for each
-    :class:`~simulation.snapshots.PlayByPlayEntry`, or rows built straight from
+    :class:`~simulation.outputs.field_snapshots.PlayByPlayEntry`, or rows built straight from
     ``PlayResult`` + indices. Each is normalized (defaults filled, types cast)
     before insert. A no-op for an empty iterable. Idempotency / replacement is
     the caller's concern (the PK is ``(run_id, sequence)``); a fresh ``run_id``
@@ -507,7 +507,7 @@ def load_play_stream(
 #
 # The /state/{at_bat}/{pitch} endpoint needs the field/baserunner/count state AS
 # OF a pitch, which the play_stream rows do NOT carry. This store persists one
-# serialized ``simulation.snapshots.StateAtPitch`` per pitch (a numpy-free JSON
+# serialized ``simulation.outputs.field_snapshots.StateAtPitch`` per pitch (a numpy-free JSON
 # object produced by ``api.serialization.to_jsonable`` + ``json.dumps``), keyed
 # by (run_id, sequence) and looked up by (game_pk[, run_id], at_bat, pitch).
 #
@@ -661,8 +661,8 @@ def load_state_snapshots(
 # The /linescore + /decisions endpoints need the game-level DERIVED loop outputs
 # -- the per-inning linescore (R/H/E grid) and the W/L/Save pitcher decisions --
 # which the play_stream / state_snapshots rows do NOT carry. Those derivations
-# (simulation.linescore.linescore_from_plays +
-# simulation.pitcher_decisions.decisions_from_plays) read PlayResult.next_state,
+# (simulation.outputs.linescore.linescore_from_plays +
+# simulation.outputs.pitcher_decisions.decisions_from_plays) read PlayResult.next_state,
 # which the persisted PlayByPlayEntry rows drop, so they MUST be computed at
 # RECORD time (from the recorded PlayResult list) and persisted here -- NOT
 # re-derived at read time. This store persists one "game card" per run: two

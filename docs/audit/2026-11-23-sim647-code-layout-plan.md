@@ -630,6 +630,9 @@ present; the one function keeps the own value. The profiles hold no such cell.
    `outputs/`. Then the class merge: `sim_loop.py` and its six mixin files become
    `game/play_game.py` (about 2,400 lines), and `full_pool_sampler.py` and its eight mixin
    files become `draws/sampler.py` (about 3,400 lines).
+   Built 2026-12-08 on the branch `sim647-part4-simulation-by-step`, stacked on part 3b; not
+   merged. The production fingerprint waits for Docker
+   (`docs/audit/records/2026-12-08-sim647-part4-simulation-by-step-proof.md`).
 7. **Part 5, `similarity/`.** The kernels, the group tables and the fitter.
 8. **Part 6, `live/` and `api/`.** Step A moves the live service's reading and writing files
    to `ingest/` and `betting/`. Step B merges each pair of twins into one copy: the reader of

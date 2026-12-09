@@ -17,7 +17,7 @@ from __future__ import annotations
 import unittest
 
 from simulation.game_state import GameState, Half, PlayResult
-from simulation.pitcher_decisions import (
+from simulation.outputs.pitcher_decisions import (
     SAVE_LEAD_CEILING,
     STARTER_WIN_MIN_OUTS,
     PitcherDecisions,

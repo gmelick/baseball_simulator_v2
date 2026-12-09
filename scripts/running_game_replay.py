@@ -1378,8 +1378,8 @@ def _build(args: argparse.Namespace) -> tuple[Any, RunningData, dict[str, float]
     from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state
 
     from bundle.find_version import bundle_link
-    from simulation.batch_runner import GameSpec
-    from simulation.production_factory import production_machine_factory
+    from simulation.make_workers import production_machine_factory
+    from simulation.run_batch import GameSpec
 
     duck = open_sim_duckdb()
     if duck is None:

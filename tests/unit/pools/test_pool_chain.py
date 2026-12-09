@@ -30,8 +30,8 @@ import numpy as np
 import pytest
 
 from pools import check_pool_labels as pc
+from simulation.game.values import EVENT_HIT_BY_PITCH, EVENT_STRIKEOUT, EVENT_WALK, advance_count
 from simulation.game_state import PITCH_OUTCOMES
-from simulation.loop.values import EVENT_HIT_BY_PITCH, EVENT_STRIKEOUT, EVENT_WALK, advance_count
 
 # ---------------------------------------------------------------------------
 # The oracle: the original solver, verbatim
@@ -241,7 +241,7 @@ class TestTheSolverIsTheDeletedOriginal:
 
 
 class TestTheSolverMatchesTheCountMachine:
-    """The chain's rules are the loop's rules (``simulation.loop.values.advance_count``)."""
+    """The chain's rules are the loop's rules (``simulation.game.values.advance_count``)."""
 
     @pytest.mark.parametrize("seed", [3, 42, 553])
     def test_the_closed_form_equals_the_linear_system_over_advance_count(self, seed):

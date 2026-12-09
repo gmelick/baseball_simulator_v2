@@ -1,6 +1,6 @@
 """tests/unit/test_simulation_constants.py
 =========================================================
-Unit tests for the constants module (``simulation/constants.py``).
+Unit tests for the constants module (``simulation/vocabulary.py``).
 
 The module holds the outcome VOCABULARY and the defensive run conversions
 the fielder/catcher engines are built on.  It holds no linear-weight numbers
@@ -24,7 +24,7 @@ from __future__ import annotations
 import unittest
 
 import profiles.field_geometry as profile_defense
-from simulation.constants import CANONICAL_OUTCOME_KEYS, DEFENSIVE_RUN_VALUES
+from simulation.vocabulary import CANONICAL_OUTCOME_KEYS, DEFENSIVE_RUN_VALUES
 
 # The defensible canonical outcome set: the 12 standard PA outcomes plus
 # field_error.
@@ -57,10 +57,10 @@ class TestCanonicalVocabulary(unittest.TestCase):
         """No linear-weight table exists (the owner's ruling of 2026-08-19).
 
         A play's value comes from the RE24 matrix over real states
-        (``simulation.run_resolution``), never a per-outcome constant. A
+        (``simulation.game.run_value``), never a per-outcome constant. A
         ``RUN_VALUES`` table would invite a constant to stand in for real states.
         """
-        import simulation.constants as c
+        import simulation.vocabulary as c
 
         self.assertFalse(hasattr(c, "RUN_VALUES"))
         self.assertFalse(hasattr(c, "run_value_for_event"))

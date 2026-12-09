@@ -99,12 +99,12 @@ from betting.pricing import (
     samples_over_under_edge_report,
     three_way_edge_report,
 )
-from simulation.game_market_distributions import (
+from simulation.outputs.game_market_prices import (
     SegmentRuns,
     segment_runs_from_summary,
     side_probabilities,
 )
-from simulation.win_probability import WinProbability
+from simulation.outputs.win_probability import WinProbability
 
 log = logging.getLogger("api.routes.betting")
 

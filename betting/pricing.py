@@ -32,9 +32,9 @@ from enum import Enum
 
 import numpy as np
 
-from simulation.prop_distributions import PropDistribution
-from simulation.results import GameSimSummary
-from simulation.win_probability import WinProbability
+from simulation.outputs.prop_distributions import PropDistribution
+from simulation.outputs.summarize_runs import GameSimSummary
+from simulation.outputs.win_probability import WinProbability
 
 # ===========================================================================
 # 1. The conversions

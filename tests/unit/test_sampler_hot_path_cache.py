@@ -23,7 +23,7 @@ import numpy as np
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import BattedBallPool, HandPool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
 
 _BATTERS = ["200:2024", "201:2024", "202:2024", "203:2024"]
 _PITCHER = "100:2024"

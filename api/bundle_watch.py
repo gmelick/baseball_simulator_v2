@@ -6,7 +6,7 @@ The app picks up a nightly rebuild by restarting itself.
 The app loads the player profiles (the similarity engines, from DuckDB) and the
 engine-artifact bundle once, at boot. The nightly rebuild ends by PUBLISHING a
 new bundle version: the link ``engine_artifacts`` moves to a new folder
-(``bundle/versions.py``). This module:
+(``bundle/publish_version.py``). This module:
 
 * PINS the version the app loaded. :func:`pin_bundle_version` resolves the link
   and sets ``BASEBALL_ENGINE_ARTIFACT_DIR`` before the worker pool starts, so a
@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 RESTART_ENV = "SIM_RESTART_ON_NEW_BUNDLE"
 
 #: The variable the workers read the pinned version from
-#: (``simulation.production_factory.PINNED_ARTIFACT_DIR_ENV``).
+#: (``simulation.make_workers.PINNED_ARTIFACT_DIR_ENV``).
 PINNED_ENV = "BASEBALL_ENGINE_ARTIFACT_DIR"
 
 #: Seconds between two looks at the link.
@@ -81,7 +81,7 @@ def pin_bundle_version(link: str | None = None) -> tuple[str, str | None]:
 
 def duckdb_writer_free(path: str | None = None) -> bool:
     """True when a read-only open of the statistics DuckDB succeeds (or it is absent)."""
-    from simulation.sim_kwargs import DEFAULT_DUCKDB_PATH, open_sim_duckdb
+    from simulation.setup.build_game_inputs import DEFAULT_DUCKDB_PATH, open_sim_duckdb
 
     path = path or os.environ.get("BASEBALL_DUCKDB_PATH") or DEFAULT_DUCKDB_PATH
     if not os.path.exists(path):

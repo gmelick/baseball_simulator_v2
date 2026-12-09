@@ -31,7 +31,7 @@ in order:
 7. `startup.open_assistant_client()`, `startup.open_read_only_pool()` and
    `startup.start_live_feed()` attach the optional resources.
 8. The replay store opens when `REPLAY_PERSISTENCE_ENABLED` is on (`/data/replay.duckdb`).
-9. `prime_park_factor_source()` (in `simulation/sim_kwargs.py`) reads the venue run factors
+9. `prime_park_factor_source()` (in `simulation/setup/build_game_inputs.py`) reads the venue run factors
    and the manager profiles into memory and closes the analytics file. The lifespan logs the
    manager counts.
 10. `startup.build_sim_runner()` pins the engine-artifact bundle version, loads the bundle's
@@ -188,10 +188,10 @@ proxy that `TRUSTED_PROXY_HOSTS` names (compose sets `nginx`), the client addres
 |---|---|---|---|
 | `app.state.pg_pool` | `open_pg_pool(BASEBALL_DB_DSN)` | `baseball_app`: reads and writes `raw` and `sim`, no DDL (schema changes) | The game and betting routes, the run registry, the name resolver, `/metrics` |
 | `app.state.pg_pool_ro` | `startup.open_read_only_pool(BASEBALL_DB_RO_DSN)` | `baseball_ro`: reads `raw` only; `search_path = raw`; refused when the role is a superuser, can use `sim` or can insert into `raw.pitches` | The SQL console, the assistant, the analytics, the player search, the schema tree, the data freshness |
-| The analytics DuckDB file | The engine builds and the park-factor prime | Opened read-only, read, and closed. The app never holds the file, so the nightly rebuild can write it | `api.state.build_*`, `simulation.sim_kwargs.prime_park_factor_source` |
+| The analytics DuckDB file | The engine builds and the park-factor prime | Opened read-only, read, and closed. The app never holds the file, so the nightly rebuild can write it | `api.state.build_*`, `simulation.setup.build_game_inputs.prime_park_factor_source` |
 | `app.state.replay_duckdb` | `db.sim_store.open_replay_store(REPLAY_DUCKDB_PATH)` | A DuckDB file of its own (`/data/replay.duckdb`), held writable by the app alone | The replay writes and reads in `games.py` |
 | `app.state.redis_client` | `open_redis_cache(REDIS_URL)` | The similarity payload cache, the live bridge, the live heartbeat | `similarity.py`, `startup.start_live_feed`, `/ready` |
-| `app.state.sim_cache` | `create_app()` through `simulation.batch_runner.make_cache()` | Redis when a server answers, else an in-process cache; typed JSON only | `BatchRunner` (summaries for 60 s), the slate and feed caches |
+| `app.state.sim_cache` | `create_app()` through `simulation.run_batch.make_cache()` | Redis when a server answers, else an in-process cache; typed JSON only | `BatchRunner` (summaries for 60 s), the slate and feed caches |
 
 ## The app.state map
 
@@ -391,7 +391,7 @@ walks `app.routes` and fails on any data route without the gate.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `ParkFactorSourceMiddleware` | Stamps `X-Park-Factor-Source` on every response: `duckdb:<n>` (real venue factors, `n` rows), `unavailable` (every simulation ran at a neutral 1.0) or `unknown` (no lifespan ran). It reads the live verdict of `simulation.sim_kwargs` first, so the header follows a later re-read. | `create_app` |
+| `ParkFactorSourceMiddleware` | Stamps `X-Park-Factor-Source` on every response: `duckdb:<n>` (real venue factors, `n` rows), `unavailable` (every simulation ran at a neutral 1.0) or `unknown` (no lifespan ran). It reads the live verdict of `simulation.setup.build_game_inputs` first, so the header follows a later re-read. | `create_app` |
 
 ### `api/errors.py`
 
@@ -425,10 +425,10 @@ wire. `__init__.py` re-exports every public model: `from api.schemas import X`.
 | Module | Models | Source dataclasses |
 |---|---|---|
 | [`_base.py`](../../api/schemas/_base.py) (20 lines) | `_ApiModel`: the base; forbids extra fields | — |
-| [`summary.py`](../../api/schemas/summary.py) (171) | `ConfidenceIntervalModel`, `GameSimSummaryModel` (the per-iteration score arrays by default; `include_raw_arrays=False` drops them), `GameSimSummaryLite` (no arrays) | `simulation.results` |
-| [`snapshots.py`](../../api/schemas/snapshots.py) (267) | `PlayerRefModel`, `FieldSnapshotModel`, `PlayByPlayEntryModel`, `PlayByPlayModel`, `StateAtPitchModel`, `MetricDeltaModel`, `OverrideDeltaModel` | `simulation.snapshots` |
-| [`game_card.py`](../../api/schemas/game_card.py) (181) | `InningLineModel`, `LinescoreModel`, `PitcherDecisionsModel` (`from_jsonable` rebuilds a stored card) | `simulation.linescore`, `simulation.pitcher_decisions` |
-| [`props.py`](../../api/schemas/props.py) (180) | `BoxscoreCardRowModel`, `BoxscoreCardModel` (`from_prop_set`; a side's placeholder relievers fold into one row, `GENERIC_PEN_IDS`), `PropEdgeResponse` | `simulation.prop_distributions` |
+| [`summary.py`](../../api/schemas/summary.py) (171) | `ConfidenceIntervalModel`, `GameSimSummaryModel` (the per-iteration score arrays by default; `include_raw_arrays=False` drops them), `GameSimSummaryLite` (no arrays) | `simulation.outputs.summarize_runs` |
+| [`snapshots.py`](../../api/schemas/snapshots.py) (267) | `PlayerRefModel`, `FieldSnapshotModel`, `PlayByPlayEntryModel`, `PlayByPlayModel`, `StateAtPitchModel`, `MetricDeltaModel`, `OverrideDeltaModel` | `simulation.outputs.field_snapshots` |
+| [`game_card.py`](../../api/schemas/game_card.py) (181) | `InningLineModel`, `LinescoreModel`, `PitcherDecisionsModel` (`from_jsonable` rebuilds a stored card) | `simulation.outputs.linescore`, `simulation.outputs.pitcher_decisions` |
+| [`props.py`](../../api/schemas/props.py) (180) | `BoxscoreCardRowModel`, `BoxscoreCardModel` (`from_prop_set`; a side's placeholder relievers fold into one row, `GENERIC_PEN_IDS`), `PropEdgeResponse` | `simulation.outputs.prop_distributions` |
 | [`markets.py`](../../api/schemas/markets.py) (135) | `EdgeReportModel` (with `price_book` and `result`), `BetSignalModel` | `betting.pricing` |
 | [`live.py`](../../api/schemas/live.py) (57) | `LiveGameStateResponse` | The live service's `game_state` JSON |
 
@@ -449,13 +449,13 @@ route's module.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `resolve_factory_ref(request)` | The machine factory's dotted name: `app.state.sim_factory_ref`, else `SIM_MACHINE_FACTORY_REF`, else `PRODUCTION_FACTORY_REF` (`simulation.production_factory:production_machine_factory`). | Every simulation route; `betting._summary_and_winprob` |
+| `resolve_factory_ref(request)` | The machine factory's dotted name: `app.state.sim_factory_ref`, else `SIM_MACHINE_FACTORY_REF`, else `PRODUCTION_FACTORY_REF` (`simulation.make_workers:production_machine_factory`). | Every simulation route; `betting._summary_and_winprob` |
 | `_resolve_state_or_error(pool, game_pk, fallback_rows)` | Resolves the lineup into a `GameState` and marks its park factor unresolved. An unpublished or incomplete lineup is 503 with `Retry-After: 900`; an unknown game is 404. | Every simulation route; `betting._summary_and_winprob`; `scripts/accuracy/` |
-| `_resolved_sim_kwargs(request, pool, state, game_pk)` | Looks the venue's park factor and both managers' profiles up, then builds the sim kwargs (`simulation.sim_kwargs.build_sim_kwargs`). With no `app.state.sim_duckdb` (production) both lookups read the boot snapshot. The one way a route gets kwargs. | Every simulation route; `betting._summary_and_winprob` |
+| `_resolved_sim_kwargs(request, pool, state, game_pk)` | Looks the venue's park factor and both managers' profiles up, then builds the sim kwargs (`simulation.setup.build_game_inputs.build_sim_kwargs`). With no `app.state.sim_duckdb` (production) both lookups read the boot snapshot. The one way a route gets kwargs. | Every simulation route; `betting._summary_and_winprob` |
 | `_build_runner(request)` / `_run_batch(...)` | The shared `app.state.sim_runner` (else a one-process runner for a test app), and the sync batch call a route runs in a thread. | Every simulation route; `betting._summary_and_winprob` |
 | `simulate_game_endpoint` | `GET /simulate`: a batch now, the latency gauge, one stored game and a history row. | Clients, scripts |
 | `start_simulation_run` | `POST /simulate`: queues a run job (503 before the run-job columns exist). | The game page |
-| `start_what_if` | `POST /what-if`: the real game's state at the plate appearance, the changes applied (`simulation.whatif.apply_changes`; an illegal change is 422), and two runs at one random seed. A game with no stored lineup builds its base state from the feed. | The what-if panel |
+| `start_what_if` | `POST /what-if`: the real game's state at the plate appearance, the changes applied (`simulation.what_if.apply_changes`; an illegal change is 422), and two runs at one random seed. A game with no stored lineup builds its base state from the feed. | The what-if panel |
 | `simulate_sample_game` | `POST /sample-game`: one game at a seed, stored; returns the run id and seed. 503 with the replay store off; 500 when the store fails. | The game page |
 | `simulate_with_override_endpoint` | `POST /simulate/with_override`: two batches at one seed and their `OverrideDelta`. | Clients only |
 | `get_game_boxscore` | `GET /boxscore`: the prop means of every player from `BatchRunner.run_prop_set` on the worker pool, with name, side, batting slot and starter flag. `run_id` or `latest_run=true` reads a stored run instead. The batch's first game is stored at the same time. | The projections panel |

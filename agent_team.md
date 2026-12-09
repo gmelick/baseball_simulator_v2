@@ -108,7 +108,7 @@ weights, calibration and validation.
   `similarity/build_score_tables.py`; `bundle/export_actor_embeddings.py`
   maps the pool rows onto their columns) and the powers that turn a score into a weight
   (`SIM_ACTOR_POWER_*`).
-- The weight functions in `simulation/sampler/kernels.py`.
+- The weight functions in `simulation/draws/kernels.py`.
 - The arsenal model (`profiles/fit_arsenals.py`).
 - Calibration: `make calibrate`, `make validate-props`, `/data/calibration.json`.
 - The designed experiment (`scripts/designed_experiment.py`): the one fit of every
@@ -168,11 +168,11 @@ the API.
 
 **Owns.**
 
-- `simulation/sim_loop.py` and `simulation/loop/`: the state machine.
-- `simulation/full_pool_sampler.py` and `simulation/sampler/`, with the ML Engineer for
+- `simulation/game/play_game.py`: the state machine.
+- `simulation/draws/sampler.py`, with the ML Engineer for
   the weights.
-- The runner and the outputs: `batch_runner.py`, `production_factory.py`, `results.py`,
-  `prop_distributions.py`, `game_market_distributions.py`, `whatif.py`.
+- The runner and the outputs: `simulation/run_batch.py`, `make_workers.py`,
+  `simulate_matchup.py`, `what_if.py` and `simulation/outputs/`.
 - `api/`: the routes, the login, the run jobs, the Redis cache; and `db/sim_store.py`.
 
 **Guards.**
@@ -195,7 +195,7 @@ batch of 100.
 
 **Owns.**
 
-- The worker pool (`simulation/batch_runner.py`): forkserver workers, the bundle in
+- The worker pool (`simulation/run_batch.py`): forkserver workers, the bundle in
   shared memory, the pinned bundle version.
 - The sampler's hot paths: the pitch draw's cell index, the skipped power step at
   power 1, the per-plate-appearance weight caches.

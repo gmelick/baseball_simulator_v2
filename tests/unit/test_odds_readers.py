@@ -521,7 +521,7 @@ async def test_a_three_way_row_with_no_tie_is_graded_only_when_no_book_lists_the
     the graded row, and the market is scored. A market no book lists the tie
     on keeps its tie-less row. A two-way market is not touched: its
     ``draw_ml`` is always empty."""
-    from simulation.game_market_distributions import SegmentRuns
+    from simulation.outputs.game_market_prices import SegmentRuns
 
     rows = [
         _game_row("f1_moneyline", FIRST_LISTED, fetched_at=5, home_ml=-120, away_ml=100),
@@ -671,11 +671,11 @@ def test_an_older_record_loads_without_the_two_new_fields():
 async def test_score_one_game_puts_the_best_price_on_each_record(monkeypatch):
     """End to end through the per-game pipeline: the prop record carries the
     best price the reader found, and the benchmark book reaches the reader."""
-    import simulation.prop_distributions as pd_mod
-    import simulation.results as results_mod
-    import simulation.sim_kwargs as sk
-    import simulation.win_probability as wp_mod
-    from simulation.prop_distributions import PropDistribution, PropDistributionSet
+    import simulation.outputs.prop_distributions as pd_mod
+    import simulation.outputs.summarize_runs as results_mod
+    import simulation.outputs.win_probability as wp_mod
+    import simulation.setup.build_game_inputs as sk
+    from simulation.outputs.prop_distributions import PropDistribution, PropDistributionSet
 
     fake_games = types.ModuleType("api.routes.games")
 
@@ -840,7 +840,7 @@ async def test_the_probes_read_the_graded_strikeout_line(monkeypatch, probe):
 
 
 async def _run_empty_slate(monkeypatch, tmp_path, *extra: str) -> dict[str, Any]:
-    import simulation.sim_kwargs as sk
+    import simulation.setup.build_game_inputs as sk
 
     class _NoDuck:
         def close(self):

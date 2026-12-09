@@ -1,4 +1,4 @@
-"""SIM-427 — the pen's facts from the box (``pipeline/bullpen_usage.py``).
+"""SIM-427 — the pen's facts from the box (``simulation/setup/resolve_pen.py``).
 
 The pure parts: the pen from the box's listing (available arms minus the
 rotation minus today's starter, the used arms first), the two SQL spellings,
@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 
-from pipeline import bullpen_usage as bu
+from simulation.setup import resolve_pen as bu
 
 
 class TestPenFromListing:

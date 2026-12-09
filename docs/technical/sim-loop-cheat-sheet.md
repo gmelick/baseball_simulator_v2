@@ -309,7 +309,7 @@ Scored within one position only; pitchers and catchers have no fielder matrix. S
 ### Pitch-to-pitch — `pitch_pitch_similarity.py` (feeds ⑤b)
 
 The sampler copies the engine's feature weights (`_PITCH_FEATURE_WEIGHTS` in
-[`simulation/sampler/kernels.py`](../../simulation/sampler/kernels.py); a unit test pins the two
+[`simulation/draws/kernels.py`](../../simulation/draws/kernels.py); a unit test pins the two
 equal): velocity 1.2, induced vertical break 1.1, horizontal break 1.0, spin rate 0.7, spin axis
 0.5, release x and z 0.6, extension 0.4, plate x and z 0.9.
 

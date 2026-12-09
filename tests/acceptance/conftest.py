@@ -228,7 +228,7 @@ DEFAULT_ITERS = 130
 #: certifies nothing.
 MIN_MEANINGFUL_SIMS = bands.binding_requirement(bands.BOX_CHANNELS)[1]
 
-_FACTORY = "simulation.production_factory:production_machine_factory"
+_FACTORY = "simulation.make_workers:production_machine_factory"
 
 _OFF_VALUES = frozenset({"", "0", "false", "no", "off"})
 
@@ -523,8 +523,8 @@ def _install_probes(
     A seventh wrapper counts calls to ``_resolve_in_play_transition``, the
     production resolution of a ball in play (the transition draw, SIM-511).
     """
-    from simulation.constants import resolve_event_to_canonical
-    from simulation.loop.values import _DOUBLE_PLAY_EVENTS
+    from simulation.game.values import _DOUBLE_PLAY_EVENTS
+    from simulation.vocabulary import resolve_event_to_canonical
 
     # The pool-band counters (lane-global, never reset per game).
     pc = pool_counts if pool_counts is not None else {}
@@ -740,7 +740,7 @@ def acceptance_run(production_flags: dict[str, str], preconditions: None) -> Acc
     defect this lane exists to catch. Parallelising it is a follow-up that has to
     prove the workers' environment first.
 
-    The kwargs come from ``simulation.sim_kwargs.sim_kwargs_from_state`` (SIM-449),
+    The kwargs come from ``simulation.setup.build_game_inputs.sim_kwargs_from_state`` (SIM-449),
     never from a hand-rolled copy. A copy that drops ``home_defense``,
     ``away_defense`` or ``park_run_factor`` leaves the fielder factor and the park
     factor inert, and an A/B test of either would compare two identical no-ops.
@@ -749,10 +749,11 @@ def acceptance_run(production_flags: dict[str, str], preconditions: None) -> Acc
 
     import asyncpg
 
-    from simulation.batch_runner import GameSpec
-    from simulation.lineup_resolver import resolve_game_state
-    from simulation.production_factory import production_machine_factory
-    from simulation.sim_kwargs import (
+    from simulation.game.box_score import BoxScore
+    from simulation.game.play_game import simulate_game
+    from simulation.make_workers import production_machine_factory
+    from simulation.run_batch import GameSpec
+    from simulation.setup.build_game_inputs import (
         SIM_KWARG_KEYS,
         open_sim_duckdb,
         resolve_manager_profiles_onto_state,
@@ -760,7 +761,7 @@ def acceptance_run(production_flags: dict[str, str], preconditions: None) -> Acc
         resolve_venue_id,
         sim_kwargs_from_state,
     )
-    from simulation.sim_loop import BoxScore, simulate_game
+    from simulation.setup.resolve_lineup import resolve_game_state
 
     n_games = min(_env_int("SIM_ACCEPTANCE_GAMES", DEFAULT_GAMES), len(ACCEPTANCE_GAME_PKS))
     n_iters = _env_int("SIM_ACCEPTANCE_ITERS", DEFAULT_ITERS)
@@ -902,7 +903,7 @@ def acceptance_run(production_flags: dict[str, str], preconditions: None) -> Acc
                 else:
                     run.observations["home_win_pct"].append(1.0 if home_r > away_r else 0.0)
             # The game's record. The venue is the state's ``park``
-            # (a digit string; ``simulation.sim_loop._venue_of``), 0 when the
+            # (a digit string; ``simulation.game.play_game._venue_of``), 0 when the
             # state carries none.
             park_text = str(getattr(state, "park", None) or "").strip()
             run.per_game.append(

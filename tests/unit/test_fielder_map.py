@@ -1,13 +1,13 @@
 """
 test_fielder_map.py
 ==========================
-The per-position fielder map: the builder in ``simulation/lineup_resolver.py``
+The per-position fielder map: the builder in ``simulation/setup/resolve_lineup.py``
 that turns a resolved lineup into the ``{defensive-slot name: player_id}`` map
 ``FieldSnapshot.from_game_state`` consumes.
 
 Background
 ----------
-``simulation/snapshots.py`` ``FieldSnapshot.from_game_state(..., defense_positions=...)``
+``simulation/outputs/field_snapshots.py`` ``FieldSnapshot.from_game_state(..., defense_positions=...)``
 accepts an optional ``{position_name: player_id}`` map and leaves the 9
 defensive slots empty when it is omitted.  The builder produces that map for
 the fielding side, keyed by the canonical DEFENSE_POSITIONS slot names derived
@@ -43,7 +43,13 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from simulation.game_state import GameState, Half, Team  # noqa: E402
-from simulation.lineup_resolver import (  # noqa: E402
+
+# Read-only: assert the map round-trips through the real contract.
+from simulation.outputs.field_snapshots import (  # noqa: E402
+    DEFENSE_POSITIONS,
+    FieldSnapshot,
+)
+from simulation.setup.resolve_lineup import (  # noqa: E402
     DEFENSE_POSITION_NAMES,
     POSITION_CODE_TO_NAME,
     LineupResolutionError,
@@ -52,12 +58,6 @@ from simulation.lineup_resolver import (  # noqa: E402
     build_team_defense_map,
     fielding_side_for_half,
     resolve_lineup_from_rows,
-)
-
-# Read-only: assert the map round-trips through the real contract.
-from simulation.snapshots import (  # noqa: E402
-    DEFENSE_POSITIONS,
-    FieldSnapshot,
 )
 
 # ---------------------------------------------------------------------------

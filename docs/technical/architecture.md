@@ -60,17 +60,18 @@ Three owner rulings govern the simulator. The code follows each one today.
    ruling 2026-08-10).** A hard filter is an exact match that removes rows, such as the
    count or the base-out state. The draw then weights every remaining row by similarity
    and takes one. No hand-tuned formula decides a play. Every similarity draw lives in
-   [`simulation/sampler/`](../../simulation/sampler/) (one mixin per draw). The
+   the sampler class ([`simulation/draws/sampler.py`](../../simulation/draws/sampler.py), one
+   method group per draw, in loop order). The
    intentional walk is the one draw with no similarity weight: it rolls once against the
    real rate of its cell (`_should_issue_ibb` in
-   [`simulation/loop/manager.py`](../../simulation/loop/manager.py)).
+   [`simulation/game/play_game.py`](../../simulation/game/play_game.py)).
 2. **The drawn row IS the play (owner ruling 2026-08-29).** No code adjusts a play after
    the draw. Every factor is a draw weight, or it is off. The batted-ball draw carries the
    real row's whole base-out transition onto the live runners
    (`_resolve_in_play_transition` in
-   [`simulation/loop/in_play.py`](../../simulation/loop/in_play.py)). The fence stage is a
+   [`simulation/game/play_game.py`](../../simulation/game/play_game.py)). The fence stage is a
    filter BEFORE the draw, not a correction after it
-   ([`simulation/sampler/fence.py`](../../simulation/sampler/fence.py)). Only the rules
+   ([`simulation/draws/sampler.py`](../../simulation/draws/sampler.py)). Only the rules
    of baseball act outside a draw: forced advances, the ghost runner in extra innings,
    the dropped third strike and the scoring of a play.
 3. **Every change lands ON at its best-known default (owner ruling 2026-09-16).** No change
@@ -131,7 +132,7 @@ image build.
 **The DuckDB file has one writer at a time.** DuckDB refuses every other open, read-only
 ones included, while a process writes. So the app holds no handle on the file. At boot it
 builds the engines, reads the park factors into memory and closes the file
-([`simulation/sim_kwargs.py`](../../simulation/sim_kwargs.py)). A lookup re-reads the park
+([`simulation/setup/build_game_inputs.py`](../../simulation/setup/build_game_inputs.py)). A lookup re-reads the park
 factors when the file's modification time changes, at most once a minute. The bundle
 build opens the file read-only.
 
@@ -167,13 +168,13 @@ each engine build retries every 15 seconds for up to `SIM_BOOT_LOCK_WAIT_S` (def
 1,800 seconds), then fails (`retry_on_duckdb_lock` in
 [`api/state.py`](../../api/state.py)).
 
-**The worker pool.** [`simulation/batch_runner.py`](../../simulation/batch_runner.py)
+**The worker pool.** [`simulation/run_batch.py`](../../simulation/run_batch.py)
 runs the games on a `ProcessPoolExecutor`. The pool starts each worker with
 `forkserver` (`SIM_MP_START_METHOD`), from a lean server process, so no worker inherits
 the app's engines. The worker count is `SIM_RUNNER_WORKERS`, or `min(CPU count − 1, 10)`
 when unset. A worker attaches the parent's shared-memory arrays once. It then builds one
 `FullPoolSampler` over the bundle and caches it for every later game
-([`simulation/production_factory.py`](../../simulation/production_factory.py)). A
+([`simulation/make_workers.py`](../../simulation/make_workers.py)). A
 missing bundle fails the worker's first game: there is no fallback simulator. A worker
 receives only a small picklable `GameSpec` (the game's kwargs and a dotted factory
 name), never a live object.
@@ -203,10 +204,10 @@ answer:
 2. The route resolves the game into a `GameState`: the lineups, each side's starter from
    the official box (for a game with no box yet, the lineup's pitcher row), the defense,
    the pen and the hands
-   ([`simulation/lineup_resolver.py`](../../simulation/lineup_resolver.py)). A game with
+   ([`simulation/setup/resolve_lineup.py`](../../simulation/setup/resolve_lineup.py)). A game with
    no usable lineup answers 503 with Retry-After.
 3. The route builds the kwargs with the one builder
-   ([`simulation/sim_kwargs.py`](../../simulation/sim_kwargs.py)): the venue's park
+   ([`simulation/setup/build_game_inputs.py`](../../simulation/setup/build_game_inputs.py)): the venue's park
    factor, the managers' profiles and the point-in-time cutoff (the day before the game,
    so the sampler never copies the game's own plays). The kwargs and the production
    factory's dotted name form a `GameSpec`.
@@ -218,14 +219,14 @@ answer:
    after each chunk.
 6. Each worker runs `_run_one`: the production factory returns the cached sampler, and
    `simulate_game` plays one game pitch by pitch
-   ([`simulation/sim_loop.py`](../../simulation/sim_loop.py)). Every pitch calls the
+   ([`simulation/game/play_game.py`](../../simulation/game/play_game.py)). Every pitch calls the
    sampler's draws. The worker returns a `GameSimResult` with the box score and the
    inning grid.
 7. The runner aggregates the N results into a `GameSimSummary` (the scores, the win
    shares, the inning grids;
-   [`simulation/results.py`](../../simulation/results.py)) and a
+   [`simulation/outputs/summarize_runs.py`](../../simulation/outputs/summarize_runs.py)) and a
    `PropDistributionSet`, every player's distribution for every prop
-   ([`simulation/prop_distributions.py`](../../simulation/prop_distributions.py)).
+   ([`simulation/outputs/prop_distributions.py`](../../simulation/outputs/prop_distributions.py)).
 8. The job stores both on the run row, records one representative game on a worker into
    the replay file, and marks the row `done`.
 9. The browser polls `GET /simulate/runs/{run_id}`. The panels then read the stored run:
@@ -236,16 +237,16 @@ The betting card follows a second route, `GET /api/betting/games/{game_pk}/edges
 ([`api/routes/betting.py`](../../api/routes/betting.py)). It runs a batch through the
 same seam (`BatchRunner.run`, cached by spec, seed and N), maps the win share through the
 calibration's reliability curve
-([`simulation/win_probability.py`](../../simulation/win_probability.py)), and prices
+([`simulation/outputs/win_probability.py`](../../simulation/outputs/win_probability.py)), and prices
 every game market from the inning grids
-([`simulation/game_market_distributions.py`](../../simulation/game_market_distributions.py)).
+([`simulation/outputs/game_market_prices.py`](../../simulation/outputs/game_market_prices.py)).
 It then compares each price with the book's stored line
 ([`betting/pricing.py`](../../betting/pricing.py)).
 
 `GET /simulate` and `POST /what-if` use the same runner. The what-if queues two runs with
 one seed from a real plate appearance: the game as it stood, and the game with the
-user's changes ([`simulation/whatif.py`](../../simulation/whatif.py),
-[`simulation/start_state.py`](../../simulation/start_state.py)).
+user's changes ([`simulation/what_if.py`](../../simulation/what_if.py),
+[`simulation/setup/start_from_play.py`](../../simulation/setup/start_from_play.py)).
 
 ## The live game-day path
 

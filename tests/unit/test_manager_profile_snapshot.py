@@ -31,9 +31,9 @@ import pytest
 
 duckdb = pytest.importorskip("duckdb")
 
-import simulation.sim_kwargs as sk  # noqa: E402
+import simulation.setup.build_game_inputs as sk
 from simulation.game_state import GameState  # noqa: E402
-from simulation.sim_kwargs import (  # noqa: E402
+from simulation.setup.build_game_inputs import (  # noqa: E402
     MANAGER_TENDENCY_COLUMNS,
     build_sim_kwargs,
     close_park_factor_source,
@@ -301,7 +301,7 @@ def test_the_snapshot_gives_the_same_profiles_as_a_connection(sim_db, home, away
 def test_a_file_with_no_manager_table_keeps_the_park_factors(tmp_path, caplog):
     path = str(tmp_path / "parks_only.duckdb")
     _write_db(path, with_managers=False)
-    caplog.set_level("WARNING", logger="simulation.sim_kwargs")
+    caplog.set_level("WARNING", logger="simulation.setup.build_game_inputs")
 
     source = prime_park_factor_source(path)
 
@@ -405,7 +405,7 @@ def test_a_park_read_that_keeps_failing_logs_the_manager_warning_once(tmp_path, 
     """An empty park table re-reads the file on every check; the warning stays one line."""
     path = str(tmp_path / "empty_parks.duckdb")
     _write_db(path, park_rows=[], with_managers=False)
-    caplog.set_level("WARNING", logger="simulation.sim_kwargs")
+    caplog.set_level("WARNING", logger="simulation.setup.build_game_inputs")
 
     assert prime_park_factor_source(path).available is False
     for _ in range(3):

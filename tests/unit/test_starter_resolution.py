@@ -34,8 +34,10 @@ import numpy as np
 import pytest
 
 from bundle.synthetic_bundle import league_artifacts, synthetic_sampler
+from simulation.game.box_score import GameSimResult
+from simulation.game.play_game import StateMachine, simulate_game
 from simulation.game_state import GameState, Half
-from simulation.lineup_resolver import (
+from simulation.setup.resolve_lineup import (
     LineupResolutionError,
     build_game_state,
     fetch_box_starters,
@@ -43,8 +45,6 @@ from simulation.lineup_resolver import (
     resolve_lineup,
     resolve_lineup_from_rows,
 )
-from simulation.loop.boxscore import GameSimResult
-from simulation.sim_loop import StateMachine, simulate_game
 
 GAME_PK = 823372
 SEASON = 2026
@@ -298,7 +298,7 @@ class TestResolveLineupReadsTheBox:
     @pytest.mark.asyncio
     async def test_a_failed_box_read_keeps_the_lineup_rows_and_warns(self, caplog):
         conn = _Conn(lineup_rows=_clean_rows(), box_error=RuntimeError("no such table"))
-        with caplog.at_level(logging.WARNING, logger="simulation.lineup_resolver"):
+        with caplog.at_level(logging.WARNING, logger="simulation.setup.resolve_lineup"):
             resolved = await resolve_lineup(conn, GAME_PK)
         assert resolved.home.pitcher_id == HOME_STARTER
         assert resolved.away.pitcher_id == AWAY_STARTER
@@ -314,7 +314,7 @@ class TestResolveLineupReadsTheBox:
     async def test_two_started_rows_for_one_side_are_left_out(self, caplog):
         rows = _box(HOME_STARTER, AWAY_STARTER) + [{"team_id": HOME_TEAM, "player_id": 955}]
         conn = _Conn(lineup_rows=_clean_rows(), box_rows=rows)
-        with caplog.at_level(logging.WARNING, logger="simulation.lineup_resolver"):
+        with caplog.at_level(logging.WARNING, logger="simulation.setup.resolve_lineup"):
             starters = await fetch_box_starters(conn, GAME_PK)
         assert starters == {AWAY_TEAM: AWAY_STARTER}
         assert any("credits 2 starters" in r.getMessage() for r in caplog.records)

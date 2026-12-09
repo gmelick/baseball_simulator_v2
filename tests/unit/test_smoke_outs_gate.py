@@ -238,8 +238,8 @@ class TestTheRealSummaryCarriesTheTwoKeys:
     synthetic bundle and reads the real summary."""
 
     def test_the_summary_of_a_real_game_carries_the_box_outs_and_the_played_outs(self):
-        from simulation.batch_runner import GameSpec, rng_driven_machine_factory
-        from simulation.sim_loop import simulate_game
+        from simulation.game.play_game import simulate_game
+        from simulation.run_batch import GameSpec, rng_driven_machine_factory
 
         home_lineup = list(range(401, 410))
         away_lineup = list(range(301, 310))

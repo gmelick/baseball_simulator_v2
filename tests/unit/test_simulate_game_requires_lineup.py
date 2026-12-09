@@ -26,17 +26,17 @@ import numpy as np
 import pytest
 
 from bundle.synthetic_bundle import league_artifacts, synthetic_sampler
-from simulation.batch_runner import GameSpec, _run_one, derive_seed
+from simulation.game.box_score import GameSimResult
+from simulation.game.play_game import StateMachine, simulate_game
 from simulation.game_state import GameState
-from simulation.loop.boxscore import GameSimResult
-from simulation.sim_loop import StateMachine, simulate_game
+from simulation.run_batch import GameSpec, _run_one, derive_seed
 
 SEASON = 2024
 PITCHER = 477132
 AWAY_LINEUP = list(range(101, 110))  # 9 batters
 HOME_LINEUP = list(range(201, 210))  # 9 batters
 
-_NO_DB_FACTORY = "simulation.batch_runner:rng_driven_machine_factory"
+_NO_DB_FACTORY = "simulation.run_batch:rng_driven_machine_factory"
 
 
 def _machine(seed: int = 0) -> StateMachine:

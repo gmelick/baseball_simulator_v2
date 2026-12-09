@@ -25,7 +25,7 @@ import pytest
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import BattedBallPool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
 
 _SEASON = 2024
 

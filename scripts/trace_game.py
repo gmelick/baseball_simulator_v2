@@ -36,13 +36,13 @@ if str(_ROOT) not in sys.path:
 
 import asyncpg  # noqa: E402
 
-from simulation.batch_runner import GameSpec  # noqa: E402
+from simulation.game.play_game import simulate_game  # noqa: E402
 from simulation.game_state import NO_PITCH  # noqa: E402
-from simulation.lineup_resolver import resolve_game_state  # noqa: E402
-from simulation.production_factory import production_machine_factory  # noqa: E402
-from simulation.sim_loop import simulate_game  # noqa: E402
+from simulation.make_workers import production_machine_factory  # noqa: E402
+from simulation.run_batch import GameSpec  # noqa: E402
+from simulation.setup.resolve_lineup import resolve_game_state  # noqa: E402
 
-_FACTORY = "simulation.production_factory:production_machine_factory"
+_FACTORY = "simulation.make_workers:production_machine_factory"
 
 
 def _dsn() -> str:
