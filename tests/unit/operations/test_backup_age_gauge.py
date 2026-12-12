@@ -10,8 +10,10 @@ every store and never raises. The reading is cached on ``app.state`` for
 600 seconds.
 
 The tests build real backup sets under ``tmp_path``: a set is complete when
-its ``manifest.json`` exists. The reader module (``operations.backup.backup_sets``)
-is built in parallel; a test that needs it xfails when it cannot import.
+its ``manifest.json`` exists. The gauge imports its reader,
+``operations.backup.report_status``, inside the read and reads -1 when that import
+fails. So these tests import the reader at the top, and one test proves the gauge
+reads through it: a broken import fails the tests, never skips them.
 
 The off-site copy (SIM-568) adds a second gauge,
 ``baseball_sim_offsite_backup_age_hours{store=...}``. A daemon thread reads
@@ -38,19 +40,11 @@ from fastapi.testclient import TestClient
 
 from api.routes import metrics as metrics_mod
 from api.routes.metrics import router as metrics_router
+from operations.backup import report_status
+from operations.backup.find_sets import SetInfo
 
 STORES = ("postgres", "duckdb", "bundle")
 _LINE = re.compile(r'^baseball_sim_backup_age_hours\{store="(\w+)"\} (\S+)$', re.MULTILINE)
-
-
-def _need_status_module() -> None:
-    """Xfail the calling test when the reader module is not importable yet."""
-    try:
-        import operations.backup.backup_sets  # noqa: F401
-    except ImportError as exc:
-        pytest.xfail(
-            f"operations.backup.backup_sets is not built yet ({exc}); the integration stage reruns"
-        )
 
 
 def _make_set(root: Path, store: str, set_id: str, created_at: datetime) -> Path:
@@ -94,7 +88,6 @@ def postgres_only_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_the_fallback_renderer_reads_one_complete_set(postgres_only_root: Path) -> None:
-    _need_status_module()
     body = metrics_mod._render_fallback(_fresh_state(), 1)  # noqa: SLF001
     assert "# HELP baseball_sim_backup_age_hours Hours since the newest complete backup set" in body
     assert "# TYPE baseball_sim_backup_age_hours gauge" in body
@@ -106,7 +99,6 @@ def test_the_fallback_renderer_reads_one_complete_set(postgres_only_root: Path) 
 
 
 def test_the_endpoint_reads_one_complete_set(postgres_only_root: Path) -> None:
-    _need_status_module()
     app = FastAPI()
     app.include_router(metrics_router)
     body = TestClient(app).get("/metrics").text
@@ -153,15 +145,31 @@ def test_the_reading_is_cached_for_600_seconds(monkeypatch: pytest.MonkeyPatch) 
     assert metrics_mod.BACKUP_AGE_REFRESH_S == 600
 
 
-def test_a_reader_failure_reads_minus_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    _need_status_module()
-    import operations.backup.backup_sets as status
+def test_a_reader_failure_reads_minus_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[Path] = []
 
     def boom(root: Path) -> dict[str, object]:
+        calls.append(root)
         raise OSError("disk gone")
 
-    monkeypatch.setattr(status, "newest_complete_sets", boom)
+    monkeypatch.setenv("BACKUPS_ROOT", str(tmp_path))
+    monkeypatch.setattr(report_status, "newest_complete_sets", boom)
     assert metrics_mod._read_backup_ages() == dict.fromkeys(STORES, -1.0)  # noqa: SLF001
+    # The -1 comes from the failed read, not from a failed import of the reader.
+    assert calls == [tmp_path]
+
+
+def test_the_gauge_reads_through_report_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gauge's import names the reader module; a renamed module fails here."""
+    now = datetime.now(UTC)
+    info = SetInfo("postgres", "x", tmp_path, now - timedelta(hours=5), 1)
+    monkeypatch.setenv("BACKUPS_ROOT", str(tmp_path))
+    monkeypatch.setattr(report_status, "newest_complete_sets", lambda _root: {"postgres": info})
+    ages = metrics_mod._read_backup_ages()  # noqa: SLF001
+    assert 4.9 <= ages["postgres"] <= 5.1
+    assert ages["duckdb"] == -1.0
 
 
 # ---------------------------------------------------------------------------
@@ -189,7 +197,6 @@ _STORED = {"postgres": 1.5, "duckdb": 26.25, "bundle": -1.0}
 def test_the_offsite_reader_reads_offsite_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _need_status_module()
     root = tmp_path / "offsite"
     created = datetime.now(UTC) - timedelta(hours=3)
     _make_set(root, "duckdb", created.strftime("%Y%m%dT%H%M%SZ"), created)

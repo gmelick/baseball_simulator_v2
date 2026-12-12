@@ -3,7 +3,7 @@
 The `operations/` folder keeps the stack running. It holds the nightly shell jobs and
 their wrappers, the backups of the three data stores with their off-site copy, and the
 secrets generator. No file here serves a user request; the API imports only
-`operations.backup.backup_sets`, for its backup-age gauges. The scheduler, the `make`
+`operations.backup.report_status`, for its backup-age gauges. The scheduler, the `make`
 targets and the operator run the rest.
 
 | Part | Folder |
@@ -18,6 +18,49 @@ The run book (how to run, check and recover each job) is the operator's manual,
 [Player profiles](profiles.md), [Play pools](pools.md), [The bundle](bundle.md) and
 [Data ingestion](ingest.md).
 
+## The backup steps, and the file of each
+
+Three backup jobs run every night, and each runs the same eight steps. The two Python
+jobs share one file per step: each step file holds both jobs' version side by side. The
+Postgres backup is one shell script, because the `db` container has no Python; the last
+column names the part of the script that runs each step. A name in parentheses is the
+function of the step.
+
+| Step | The data backup, 10:00 UTC | The off-site copy, 10:30 UTC | The Postgres backup, 10:00 UTC |
+|---|---|---|---|
+| The run: the recipe and the command | [`duckdb_bundle_backup.py`](#operationsbackupduckdb_bundle_backuppy) (`run_backup`) | [`copy_offsite.py`](#operationsbackupcopy_offsitepy) (`run_copy`, `mirror_store`) | [`pg_backup.sh`](#operationsbackuppostgres) |
+| 1. Refuse before any write | [`check_roots.py`](#operationsbackupcheck_rootspy) (`check_backup_root`, `free_space_for_set`) | `check_roots.py` (`check_offsite_roots`, `free_space_for_copies`) | the root check (1) and the free-space guard (3) |
+| 2. Wait until no job writes what the job reads | [`wait_for_quiet.py`](#operationsbackupwait_for_quietpy) (`wait_for_marks`) | `wait_for_quiet.py` (`take_lock`, `wait_until_quiet`) | the lock folder (1b) |
+| 3. Find the complete sets and the work to do | [`find_sets.py`](#operationsbackupfind_setspy) (`complete_sets`, `recent_sets`) | `find_sets.py` (`plan_store`, `is_mirrored`) | the set lister (`complete_sets`, `broken_sets`) |
+| 4. Copy | [`copy_stores.py`](#operationsbackupcopy_storespy) (`backup_duckdb`, `backup_bundle`) | [`copy_to_offsite.py`](#operationsbackupcopy_to_offsitepy) (`copy_set`) | `pg_dump` (4) |
+| 5. Check the copy | [`verify_set.py`](#operationsbackupverify_setpy) (`count_copy`, `check_hashes`) | `verify_set.py` (`check_source`, `file_matches`); `copy_set` reads each copy back | `pg_restore --list` (4) |
+| 6. Seal: the manifest last | [`seal_set.py`](#operationsbackupseal_setpy) (`seal_set`) | `seal_set.py` (`write_manifest`) | the manifest (5) |
+| 7. Prune: dead folders first, old sets last | [`prune_sets.py`](#operationsbackupprune_setspy) (`clear_partials`, `prune_sets`) | `prune_sets.py` (`clean_dead_folders`, `prune_offsite`) | the dead partial sets (2) and the retention (6) |
+| 8. Report each store's newest set | [`report_status.py`](#operationsbackupreport_statuspy) (`print_local_status`) | `report_status.py` (`print_offsite_status`) | none: the data backup's `--status` lists it |
+| Repair: put a set back | [`restore_set.py`](#operationsbackuprestore_setpy) (`restore_duckdb`, `restore_bundle`) | none: the restore drill reads the off-site copy in place | [`pg_restore.sh`](#operationsbackuppostgres) |
+
+[`common.py`](#operationsbackupcommonpy) holds what both Python jobs share. The restore
+drill, [`backup_drill.py`](#operationsbackupbackup_drillpy), and its schedule,
+[`schedule_drill.py`](#operationsbackupschedule_drillpy), stay whole: they run on the
+Windows host and import nothing from the package.
+
+## The terms
+
+| Term | Meaning |
+|---|---|
+| **Store** | One of the three things backed up: `postgres` (the statistics database), `duckdb` (the analytics file and the small `/data` files) and `bundle` (the engine-artifact bundle). |
+| **Set** | One backup of one store: a folder named by the run's UTC start time, `%Y%m%dT%H%M%SZ` (the set id). |
+| **Manifest** | `manifest.json` in a set: the list of its files with their sizes and sha256 hashes. The writer writes it last. |
+| **Complete set** | A set whose manifest reads as one JSON object. |
+| **Broken set** | A set whose manifest exists but does not read. No lister counts it, and no prune deletes it; the run logs its name for a person to check. |
+| **Partial set** | A `<set id>.partial` folder: a set in progress, or one a dead run left. |
+| **Running mark** | `/data/ingest_marks/<job>.running`, which `with_mark.sh` writes while a job runs. It holds the start time; a mark over six hours old is stale. |
+| **Copy lock** | `offsite-copy.lock` in the mark folder: one off-site copy run at a time. |
+| **Wanted sets** | The newest `keep` complete local sets of a store, which the off-site copy must hold. |
+| **Mirrored** | An off-site set whose manifest equals the local one byte for byte, with every listed file at its size. |
+| **Dead folder** | An off-site folder no wanted set needs, that is partial or has no manifest that reads. |
+| **Restore drill** | A monthly proof that a set restores, in a scratch cluster that never touches the live database. |
+
 ## How it fits together
 
 **Where each file runs.**
@@ -27,6 +70,7 @@ The run book (how to run, check and recover each job) is the operator's manual,
    [`deploy/ofelia/config.ini`](../../deploy/ofelia/config.ini).
 2. **The `app` container.** The nightly odds pass runs there, because only `app` reads the
    vendor key from `.env`. `make ingest-catch-up` also starts a fresh `app` container.
+   The API's backup-age gauges read `report_status.py` there.
 3. **The `db` container.** The Postgres backup and restore scripts run there as the
    `postgres` OS user. Compose mounts `operations/backup/postgres/` at
    `/opt/baseball/backup`.
@@ -60,15 +104,11 @@ ends. `with_retry.sh` reruns a job after a crash.
    waits for both backups, then copies the newest complete sets into the OneDrive folder.
    `nightly-closing-lines` runs `nightly_closing_lines.sh` in the `app` container.
 
-**The backup sets.** Three stores are backed up nightly: the Postgres statistics database,
-the DuckDB analytics file and the bundle. A *set* is one backup of one store: a folder
-named by the run's UTC start time (`%Y%m%dT%H%M%SZ`). A set is complete only when its
-`manifest.json` exists and reads as a JSON object; the writer writes the manifest last. A
-set whose manifest does not read is *broken*: the status, the pruning and the restore skip
-it, pruning never deletes it and logs it instead, and the off-site copy deletes a broken
-copy as dead. The sets land in `/backups`,
-the host folder `BACKUP_DIR`. The off-site copies land in `/offsite`, the host folder
-`OFFSITE_BACKUP_DIR` (a OneDrive folder).
+**The backup sets.** The sets land in `/backups`, the host folder `BACKUP_DIR`: one
+folder per store, and `drills/` for the restore drill's reports. The off-site copies land
+in `/offsite`, the host folder `OFFSITE_BACKUP_DIR` (a OneDrive folder). The status, the
+pruning and the restore skip a broken set, and pruning never deletes it. The off-site
+copy deletes a broken copy of its own as dead, because the local set is the truth.
 
 **The `make` targets.**
 
@@ -172,81 +212,212 @@ It never fails the rebuild.
 
 ### `operations/backup/__init__.py`
 
-[Source](../../operations/backup/__init__.py) · 18 lines · Tests: none
+[Source](../../operations/backup/__init__.py) · 25 lines · Tests: none
 
-The package docstring: which module does what, and why `postgres/` is a folder of its
-own (it is the only part the `db` container mounts).
+The package docstring: the step files, the two run files, which files the API and the
+off-site copy import, and why `postgres/` is a folder of its own (it is the only part the
+`db` container mounts).
 
-### `operations/backup/backup_sets.py`
+### `operations/backup/common.py`
 
-[Source](../../operations/backup/backup_sets.py) · 218 lines · Tests: [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py)
+[Source](../../operations/backup/common.py) · 165 lines · Tests: [test_backup_common.py](../../tests/unit/operations/test_backup_common.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
 
-Which sets exist, how old they are, and the newest restore drill. It is pure standard
+What both Python jobs share. Pure standard library: the off-site copy and the API import
+it.
+
+| Name | What it is | Used by |
+|---|---|---|
+| `STORES`, `MANIFEST`, `MANIFEST_TMP`, `PARTIAL_SUFFIX`, `SET_ID_FORMAT` | The layout of a backup root: the three stores in report order, the manifest's name and its temporary name, the suffix of a set in progress, the format of a set id. | the step files |
+| `DUCKDB_COPY`, `WAL_SUFFIX` | The DuckDB copy's name inside a set, and the suffix DuckDB gives its WAL (its write-ahead log). | `copy_stores`, `verify_set`, `restore_set` |
+| `DATA_DEFAULTS`, `OFFSITE_DEFAULTS` | Each job's default times in seconds; each one has a command-line flag. | the run files, `wait_for_quiet`, `copy_stores` |
+| `BackupError`, `OffsiteError` | A failed store of the data backup or of the off-site copy; the message says why. | the step files, the run files |
+| `Clock`, `Sleep` | The types of the clock and the sleep the waits take. The tests pass fakes of both. | the waits |
+| `log_data`, `log_offsite` | One log line, stamped `[backup-data <UTC time>]` or `[backup-offsite <UTC time>]`. | the step files |
+| `root_path`, `env_float` | A root from its flag, else its variable, else its default; a number from a variable. | the run files |
+| `sha256_file`, `fsync_fd`, `fsync_path` | A file's hash in 8 MiB reads; flush a file or a folder to the disk (a file system that cannot flush does not stop a backup). | the copy, check and seal steps |
+| `copy_file_synced` | Copies one file with `shutil.copyfile` and flushes it. The data backup and its restore use it; the off-site copy has its own routine (see the watch-out below). | `copy_stores`, `restore_set` |
+| `unlink_quiet`, `iso_utc`, `human_bytes`, `GIB`, `CHUNK` | Small helpers: delete a file and ignore an error; a UTC stamp; a size as text; one GiB; the read size. | the step files |
+
+### `operations/backup/check_roots.py`
+
+[Source](../../operations/backup/check_roots.py) · 121 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
+
+Step 1: refuse before any write. A refusal exits 2.
+
+| Function | What it does | Called from |
+|---|---|---|
+| `check_backup_root` | The data backup: the backup root must exist and be writable. | `run_backup` |
+| `free_space_for_set` | The data backup: needs max(`BACKUP_MIN_FREE_GB` 10 GiB, `BACKUP_FREE_FACTOR` 1.5 × the newest set) free. When short, it deletes the oldest complete set while more than two remain, then refuses. | `run_backup` |
+| `check_offsite_roots` | The off-site copy: both roots must exist, the off-site root must be writable, and the two must not be one folder. Two mounts of one folder have different paths, so the check writes a probe file off-site and looks for it under the backup root. A dry run writes nothing and compares the real paths only. | `run_copy` |
+| `free_space_for_copies` | The off-site copy: needs max(10 GiB, 1.5 × the bytes to copy) free on the local disk. The container cannot see the OneDrive quota. | `run_copy` (through `_plans_with_room`) |
+
+### `operations/backup/wait_for_quiet.py`
+
+[Source](../../operations/backup/wait_for_quiet.py) · 269 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py), [test_backup_common.py](../../tests/unit/operations/test_backup_common.py)
+
+Step 2: wait until no job writes what the job reads.
+
+| Function | What it does | Called from |
+|---|---|---|
+| `fresh_marks` / `wait_while_busy` | Both jobs: the jobs whose running mark is fresh; the one poll loop. The loop sleeps a grace first, so a job fired in the same second can write its mark, then polls until nothing runs or the wait ends. | `wait_for_marks`, `wait_until_quiet` |
+| `wait_for_marks` | The data backup: waits while the rebuild or the finals load runs (`WRITER_MARKS`), up to two hours. On a timeout the DuckDB store fails and the bundle still runs. | `run_backup` |
+| `take_lock` / `lock_holder` / `release_lock` | The off-site copy: one run at a time. `O_EXCL` stops two runs from both creating the lock. A lock is stale after six hours, or when this host took it and its pid is gone. A mark folder that cannot be written runs the copy unlocked. | `run_copy` |
+| `busy_reasons` / `wait_until_quiet` | The off-site copy: waits while the data backup's `nightly-backup` mark or the Postgres backup's `postgres/.lock/owner` is fresh, up to two hours, then copies anyway: a complete set is always safe to copy. | `run_copy`, `_copy_locked` |
+
+### `operations/backup/find_sets.py`
+
+[Source](../../operations/backup/find_sets.py) · 292 lines · Tests: [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
+
+Step 3: the complete sets, and the work to do. Pure standard library: the API reaches it
+through `report_status.py`.
+
+| Function / class | What it does | Called from |
+|---|---|---|
+| `SetInfo` | One complete set: store, set id, path, creation time, bytes. | the step files |
+| `complete_sets` / `newest_complete_set` / `broken_sets` | Every complete set of a store, the oldest first; the newest; the broken sets. A set's time is its manifest's `created_at`, else its name. | the step files, the run files |
+| `read_manifest_file` | The manifest as a JSON object, or None when it is missing or does not read. The one rule of a complete set. | `complete_sets`, `broken_sets`, `read_manifest`, `dead_folders` |
+| `outside_set` | The path rule both manifest readers share (SIM-663): it refuses an absolute path, a path with `..`, and the manifest's own name or its temporary name. | `read_manifest`, `read_manifest_bytes` |
+| `find_set` / `read_manifest` | The data backup: a set by id (`latest` is the newest); its manifest, with a file list, table counts and no path outside the set, else a `BackupError`. | `verify_set`, `restore_set` |
+| `recent_sets` | The data backup: the stores whose newest set is under `rerun_window_s` (an hour) old, so a crash rerun skips them and reuses their set id. | `run_backup` |
+| `read_manifest_bytes` / `FileEntry` | The off-site copy: a manifest's bytes and its file list, with an integer size per file and no path outside the set, else an `OffsiteError`. | `copy_set`, `is_mirrored` |
+| `is_mirrored` | The off-site copy: True when the off-site manifest equals the local one byte for byte and every listed file has its size. It never hashes: a stat does not download an online-only OneDrive file. | `plan_store`, `offsite_status_rows` |
+| `plan_store` / `StorePlan` | The off-site copy: a store's wanted sets, and the ones not yet mirrored. | `run_copy` |
+
+### `operations/backup/copy_stores.py`
+
+[Source](../../operations/backup/copy_stores.py) · 209 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py)
+
+Step 4 of the data backup. Each set starts as `<set id>.partial` (`start_set`).
+
+| Function | What it does | Called from |
+|---|---|---|
+| `backup_duckdb` | Opens the DuckDB file read-only, counts every table, copies the file and its `.wal` while it holds the handle, then opens the copy and requires the same counts. Adds the small files (`backup_small_files`: the calibration report, the prop validation, the `*.last` marks). | `run_backup` |
+| `open_read_only` / `is_lock_error` | Opens the file read-only. While a writer holds the file, it retries every minute for up to 30 minutes; any other error rises at once. | `backup_duckdb` |
+| `backup_bundle` | Copies the published version behind the link into `bundle/<set id>/<build id>/`, without the app's in-use markers. | `run_backup` |
+
+### `operations/backup/copy_to_offsite.py`
+
+[Source](../../operations/backup/copy_to_offsite.py) · 91 lines · Tests: [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
+
+Step 4 of the off-site copy.
+
+| Function | What it does | Called from |
+|---|---|---|
+| `copy_set` | Copies one set file by file, only the files its manifest lists, with no `.partial` folder and no rename: OneDrive holds new files open, and a Windows rename then fails. It deletes an older manifest first, keeps each file that already matches (a rerun resumes a crashed copy), reads each new copy back and compares the hash, then writes the manifest last. | `mirror_store` |
+| `copy_and_hash` | Copies one file with plain reads and writes, hashes the bytes it reads, and flushes the copy. | `copy_set` |
+
+### `operations/backup/verify_set.py`
+
+[Source](../../operations/backup/verify_set.py) · 184 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
+
+Step 5: check that a copy is right. The file imports duckdb only inside `count_copy`,
+because the off-site copy imports this file.
+
+| Function | What it does | Called from |
+|---|---|---|
+| `verify_set` / `verify_duckdb_set` / `verify_bundle_set` | The data backup's `--verify-set`: every file's size and sha256 (`check_hashes`), then the DuckDB copy's table counts, or a load of the bundle copy with the engine-artifact loader (`load_bundle`). True when at least one set exists and every set found passes. | `main --verify-set`, the restore drill |
+| `table_counts` / `count_copy` / `count_diff` | The row count of every table; the counts of a copy opened read-only; the tables that differ, as one line. | `backup_duckdb`, `verify_duckdb_set` |
+| `check_hashes` | Each listed file's size and sha256, or only the files named. | `verify_duckdb_set`, `verify_bundle_set`, `restore_set` |
+| `check_source` / `file_matches` | The off-site copy: each local file must have its manifest size before the copy; a destination file that already has the size (and, with the hash on, the sha256) stays. | `copy_set` |
+
+### `operations/backup/seal_set.py`
+
+[Source](../../operations/backup/seal_set.py) · 140 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
+
+Step 6: the manifest goes last, so a set without one reads as incomplete.
+
+| Function | What it does | Called from |
+|---|---|---|
+| `seal_set` | The data backup: hashes every file of the `.partial` folder, writes the manifest (with `DATA_TOOL` and the job's own fields), flushes, then renames the folder. | `backup_duckdb`, `backup_bundle` |
+| `write_manifest` | The off-site copy: writes the local manifest's bytes unchanged to `manifest.json.tmp`, then moves it over `manifest.json`. The move retries on `PermissionError`, which OneDrive raises while it holds the folder (10 tries, 3 s apart). On give-up the `.tmp` goes and the set stays incomplete. | `copy_set` |
+
+### `operations/backup/prune_sets.py`
+
+[Source](../../operations/backup/prune_sets.py) · 129 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py), [test_backup_common.py](../../tests/unit/operations/test_backup_common.py)
+
+Step 7: dead folders first, old sets last. `prune_victims` is the one rule: every set but
+the newest `keep`, and never a protected one.
+
+| Function | What it does | Called from |
+|---|---|---|
+| `clear_partials` | The data backup: deletes every `*.partial` set of its two stores at the start of a run. The scheduler never overlaps two runs, so such a set is dead. The Postgres partials belong to the `db` container's job. | `run_backup` |
+| `prune_sets` | The data backup: keeps the newest `keep` complete sets (`BACKUP_KEEP`, 3) and the set of this run always, only when every store succeeded. It logs a broken set and leaves it. | `run_backup` |
+| `dead_folders` / `clean_dead_folders` | The off-site copy: deletes the dead off-site folders of a store. A wanted set's folder stays, for the copy to resume. | `mirror_store`, `print_dry_run` |
+| `prune_offsite` | The off-site copy: keeps the newest `keep` off-site sets and never prunes a wanted set. A pruned set loses its manifest first, so a half-deleted set never reads as complete. | `mirror_store` |
+
+### `operations/backup/report_status.py`
+
+[Source](../../operations/backup/report_status.py) · 197 lines · Tests: [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py), [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
+
+Step 8: each store's newest set, its age, and the newest restore drill. Pure standard
 library, because the API imports it.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `SetInfo` | One complete set: store, set id, path, creation time, bytes. | the backup modules |
-| `complete_sets` / `newest_complete_set` / `newest_complete_sets` | Every complete set of a store (oldest first); the newest; the newest of each store (`postgres`, `duckdb`, `bundle`). | `duckdb_bundle_backup`, `copy_offsite`, `api/routes/metrics.py` |
-| `age_hours` | Hours since a set's creation; −1.0 when there is none. | `api/routes/metrics.py` (the gauges `baseball_sim_backup_age_hours` and `baseball_sim_offsite_backup_age_hours`) |
-| `drill_reports` / `newest_drill` / `DrillInfo` | The reports in `<root>/drills/` by name, oldest first, each with its verdict: PASS, FAIL, REFUSED, CRASHED, or UNREADABLE when the report does not parse. | `drill_line` |
-| `drill_line` | The status line of the newest drill. It ends OVERDUE when no drill passed in `DRILL_DUE_DAYS` (35), so a run of refusals still reads overdue. | `duckdb_bundle_backup.print_status`, `copy_offsite.print_status` |
+| `newest_complete_sets` / `age_hours` | The newest complete set of each store; the hours since a set's creation, −1.0 when there is none. | `api/routes/metrics.py` (the gauges `baseball_sim_backup_age_hours` and `baseball_sim_offsite_backup_age_hours`) |
+| `drill_reports` / `DrillInfo` | The reports in `<root>/drills/` by name, oldest first, each with its verdict: PASS, FAIL, REFUSED, CRASHED, or UNREADABLE when the report does not parse. | `drill_line` |
+| `drill_line` | The status line of the newest drill. It ends OVERDUE when no drill passed in `DRILL_DUE_DAYS` (35), so a run of refusals still reads overdue. | both print functions |
+| `local_status_rows` / `print_local_status` | The data backup's `--status`: the newest set of each store, as text or JSON. The text ends with the newest drill of the local folder. | `main --status`, `make backup-status` |
+| `offsite_status_rows` / `print_offsite_status` | The off-site copy's `--status`: per store, the newest local and off-site set and whether the copy mirrors it. The text ends with the newest drill of the off-site folder. | `main --status`, `make backup-status` |
 
-### `operations/backup/common.py`
+### `operations/backup/restore_set.py`
 
-[Source](../../operations/backup/common.py) · 146 lines · Tests: [test_backup_common.py](../../tests/unit/operations/test_backup_common.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py)
+[Source](../../operations/backup/restore_set.py) · 83 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py)
 
-The helpers both backup jobs share, pure standard library: `iso_utc`, `root_path`,
-`env_float`, `human_bytes`, `sha256_file` (in 8 MiB reads), `fsync_fd`, `fsync_path`,
-`copy_file_synced`, `fresh_marks` (the jobs whose `.running` mark exists and is younger
-than the stale limit), `wait_while_busy` (the poll loop behind `wait_for_marks` and
-`wait_until_quiet`) and `prune_victims` (the set ids to prune, for both jobs).
+Repair: put a set back. Both need `--yes`; a failure exits 1.
+
+| Function | What it does | Called from |
+|---|---|---|
+| `restore_duckdb` | Checks the set's DuckDB copy and WAL by size and sha256, copies them beside the live path, moves the live WAL aside, then puts the copy in place with `os.replace`. Stop every DuckDB reader first, and restart the app after. | `main --restore-duckdb` |
+| `restore_bundle` | Checks every file of a bundle set, copies its build folder back as a version, and publishes it. A version that exists needs `--force`. | `main --restore-bundle` |
 
 ### `operations/backup/duckdb_bundle_backup.py`
 
-[Source](../../operations/backup/duckdb_bundle_backup.py) · 919 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py)
+[Source](../../operations/backup/duckdb_bundle_backup.py) · 248 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py)
 
-Backs up, verifies and restores the DuckDB file and the bundle. The module docstring is
-the design. Exit codes: 0 every store succeeded; 1 a store failed (the job still tried
+The data backup's run: the recipe and the command. The module docstring lists the steps
+in run order. Exit codes: 0 every store succeeded; 1 a store failed (the job still tried
 the other); 2 a refusal before any write.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called from |
 |---|---|---|
-| `run_backup` | Refuses when the backup root is missing or read-only; deletes dead `*.partial` sets; checks free space; waits for the writer jobs; backs up each store under one set id; prunes each store to `BACKUP_KEEP` (3) sets only when every store succeeded. A crash retry within an hour skips a store that already has its set (`recent_sets`); `--new-set` turns that off. | `main` |
-| `wait_for_marks` | Waits while the rebuild or the finals load runs (their `.running` marks, `WRITER_MARKS`), up to two hours. | `run_backup` |
-| `backup_duckdb` | Opens the file read-only, counts every table, copies the file and its `.wal` while it holds the handle, then opens the copy and requires the same counts. Adds the small files (`backup_small_files`: the calibration report, the prop validation, the `*.last` marks). | `run_backup` |
-| `backup_bundle` | Copies the published version behind the link into `bundle/<set>/<build id>/`, without the in-use markers. | `run_backup` |
-| `free_space_ok` | Needs max(`BACKUP_MIN_FREE_GB` 10 GiB, `BACKUP_FREE_FACTOR` 1.5 × the newest set) free. When short, deletes the oldest set while more than two remain, then refuses. | `run_backup` |
-| `verify_set` / `check_hashes` | Checks every file's size and sha256, then the DuckDB copy's counts or a bundle load. | `main --verify-set`, `operations/backup/backup_drill.py` |
-| `restore_duckdb` / `restore_bundle` | Puts a DuckDB set back with `os.replace`; copies a bundle set back as a new version and publishes it. Both need `--yes`. | `main` |
-| `status_rows` / `print_status` | The newest set of each store, as text or JSON. The text ends with the newest drill of the local folder. | `main --status`, `make backup-status` |
+| `run_backup` | Checks the root; deletes the dead partial sets; skips a store a crash rerun already finished (`--new-set` turns that off); checks the free space; picks the set id; waits for the writer jobs (DuckDB only); backs up each store under the one set id; prunes each store only when every store succeeded. One store's failure never stops the other. | `main` |
+| `main` / `_paths` | The command: a backup run, `--status`, `--verify-set`, `--restore-duckdb`, `--restore-bundle`. A `--data-root` flag beats the path variables, which beat `/data`. The tests pass a fake clock, sleep and DuckDB opener. | `python -m operations.backup.duckdb_bundle_backup` |
 
 ### `operations/backup/copy_offsite.py`
 
-[Source](../../operations/backup/copy_offsite.py) · 957 lines · Tests: [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
+[Source](../../operations/backup/copy_offsite.py) · 329 lines · Tests: [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
 
-The off-site copy (SIM-568). It copies the newest complete sets of each store from
-`/backups` to `/offsite`. The OneDrive client uploads them, and this module cannot see
-that upload. Pure standard library. The exit codes are those of `duckdb_bundle_backup`.
+The off-site copy's run: the recipe and the command (SIM-568). It copies the newest
+complete sets of each store from `/backups` to `/offsite`. The OneDrive client uploads
+them, and this job cannot see that upload. The exit codes are those of the data backup.
 
-| Function / class | What it does | Called from |
+| Function | What it does | Called from |
 |---|---|---|
-| `run_copy` / `_copy_locked` | Refuses when a root is missing, the off-site root is read-only, or the two roots are one folder; takes the copy lock; waits for the backup jobs; checks free space once; per store, deletes dead off-site folders, copies each wanted set that is not mirrored (oldest first), then prunes. | `main` |
-| `take_lock` / `lock_holder` / `release_lock` | One copy run at a time (`offsite-copy.lock` in the mark folder). | `run_copy` |
-| `busy_reasons` / `wait_until_quiet` | The data job's `nightly-backup` mark and the Postgres job's lock; waits up to two hours, then copies anyway (a complete set is always safe to copy). | `_copy_locked` |
-| `copy_set` | Copies one set file by file, the manifest last, with no `.partial` folder and no rename (OneDrive holds new files open). A rerun keeps each file that already matches. | `mirror_store` |
-| `is_mirrored` | True when the off-site manifest equals the local one byte for byte and every listed file has its size. | `plan_store`, `status_rows` |
-| `prune_offsite` | Keeps the newest `keep` complete off-site sets and never prunes a set the local side still wants. | `mirror_store` |
-| `resolve_keep` | `--keep`, else `OFFSITE_KEEP`, else `BACKUP_KEEP`, else 3. | `main` |
-| `status_rows` / `print_status` | Per store, the newest local and off-site set and whether the copy mirrors it. The text ends with the newest drill of the off-site folder. | `main --status`, `make backup-status` |
+| `run_copy` / `_copy_locked` | Checks the roots; takes the copy lock; waits for the backup jobs; plans each store and checks the free space once (`_plans_with_room`); copies and prunes each store; releases the lock. A failed store prunes nothing, and the others still run. | `main` |
+| `mirror_store` | One store: deletes its dead off-site folders, copies each wanted set not yet mirrored (the oldest first), then prunes with every wanted set protected. | `_copy_locked` |
+| `print_dry_run` | `--dry-run`: the folders a run would delete and the sets it would copy and prune. A dry run writes nothing, takes no lock and does not wait. | `run_copy` |
+| `resolve_keep` | `--keep`, else `OFFSITE_KEEP`, else `BACKUP_KEEP`, else 3; a value under 1 reads as 1. | `main` |
 
-**Watch out:** `backup_sets.py`, `common.py` and `copy_offsite.py` import no duckdb, and
-their docstrings forbid it: the API imports `backup_sets.py`. The API reads the backup
-root from `BACKUPS_ROOT`; the backup jobs read `BACKUP_ROOT`. Both default to `/backups`.
+**Watch out:**
+
+- The API, the off-site copy and every step file they import never import duckdb at
+  their top. `verify_set.py` imports it inside `count_copy`. `test_backup_sets.py` and
+  `test_backup_offsite.py` fail when duckdb loads.
+- The API's gauge imports `report_status` inside its read and reads −1 when that import
+  fails, so a broken import looks like "no backup". `test_backup_age_gauge.py` imports the
+  module at its top and proves the gauge reads through it, so a renamed module fails the
+  tests.
+- The API reads the backup root from `BACKUPS_ROOT`; the backup jobs read `BACKUP_ROOT`.
+  Both default to `/backups`.
+- The two jobs copy a file two ways (SIM-664, the owner's decision). The data backup uses
+  `shutil.copyfile` (`copy_file_synced`). The off-site copy uses plain reads and writes
+  (`copy_and_hash`), because `shutil.copyfile` uses `sendfile`, which is unpredictable over
+  the Docker Desktop mount. Both check each copy afterwards.
 
 ### `operations/backup/backup_drill.py`
 
-[Source](../../operations/backup/backup_drill.py) · 747 lines · Tests: [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
+[Source](../../operations/backup/backup_drill.py) · 748 lines · Tests: [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
 
 The restore drill. It proves a backup set restores, without touching the live database:
 
@@ -258,7 +429,9 @@ The restore drill. It proves a backup set restores, without touching the live da
 
 It writes `<backup dir>/drills/<start>.json`. `--offsite` restores from the OneDrive copy
 instead. It exits 0 on a pass, 1 when a step fails, 2 when it refuses to start. It uses
-the standard library only. It needs about 20 GB free in Docker's disk image while it runs.
+the standard library only, so it keeps its own copy of the set lister and of the lock;
+[test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py) holds its lister
+to the package's. It needs about 20 GB free in Docker's disk image while it runs.
 
 One drill runs at a time: `take_lock` creates `sim525_drill.lock` in the host's temp
 folder, and a lock over 12 hours old belongs to a dead drill. A drill by hand refuses
@@ -303,7 +476,7 @@ result is its report, Task Scheduler's last run result and the status line.
 
 ### `operations/backup/postgres/`
 
-[pg_backup.sh](../../operations/backup/postgres/pg_backup.sh) · 298 lines · [pg_restore.sh](../../operations/backup/postgres/pg_restore.sh) · 144 lines · Tests: [test_pg_backup_script.py](../../tests/unit/operations/test_pg_backup_script.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
+[pg_backup.sh](../../operations/backup/postgres/pg_backup.sh) · 430 lines · [pg_restore.sh](../../operations/backup/postgres/pg_restore.sh) · 144 lines · Tests: [test_pg_backup_script.py](../../tests/unit/operations/test_pg_backup_script.py), [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py)
 
 The two scripts run inside the `db` container as the `postgres` OS user over the unix
 socket, so they need no password. Compose mounts this folder read-only at
@@ -311,11 +484,16 @@ socket, so they need no password. Compose mounts this folder read-only at
 
 | Script | What it does | Called from |
 |---|---|---|
-| `pg_backup.sh` | Dumps the database in directory format (`pg_dump -Fd`, the format that restores in parallel) into `$BACKUP_ROOT/postgres/<TS>/`, with the row count of every table just before and just after the dump. It builds the set as `<TS>.partial`, opens its permissions so the jobs container can read it, writes `manifest.json` last, then renames the folder. It keeps the newest `BACKUP_KEEP` (3) complete sets. A lock folder allows one run at a time; a free-space guard needs the larger of 10 GiB and 1.5 × the newest set. Exit 2 is a refusal before any write. | the Ofelia job `nightly-backup-postgres` at 10:00 UTC; `make backup` |
+| `pg_backup.sh` | Dumps the database in directory format (`pg_dump -Fd`, the format that restores in parallel) into `$BACKUP_ROOT/postgres/<TS>/`, with the row count of every table just before and just after the dump. It builds the set as `<TS>.partial`, opens its permissions so the jobs container can read it, writes `manifest.json` last, then renames the folder. It keeps the newest `BACKUP_KEEP` (3) complete sets. A lock folder allows one run at a time; a free-space guard needs the larger of 10 GiB and 1.5 × the newest set. Its set lister counts a set only when the manifest reads as one JSON object, the Python rule; the guard and the retention neither count nor delete a broken set, and the run logs its name (SIM-662). Exit 2 is a refusal before any write. | the Ofelia job `nightly-backup-postgres` at 10:00 UTC; `make backup` |
 | `pg_restore.sh <set>` | Restores one set into an EMPTY database. It waits for the server, then drops the empty `raw` and `sim` schemas without CASCADE. A populated database fails the drop, and the script exits 3 before it restores anything. It runs `pg_restore` in parallel with `--exit-on-error`, then checks each table's count against the two counts in the set. | `make restore-postgres SET=<ts>`; the restore drill (`operations/backup/backup_drill.py`) |
 
-**Watch out:** after a restore, run `make db-roles` (the grants), then
-`docker compose run --rm migrate alembic current` (expect the head).
+**Watch out:**
+
+- After a restore, run `make db-roles` (the grants), then
+  `docker compose run --rm migrate alembic current` (expect the head).
+- The set lister reads a manifest with an awk program, because the container has no
+  Python and no JSON tool. `test_backup_sets.py` runs that block with the host's `sh` and
+  awk (GNU awk under Git Bash), not with the container's BusyBox awk.
 
 ---
 
