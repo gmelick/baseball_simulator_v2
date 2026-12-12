@@ -40,7 +40,7 @@ import tokenize
 from pathlib import Path
 
 import similarity.engines.pitcher_similarity as pitcher_similarity
-from ingest.savant.boards import BOARDS
+from ingest.savant.board_registry import BOARDS
 
 REPO = Path(__file__).resolve().parents[2]
 ENGINE = REPO / "similarity" / "engines" / "pitcher_similarity.py"

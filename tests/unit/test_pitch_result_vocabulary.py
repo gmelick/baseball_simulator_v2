@@ -12,7 +12,7 @@ The loader stores the MLB feed's display text ("Swinging Strike") in
 between the words. A filter on such a name matches no stored row: the swing rate
 reads 0 and the whiff rate reads null. The column ``raw.pitches.type`` holds the
 feed's pitch-result code. So the routes filter on that code with the named code
-sets in ``ingest/statcast_events.py``. The pool build and the pitcher profile
+sets in ``db/statcast_codes.py``. The pool build and the pitcher profile
 read the same sets.
 
 The Data Lab shows Savant's whiff, by owner ruling. Savant (Baseball Savant) is
@@ -53,8 +53,8 @@ import profiles.sql as profile_sql
 from api.auth import require_auth
 from api.routes import analytics
 from api.routes.ai_assistant import _SYSTEM_PROMPT
-from ingest import statcast_events
-from ingest.statcast_events import (
+from db import statcast_codes as statcast_events
+from db.statcast_codes import (
     BALL_TYPES,
     CALLED_STRIKE_TYPES,
     FOUL_TIP_TYPES,
@@ -384,7 +384,7 @@ def test_the_api_loads_the_vocabulary_without_the_computor() -> None:
     probe = (
         "import json, sys\n"
         "import api.routes.analytics\n"
-        "names = ('ingest.statcast_events', 'profiles.build_profiles',"
+        "names = ('db.statcast_codes', 'profiles.build_profiles',"
         " 'duckdb', 'sklearn')\n"
         "print(json.dumps({name: name in sys.modules for name in names}))\n"
     )
@@ -399,7 +399,7 @@ def test_the_api_loads_the_vocabulary_without_the_computor() -> None:
     assert done.returncode == 0, done.stderr
     loaded = json.loads(done.stdout.strip().splitlines()[-1])
     assert loaded == {
-        "ingest.statcast_events": True,
+        "db.statcast_codes": True,
         "profiles.build_profiles": False,
         "duckdb": False,
         "sklearn": False,

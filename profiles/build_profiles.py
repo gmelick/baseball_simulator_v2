@@ -182,7 +182,7 @@ class PlayerProfileComputor(
             self._build_pitcher_steal_metrics(seasons, asof=asof)
             # The per-game bullpen workload is not built here: the
             # bullpen-availability load computes it against the live roster
-            # (compute_bullpen_workload in ingest/load_bullpen_availability.py).
+            # (compute_bullpen_workload in ingest/bullpens/compute_workload.py).
             self._compute_manager_profiles(seasons, asof=asof)
 
             # ── The defensive metrics ────────────────────────────────────────

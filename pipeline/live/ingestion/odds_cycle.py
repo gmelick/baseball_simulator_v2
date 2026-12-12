@@ -9,6 +9,7 @@ from datetime import date, datetime
 from typing import Any
 
 from betting.load_odds_to_db import _stamp_param
+from ingest.mlb.schedule import is_postponed, was_moved
 from pipeline.live.ingestion.constants import (
     PREGAME_NEAR_START_CADENCE_S,
     PREGAME_NEAR_START_WINDOW_S,
@@ -68,13 +69,9 @@ def _odds_facts_may_be_stale(game: Mapping[str, Any]) -> bool:
     The poll drops the cached facts on each such entry. A live game keeps
     them, so the per-pitch refresh reads nothing again.
     """
-    if "rescheduleGameDate" in game or "resumeGameDate" in game:
+    if was_moved(game) or is_postponed(game):
         return True
     status = game.get("status") or {}
-    if str(status.get("detailedState") or "").startswith("Postponed"):
-        return True
-    if status.get("codedGameState") == "D":
-        return True
     made_up = "rescheduledFrom" in game or "resumedFrom" in game
     return made_up and status.get("abstractGameState") == "Preview"
 

@@ -23,7 +23,7 @@ What these tests pin:
     on top of the league's law reads +20.0 and the others 0; a park under
     100 home runs gets none; the median centring; balls without the two
     factors give no offsets; the document carries the two keys;
-  * ``ingest/venues/load_venue_dimensions.py``: the fetch on a canned body, the
+  * ``ingest/parks/load_fence_distances.py``: the fetch on a canned body, the
     write that keeps the last copy when the API fails, the read.
 """
 
@@ -58,7 +58,7 @@ from bundle.park_geometry import (
     sector_of,
 )
 from ingest.mlb import client as mlb_client
-from ingest.venues import load_venue_dimensions as mvd
+from ingest.parks import load_fence_distances as mvd
 
 _SEASONS = [2023, 2024, 2025, 2026]
 _MID = [PARK_SPRAY_MIN + (s + 0.5) * PARK_SECTOR_DEG for s in range(PARK_N_SECTORS)]
@@ -837,7 +837,7 @@ class TestVenueDimensions:
             def read(self):
                 raise http.client.IncompleteRead(b'{"venues": [')
 
-        with caplog.at_level("WARNING", logger="ingest.venues.load_venue_dimensions"):
+        with caplog.at_level("WARNING", logger="ingest.parks.load_fence_distances"):
             monkey = pytest.MonkeyPatch()
             monkey.setattr(mlb_client.urllib.request, "urlopen", lambda req, timeout=None: _Cut())
             try:
@@ -853,7 +853,7 @@ class TestVenueDimensions:
         def down(season):
             raise OSError("no network")
 
-        with caplog.at_level("WARNING", logger="ingest.venues.load_venue_dimensions"):
+        with caplog.at_level("WARNING", logger="ingest.parks.load_fence_distances"):
             assert mvd.write_venue_dimensions(str(tmp_path), [2026], fetch=down) == {}
         assert "no copy exists" in caplog.text
         assert mvd.read_venue_dimensions(str(tmp_path)) == {}

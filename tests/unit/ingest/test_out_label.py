@@ -8,7 +8,7 @@ Two DIFFERENT questions, two different sets:
 The fielders-choice events answer them differently, which is the trap that
 sank the first SIM-457 attempt. Every assertion here pins a fact MEASURED on
 the live DB (2024 season) — the measurements are recorded in
-ingest/statcast_events.py and in the SIM-501 banner in BACKLOG.md.
+db/statcast_codes.py and in the SIM-501 banner in BACKLOG.md.
 
 The guard test proves the instrument can fail: re-adding a code read of
 `outs_on_pitch` to the profile computor turns it red.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from ingest.statcast_events import (
+from db.statcast_codes import (
     BATTER_RETIRED_EVENTS,
     FIELDING_OUT_EVENTS,
     IN_PLAY_TYPES,
@@ -207,7 +207,7 @@ class TestSqlRendering:
         counts a steal or pickoff out, so a feed change that started setting
         the sb columns on those rows could not double-count. (Measured
         anyway: zero overlap on all 3,211 such rows, 2017-2026.)"""
-        from ingest.statcast_events import sql_cs_out, sql_event_outs
+        from db.statcast_codes import sql_cs_out, sql_event_outs
 
         for e in ("caught_stealing_2b", "pickoff_caught_stealing_home", "strikeout_double_play"):
             # Counted once by the events term ...
@@ -250,7 +250,7 @@ class TestComputorReadsNoOutsOnPitch:
         offending = _offending_reads(_computor_source())
         assert not offending, (
             "player_profile_computor.py reads outs_on_pitch — derive the out "
-            "label from `events` instead (ingest/statcast_events.py):\n" + "\n".join(offending)
+            "label from `events` instead (db/statcast_codes.py):\n" + "\n".join(offending)
         )
 
     def test_guard_can_fail(self):

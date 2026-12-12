@@ -1,11 +1,21 @@
 """The ETL error ledger: ``raw.etl_errors`` holds one row per pitch the
-historical loader skips, and the loader writes it on the pitch insert's cursor."""
+game loader skips, and the loader writes it on the pitch insert's cursor."""
 
 from __future__ import annotations
 
 import pathlib
 import re
 from unittest.mock import MagicMock
+
+# Every module of the game loader. The old ledger writer must be in none of them.
+_LOADER_MODULES = (
+    "ingest.games.connection",
+    "ingest.games.find_missing_games",
+    "ingest.games.load_games",
+    "ingest.games.record_outcome",
+    "ingest.games.write_game_rows",
+    "ingest.games.write_parent_rows",
+)
 
 _ROOT = pathlib.Path(__file__).resolve().parents[3]
 _PG_SCHEMA_PATH = _ROOT / "db" / "schemas" / "01_postgres_schema.sql"
@@ -71,7 +81,7 @@ class TestEtlErrorLedger:
     # ----- Loader integration -----
 
     def test_loader_has_error_ledger_writer(self) -> None:
-        """The ledger writer is the staticmethod ``_write_error_ledger``, and the
+        """The ledger writer is the function ``write_error_ledger``, and the
         old ``_log_etl_errors`` is gone.
 
         The writer runs on the CALLER's cursor, so the ledger shares the
@@ -79,15 +89,20 @@ class TestEtlErrorLedger:
         before the pitch insert, so a rolled-back insert leaves error rows for
         a game that was never written.
         """
-        from ingest.games.load_games import HistoricalDataLoader
+        import importlib
 
-        assert callable(getattr(HistoricalDataLoader, "_write_error_ledger", None)), (
-            "SIM-093/441: HistoricalDataLoader._write_error_ledger() missing"
+        from ingest.games import write_game_rows
+
+        assert callable(getattr(write_game_rows, "write_error_ledger", None)), (
+            "SIM-093/441: ingest.games.write_game_rows.write_error_ledger() missing"
         )
-        assert not hasattr(HistoricalDataLoader, "_log_etl_errors"), (
-            "SIM-441: the old self-committing _log_etl_errors must be gone, not "
-            "left alongside the transactional one"
-        )
+        for name in _LOADER_MODULES:
+            module = importlib.import_module(name)
+            for old_name in ("_log_etl_errors", "log_etl_errors"):
+                assert not hasattr(module, old_name), (
+                    f"SIM-441: the old self-committing {old_name} must be gone from "
+                    f"{name}, not left alongside the transactional one"
+                )
 
     def test_write_error_ledger_inserts_per_skipped_pitch(self) -> None:
         """One raw.etl_errors row per skipped pitch, on the caller's cursor.
@@ -102,7 +117,7 @@ class TestEtlErrorLedger:
         psycopg2.extras.execute_batch does ``b";".join([cur.mogrify(...)])``,
         which fails when mogrify returns a MagicMock instead of bytes.
         """
-        from ingest.games.load_games import HistoricalDataLoader
+        from ingest.games.write_game_rows import write_error_ledger
 
         class _StubCursor:
             def __init__(self):
@@ -122,7 +137,7 @@ class TestEtlErrorLedger:
             (1, 2, ["Inning out of range: 99"]),
             (2, 1, ["Invalid inning_topbot: None"]),
         ]
-        HistoricalDataLoader._write_error_ledger(cur, 745001, errors)
+        write_error_ledger(cur, 745001, errors)
 
         assert len(cur.mogrify_calls) == 3, "one row per skipped pitch"
         sql = cur.mogrify_calls[0][0]
@@ -138,9 +153,9 @@ class TestEtlErrorLedger:
     def test_write_error_ledger_no_op_on_empty_input(self) -> None:
         from unittest.mock import patch
 
-        from ingest.games.load_games import HistoricalDataLoader
+        from ingest.games.write_game_rows import write_error_ledger
 
         cur = MagicMock()
-        with patch("ingest.games.load_games.psycopg2.extras.execute_batch") as eb:
-            HistoricalDataLoader._write_error_ledger(cur, 745001, [])
+        with patch("psycopg2.extras.execute_batch") as eb:
+            write_error_ledger(cur, 745001, [])
         eb.assert_not_called()

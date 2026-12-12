@@ -25,10 +25,10 @@ Coverage:
 Rather than re-implementing the ETL's SQL, the write-path tests drive the real
 production code:
 
-  * ``HistoricalDataLoader._log_freshness()`` (ingest/games/load_games.py)
+  * ``record_freshness()`` (ingest/games/record_outcome.py)
     — the sole writer of raw.etl_data_freshness.
-  * ``VenueBackfillJob._start_log_row()`` / ``._finish_log_row()``
-    (ingest/venues/backfill_venues.py) — a real writer of raw.pipeline_run_log.
+  * ``_start_log_row()`` / ``_finish_log_row()``
+    (ingest/parks/fill_missing_venues.py) — a real writer of raw.pipeline_run_log.
 
 That keeps the DDL and the production upserts provably in sync: if either drifts,
 these tests fail.
@@ -55,8 +55,9 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from ingest.games.load_games import HistoricalDataLoader
-from ingest.venues.backfill_venues import VenueBackfillJob
+from ingest.games.connection import Connections, close_connections, open_connections
+from ingest.games.record_outcome import record_freshness
+from ingest.parks.fill_missing_venues import _finish_log_row, _start_log_row
 from tests.integration.conftest import assert_table_exists
 
 pytestmark = pytest.mark.integration
@@ -89,36 +90,24 @@ _TEST_JOB_NAMES = ("venue_backfill_job",)
 
 
 @pytest.fixture()
-def etl_loader(pg_container, pg_engine: sa.Engine) -> Generator[HistoricalDataLoader]:
-    """Yield a real ``HistoricalDataLoader`` bound to the test container.
+def etl_loader(pg_container, pg_engine: sa.Engine) -> Generator[Connections]:
+    """Yield the game loader's connections, bound to the test container.
 
-    ``_log_freshness()`` opens its own psycopg2 pool from ``self.dsn`` and
-    commits, so the loader needs a plain ``postgresql://`` DSN (testcontainers
-    hands back the SQLAlchemy ``postgresql+psycopg2://`` form).
+    ``record_freshness()`` opens a psycopg2 pool from the DSN and commits, so it
+    needs a plain ``postgresql://`` DSN (testcontainers hands back the
+    SQLAlchemy ``postgresql+psycopg2://`` form).
     """
     dsn = pg_container.get_connection_url().replace("postgresql+psycopg2://", "postgresql://", 1)
-    loader = HistoricalDataLoader(dsn=dsn)
+    db = open_connections(dsn)
     try:
-        yield loader
+        yield db
     finally:
-        loader.close()
+        close_connections(db)
         with pg_engine.begin() as conn:
             conn.execute(
                 text("DELETE FROM raw.etl_data_freshness WHERE entity_id >= :base"),
                 {"base": _TEST_ENTITY_ID_BASE},
             )
-
-
-@pytest.fixture()
-def venue_job(asyncpg_pool) -> Generator[VenueBackfillJob]:
-    """Yield a ``VenueBackfillJob`` whose ``_db`` is the test asyncpg pool.
-
-    ``__init__`` only stores config (it does not connect), so we construct it
-    normally and inject the pool that ``_connect()`` would otherwise build.
-    """
-    job = VenueBackfillJob(dsn="postgresql://unused")
-    job._db = asyncpg_pool
-    yield job
 
 
 @pytest.fixture(autouse=True)
@@ -246,10 +235,10 @@ class TestEtlFreshnessTable:
 
 
 class TestEtlFreshnessWritePath:
-    """The real ``HistoricalDataLoader._log_freshness()`` works end-to-end."""
+    """The real ``record_freshness()`` works end-to-end."""
 
     def test_write_freshness_record(
-        self, etl_loader: HistoricalDataLoader, pg_connection: sa.Connection
+        self, etl_loader: Connections, pg_connection: sa.Connection
     ) -> None:
         """The production writer records one row per pitcher and per batter.
 
@@ -262,7 +251,8 @@ class TestEtlFreshnessWritePath:
         game_pk = 745001
         game_date = datetime.date(2025, 9, 28)
 
-        etl_loader._log_freshness(
+        record_freshness(
+            etl_loader,
             game_pk,
             _pitch_rows(game_date, pitcher_ids=(pitcher,), batter_ids=(batter,)),
         )
@@ -278,17 +268,19 @@ class TestEtlFreshnessWritePath:
         assert batter_row["last_date"] == game_date
 
     def test_upsert_updates_existing_record(
-        self, etl_loader: HistoricalDataLoader, pg_connection: sa.Connection
+        self, etl_loader: Connections, pg_connection: sa.Connection
     ) -> None:
         """A later game for the same entity updates the row rather than duplicating it."""
         pitcher = _TEST_ENTITY_ID_BASE + 10
         batter = _TEST_ENTITY_ID_BASE + 11
 
-        etl_loader._log_freshness(
+        record_freshness(
+            etl_loader,
             745010,
             _pitch_rows(datetime.date(2025, 4, 1), pitcher_ids=(pitcher,), batter_ids=(batter,)),
         )
-        etl_loader._log_freshness(
+        record_freshness(
+            etl_loader,
             745011,
             _pitch_rows(datetime.date(2025, 9, 28), pitcher_ids=(pitcher,), batter_ids=(batter,)),
         )
@@ -302,7 +294,7 @@ class TestEtlFreshnessWritePath:
         assert _freshness_row_count(pg_connection, "pitcher", pitcher) == 1
 
     def test_older_game_does_not_overwrite_newer(
-        self, etl_loader: HistoricalDataLoader, pg_connection: sa.Connection
+        self, etl_loader: Connections, pg_connection: sa.Connection
     ) -> None:
         """The upsert's monotonicity guard must reject out-of-order backfills.
 
@@ -317,11 +309,11 @@ class TestEtlFreshnessWritePath:
         newer = datetime.date(2025, 9, 28)
         older = datetime.date(2025, 4, 1)
 
-        etl_loader._log_freshness(
-            745020, _pitch_rows(newer, pitcher_ids=(pitcher,), batter_ids=(batter,))
+        record_freshness(
+            etl_loader, 745020, _pitch_rows(newer, pitcher_ids=(pitcher,), batter_ids=(batter,))
         )
-        etl_loader._log_freshness(
-            745019, _pitch_rows(older, pitcher_ids=(pitcher,), batter_ids=(batter,))
+        record_freshness(
+            etl_loader, 745019, _pitch_rows(older, pitcher_ids=(pitcher,), batter_ids=(batter,))
         )
 
         row = _read_freshness(pg_connection, "pitcher", pitcher)
@@ -330,7 +322,7 @@ class TestEtlFreshnessWritePath:
         assert row["last_game_pk"] == 745020
 
     def test_pitcher_and_batter_are_tracked_independently(
-        self, etl_loader: HistoricalDataLoader, pg_connection: sa.Connection
+        self, etl_loader: Connections, pg_connection: sa.Connection
     ) -> None:
         """entity_type partitions the key space: the same id can be both roles.
 
@@ -341,7 +333,8 @@ class TestEtlFreshnessWritePath:
         shared_id = _TEST_ENTITY_ID_BASE + 30
 
         # Same id appears as the pitcher in one game and the batter in a later one.
-        etl_loader._log_freshness(
+        record_freshness(
+            etl_loader,
             745030,
             _pitch_rows(
                 datetime.date(2025, 5, 1),
@@ -349,7 +342,8 @@ class TestEtlFreshnessWritePath:
                 batter_ids=(_TEST_ENTITY_ID_BASE + 31,),
             ),
         )
-        etl_loader._log_freshness(
+        record_freshness(
+            etl_loader,
             745031,
             _pitch_rows(
                 datetime.date(2025, 6, 1),
@@ -371,16 +365,14 @@ class TestPipelineRunLog:
     def test_pipeline_run_log_table_exists(self, pg_connection: sa.Connection) -> None:
         assert_table_exists(pg_connection, "raw", "pipeline_run_log")
 
-    async def test_write_successful_run_log(
-        self, venue_job: VenueBackfillJob, asyncpg_pool
-    ) -> None:
+    async def test_write_successful_run_log(self, asyncpg_pool) -> None:
         """The real start→finish lifecycle records a completed run.
 
-        Drives ``VenueBackfillJob._start_log_row()`` / ``._finish_log_row()``,
+        Drives ``_start_log_row()`` / ``_finish_log_row()``,
         the production writers, so the run-log DDL and their column lists stay
         in sync.
         """
-        run_id = await venue_job._start_log_row()
+        run_id = await _start_log_row(asyncpg_pool)
         assert isinstance(run_id, int)
 
         # A freshly started run is 'running' with no finish timestamp.
@@ -395,7 +387,7 @@ class TestPipelineRunLog:
         assert started["finished_at"] is None
 
         summary = {"games_processed": 15, "venues_resolved": 15, "http_errors": 0}
-        await venue_job._finish_log_row(run_id, summary)
+        await _finish_log_row(asyncpg_pool, run_id, summary)
 
         finished = await asyncpg_pool.fetchrow(
             "SELECT status, finished_at, games_processed, metadata, error_message "
@@ -408,7 +400,7 @@ class TestPipelineRunLog:
         assert json.loads(finished["metadata"]) == summary
         assert finished["error_message"] is None
 
-    async def test_write_partial_run_log(self, venue_job: VenueBackfillJob, asyncpg_pool) -> None:
+    async def test_write_partial_run_log(self, asyncpg_pool) -> None:
         """A run with HTTP errors records status='partial'.
 
         Also pins the status CHECK constraint: only the four documented states
@@ -416,8 +408,8 @@ class TestPipelineRunLog:
         """
         import asyncpg
 
-        run_id = await venue_job._start_log_row()
-        await venue_job._finish_log_row(run_id, {"games_processed": 4, "http_errors": 2})
+        run_id = await _start_log_row(asyncpg_pool)
+        await _finish_log_row(asyncpg_pool, run_id, {"games_processed": 4, "http_errors": 2})
 
         row = await asyncpg_pool.fetchrow(
             "SELECT status, games_processed FROM raw.pipeline_run_log WHERE id = $1",

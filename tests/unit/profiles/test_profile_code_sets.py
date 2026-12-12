@@ -39,7 +39,7 @@ from unittest.mock import MagicMock
 import duckdb
 import pytest
 
-from ingest.statcast_events import (
+from db.statcast_codes import (
     BALL_TYPES,
     CALLED_STRIKE_TYPES,
     FOUL_TYPES,

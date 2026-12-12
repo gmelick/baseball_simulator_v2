@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from ingest.games.play_events import extract_play_events
+from ingest.games.parse_play_events import extract_play_events
 
 _CTX = {"game_pk": 744797, "game_date": "2024-07-20", "season": 2024}
 
@@ -368,7 +368,8 @@ class TestTheScoreIsPrePlay:
 # Through the loader (SIM-502a). The extractor-level tests above hand state in
 # directly, so they CANNOT catch a caller that computes the state wrong — that
 # is exactly how the half-inning reset bug shipped three times. These drive
-# `_fetch_game_pitches` itself with a synthetic feed.
+# the loader's own fetch and parse (`fetch_and_parse_game`) with a synthetic
+# feed. The one network seam, `fetch_game._get_json`, returns the feed.
 # ---------------------------------------------------------------------------
 
 
@@ -403,22 +404,22 @@ def _intent_walk_play(at_bat: int, inning: int, half: str, events: list) -> dict
 
 
 def _drive_loader(extra_plays: list) -> list[dict]:
-    """Run `_fetch_game_pitches` on the shared full feed plus `extra_plays`,
+    """Run `fetch_and_parse_game` on the shared full feed plus `extra_plays`,
     returning the play-event rows the LOADER produced."""
     from unittest.mock import patch
 
     from tests.unit.ingest.test_etl_historical_loader import _full_feed_with_one_play
 
-    from ingest.games.load_games import _fetch_game_pitches
+    from ingest.games.load_games import fetch_and_parse_game
 
     feed = _full_feed_with_one_play()
     feed["liveData"]["plays"]["allPlays"].extend(extra_plays)
     coaches = {"roster": [{"jobId": "MNGR", "person": {"id": 9999, "fullName": "M"}}]}
     with patch(
-        "ingest.games.load_games._connect",
+        "ingest.games.fetch_game._get_json",
         side_effect=[feed, coaches, coaches],
     ):
-        _, returned = _fetch_game_pitches(745001, batter_hand_cache={200001: "R"})
+        _, returned = fetch_and_parse_game(745001, batter_hand_cache={200001: "R"})
     return returned["_play_events"]
 
 

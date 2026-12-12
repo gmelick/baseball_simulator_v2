@@ -258,7 +258,7 @@ def _feed_lineup_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     position and the starting pitcher. A game whose box lists no starter yet (a
     preview game without posted lineups) gives no rows.
     """
-    from ingest.games.game_values import _build_starting_lineup_rows
+    from ingest.games.parse_game_details import build_starting_lineup_rows
 
     game_pk = int(((payload.get("gameData") or {}).get("game") or {}).get("pk") or 0)
     season = int(((payload.get("gameData") or {}).get("game") or {}).get("season") or 0)
@@ -274,7 +274,7 @@ def _feed_lineup_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
             "entered_at_bat": None,
             "pinch_role": None,
         }
-        for r in _build_starting_lineup_rows(game_pk, season, dict(payload))
+        for r in build_starting_lineup_rows(game_pk, season, dict(payload))
     ]
 
 

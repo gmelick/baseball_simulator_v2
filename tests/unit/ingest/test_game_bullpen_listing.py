@@ -14,15 +14,17 @@ import os
 
 import pytest
 
-from ingest.load_boxscores import (
+from ingest.games.parse_box_score import (
     BULLPEN_COLUMNS,
-    BULLPEN_UPSERT_SQL_ASYNCPG,
-    BULLPEN_UPSERT_SQL_PSYCOPG2,
     LISTED_BULLPEN,
     LISTED_PITCHED,
     LISTED_STARTED,
     BullpenListing,
     parse_bullpen_listing,
+)
+from ingest.games.write_box_score import (
+    BULLPEN_UPSERT_SQL_ASYNCPG,
+    BULLPEN_UPSERT_SQL_PSYCOPG2,
     persist_bullpen,
     persist_bullpen_sync,
 )
@@ -128,7 +130,7 @@ class TestPersist:
 
 
 def _load_backfill_script():
-    from ingest import load_boxscores
+    from ingest.games import backfill_box_scores as load_boxscores
 
     return load_boxscores
 
@@ -141,12 +143,10 @@ class TestBackfillQuery:
         default = mod.final_games_sql([2024], None, [], True)
         assert "raw.game_player_stats s" in default
 
-    def test_bullpen_only_skips_the_player_stats_upsert(self, teams):
+    def test_bullpen_only_skips_the_player_stats_upsert(self, teams, monkeypatch):
         mod = _load_backfill_script()
-
-        class _Ingest:
-            def fetch_boxscore(self, game_pk):
-                return teams
+        # _mlb_get is the module's one network read: load_game reaches it through fetch_boxscore.
+        monkeypatch.setattr(mod, "_mlb_get", lambda path, params=None, **kwargs: {"teams": teams})
 
         written: list[str] = []
 
@@ -161,12 +161,12 @@ class TestBackfillQuery:
             home_team_id=HOME_TEAM,
             away_team_id=AWAY_TEAM,
         )
-        n = asyncio.run(mod.load_game(_Ingest(), _Conn(), ref, bullpen_only=True))
+        n = asyncio.run(mod.backfill_game(_Conn(), ref, bullpen_only=True))
         assert n == len(teams["home"]["bullpen"]) + len(teams["home"]["pitchers"]) + len(
             teams["away"]["bullpen"]
         ) + len(teams["away"]["pitchers"])
         assert written == [BULLPEN_UPSERT_SQL_ASYNCPG]
         written.clear()
-        asyncio.run(mod.load_game(_Ingest(), _Conn(), ref))
+        asyncio.run(mod.backfill_game(_Conn(), ref))
         # the box rows first (their count is the run summary's), the listing second
         assert written[1] == BULLPEN_UPSERT_SQL_ASYNCPG and len(written) == 2

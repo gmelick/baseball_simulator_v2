@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ingest.statcast_events import STRIKE_THREE_FOUL_TYPES
+from db.statcast_codes import STRIKE_THREE_FOUL_TYPES
 from pools.check_pool_labels import (
     LABEL_CHECK_TOLERANCE,
     chain_rates,

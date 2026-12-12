@@ -1,4 +1,4 @@
-"""``ingest/games/resumable_sweep.py`` must STREAM its child's output.
+"""``ingest/games/reload_seasons.py`` must STREAM its child's output.
 
 The wrapper runs each sweep attempt as a subprocess and has to capture stdout (it
 reads the stream to spot the completion marker and the fatal-error signature).
@@ -16,7 +16,7 @@ import subprocess
 
 import pytest
 
-from ingest.games import resumable_sweep as sweep
+from ingest.games import reload_seasons as sweep
 
 
 class _FakeStdout:

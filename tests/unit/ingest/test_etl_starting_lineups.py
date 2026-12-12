@@ -1,14 +1,14 @@
 """
 test_etl_starting_lineups.py
 ==========================
-Unit tests for SIM-409's starting-lineup builder (_build_starting_lineup_rows),
+Unit tests for SIM-409's starting-lineup builder (build_starting_lineup_rows),
 which turns a feed/live boxscore into raw.game_lineups rows. Pure function —
 no DB.
 """
 
 from __future__ import annotations
 
-from ingest.games.game_values import _build_starting_lineup_rows
+from ingest.games.parse_game_details import build_starting_lineup_rows
 
 
 def _player(pid: int, batting_order: str | None, pos: str) -> dict:
@@ -41,7 +41,7 @@ def test_al_lineup_pitcher_added_separately():
         },
         "pitchers": [101, 102],  # starter 101, not in batting order
     }
-    rows = _build_starting_lineup_rows(745001, 2024, _game_dict(home_box, {}))
+    rows = build_starting_lineup_rows(745001, 2024, _game_dict(home_box, {}))
     # 9 batters + 1 starting pitcher = 10 home rows.
     home_rows = [r for r in rows if r[2] == 140]
     assert len(home_rows) == 10
@@ -63,9 +63,7 @@ def test_nl_pitcher_bats_not_double_added():
         "pitchers": [9],  # same player as the 9th batter
     }
     rows = [
-        r
-        for r in _build_starting_lineup_rows(745001, 2024, _game_dict(home_box, {}))
-        if r[2] == 140
+        r for r in build_starting_lineup_rows(745001, 2024, _game_dict(home_box, {})) if r[2] == 140
     ]
     pitcher_rows = [r for r in rows if r[3] == 9]
     assert len(pitcher_rows) == 1  # not double-added
@@ -82,9 +80,7 @@ def test_substitutes_are_skipped():
         "pitchers": [99],
     }
     rows = [
-        r
-        for r in _build_starting_lineup_rows(745001, 2024, _game_dict(home_box, {}))
-        if r[2] == 140
+        r for r in build_starting_lineup_rows(745001, 2024, _game_dict(home_box, {})) if r[2] == 140
     ]
     batter_ids = {r[3] for r in rows if r[4] is not None}
     assert 1 in batter_ids
@@ -94,9 +90,9 @@ def test_substitutes_are_skipped():
 def test_both_teams_built():
     box = {"players": {"ID1": _player(1, "100", "CF")}, "pitchers": [50]}
     away = {"players": {"ID2": _player(2, "100", "CF")}, "pitchers": [60]}
-    rows = _build_starting_lineup_rows(745001, 2024, _game_dict(box, away))
+    rows = build_starting_lineup_rows(745001, 2024, _game_dict(box, away))
     assert {r[2] for r in rows} == {140, 111}  # both team_ids present
 
 
 def test_empty_boxscore_returns_no_rows():
-    assert _build_starting_lineup_rows(745001, 2024, {"gameData": {}, "liveData": {}}) == []
+    assert build_starting_lineup_rows(745001, 2024, {"gameData": {}, "liveData": {}}) == []

@@ -1,3 +1,181 @@
+# REFACTOR — `ingest/` laid out by processing step, as plain functions; no row changed (SIM-647 part 2b) — 2026-12-08
+
+**Why (Product Manager).** Part 2 moved `ingest/` by data source, so one file still held
+every step of its load: the game loader's main file held five of the six steps. The owner
+approved the split by step on 2026-11-30 and asked for plain functions on 2026-12-05
+(the code layout plan, sections 4 "Part 2b" and 10.5). This is step 2 of layout version 2.
+The work is on the branch `sim647-part2b-ingest-by-step`. It is not merged and not deployed.
+
+**What every loader runs.** Six steps, in this order: find what to load, fetch it, parse
+it, check it, write it, record what happened. Inside a folder each file is one step, named
+verb-first. Each folder's `__init__.py` lists its files by step.
+
+**Step A, the move (Data Engineer; commit 5b0997d).** Each function went to the file of its
+step with no change to its code.
+
+| Folder | Files |
+|---|---|
+| `ingest/games/` | `load_games` (the recipe and the command), `find_missing_games`, `fetch_game`, `parse_pitches`, `parse_play_events`, `parse_game_details`, `parse_box_score`, `check_pitch_rows`, `write_parent_rows`, `write_box_score`, `write_game_rows`, `record_outcome`, `connection`; by hand: `backfill_box_scores`, `repair_games`, `reload_seasons` |
+| `ingest/bullpens/` | `load_bullpen_availability`, `fetch_rosters`, `compute_workload`, `decide_availability` |
+| `ingest/savant/` | `board_registry`, `fetch_savant`, `check_savant_rows`, `write_savant_rows`, and the three runs |
+| `ingest/parks/` | `load_fence_distances`, `fill_missing_venues` (was `ingest/venues/`) |
+| `ingest/` | `convert_values.py` (the value converters) |
+| `db/` | `statcast_codes.py` (what the `raw.pitches` codes mean; no loader reads it) |
+
+Two commands took a new name, both run by hand: `python -m ingest.games.backfill_box_scores`
+(was `ingest.load_boxscores`) and `python -m ingest.bullpens.load_bullpen_availability`. The
+nightly command `python -m ingest.games.load_games` keeps its name, so the scheduler, the
+wait script and the Makefile need no edit.
+
+**Step B, the functions and the merges (Backend Developer, Data Engineer; commit 3b039b4).**
+
+- **Five classes became functions.** The game loader (one class of four method groups), the
+  box-score backfill's fetch, the bullpen loader, the venue fill and the sprint-speed
+  loader. What the methods shared through `self` is an argument. `ingest/` held 9 classes
+  that did work; it holds 1, the league client's `LeagueFeed`. The other 24 classes are
+  records and error types.
+- **The game loader's state is two small records.** `Connections` holds the DSN, the
+  connection pool and the answers of the table probes. `FailureStreak` holds the count of
+  failures in a row and the failed loads not yet recorded. The give-up list is an argument.
+- **Every network read of the game loader sits in `fetch_game.py`.** The pitch parser reads
+  nothing from the network. It takes the feed, the coaches and the batters' hands.
+- **One copy of four things.** The rule for a schedule entry that the league moved to a
+  later entry (`was_moved`, three copies before). The integer converter for a whole number
+  (`int_or_none`, with `int_or_zero`; three copies before). The Savant CSV reader and the
+  Savant batch write (three loaders each).
+
+**Step C, the clean-up (Backend Developer, QA / DevOps; commits d0a6ccb and 7424cc5).** A
+reviewer read every function and every module-level constant of `ingest/` (39 files, 217
+functions and methods, 122 constants). It asked of each one whether the code needs it and
+whether it is the only copy. The function review:
+
+| Function or group | Reason | Kept, merged or deleted |
+|---|---|---|
+| The log setup of six commands | Six equal copies | Merged: `set_up_command_log` in `ingest/command_log.py` |
+| The check of each pitch row, inside the write file | The check step sat in the write file | Moved: `check_rows` in `check_pitch_rows.py`; `process_and_insert` calls it |
+| `BATCH_SIZE` and its two loops | `execute_batch` sends pages of 100 rows by itself; the loops changed nothing on the wire | Deleted |
+| `fetch_game._connect` | It is a GET that parses JSON; the name read like a database connection | Renamed `_get_json` |
+| `log_freshness` | It writes a table | Renamed `record_freshness` |
+| `_fetch_final_games`, `_fetch_null_venue_games`, `repair_games._fetch` | Database reads with the name of a network read | Renamed `_find_final_games`, `_find_null_venue_games`, `_query` |
+| The backfill's `load_game` | The game loader's function has the same name | Renamed `backfill_game` |
+| The three fielding-slot counts | They sat in the check file; only the parser reads them | Moved to `parse_pitches.py` |
+| `_build_starting_lineup_rows`, `_parse_height`, `_parse_savant_embedded_json` | Another folder imports each | Public names: `build_starting_lineup_rows`, `parse_height`, `parse_embedded_json` |
+| `import psycopg2.pool` in `write_parent_rows.py` | Nothing reads it | Deleted |
+| Seventeen underscore names shared inside one folder | The underscore marks a name as private to its loader folder; no other folder imports them | Kept |
+| The two `_mlb_get` (the bullpen load, the box-score backfill) | Each caller keeps its own time-out, retry count, header and log label (the rule of part 2) | Kept apart |
+| `load_date_range`, `window_schedules`, `_date_chunks` | No command reaches them; they are the documented way to reload a date window from Python | Kept |
+| `schedule_venue_backfill_job` | Nothing calls it | Kept: the venue-fill ticket decides (SIM-625) |
+| `fetch_boxscore` in the backfill's run file | The plan keeps the backfill's read with its run; the nightly load takes the box from the feed | Kept |
+| The row builders inside `write_parent_rows.py` (venue, player, team, game) | Parse work inside a write file | Kept for part 6: the live service's copies of the game row and the player row merge with them there |
+| The half-inning map (pitch rows, play events) | A merge changes the stored value of a play with no half inning | Kept apart |
+| The two upsert builders (box score, Savant) | Two placeholder styles and two stamp columns; a merge changes the SQL text | Kept apart |
+| The two date parsers (`_as_date`, the schedule's `_date`) | The schedule's parser takes ISO text only; the workload's also takes a date and a time stamp | Kept apart |
+| The pickoff row and the availability row, each built twice | The two copies differ in one rule each | Kept |
+| `_validate_row` names a missing key column twice | A fix changes the text stored in `raw.etl_errors` | Kept |
+| The batter's hand: one request per batter | The feed holds the same value (7,335 of 7,335 batter-games equal in the recorded games) | Ticket SIM-666 |
+| The Savant fence read for `raw.venues` | No code reads the ten columns, and a changed Savant page fails a game's load | Ticket SIM-667 |
+| The bullpen load opens the profile database | Its one query reads Postgres only | Ticket SIM-668 |
+| The days of rest in game 2 of a doubleheader | The SQL and the function disagree | Ticket SIM-669 |
+
+Step C also hid the DSN in the text form of the connections record, repaired three tests
+that could not fail for the reason their name gives, and deleted two tests of code that is
+gone. A second commit corrected 13 comments that stated something the code does not do;
+it holds the same code, except one error text.
+
+**The proofs (QA / DevOps).** `docs/audit/records/2026-12-08-sim647-part2b-ingest-by-step-proof.md`.
+
+- **Step A:** the syntax tree of every piece of the old tree against the new tree,
+  docstrings removed. 550 of 558 pieces are identical; the record explains the other 8.
+- **Step B, the methods:** each of the 22 old methods against its new function under the
+  stated conversion rules. 19 are identical; the 3 others are the two reads moved on
+  purpose and one log text.
+- **Step B, the rows:** the old code and the new code each loaded the same 320 Final games
+  of 2025 and 2026 into a scratch Postgres, from the same recorded answers of the MLB
+  Stats API. Then a date window, 20 reloads and two games that do not exist. The two
+  databases agree on all 139,845 rows of 12 tables. The 2,349 requests went out in the
+  same order. The new code asked for nothing that the old code did not ask for.
+- **Step B, the other loaders:** a comparison per folder, with the network and the database
+  replaced by recorders: Savant 124,071 values, the bullpen load 23,937, the venue fill
+  1,627. No difference.
+- **Two independent reviews** compared the old and the new trees with no knowledge of the
+  proofs. The first took the game loader: 48 cases on a fake network and database, and
+  3,000 damaged feeds. It found no difference in a row written. It found that the text
+  form of the new connections record showed the DSN with its password; Step C hides it.
+  The second took the Savant, bullpen and park loaders: 143 cases, each command run as a
+  program. It found no difference in a request, a row, an SQL text or an exit code.
+
+**What changed on purpose.**
+
+- A game whose feed is broken now makes its reads before it fails, and the error text of
+  such a game can differ. A good game reads in the old order.
+- A call of `refresh_seasons` or `load_date_range` starts a new count of failures in a row
+  unless the caller passes its streak. The command passes one streak for all its seasons,
+  as before.
+- Text only: one warning names `parse_pitches`; the bullpen write's error text no longer
+  names a deleted class; each logger takes its module's name, which the bullpen command
+  prints on its fetch lines; the SQL inside the old methods lost four leading spaces per
+  line.
+
+**Two things the work turned up.**
+
+- **Tests that reached the live MLB site.** After Step A, four tests patched the parser in
+  the wrong module and read the live MLB Stats API. They passed because the site answered.
+  The Step B tests patch the right name, and each test conversion ran with every outside
+  connection refused.
+- **The app image's random crash can change a value.** The row comparison first ran in the
+  app image. The interpreter died there six times in about 1,000 games (exit 139), each
+  time in plain Python code; one crash report names `to_int`. After one restart a game
+  failed because a fielder's id read as 0, and the foreign key of `raw.pitches` refused the
+  row. The same game loads without a fault on the host. This is the SIM-445 crash class,
+  and it is the first record of a wrong value from it. The comparison then ran on the
+  host's Python, where neither run crashed.
+
+**Tickets filed (Product Manager).** Six, all P3. From the function review: read each
+batter's hand from the feed, not from one request per batter (SIM-666); decide whether
+`raw.venues` keeps Savant's fence distances (SIM-667); stop the bullpen availability load
+from opening the profile database (SIM-668); decide the days of rest of an arm in game 2
+of a doubleheader (SIM-669). From the page rewrite and the second review: store each
+player's primary position, not the last position of his last game (SIM-670); read the
+texts `NaN` and `inf` as a missing value in the converters (SIM-671). The next free ID is
+SIM-672. Two findings were not filed. The venue fill counts a skipped write as filled: the
+row of SIM-625 already says so. A returning manager's stint stays closed in
+`raw.managers`: no code reads the column, so only the comment is corrected.
+
+**Tests (QA / DevOps).** The loader tests call the functions and keep their assertions. Three
+helpers converted 12 test files of the game loader (486 tests; no test name changed) and
+ran each file with every outside connection refused. `tests/unit/ingest/test_game_loader_steps.py`
+is new (88 tests): the one integer converter against the three it replaced, the moved-entry
+rule, the find step's generators, each read of the fetch step, the connections record, the
+failure streak across calls, `check_rows` and the log setup. The Savant tests grew from 141
+to 170, and the bullpen and venue tests from 53 to 54. The folder `tests/unit/ingest/` holds
+868 tests (754 before). The integration test of the loader's writes passes against a real
+Postgres (9 tests).
+
+**Checks (QA / DevOps).** `ruff check` and `ruff format --check` pass. `mypy` passes on the 234 files
+of the eleven program folders. In the app image, with the clean-up commit (d0a6ccb) mounted:
+the unit lane reads 6,426 passed (6,403 and the 23 slow tests), 5 skipped and none failed;
+the regression lane reads 33 passed; coverage reads 92% against the gate of 80. One API
+start-up test hit its 30-second limit in the first run of its piece, while the host ran
+other checks; the piece passed whole on its rerun (1,334 tests). The comment commit
+after the lane (7424cc5) holds the same code by the syntax-tree comparison, and the 868
+ingest tests pass on it on the host. The random crash of the image hit the lanes of the day
+twice (one error inside pytest while it collected files, one segmentation fault in a unit
+piece); each piece passed on its retry.
+
+**Documents.** `docs/technical/ingest.md` is rewritten from the code, with the table of steps
+and files at its top (904 lines, 34 file sections; a script checked each path, link and
+function name against the code). The section on the Statcast code sets moved to the database
+page, with the file. The database, API, pools, profiles, scripts, architecture and tests
+pages, the code review path, the docs index and `CLAUDE.md` sections 2b and 5 name the new
+paths; the docs call the loader "the game loader". The file index is regenerated (779
+files). The plan's section 4 says what part 2b built and where it differs from the approved
+table. The backlog names the new paths in five rows and carries the six new rows.
+
+**The deploy, not done (QA / DevOps).** Merge; `docker compose build app live jobs`;
+recreate the three services, inside the deploy window. The rebuild is needed because three
+scripts that are baked into the images import the Statcast code sets from their old file.
+The scheduler needs nothing.
+
 # REFACTOR — one function for the thin-sample rule, `profiles/shrink_to_league.py`; twelve copies gone, no value changed (SIM-665) — 2026-12-06
 
 **Why (Product Manager).** A thin sample is a player-season with few plays. The rule pulls

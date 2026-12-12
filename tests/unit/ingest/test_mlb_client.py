@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ingest.games import load_games
+from ingest.games import fetch_game
 from ingest.mlb import client
 from ingest.mlb.client import RetryPolicy
 
@@ -242,27 +242,27 @@ class TestCallersPassTheirPolicy:
 
     def test_the_game_loader(self) -> None:
         with patch("ingest.mlb.client.get") as get:
-            load_games._http_get("http://example.com", {"a": 1})
+            fetch_game._http_get("http://example.com", {"a": 1})
         kw = get.call_args.kwargs
         assert kw["policy"] == RetryPolicy(retries=9, first_wait_s=2.0)
         assert kw["timeout_s"] == 30.0
-        assert kw["headers"] == {"User-Agent": load_games._USER_AGENT}
+        assert kw["headers"] == {"User-Agent": fetch_game._USER_AGENT}
 
     def test_the_box_score_load(self) -> None:
-        from ingest.load_boxscores import BoxscoreIngest
+        from ingest.games import backfill_box_scores
 
         with patch("ingest.mlb.client.get_json", return_value={"teams": {}}) as get_json:
-            BoxscoreIngest(max_attempts=4, backoff=1.5, timeout=9)._mlb_get("game/1/boxscore")
+            backfill_box_scores._mlb_get("game/1/boxscore", max_attempts=4, backoff=1.5, timeout=9)
         assert get_json.call_args.args[0] == f"{client.API_V1}/game/1/boxscore"
         kw = get_json.call_args.kwargs
         assert kw["policy"] == RetryPolicy(retries=3, first_wait_s=1.5)
         assert kw["timeout_s"] == 9
 
     def test_the_bullpen_load(self) -> None:
-        from ingest.load_bullpen_availability import BullpenAvailabilityIngest
+        from ingest.bullpens import fetch_rosters
 
         with patch("ingest.mlb.client.get_json", return_value={}) as get_json:
-            BullpenAvailabilityIngest(timeout=4)._mlb_get("schedule", {"gamePk": 1})
+            fetch_rosters._mlb_get("schedule", {"gamePk": 1}, timeout=4)
         assert get_json.call_args.args[:2] == (f"{client.API_V1}/schedule", {"gamePk": 1})
         assert get_json.call_args.kwargs["policy"] == client.DEFAULT_POLICY
 

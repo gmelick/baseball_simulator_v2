@@ -377,10 +377,10 @@ leaderboards from Baseball Savant, and write them to the Postgres `raw.*` tables
 2. [ingest/games/load_games.py](../../ingest/games/load_games.py)
    and the loader's other parts beside it in [ingest/games/](../../ingest/games/): one
    game, from the feed to the rows.
-3. [ingest/statcast_events.py](../../ingest/statcast_events.py): the event and
+3. [db/statcast_codes.py](../../db/statcast_codes.py): the event and
    pitch-result code sets.
-4. [ingest/games/play_events.py](../../ingest/games/play_events.py) and
-   [ingest/load_boxscores.py](../../ingest/load_boxscores.py): the
+4. [ingest/games/parse_play_events.py](../../ingest/games/parse_play_events.py) and
+   [ingest/games/parse_box_score.py](../../ingest/games/parse_box_score.py): the
    non-pitch events and the official box score.
 5. The Savant loaders in [ingest/savant/](../../ingest/savant/), then
    [db/migrations/versions/](../../db/migrations/versions/) (Alembic).

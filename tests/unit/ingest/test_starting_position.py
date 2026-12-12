@@ -16,7 +16,7 @@ Pure functions, no DB.
 
 from __future__ import annotations
 
-from ingest.games.game_values import _build_starting_lineup_rows
+from ingest.games.parse_game_details import build_starting_lineup_rows
 from ingest.mlb.game_feed import starting_position
 from simulation.lineup_resolver import build_team_defense_map, resolve_lineup_from_rows
 
@@ -120,12 +120,12 @@ def test_starting_position_truncates_to_the_column_width():
 
 
 # ---------------------------------------------------------------------------
-# _build_starting_lineup_rows — the loader
+# build_starting_lineup_rows — the loader
 # ---------------------------------------------------------------------------
 
 
 def _home_rows(game_dict: dict) -> list[tuple]:
-    return [r for r in _build_starting_lineup_rows(823372, 2026, game_dict) if r[2] == HOME]
+    return [r for r in build_starting_lineup_rows(823372, 2026, game_dict) if r[2] == HOME]
 
 
 def test_loader_codes_a_moved_starter_at_his_starting_position():
@@ -159,7 +159,7 @@ def test_loader_two_way_starter_is_the_pitcher_and_is_not_double_added():
         "pitchers": [17, 70],
     }
     rows = [
-        r for r in _build_starting_lineup_rows(823372, 2026, _game_dict({}, away)) if r[2] == AWAY
+        r for r in build_starting_lineup_rows(823372, 2026, _game_dict({}, away)) if r[2] == AWAY
     ]
     ohtani = [r for r in rows if r[3] == 17]
     assert ohtani == [(823372, 2026, AWAY, 17, 1, "P", True, 1)]
@@ -217,7 +217,7 @@ def _as_lineup_rows(rows: list[tuple]) -> list[dict]:
 
 
 def test_defense_map_has_all_eight_gloves_from_the_fixed_rows():
-    rows = _build_starting_lineup_rows(823372, 2026, _game_dict(_game_823372_home(), {}))
+    rows = build_starting_lineup_rows(823372, 2026, _game_dict(_game_823372_home(), {}))
     resolved = resolve_lineup_from_rows(
         game_pk=823372,
         season=2026,

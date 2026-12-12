@@ -39,7 +39,7 @@ log = logging.getLogger("engine_artifacts")
 #      differ by ``PARK_MOVE_FT`` or more (for example, Camden Yards moved its left-field wall
 #      in for 2025). The document keys a group "FIRST-LAST" and records each split in "moves".
 #   3. A thin sector rests on a PUBLISHED-DISTANCE PRIOR, not on the league line. The prior is
-#      the Stats API's five fence distances (``ingest/venues/load_venue_dimensions.py``)
+#      the Stats API's five fence distances (``ingest/parks/load_fence_distances.py``)
 #      interpolated at the sector's midpoint angle, plus the league's typical offset between
 #      the effective and the published fence there. THE THIN RULE blends the prior toward the
 #      park's own balls, at a weight of ``PARK_PRIOR_N`` home runs.
@@ -679,7 +679,7 @@ def build_park_geometry(con: duckdb.DuckDBPyConnection, out_dir: str, seasons: l
     ``build_geometry_document``'s. The function also refreshes
     ``<out_dir>/venue_dimensions.json`` from the Stats API; the last copy stands when the API
     is down."""
-    from ingest.venues.load_venue_dimensions import write_venue_dimensions
+    from ingest.parks.load_fence_distances import write_venue_dimensions
 
     balls = load_air_balls(con, seasons)
     published = write_venue_dimensions(out_dir, seasons)

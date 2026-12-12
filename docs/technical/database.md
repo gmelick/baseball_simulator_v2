@@ -26,9 +26,9 @@ DuckDB schema **v32** for the analytics file.
 
 ## How it fits together
 
-1. The historical loader (`ingest/games/load_games.py`) fetches each game's
+1. The game loader (`ingest/games/load_games.py`) fetches each game's
    MLB Stats API feed. It writes the reference rows, then `raw.pitches` and
-   `raw.play_events`. The box-score parser (`ingest/load_boxscores.py`) writes
+   `raw.play_events`. The box-score parser (`ingest/games/parse_box_score.py`) writes
    `raw.game_player_stats` and `raw.game_bullpen` for the same game.
 2. The Savant loaders (`ingest/savant/load_leaderboards.py`,
    `ingest/savant/load_pitch_tracking.py`) and the sprint-speed loader write the
@@ -59,33 +59,33 @@ section below).
 
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
-| `raw.venues` | One row per ballpark and season: name, city, surface, roof, elevation, the fence distances and wall heights. | the historical loader; `ingest/venues/backfill_venues.py` | the loader, the live service, the slate route, the Data Lab |
-| `raw.teams` | One row per team and season: league, division, home venue. | the historical loader (`ingest/games/reference_rows.py`) | the loader, the live service, the slate route |
-| `raw.players` | One row per player: name, bat and throw hand, primary position. | the historical loader; the live lineup writer (`pipeline/live/lineup_writer.py`) | the lineup resolver, the API's player and prop routes, the Data Lab, the Savant and sprint-speed loaders, the bullpen derivation |
-| `raw.managers` | One row per manager and season: the team and the tenure dates (`season_end` NULL while active). | the historical loader | the loader (each pitch carries the two managers' ids) |
+| `raw.venues` | One row per ballpark and season: name, city, surface, roof, elevation, the fence distances and wall heights. | the game loader (`ingest/games/write_parent_rows.py`) | the loader, the live service, the slate route, the Data Lab |
+| `raw.teams` | One row per team and season: league, division, home venue. | the game loader (`ingest/games/write_parent_rows.py`) | the loader, the live service, the slate route |
+| `raw.players` | One row per player: name, bat and throw hand, primary position. | the game loader; the live lineup writer (`pipeline/live/lineup_writer.py`) | the lineup resolver, the API's player and prop routes, the Data Lab, the Savant and sprint-speed loaders, the bullpen derivation |
+| `raw.managers` | One row per manager and season: the team and the tenure dates (`season_end` NULL while active). | the game loader | the loader (each pitch carries the two managers' ids) |
 
 ### Games, lineups and box scores
 
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
-| `raw.games` | One row per game: date, type, status, teams, venue, final score, the inning-by-inning line (`inning_scores`), weather, and the schedule fields (start time, doubleheader, detailed state, probable pitchers, first pitch). | the historical loader; the live service (`pipeline/live/live_ingestion_pipeline.py`); the venue backfill | nearly every reader: the slate, the game page, the betting routes, the bullpen derivation, the scripts |
-| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the historical loader (`ingest/games/reference_rows.py`); the live lineup writer | the lineup resolver (`simulation/lineup_resolver.py`), the game routes, the manager profile, the scripts |
-| `raw.game_player_stats` | The official per-player box score: one row per player who APPEARED (no row means the player did not play and a book voids the bet). Batting and pitching lines, `p_started`. No foreign key on `player_id`, on purpose. | the box-score parser; `python -m ingest.load_boxscores` | the prop grading (`simulation/prop_validation.py`, `scripts/accuracy/`), the lineup resolver (each side's starter), the bullpen derivation |
-| `raw.game_bullpen` | The arms the MLB box lists for a game per side: `started`, `pitched` or `bullpen`. The simulator's pen. | the box-score parser; `python -m ingest.load_boxscores --bullpen-only` | `pipeline/bullpen_usage.py`, the lineup resolver, the game routes |
-| `raw.game_bullpen_availability` | Who was AVAILABLE per game (active roster and injured list), with rest fields. | `ingest/load_bullpen_availability.py` | the manager profile (`profiles/manager.py`) |
+| `raw.games` | One row per game: date, type, status, teams, venue, final score, the inning-by-inning line (`inning_scores`), weather, and the schedule fields (start time, doubleheader, detailed state, probable pitchers, first pitch). | the game loader; the live service (`pipeline/live/live_ingestion_pipeline.py`); the venue backfill | nearly every reader: the slate, the game page, the betting routes, the bullpen derivation, the scripts |
+| `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/lineup_resolver.py`), the game routes, the manager profile, the scripts |
+| `raw.game_player_stats` | The official per-player box score: one row per player who APPEARED (no row means the player did not play and a book voids the bet). Batting and pitching lines, `p_started`. No foreign key on `player_id`, on purpose. | the box-score parser; `python -m ingest.games.backfill_box_scores` | the prop grading (`simulation/prop_validation.py`, `scripts/accuracy/`), the lineup resolver (each side's starter), the bullpen derivation |
+| `raw.game_bullpen` | The arms the MLB box lists for a game per side: `started`, `pitched` or `bullpen`. The simulator's pen. | the box-score parser; `python -m ingest.games.backfill_box_scores --bullpen-only` | `pipeline/bullpen_usage.py`, the lineup resolver, the game routes |
+| `raw.game_bullpen_availability` | Who was AVAILABLE per game (active roster and injured list), with rest fields. | `ingest/bullpens/load_bullpen_availability.py` | the manager profile (`profiles/manager.py`) |
 
 ### Pitch and event data
 
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
-| `raw.pitches` | One row per pitch, parsed from the MLB Stats API game feed: the count, the pitch's physics, the batted ball, the fielders, the runners, the event, the managers. A row is never changed after it is written; a corrective reload deletes and rewrites the game. An insert trigger sets `data_quality_flag` on physically implausible values. | the historical loader (`ingest/games/write_rows.py`) | the profile computor and the pool builders (through `pg.raw.pitches`), the pool label check (`pools/check_pool_labels.py`), the Data Lab |
-| `raw.play_events` | The events that are not pitches: pickoff throws (errant ones included), step-offs, balks, and intentional walks signalled without a pitch. | the historical loader | the profile computor (pickoff rates, runner events), the steal-pool rebuild, the prop ground truth |
+| `raw.pitches` | One row per pitch, parsed from the MLB Stats API game feed: the count, the pitch's physics, the batted ball, the fielders, the runners, the event, the managers. A row is never changed after it is written; a corrective reload deletes and rewrites the game. An insert trigger sets `data_quality_flag` on physically implausible values. | the game loader (`ingest/games/write_game_rows.py`) | the profile computor and the pool builders (through `pg.raw.pitches`), the pool label check (`pools/check_pool_labels.py`), the Data Lab |
+| `raw.play_events` | The events that are not pitches: pickoff throws (errant ones included), step-offs, balks, and intentional walks signalled without a pitch. | the game loader | the profile computor (pickoff rates, runner events), the steal-pool rebuild, the prop ground truth |
 | `raw.sprint_speed` | Savant sprint speed per player-season. | `ingest/savant/load_sprint_speed.py` | the baserunner and fielder profiles, the pool builder |
 
 ### Savant leaderboards
 
 Baseball Savant publishes season leaderboards that the MLB feed lacks. The landing tables
-are one-to-one copies of the boards. `ingest/savant/boards.py` (`BOARDS`) names each
+are one-to-one copies of the boards. `ingest/savant/board_registry.py` (`BOARDS`) names each
 board's table and columns, and `ingest/savant/load_leaderboards.py` writes them all through one
 insert.
 
@@ -111,18 +111,18 @@ writer computes an odds hash and skips a duplicate. The code that writes both ta
 
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
-| `raw.game_odds` | Game-market prices per snapshot: the moneyline (with `draw_ml` for a three-way segment moneyline), the run line, the total, and the twelve segment and team markets (`market_type`, fifteen values). `line_type` is `opening`, `current`, `closing` or `bet_placement`. `book_line_at` is the vendor's stamp; `last_seen_at` the last time the book still posted the price. | `betting/load_odds_to_db.py`, called by the live service (current rows, and the closing stamp at first pitch) and the historical loader `betting/historical_loader.py` (opening and closing rows) | the betting routes, the accuracy comparison, the slate card, the historical loader's resume |
-| `raw.prop_odds` | Player-prop prices: over / under at a line, per player and `prop_stat` (fifteen markets). | the same writers | the accuracy comparison, the historical loader's resume, the probes |
+| `raw.game_odds` | Game-market prices per snapshot: the moneyline (with `draw_ml` for a three-way segment moneyline), the run line, the total, and the twelve segment and team markets (`market_type`, fifteen values). `line_type` is `opening`, `current`, `closing` or `bet_placement`. `book_line_at` is the vendor's stamp; `last_seen_at` the last time the book still posted the price. | `betting/load_odds_to_db.py`, called by the live service (current rows, and the closing stamp at first pitch) and the game loader `betting/historical_loader.py` (opening and closing rows) | the betting routes, the accuracy comparison, the slate card, the game loader's resume |
+| `raw.prop_odds` | Player-prop prices: over / under at a line, per player and `prop_stat` (fifteen markets). | the same writers | the accuracy comparison, the game loader's resume, the probes |
 | `raw.game_odds_archive`, `raw.prop_odds_archive` | The retired `consensus` rows, copied out of the live tables season by season. A row archived before Alembic 0031 holds NULL `last_seen_at`. | no writer today | no reader today |
 
 ### ETL bookkeeping
 
 | Table | Holds | Written by | Read by |
 |---|---|---|---|
-| `raw.etl_data_freshness` | The last game loaded per pitcher and batter. | the historical loader | the loader, the Data Health route |
-| `raw.etl_errors` | One row per pitch the loader skipped on a hard error; unique per natural key, so a rerun adds no duplicate. | the historical loader | the loader's reprocess path |
-| `raw.etl_game_ingest` | The outcome per game the loader tried: `loaded`, `empty` (no pitch row; never fetched again) or `failed` (retried each night; `attempts` counts the UTC days with a failure, and after three the nightly sweep stops). A reload ignores it on purpose. | the historical loader | the loader; `ingest/games/reload_games.py` |
-| `raw.pipeline_run_log` | A run log of the venue backfill. | `ingest/venues/backfill_venues.py` | no reader today |
+| `raw.etl_data_freshness` | The last game loaded per pitcher and batter. | the game loader | the loader, the Data Health route |
+| `raw.etl_errors` | One row per pitch the loader skipped on a hard error; unique per natural key, so a rerun adds no duplicate. | the game loader | no reader today |
+| `raw.etl_game_ingest` | The outcome per game the loader tried: `loaded`, `empty` (no pitch row; never fetched again) or `failed` (retried each night; `attempts` counts the UTC days with a failure, and after three the nightly sweep stops). A reload ignores it on purpose. | the game loader | the loader; `ingest/games/repair_games.py` |
+| `raw.pipeline_run_log` | A run log of the venue backfill. | `ingest/parks/fill_missing_venues.py` | no reader today |
 
 ### The `sim` schema
 
@@ -142,7 +142,7 @@ writer computes an odds hash and skips a duplicate. The code that writes both ta
   `data_quality_flag` when the release speed lies outside 50 to 110 mph, the exit
   velocity is above 125 mph, or the induced vertical break lies outside ±25 inches. The
   pool builders leave flagged rows out. The ETL validator in
-  `ingest/games/pitch_rows.py` holds the same band; change both together.
+  `ingest/games/check_pitch_rows.py` holds the same band; change both together.
 
 ## DuckDB: the analytics file
 
@@ -379,8 +379,32 @@ identifier.
 | `duck_columns(conn, schema, table, this_file_only=False)` | The column names of a DuckDB table; empty when absent. | the actor engines, the calibration, the bundle builders, the league averages, the pool metadata |
 | `duck_table_exists` | Whether a DuckDB table exists. | the advancement-pool builder, the fielder profile |
 | `duck_relation_readable` | Whether `SELECT 1 FROM <relation> LIMIT 0` runs, for an attached relation such as `pg.raw.play_events`. | the profile computor and three profile mixins |
-| `pg_column_exists`, `pg_relation_exists` | The same questions on a psycopg2 cursor. | the historical loader |
+| `pg_column_exists`, `pg_relation_exists` | The same questions on a psycopg2 cursor. | the game loader |
 | `pg_column_exists_async` | The column question on an asyncpg connection or pool. | the live ingestion pipeline |
+
+### `db/statcast_codes.py`
+
+[Source](../../db/statcast_codes.py) · 474 lines · Tests: [test_out_label.py](../../tests/unit/ingest/test_out_label.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py), [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_transition_pool.py](../../tests/unit/test_transition_pool.py)
+
+The one place that decides what a `raw.pitches` row means. Every out label derives from
+`events`, the plate-appearance result on its last pitch, never from `outs_on_pitch`. The
+module also holds the pitch-result code sets over the `type` column. It imports nothing,
+so the API reads it without the profile computor's imports.
+
+| Function / class | What it does | Called from |
+|---|---|---|
+| `PLAY_OUTS_BY_EVENT` / `FIELDING_OUT_EVENTS` / `play_outs` / `sql_fielding_out` | How many outs a play recorded (question 1). `play_outs` adds the hidden runner out when the type is `X`. | `play_outs`: `profiles/fielder_plays.py`. `sql_fielding_out`: `profiles/sql.py` |
+| `BATTER_RETIRED_EVENTS` / `batter_retired` / `sql_batter_retired` | Whether the batter was retired (question 2). The batter reaches on `force_out` and on both fielder's-choice events. | `batter_retired`: `fielder_plays.py`. `sql_batter_retired`: `profiles/sql.py` |
+| `sql_play_outs` / `sql_cs_out` / `sql_outs_recorded` | The outs on a row: the event's outs and a hidden runner out; then a caught stealing in the middle of a plate appearance. `sql_outs_recorded` is the innings-pitched building block. | `sql_play_outs`: `pools/build_batted_ball_pool.py`. `sql_outs_recorded`: `profiles/sql.py`, `scripts/boxscore_audit.py` |
+| `sql_runner_dest` / `sql_batter_dest` | Each runner's and the batter's base after the play: 0 is out, 4 is scored. | `pools/build_batted_ball_pool.py` |
+| `sql_steal_attempt` / `sql_steal_success` | The one steal label every site reuses. | `profiles/baserunner.py`, `catcher.py`, `manager.py`; `pools/build_steal_pool.py`; `sql_steal_success` also `scripts/boxscore_audit.py` |
+| `BALL_TYPES`, `CALLED_STRIKE_TYPES`, `WHIFF_TYPES`, `FOUL_TYPES`, `STRIKE_THREE_FOUL_TYPES`, `NON_SWING_TYPES`, `IN_PLAY_TYPES`, `FOUL_TIP_TYPES`, `SAVANT_WHIFF_TYPES` | The pitch-result code sets. `STRIKE_THREE_FOUL_TYPES` marks a two-strike foul tip or foul bunt as strike three. | `profiles/sql.py`; `STRIKE_THREE_FOUL_TYPES` also `scripts/rebuild_pitch_pool.py`, `scripts/pitch_pool_rebuild/checks.py` |
+| `sql_in_play` / `sql_swing` / `sql_savant_whiff` / `sql_called_strike` / `sql_csw` / `sql_list` | Row filters built from those sets. The model's whiff counts a foul tip as contact; Savant's whiff, which the Data Lab shows, counts it as a whiff. | `api/routes/analytics.py`, `api/routes/ai_assistant.py`; `sql_in_play` and `sql_list` also `profiles/sql.py`; `sql_list` also `pools/check_pool_labels.py` |
+
+**Watch out:** [test_out_label.py](../../tests/unit/ingest/test_out_label.py) fails when
+any profile site reads `outs_on_pitch`. Filter on `type`, never on `description`, which is
+display text. A new event goes into `PLAY_OUTS_BY_EVENT` and into the test's
+`MEASURED_VOCABULARY` together.
 
 ### `db/migrations/env.py`
 
@@ -422,7 +446,7 @@ tables.
 
 ### `db/schemas/01_postgres_schema.sql`
 
-[Source](../../db/schemas/01_postgres_schema.sql) · 1,352 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py)
+[Source](../../db/schemas/01_postgres_schema.sql) · 1352 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py)
 
 A reference copy of the Postgres DDL with comments on each table. No code applies it, and
 it is incomplete: it has no `raw.savant_pitch_tracking` (0020) and no `raw.game_bullpen`

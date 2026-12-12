@@ -20,7 +20,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ingest.mlb.schedule import FINAL, LIVE, card_state_of, int_or_none
+from ingest.convert_values import int_or_none
+from ingest.mlb.schedule import FINAL, LIVE, card_state_of
 
 #: The feed's defense keys, each with the position label the page shows.
 _FIELD_POSITIONS = (

@@ -80,7 +80,7 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
-from ingest.statcast_events import sql_list
+from db.statcast_codes import sql_list
 from simulation.game_state import PITCH_OUTCOMES
 
 #: The largest relative gap the label check accepts between the pool's chain

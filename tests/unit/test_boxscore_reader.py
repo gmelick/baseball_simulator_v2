@@ -19,7 +19,7 @@ from datetime import date
 
 from tests.script_loader import REPO, load_script
 
-from ingest.load_boxscores import parse_boxscore
+from ingest.games.parse_box_score import parse_boxscore
 from simulation.prop_distributions import PropDistribution
 from simulation.prop_validation import (
     BOXSCORE_BATTER_PROPS,

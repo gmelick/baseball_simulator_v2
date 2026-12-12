@@ -35,7 +35,7 @@ class ComputorBase:
         """Return the SQL of the pickoff outs per (pitcher, season), from ``raw.play_events``.
 
         A pickoff out lives in no ``raw.pitches`` row (the innings-pitched
-        residual documented in ``ingest/statcast_events.py``), so the two
+        residual documented in ``db/statcast_codes.py``), so the two
         ``outs_recorded`` readers add these counts. ``pitcher_id`` there is
         the pitcher who threw, so the out lands on the right arm. The relation
         is empty when the table is absent (Alembic 0018 adds it; a unit-test

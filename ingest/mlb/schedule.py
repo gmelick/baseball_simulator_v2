@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
+from ingest.convert_values import int_or_none
+
 log = logging.getLogger(__name__)
 
 #: Every game type the live pipeline follows (regular season and postseason).
@@ -129,14 +131,6 @@ class ScheduleGame:
 # ---------------------------------------------------------------------------
 # Parsing
 # ---------------------------------------------------------------------------
-
-
-def int_or_none(v: Any) -> int | None:
-    """``v`` as an int; None when it is missing, blank or not a number."""
-    try:
-        return None if v is None or v == "" else int(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def _date(v: Any) -> date | None:
@@ -314,6 +308,18 @@ def is_postponed(entry: Mapping[str, Any]) -> bool:
     status = entry.get("status") or {}
     detailed = str(status.get("detailedState") or "")
     return detailed.startswith("Postponed") or status.get("codedGameState") == "D"
+
+
+def was_moved(entry: Mapping[str, Any]) -> bool:
+    """True when the league moved this entry's game to a later entry.
+
+    A postponed game that has a new date carries ``rescheduleGameDate`` on the
+    entry of its first date. A suspended game carries ``resumeGameDate`` there.
+    The game's real facts are on the later entry, so a reader of the schedule
+    skips this one. The entry that the game moved TO carries ``rescheduledFrom``
+    or ``resumedFrom``, and this rule does not match it.
+    """
+    return "rescheduleGameDate" in entry or "resumeGameDate" in entry
 
 
 def schedule_entries(data: Mapping[str, Any]) -> list[tuple[Any, Mapping[str, Any]]]:

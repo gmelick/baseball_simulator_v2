@@ -21,9 +21,9 @@ because a game that fails every time would make it spin forever.
 
 USAGE
 -----
-    python ingest/games/resumable_sweep.py --season 2017
-    python ingest/games/resumable_sweep.py --season 2017 --end-season 2025
-    python ingest/games/resumable_sweep.py --season 2017 --max-attempts 200
+    python ingest/games/reload_seasons.py --season 2017
+    python ingest/games/reload_seasons.py --season 2017 --end-season 2025
+    python ingest/games/reload_seasons.py --season 2017 --max-attempts 200
 
 The progress lives in ``.sweep_progress/<season>.txt`` (one game_pk per line), so
 a run can stop and resume at any time, across reboots too.
@@ -46,19 +46,17 @@ _HEARTBEAT_EVERY = 25
 # The child does the work. It runs as a SUBPROCESS because the fault kills the
 # interpreter, which no in-process handler can catch.
 _CHILD = r"""
-import logging, os, sys, pathlib
+import os, sys, pathlib
 sys.path.insert(0, r"{repo}")
 season = int(sys.argv[1])
 progress = pathlib.Path(sys.argv[2])
 
-# The per-game log lines are the progress the driver streams and counts.
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-8s  %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
+from ingest.command_log import set_up_command_log
 
-from ingest.games.reload_games import _host_dsn, _load_env
+# The per-game log lines are the progress the driver streams and counts.
+set_up_command_log()
+
+from ingest.games.repair_games import _host_dsn, _load_env
 
 env = _load_env()
 os.environ["BASEBALL_DB_DSN"] = _host_dsn(env) if {native} else env["BASEBALL_DB_DSN"]
@@ -67,12 +65,11 @@ done = set()
 if progress.exists():
     done = {{int(x) for x in progress.read_text().split() if x.strip()}}
 
-from ingest.games.load_games import HistoricalDataLoader
+from ingest.games import load_games
 
-loader = HistoricalDataLoader()
-original = loader._dispatch_game
+original = load_games._dispatch_game
 
-def dispatch(game_pk, season_, cache, *, reload, summary):
+def dispatch(db, streak, game_pk, season_, cache, *, reload, summary, given_up=frozenset()):
     if game_pk in done:
         summary["skipped"] = summary.get("skipped", 0) + 1
         return
@@ -87,7 +84,7 @@ def dispatch(game_pk, season_, cache, *, reload, summary):
     # That cost 4 games across the 2018-2025 sweep, found only by diffing the
     # ledger against raw.pitches. Gate on the loaded counter instead.
     before = summary.get("loaded", 0)
-    original(game_pk, season_, cache, reload=reload, summary=summary)
+    original(db, streak, game_pk, season_, cache, reload=reload, summary=summary, given_up=given_up)
     if summary.get("loaded", 0) <= before:
         return  # failed or skipped -- leave it out so the next attempt retries it
     with progress.open("a") as fh:
@@ -95,9 +92,11 @@ def dispatch(game_pk, season_, cache, *, reload, summary):
         fh.flush()
         os.fsync(fh.fileno())
 
-loader._dispatch_game = dispatch
+# The sweep's loop calls the module's _dispatch_game, so it now calls the wrapper.
+load_games._dispatch_game = dispatch
+db = load_games.open_connections()
 try:
-    s = loader.refresh_seasons(season, season, reload=True)
+    s = load_games.refresh_seasons(db, season, season, reload=True)
     print("CHILD_SUMMARY:", s, flush=True)
     # Machine-readable, so the driver never has to parse a dict repr. A season
     # can finish with per-game failures -- those games are NOT in the progress
@@ -105,7 +104,7 @@ try:
     print("CHILD_FAILED:", int(s.get("failed", 0)), flush=True)
     print("CHILD_COMPLETE", flush=True)
 finally:
-    loader.close()
+    load_games.close_connections(db)
 """
 
 
@@ -236,7 +235,7 @@ def main() -> int:
                 print(
                     "  STOPPING: an attempt made zero progress, so a game is failing "
                     "deterministically rather than transiently — retrying would spin "
-                    "forever. Run `python ingest/games/reload_games.py --dry-run` to see "
+                    "forever. Run `python ingest/games/repair_games.py --dry-run` to see "
                     "exactly which games are outstanding, then investigate one.",
                     flush=True,
                 )

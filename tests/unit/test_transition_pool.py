@@ -28,7 +28,7 @@ import numpy as np
 from bundle.export_advancement_pool import build_advancement_pool_artifact
 from bundle.export_batted_ball_pool import build_battedball_pool_artifact
 from bundle.load_bundle import EngineArtifacts
-from ingest.statcast_events import sql_batter_dest, sql_runner_dest
+from db.statcast_codes import sql_batter_dest, sql_runner_dest
 from profiles.build_profiles import PlayerProfileComputor
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

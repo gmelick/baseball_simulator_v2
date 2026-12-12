@@ -10,8 +10,9 @@ Three units under test, all without a live DB / network / docker:
   2. compute_bullpen_workload — the raw.pitches-derived rest/recent-workload
      half, against a mocked DuckDB connection (the SQL is issued + the returned
      DataFrame is surfaced).
-  3. BullpenAvailabilityIngest — the MLB-API roster/IL PARSE + the availability
-     decision + the workload↔roster merge, with the network seam (_mlb_get) wired
+  3. The bullpen load's functions — the MLB-API roster/IL PARSE (fetch_rosters) +
+     the availability decision + the workload↔roster merge (decide_availability)
+     + the run (load_bullpen_availability), with the network seam (_mlb_get) wired
      to a captured roster fixture and the DB seam (_persist) captured in-memory.
 """
 
@@ -23,16 +24,26 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from ingest.load_bullpen_availability import (
+from ingest.bullpens import fetch_rosters, load_bullpen_availability
+from ingest.bullpens.compute_workload import _as_date, _rest_as_of, compute_bullpen_workload
+from ingest.bullpens.decide_availability import (
     REST_PITCHES_3D,
     AvailabilityRow,
-    BullpenAvailabilityIngest,
-    PitcherStatus,
-    _as_date,
-    _opt_int,
-    _rest_as_of,
-    compute_bullpen_workload,
+    build_rows,
+    decide,
 )
+from ingest.bullpens.fetch_rosters import (
+    PitcherStatus,
+    _is_il_status,
+    _resolve_game_meta,
+    parse_roster,
+)
+from ingest.bullpens.load_bullpen_availability import (
+    _persist,
+    load_availability,
+    load_game_availability,
+)
+from ingest.convert_values import int_or_none
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _FIX = REPO_ROOT / "tests" / "fixtures" / "bullpen"
@@ -174,32 +185,41 @@ class TestComputeBullpenWorkload:
 
 
 # ===========================================================================
-# 3. BullpenAvailabilityIngest — parse / decision / merge / ingest
+# 3. The bullpen load — parse / decision / merge / run
 # ===========================================================================
 
 
-class _FixtureIngest(BullpenAvailabilityIngest):
-    """Ingest with the network + DB seams wired for tests."""
+class _Seams:
+    """What the stubbed network and DB seams saw."""
 
-    def __init__(self, **kw):
-        super().__init__(**kw)
+    def __init__(self) -> None:
         self.persisted: list[AvailabilityRow] = []
         self.roster_calls: list[tuple[int, str]] = []
 
-    def _mlb_get(self, path, params):  # type: ignore[override]
+
+@pytest.fixture
+def seams(monkeypatch) -> _Seams:
+    """The load with the network + DB seams wired for tests."""
+    seen = _Seams()
+
+    def _mlb_get(path, params, timeout=None):
         if path == "schedule":
             return _load_roster_schedule()
         if path.endswith("/roster"):
             team_id = int(path.split("/")[1])
-            self.roster_calls.append((team_id, params.get("date", "")))
+            seen.roster_calls.append((team_id, params.get("date", "")))
             if team_id == 116 and params.get("rosterType") == "active":
                 return _load_roster("mlb_roster_active_116.json")
             # away team / full-season fetch: empty roster
             return {"roster": []}
         raise AssertionError(f"unexpected MLB path {path}")
 
-    def _persist(self, rows):  # type: ignore[override]
-        self.persisted.extend(rows)
+    def _capture(rows, pg_dsn):
+        seen.persisted.extend(rows)
+
+    monkeypatch.setattr(fetch_rosters, "_mlb_get", _mlb_get)
+    monkeypatch.setattr(load_bullpen_availability, "_persist", _capture)
+    return seen
 
 
 def _load_roster_schedule() -> dict:
@@ -225,31 +245,25 @@ def _load_roster_schedule() -> dict:
 
 class TestParseRoster:
     def test_keeps_only_pitchers(self):
-        statuses = BullpenAvailabilityIngest.parse_roster(
-            _load_roster("mlb_roster_active_116.json")
-        )
+        statuses = parse_roster(_load_roster("mlb_roster_active_116.json"))
         # 4 pitchers in the fixture; the 1B (596059) is excluded.
         assert 596059 not in statuses
         assert set(statuses) == {669373, 622663, 643410, 656298}
 
     def test_active_status_flags(self):
-        statuses = BullpenAvailabilityIngest.parse_roster(
-            _load_roster("mlb_roster_active_116.json")
-        )
+        statuses = parse_roster(_load_roster("mlb_roster_active_116.json"))
         assert statuses[669373].on_active_roster is True
         assert statuses[669373].on_il is False
 
     def test_il_status_detected(self):
-        statuses = BullpenAvailabilityIngest.parse_roster(
-            _load_roster("mlb_roster_active_116.json")
-        )
+        statuses = parse_roster(_load_roster("mlb_roster_active_116.json"))
         # 656298 has status code 'D60' → injured list, not on the active roster.
         assert statuses[656298].on_il is True
         assert statuses[656298].on_active_roster is False
 
     def test_empty_payload_is_empty(self):
-        assert BullpenAvailabilityIngest.parse_roster({}) == {}
-        assert BullpenAvailabilityIngest.parse_roster({"roster": []}) == {}
+        assert parse_roster({}) == {}
+        assert parse_roster({"roster": []}) == {}
 
     def test_missing_status_block_treated_as_unavailable(self):
         payload = {
@@ -261,48 +275,45 @@ class TestParseRoster:
                 }
             ]
         }
-        statuses = BullpenAvailabilityIngest.parse_roster(payload)
+        statuses = parse_roster(payload)
         assert statuses[1].on_active_roster is False
         assert statuses[1].on_il is False
 
     def test_il_prefix_variants(self):
         for code in ("D10", "D15", "D60", "IL10", "IL60"):
-            assert BullpenAvailabilityIngest._is_il_status(code) is True
+            assert _is_il_status(code) is True
         for code in ("A", "RM", "DES", ""):
-            assert BullpenAvailabilityIngest._is_il_status(code) is False
+            assert _is_il_status(code) is False
 
 
 class TestDecide:
     def setup_method(self):
-        self.ingest = BullpenAvailabilityIngest()
         self.active = PitcherStatus(pitcher_id=1, on_active_roster=True, on_il=False)
 
     def test_il_takes_precedence(self):
         il = PitcherStatus(pitcher_id=1, on_active_roster=False, on_il=True)
-        avail, reason = self.ingest.decide(status=il, pitches_last_3d=0, back_to_back=False)
+        avail, reason = decide(status=il, pitches_last_3d=0, back_to_back=False)
         assert avail is False
         assert reason == "IL"
 
     def test_off_roster_is_il_reason(self):
         off = PitcherStatus(pitcher_id=1, on_active_roster=False, on_il=False)
-        avail, reason = self.ingest.decide(status=off, pitches_last_3d=0, back_to_back=False)
+        avail, reason = decide(status=off, pitches_last_3d=0, back_to_back=False)
         assert avail is False
         assert reason == "IL"
 
     def test_none_status_unavailable(self):
-        avail, reason = self.ingest.decide(status=None, pitches_last_3d=0, back_to_back=False)
+        avail, reason = decide(status=None, pitches_last_3d=0, back_to_back=False)
         assert avail is False
         assert reason == "IL"
 
     def test_back_to_back_blocks_rest(self):
-        avail, reason = self.ingest.decide(
-            status=self.active, pitches_last_3d=10, back_to_back=True
-        )
+        avail, reason = decide(status=self.active, pitches_last_3d=10, back_to_back=True)
         assert avail is False
         assert reason == "rest"
 
     def test_heavy_recent_workload_blocks(self):
-        avail, reason = self.ingest.decide(
+        avail, reason = decide(
             status=self.active,
             pitches_last_3d=REST_PITCHES_3D + 5,
             back_to_back=False,
@@ -311,14 +322,12 @@ class TestDecide:
         assert reason == "recent_use"
 
     def test_rested_arm_available(self):
-        avail, reason = self.ingest.decide(
-            status=self.active, pitches_last_3d=0, back_to_back=False
-        )
+        avail, reason = decide(status=self.active, pitches_last_3d=0, back_to_back=False)
         assert avail is True
         assert reason == "active"
 
     def test_threshold_is_inclusive(self):
-        avail, reason = self.ingest.decide(
+        avail, reason = decide(
             status=self.active,
             pitches_last_3d=REST_PITCHES_3D,
             back_to_back=False,
@@ -327,20 +336,18 @@ class TestDecide:
         assert reason == "recent_use"
 
     def test_custom_threshold(self):
-        ing = BullpenAvailabilityIngest(rest_pitches_3d=20)
-        avail, reason = ing.decide(status=self.active, pitches_last_3d=25, back_to_back=False)
+        avail, reason = decide(
+            status=self.active, pitches_last_3d=25, back_to_back=False, rest_pitches_3d=20
+        )
         assert avail is False
         assert reason == "recent_use"
 
 
 class TestBuildRows:
     def test_merges_workload_and_roster(self):
-        ingest = BullpenAvailabilityIngest()
-        roster = {
-            116: BullpenAvailabilityIngest.parse_roster(_load_roster("mlb_roster_active_116.json"))
-        }
+        roster = {116: parse_roster(_load_roster("mlb_roster_active_116.json"))}
         workload = _workload_df().to_dict("records")
-        rows = ingest.build_rows(746437, workload, roster)
+        rows = build_rows(746437, workload, roster)
         by_pid = {r.pitcher_id: r for r in rows}
         # 622663 pitched back-to-back → rest-blocked.
         assert by_pid[622663].available is False
@@ -362,7 +369,6 @@ class TestBuildRows:
     def test_arm_absent_from_roster_but_pitched_is_available(self):
         # An arm that pitched in the game (in workload) but missing from the
         # roster fetch is still emitted available (it demonstrably pitched).
-        ingest = BullpenAvailabilityIngest()
         workload = [
             {
                 "game_pk": 1,
@@ -373,16 +379,13 @@ class TestBuildRows:
                 "back_to_back": False,
             }
         ]
-        rows = ingest.build_rows(1, workload, roster_by_team={})
+        rows = build_rows(1, workload, roster_by_team={})
         assert rows[0].available is True
         assert rows[0].reason == "active"
 
     def test_il_arm_in_workload_still_marked_il(self):
         # Edge: an arm flagged IL by the roster but present in workload → IL wins.
-        ingest = BullpenAvailabilityIngest()
-        roster = {
-            116: BullpenAvailabilityIngest.parse_roster(_load_roster("mlb_roster_active_116.json"))
-        }
+        roster = {116: parse_roster(_load_roster("mlb_roster_active_116.json"))}
         workload = [
             {
                 "game_pk": 746437,
@@ -393,14 +396,13 @@ class TestBuildRows:
                 "back_to_back": False,
             }
         ]
-        rows = ingest.build_rows(746437, workload, roster)
+        rows = build_rows(746437, workload, roster)
         # v2 emits the full roster; find the IL arm by id (IL wins over the workload).
         by_pid = {r.pitcher_id: r for r in rows}
         assert by_pid[656298].available is False
         assert by_pid[656298].reason == "IL"
 
     def test_nan_days_rest_becomes_none(self):
-        ingest = BullpenAvailabilityIngest()
         workload = [
             {
                 "game_pk": 1,
@@ -411,38 +413,35 @@ class TestBuildRows:
                 "back_to_back": False,
             }
         ]
-        rows = ingest.build_rows(1, workload, roster_by_team={})
+        rows = build_rows(1, workload, roster_by_team={})
         assert rows[0].days_rest is None
 
 
 class TestIngestGame:
-    def test_ingest_game_resolves_persists_and_returns_rows(self):
-        ingest = _FixtureIngest()
+    def test_ingest_game_resolves_persists_and_returns_rows(self, seams):
         workload = _workload_df().to_dict("records")
-        rows = ingest.ingest_game(746437, workload)
+        rows = load_game_availability(746437, workload)
         by_pid = {r.pitcher_id: r for r in rows}
         # v2: the FULL team-116 roster (4 pitchers) — incl. the unused arm 669373 —
         # not just the 2 that pitched.
         assert len(rows) == 4
         assert by_pid[669373].available is True and by_pid[669373].reason == "active"
         # Persisted exactly the rows it returned.
-        assert ingest.persisted == rows
+        assert seams.persisted == rows
         # Resolved the roster for team 116 on the game's date.
-        assert (116, "2024-08-15") in ingest.roster_calls
+        assert (116, "2024-08-15") in seams.roster_calls
 
-    def test_ingest_empty_workload_noops(self):
-        ingest = _FixtureIngest()
-        assert ingest.ingest_game(746437, []) == []
-        assert ingest.persisted == []
+    def test_ingest_empty_workload_noops(self, seams):
+        assert load_game_availability(746437, []) == []
+        assert seams.persisted == []
 
-    def test_resolve_game_meta_uses_official_date_not_utc_rollover_date(self):
+    def test_resolve_game_meta_uses_official_date_not_utc_rollover_date(self, monkeypatch):
         """SIM-536: a West-Coast night game's UTC `gameDate` has already rolled
         into the next day while `officialDate` correctly stays put — the
         roster-lookup date (and the persisted record's game_date) must come
         from `officialDate`, or the wrong day's roster gets fetched."""
-        ingest = _FixtureIngest()
 
-        def _rollover_schedule(path, params):
+        def _rollover_schedule(path, params, timeout=None):
             if path == "schedule":
                 return {
                     "dates": [
@@ -465,15 +464,14 @@ class TestIngestGame:
                 }
             raise AssertionError(f"unexpected MLB path {path}")
 
-        ingest._mlb_get = _rollover_schedule  # type: ignore[assignment]
-        meta = ingest._resolve_game_meta(999005)
+        monkeypatch.setattr(fetch_rosters, "_mlb_get", _rollover_schedule)
+        meta = _resolve_game_meta(999005, {})
         assert meta is not None
         assert meta.date == "2026-09-08"  # NOT "2026-09-09"
 
-    def test_a_made_up_game_reads_the_played_entry(self):
+    def test_a_made_up_game_reads_the_played_entry(self, monkeypatch):
         """A made-up game lists its postponed entry first. The roster date must
         be the day the game was played, not the rained-out day."""
-        ingest = _FixtureIngest()
         teams = {"home": {"team": {"id": 135}}, "away": {"team": {"id": 120}}}
         postponed = {
             "officialDate": "2026-05-01",
@@ -481,44 +479,58 @@ class TestIngestGame:
             "status": {"codedGameState": "D"},
         }
         played = {"officialDate": "2026-05-02", "teams": teams, "status": {"codedGameState": "F"}}
-        ingest._mlb_get = lambda path, params: {  # type: ignore[assignment]
-            "dates": [{"games": [postponed]}, {"games": [played]}]
-        }
-        meta = ingest._resolve_game_meta(999006)
+        monkeypatch.setattr(
+            fetch_rosters,
+            "_mlb_get",
+            lambda path, params, timeout=None: {
+                "dates": [{"games": [postponed]}, {"games": [played]}]
+            },
+        )
+        meta = _resolve_game_meta(999006, {})
         assert meta is not None and meta.date == "2026-05-02"
 
-    def test_ingest_unresolvable_game_skipped(self):
-        ingest = _FixtureIngest()
-
-        def _no_game(path, params):
+    def test_ingest_unresolvable_game_skipped(self, seams, monkeypatch):
+        def _no_game(path, params, timeout=None):
             if path == "schedule":
                 return {"dates": []}
             raise AssertionError("should not fetch roster for an unresolved game")
 
-        ingest._mlb_get = _no_game  # type: ignore[assignment]
+        monkeypatch.setattr(fetch_rosters, "_mlb_get", _no_game)
         workload = _workload_df().to_dict("records")
-        assert ingest.ingest_game(746437, workload) == []
+        assert load_game_availability(746437, workload) == []
 
-    def test_ingest_groups_by_game(self):
-        ingest = _FixtureIngest()
+    def test_ingest_groups_by_game(self, seams):
         records = _workload_df().to_dict("records")
-        total = ingest.ingest(records)
+        total = load_availability(records)
         # v2: the full team-116 roster (4 pitchers) for the single game, not just
         # the 2 that pitched.
         assert total == 4
-        assert len(ingest.persisted) == 4
+        assert len(seams.persisted) == 4
 
-    def test_ingest_per_game_failure_isolated(self):
-        ingest = _FixtureIngest()
-
-        # Make ingest_game raise for one game; the run must continue.
-        def _boom(game_pk, workload):
+    def test_ingest_per_game_failure_isolated(self, seams, monkeypatch):
+        # Make the per-game load raise for one game; the run must continue.
+        def _boom(game_pk, workload, timeline=None, **kwargs):
             raise RuntimeError("boom")
 
-        ingest.ingest_game = _boom  # type: ignore[assignment]
+        monkeypatch.setattr(load_bullpen_availability, "load_game_availability", _boom)
         records = _workload_df().to_dict("records")
         # Should swallow the per-game error and return 0 (no rows persisted).
-        assert ingest.ingest(records) == 0
+        assert load_availability(records) == 0
+
+    def test_resolve_game_meta_reads_a_game_once(self, monkeypatch):
+        """The cache holds each answer, so a second call for the game reads no network."""
+        calls: list[str] = []
+
+        def _counted(path, params, timeout=None):
+            calls.append(path)
+            return _load_roster_schedule()
+
+        monkeypatch.setattr(fetch_rosters, "_mlb_get", _counted)
+        cache: dict = {}
+        first = _resolve_game_meta(746437, cache)
+        assert _resolve_game_meta(746437, cache) is first
+        assert calls == ["schedule"]
+        assert cache == {746437: first}
 
 
 class TestAvailabilityRow:
@@ -538,7 +550,6 @@ class TestAvailabilityRow:
         assert row.as_tuple() == (1, 2, 3, True, "active", 4, 5, False, False, "mlb_api")
 
     def test_persist_without_dsn_raises(self):
-        ingest = BullpenAvailabilityIngest(pg_dsn=None)
         row = AvailabilityRow(
             game_pk=1,
             team_id=2,
@@ -550,26 +561,27 @@ class TestAvailabilityRow:
             back_to_back=False,
         )
         with pytest.raises(RuntimeError, match="pg_dsn"):
-            ingest._persist([row])
+            _persist([row], None)
 
     def test_persist_empty_rows_noop(self):
         # Empty list must not require a DSN or touch the DB.
-        ingest = BullpenAvailabilityIngest(pg_dsn=None)
-        ingest._persist([])  # no raise
+        _persist([], None)  # no raise
 
 
-class TestOptInt:
+class TestIntOrNone:
+    """The converter of a workload row's ``days_rest``."""
+
     def test_none(self):
-        assert _opt_int(None) is None
+        assert int_or_none(None) is None
 
     def test_nan(self):
-        assert _opt_int(float("nan")) is None
+        assert int_or_none(float("nan")) is None
 
     def test_float_to_int(self):
-        assert _opt_int(3.0) == 3
+        assert int_or_none(3.0) == 3
 
     def test_garbage(self):
-        assert _opt_int("not-a-number") is None
+        assert int_or_none("not-a-number") is None
 
 
 # ===========================================================================
@@ -620,13 +632,10 @@ class TestV2UnusedArmRest:
         # 'active'. Without the timeline it would look available.
         from datetime import date
 
-        ingest = BullpenAvailabilityIngest()
-        roster = {
-            116: BullpenAvailabilityIngest.parse_roster(_load_roster("mlb_roster_active_116.json"))
-        }
+        roster = {116: parse_roster(_load_roster("mlb_roster_active_116.json"))}
         # 669373 is active + absent from the workload; give it a back-to-back timeline.
         timeline = {669373: [(date(2024, 8, 14), 30)]}
-        rows = ingest.build_rows(
+        rows = build_rows(
             746437,
             workload=[],
             roster_by_team=roster,

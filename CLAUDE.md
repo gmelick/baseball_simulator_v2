@@ -289,7 +289,7 @@ The loop cheat sheet holds the detail; these are the facts a change most often t
 - **DuckDB migration 0031 applies only through `scripts/rebuild_steal_pool.py --apply-migration`**,
   which writes the pickoff rows in the same transaction. Never apply it as a separate step; the
   new code refuses an un-migrated table before it deletes anything.
-- **A full re-sweep of `raw.pitches` takes about 6 hours** (`ingest/games/resumable_sweep.py`).
+- **A full re-sweep of `raw.pitches` takes about 6 hours** (`ingest/games/reload_seasons.py`).
 
 ## 3. Tech stack
 
@@ -328,9 +328,11 @@ and the three paths (a simulation request, game day, the nightly builds).
   if" (`start_state.py`, `whatif.py`). `flags.py` registers every `SIM_*` flag.
 - `similarity/` — `engines/` (the 11 engines), `calibration/` and `similarity_calibration.py`
   (`make calibrate`'s fit), `backtesting/`. `api/state.py`'s `ENGINE_REGISTRY` builds the engines.
-- `ingest/` — the loaders of the raw data: `mlb/` (the MLB Stats API client, the schedule
-  and the game feed), `games/` (the finished-game loader), `savant/`, `venues/`, the box
-  scores and the bullpens.
+- `ingest/` — the loaders of the raw data, as plain functions, one file per step (find,
+  fetch, parse, check, write, record): `mlb/` (the MLB Stats API client, the schedule and
+  the game feed), `games/` (the finished-game loader, the box score and the repair
+  tools), `bullpens/`, `parks/`, `savant/` and `convert_values.py` (the value converters).
+  Each folder's `__init__.py` lists its files by step.
 - `profiles/` — the nightly profile build (`build_profiles.py`, `python -m
   profiles.build_profiles`): one mixin per player profile on `base.py`'s `ComputorBase`,
   writing DuckDB `derived.*`. `shrink_to_league.py` holds the one copy of the thin-sample
@@ -354,7 +356,9 @@ and the three paths (a simulation request, game day, the nightly builds).
   `bundle_watch.py`, `routes/` (`games*.py`, `betting*.py`, the Data Lab routes), `schemas/`.
 - `db/` — `schemas/`, `migrations/` (Alembic `versions/` and DuckDB `duckdb/`), `sim_store.py`
   (the replay file), `introspect.py` (the one table / column existence probe), `roles/`,
-  and `dsn.py` (the database address reader: `BASEBALL_DB_DSN`, with no default).
+  `dsn.py` (the database address reader: `BASEBALL_DB_DSN`, with no default) and
+  `statcast_codes.py` (what the `raw.pitches` codes mean; the profiles, the pools and the
+  Data Lab routes read it).
 - `operations/` — keeps the stack running: `jobs/` (the nightly shell jobs and their wrappers
   `with_mark.sh`, `with_retry.sh` and `wait_for_ingest.sh`), `backup/` (the backups of the
   three stores, the off-site copy, the restore drill, and `postgres/`, the two scripts the `db`

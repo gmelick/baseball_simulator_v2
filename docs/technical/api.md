@@ -440,7 +440,7 @@ to a route's `description=`, needs `scripts/export_openapi.py` run in the app im
 
 ### `api/routes/games.py`
 
-[Source](../../api/routes/games.py) · 1,677 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_projections_on_pool.py](../../tests/unit/test_projections_on_pool.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
+[Source](../../api/routes/games.py) · 1674 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_projections_on_pool.py](../../tests/unit/test_projections_on_pool.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
 
 The aggregate `/api/games` router (prefix, tag, login), every route that runs a simulation,
 the replay reads, and the seam those routes share. It includes `games_slate`, `games_feed` and
@@ -504,7 +504,7 @@ state.
 | `get_game_feed` | `GET /feed`: `ingest.mlb.game_feed.parse_game_feed` → `GameFeedCardModel`. 503 with `Retry-After: 30` when no copy exists. | The open slate card |
 | `get_real_plays` | `GET /feed/plays`: `parse_plays` → `RealPlaysModel`. | The real play-by-play panel |
 | `get_pa_state` / `_start_state` / `_pa_state_model` | `GET /feed/state`: `ingest.mlb.game_feed.state_at_pa` at a plate appearance (none = first pitch), as lineups, pitchers, defense, bench and pen. An unknown plate appearance is 404. | The what-if panel |
-| `_feed_lineup_rows(payload)` | Both starting lineups as `raw.game_lineups` rows, built by `ingest.games.game_values._build_starting_lineup_rows`. | `games.start_what_if` |
+| `_feed_lineup_rows(payload)` | Both starting lineups as `raw.game_lineups` rows, built by `ingest.games.parse_game_details.build_starting_lineup_rows`. | `games.start_what_if` |
 | `get_live_game_state` | `GET /live`: `db.sim_store.load_live_game_state` from `sim.lineup_state`. 404 with no live row. | The game page |
 
 ### `api/routes/games_runs.py`
@@ -649,7 +649,7 @@ boots without the package or the key.
 
 ### `api/routes/analytics.py`
 
-[Source](../../api/routes/analytics.py) · 469 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_game_type_filter.py](../../tests/unit/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
+[Source](../../api/routes/analytics.py) · 463 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_game_type_filter.py](../../tests/unit/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
 
 Nine parameterised summaries of `raw.pitches` on the read-only pool. Each query is bounded by
 `season` (an indexed filter on a table of about ten million rows) and leaves out the flagged
@@ -663,7 +663,7 @@ rows unless `include_flagged` is set.
 | `_filter_game_type(where, args, game_type, prefix)` | The Data Lab game-type filter (SIM-572): `R` (the default) keeps the regular season, `all` keeps the postseason too. Every route that takes `season` takes it. | The seven season routes |
 
 **Watch out:** The swing, whiff, called-strike, CSW (called strikes plus whiffs) and in-play
-filters read the pitch-result `type` code through `ingest/statcast_events.py` (the Data Lab
+filters read the pitch-result `type` code through `db/statcast_codes.py` (the Data Lab
 vocabulary, SIM-571), never the `description` display text. The whiff here is Baseball
 Savant's: a foul tip counts. A new season route without `_filter_game_type` fails
 `test_game_type_filter.py`.

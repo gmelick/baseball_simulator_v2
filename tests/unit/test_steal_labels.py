@@ -26,7 +26,7 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from ingest.statcast_events import sql_any_steal_attempt, sql_steal_attempt, sql_steal_success
+from db.statcast_codes import sql_any_steal_attempt, sql_steal_attempt, sql_steal_success
 from profiles.build_profiles import PlayerProfileComputor
 
 # ---------------------------------------------------------------------------

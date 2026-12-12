@@ -1,7 +1,7 @@
 """
 test_etl_schedule_final_filter.py
 =====================================
-Unit tests for the historical loader's future/non-Final game guard
+Unit tests for the game loader's future/non-Final game guard
 (_schedule_game_is_final). The backfill must only load completed games — a
 current-season schedule otherwise pulls unplayed games (0 pitches, one wasted
 fetch + an empty raw.games stub each).
@@ -9,7 +9,7 @@ fetch + an empty raw.games stub each).
 
 from __future__ import annotations
 
-from ingest.games.date_windows import _schedule_game_is_final
+from ingest.games.find_missing_games import _schedule_game_is_final
 
 
 def _game(state: str | None) -> dict:

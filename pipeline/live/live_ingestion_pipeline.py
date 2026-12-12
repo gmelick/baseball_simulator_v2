@@ -69,7 +69,7 @@ from betting.validate_odds import RefusalTally
 from db.introspect import pg_column_exists_async
 from ingest.mlb import client as mlb_client
 from ingest.mlb.client import LeagueFeed
-from ingest.mlb.schedule import schedule_params
+from ingest.mlb.schedule import schedule_params, was_moved
 from pipeline.live.ingestion.base import PipelineBase
 from pipeline.live.ingestion.constants import (
     _EASTERN,
@@ -350,7 +350,7 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
             for game in date_entry.get("games", []):
                 if _odds_facts_may_be_stale(game):
                     self._forget_odds_game(game.get("gamePk"))
-                if "rescheduleGameDate" in game or "resumeGameDate" in game:
+                if was_moved(game):
                     continue
 
                 game_pk = game["gamePk"]
@@ -820,7 +820,7 @@ class LiveIngestionPipeline(GameOddsMixin, PropOddsMixin, PipelineBase):
             gd.get("gameType", "R"),
             status,
             # Fall back to None (not 0) when the schedule API omits the
-            # venue.  raw.games.venue_id is now nullable; venue_backfill_job.py
+            # venue.  raw.games.venue_id is now nullable; ingest/parks/fill_missing_venues.py
             # fills these once the MLB API publishes the venue assignment.
             gd.get("venue", {}).get("id") or None,
             gd.get("teams", {}).get("home", {}).get("team", {}).get("id", 0),

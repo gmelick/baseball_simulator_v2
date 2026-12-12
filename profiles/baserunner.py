@@ -11,10 +11,7 @@ import logging
 from datetime import date
 
 from db.introspect import duck_relation_readable
-from ingest.statcast_events import (
-    sql_steal_attempt,
-    sql_steal_success,
-)
+from db.statcast_codes import sql_steal_attempt, sql_steal_success
 from profiles.base import ComputorBase
 from profiles.constants import (
     MIN_PITCHER_BASERUNNER_EVENTS,
@@ -465,7 +462,7 @@ class BaserunnerProfilesMixin(ComputorBase):
             lack of data, not a habit.
 
         The attempt labels use the shared expressions of
-        ``ingest/statcast_events.py``: the steal columns OR ``events``, because a
+        ``db/statcast_codes.py``: the steal columns OR ``events``, because a
         caught stealing that ends the plate appearance lives only in
         ``events``. The delivery timings are not computed. The lead the pitcher
         allows, in feet, comes from Savant's pitcher running-game board

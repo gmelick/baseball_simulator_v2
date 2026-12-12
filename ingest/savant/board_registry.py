@@ -1,9 +1,10 @@
-"""The registry of the Baseball Savant leaderboards the platform loads, with each board's traps.
+"""Find step: the registry of the Baseball Savant leaderboards to load, with each board's traps.
 
 The boards differ in three ways only: the web address, how the query names the
 season, and the columns we keep. This module holds those differences as data.
-``ingest/savant/load_leaderboards.py`` holds the one behaviour: the fetch, the
-retry, the unknown-player guard and the upsert.
+The step files beside it hold the one behaviour: the fetch and its retry
+(``fetch_savant.py``), the unknown-player guard (``check_savant_rows.py``) and
+the upsert (``write_savant_rows.py``).
 
 THE FIVE SEASON-PARAMETER STYLES
 --------------------------------
@@ -508,6 +509,7 @@ FIELDING_BOARDS = (
 RUNNING_BOARDS = ("basestealing", "pitcher_running_game", "baserunning")
 
 __all__ = [
+    "BASE",
     "BATTER_BOARDS",
     "BOARDS",
     "FIELDING_BOARDS",
