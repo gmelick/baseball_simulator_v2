@@ -1,4 +1,5 @@
-"""SIM-568 — the off-site copy of the backup sets (operations/backup/copy_offsite.py).
+"""SIM-568 — the off-site copy of the backup sets: its run (operations/backup/copy_offsite.py)
+and its step files.
 
 Every test runs on tmp_path: fake sets with real files and a real manifest
 (bytes, sha256, created_at), and a fake clock whose sleep moves time, so the
@@ -19,9 +20,18 @@ from pathlib import Path
 
 import pytest
 
+from operations.backup import (
+    check_roots,
+    common,
+    copy_to_offsite,
+    prune_sets,
+    report_status,
+    seal_set,
+    wait_for_quiet,
+)
 from operations.backup import copy_offsite as off
-from operations.backup.backup_sets import STORES, complete_sets, parse_set_id
-from operations.backup.common import GIB
+from operations.backup.common import GIB, STORES
+from operations.backup.find_sets import complete_sets, parse_set_id
 
 SET_ID = "20261015T100000Z"
 FILES = {"payload.bin": b"x" * 10, "sub/part.bin": b"y" * 5}
@@ -46,7 +56,7 @@ def _clean_env(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
     # The free-space floor is 10 GiB by default; the tests' disk has room unless a test says not.
-    monkeypatch.setattr(off.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 10**15))
+    monkeypatch.setattr(check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 10**15))
 
 
 @pytest.fixture
@@ -74,13 +84,13 @@ def marks(tmp_path) -> Path:
 def copies(monkeypatch) -> list[Path]:
     """The source files copy_and_hash copies (the real copy still runs)."""
     seen: list[Path] = []
-    real = off.copy_and_hash
+    real = copy_to_offsite.copy_and_hash
 
     def counting(src, dest):
         seen.append(src)
         return real(src, dest)
 
-    monkeypatch.setattr(off, "copy_and_hash", counting)
+    monkeypatch.setattr(copy_to_offsite, "copy_and_hash", counting)
     return seen
 
 
@@ -199,14 +209,14 @@ def test_a_second_run_copies_nothing(backups, offsite, capsys, copies):
 
 def test_a_crash_mid_copy_leaves_no_manifest_and_no_tmp(backups, offsite, monkeypatch):
     _fake_set(backups, "bundle", SET_ID)
-    real = off.copy_and_hash
+    real = copy_to_offsite.copy_and_hash
 
     def crash(src, dest):
         if src.name == "part.bin":
             raise OSError("the disk went away")
         return real(src, dest)
 
-    monkeypatch.setattr(off, "copy_and_hash", crash)
+    monkeypatch.setattr(copy_to_offsite, "copy_and_hash", crash)
     assert _run(["--only", "bundle"], backups, offsite) == 1
     dest = offsite / "bundle" / SET_ID
     assert dest.is_dir()
@@ -238,21 +248,21 @@ def test_a_damaged_complete_copy_loses_its_manifest_before_any_rewrite(
     assert _run(["--only", "duckdb"], backups, offsite) == 0
     dest = offsite / "duckdb" / SET_ID
     (dest / "sub" / "part.bin").write_bytes(b"y" * 2)
-    real = off.copy_and_hash
+    real = copy_to_offsite.copy_and_hash
     seen: list[tuple[str, bool]] = []
 
     def checking(s, d):
         seen.append((s.name, (dest / "manifest.json").exists()))
         return real(s, d)
 
-    monkeypatch.setattr(off, "copy_and_hash", checking)
+    monkeypatch.setattr(copy_to_offsite, "copy_and_hash", checking)
     capsys.readouterr()
     assert _run(["--only", "duckdb"], backups, offsite) == 0
     assert f"COPY OK duckdb {SET_ID} {SET_BYTES} bytes " in capsys.readouterr().out
     assert seen == [("part.bin", False)]
     assert (dest / "manifest.json").read_bytes() == (src / "manifest.json").read_bytes()
     assert (dest / "sub" / "part.bin").read_bytes() == FILES["sub/part.bin"]
-    assert off.status_rows(backups, offsite)["duckdb"]["mirrored"] is True
+    assert report_status.offsite_status_rows(backups, offsite)["duckdb"]["mirrored"] is True
 
 
 def test_a_crash_while_a_damaged_complete_copy_is_rewritten_leaves_it_incomplete(
@@ -266,7 +276,7 @@ def test_a_crash_while_a_damaged_complete_copy_is_rewritten_leaves_it_incomplete
     def crash(_src, _dest):
         raise OSError("the disk went away")
 
-    monkeypatch.setattr(off, "copy_and_hash", crash)
+    monkeypatch.setattr(copy_to_offsite, "copy_and_hash", crash)
     assert _run(["--only", "duckdb"], backups, offsite) == 1
     assert not (dest / "manifest.json").exists()
     assert _ids(offsite, "duckdb") == []
@@ -367,7 +377,7 @@ def test_retention_unlinks_the_manifest_before_the_folder(backups, offsite, monk
         calls.append((path.name, (path / "manifest.json").exists()))
         return real_rmtree(path, *args, **kwargs)
 
-    monkeypatch.setattr(off.shutil, "rmtree", recording)
+    monkeypatch.setattr(prune_sets.shutil, "rmtree", recording)
     assert _run(["--only", "bundle", "--keep", "1"], backups, offsite) == 0
     assert sorted(calls) == [("20261001T100000Z", False), ("20261002T100000Z", False)]
     assert sorted(p.name for p in (offsite / "bundle").iterdir()) == ["20261005T100000Z"]
@@ -381,7 +391,7 @@ def test_a_pruned_set_with_a_held_file_stays_incomplete_until_the_next_run(
     _fake_set(backups, "bundle", "20261005T100000Z")
     real_rmtree = shutil.rmtree
     # rmtree(ignore_errors=True) deletes nothing it cannot, and says nothing.
-    monkeypatch.setattr(off.shutil, "rmtree", lambda *_a, **_k: None)
+    monkeypatch.setattr(prune_sets.shutil, "rmtree", lambda *_a, **_k: None)
     assert _run(["--only", "bundle", "--keep", "1"], backups, offsite) == 0
     assert "a held file keeps its folder" in capsys.readouterr().out
     assert _ids(offsite, "bundle") == ["20261005T100000Z"]
@@ -390,7 +400,7 @@ def test_a_pruned_set_with_a_held_file_stays_incomplete_until_the_next_run(
         assert folder.is_dir()  # the folder stays...
         assert not (folder / "manifest.json").exists()  # ...but no longer reads as complete
     # The next run deletes the two dead folders.
-    monkeypatch.setattr(off.shutil, "rmtree", real_rmtree)
+    monkeypatch.setattr(prune_sets.shutil, "rmtree", real_rmtree)
     assert _run(["--only", "bundle", "--keep", "1"], backups, offsite) == 0
     assert sorted(p.name for p in (offsite / "bundle").iterdir()) == ["20261005T100000Z"]
 
@@ -446,7 +456,7 @@ def test_the_read_back_hash_catches_a_bad_copy_and_no_hash_does_not(
     backups, offsite, monkeypatch, capsys
 ):
     _fake_set(backups, "duckdb", SET_ID)
-    real = off.copy_and_hash
+    real = copy_to_offsite.copy_and_hash
 
     def flaky(src, dest):
         digest = real(src, dest)
@@ -455,7 +465,7 @@ def test_the_read_back_hash_catches_a_bad_copy_and_no_hash_does_not(
         dest.write_bytes(bytes(data))
         return digest
 
-    monkeypatch.setattr(off, "copy_and_hash", flaky)
+    monkeypatch.setattr(copy_to_offsite, "copy_and_hash", flaky)
     assert _run(["--only", "duckdb"], backups, offsite) == 1
     assert "read-back" in capsys.readouterr().out
     assert not (offsite / "duckdb" / SET_ID / "manifest.json").exists()
@@ -503,7 +513,7 @@ def test_a_missing_root_is_refused(tmp_path, backups, offsite):
 
 def test_an_off_site_root_that_cannot_be_written_is_refused(backups, offsite, monkeypatch):
     _fake_set(backups, "duckdb", SET_ID)
-    monkeypatch.setattr(off.os, "access", lambda *_a, **_k: False)
+    monkeypatch.setattr(check_roots.os, "access", lambda *_a, **_k: False)
     assert _run([], backups, offsite) == 2
     assert not (offsite / "duckdb").exists()
 
@@ -511,7 +521,7 @@ def test_an_off_site_root_that_cannot_be_written_is_refused(backups, offsite, mo
 def test_the_same_folder_twice_is_refused_and_the_probe_is_gone(backups, monkeypatch, capsys):
     assert _run([], backups, backups) == 2
     # Two mounts of one folder have different paths; the probe file catches them.
-    monkeypatch.setattr(off, "_same_by_realpath", lambda _a, _b: False)
+    monkeypatch.setattr(check_roots, "_same_by_realpath", lambda _a, _b: False)
     assert _run([], backups, backups) == 2
     assert "one folder" in capsys.readouterr().out
     assert not list(backups.glob("offsite-probe-*"))
@@ -521,7 +531,7 @@ def test_the_free_space_guard_refuses_before_any_write(backups, offsite, monkeyp
     _fake_set(backups, "duckdb", SET_ID)
     dead = offsite / "postgres" / "20261001T100000Z"
     dead.mkdir(parents=True)
-    monkeypatch.setattr(off.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 9 * GIB))
+    monkeypatch.setattr(check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 9 * GIB))
     assert _run([], backups, offsite) == 2
     assert "not the OneDrive quota" in capsys.readouterr().out
     assert not (offsite / "duckdb").exists()
@@ -531,12 +541,12 @@ def test_the_free_space_guard_refuses_before_any_write(backups, offsite, monkeyp
 def test_the_guard_needs_the_factor_times_the_copy(backups, offsite, monkeypatch):
     monkeypatch.setenv("BACKUP_MIN_FREE_GB", "0")
     _fake_set(backups, "duckdb", SET_ID)  # 15 bytes; the factor 1.5 needs 22.5
-    monkeypatch.setattr(off.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 22))
+    monkeypatch.setattr(check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 22))
     assert _run([], backups, offsite) == 2
-    monkeypatch.setattr(off.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 23))
+    monkeypatch.setattr(check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 23))
     assert _run([], backups, offsite) == 0
     # Nothing is left to copy, so the guard does not run and a full disk does not refuse.
-    monkeypatch.setattr(off.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 0))
+    monkeypatch.setattr(check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 0))
     assert _run([], backups, offsite) == 0
 
 
@@ -552,7 +562,7 @@ def test_a_fresh_data_job_mark_holds_the_copy_until_it_goes(backups, marks):
         if len(clock.sleeps) == 3:
             (marks / "nightly-backup.running").unlink()
 
-    assert off.wait_until_quiet(backups, marks, poll_s=60, clock=clock, sleep=sleep)
+    assert wait_for_quiet.wait_until_quiet(backups, marks, poll_s=60, clock=clock, sleep=sleep)
     assert clock.sleeps == [60, 60, 60]
 
 
@@ -578,7 +588,7 @@ def test_stale_marks_stale_locks_and_lone_partials_do_not_hold_the_copy(backups,
     _lock(backups, clock.now - 21600 - 1)
     (backups / "postgres" / f"{SET_ID}.partial").mkdir(parents=True)
     _mark(marks, "nightly-rebuild", clock.now)  # not a backup job: the copy does not wait on it
-    assert off.wait_until_quiet(backups, marks, clock=clock, sleep=clock.sleep)
+    assert wait_for_quiet.wait_until_quiet(backups, marks, clock=clock, sleep=clock.sleep)
     assert clock.sleeps == []
 
 
@@ -660,7 +670,7 @@ def test_a_stale_copy_lock_and_a_dead_owner_are_taken_over(
     assert _ids(offsite, "bundle") == [SET_ID]
     # A crashed run on this host left a fresh lock: the rerun of with_retry.sh takes it.
     _copy_lock(marks, 4242, clock.now)
-    monkeypatch.setattr(off, "_pid_alive", lambda pid: pid != 4242)
+    monkeypatch.setattr(wait_for_quiet, "_pid_alive", lambda pid: pid != 4242)
     assert _run(["--only", "bundle"], backups, offsite, clock, marks) == 0
     assert "removing a stale copy lock" in capsys.readouterr().out
     assert not lock.exists()
@@ -690,9 +700,9 @@ def test_the_manifest_move_retries_on_a_permission_error(tmp_path, monkeypatch):
             raise PermissionError("OneDrive holds the folder")
         return real(src, dst)
 
-    monkeypatch.setattr(off.os, "replace", flaky)
+    monkeypatch.setattr(seal_set.os, "replace", flaky)
     sleeps: list[float] = []
-    off.write_manifest(b'{"a": 1}', dest, sleep=sleeps.append)
+    seal_set.write_manifest(b'{"a": 1}', dest, sleep=sleeps.append)
     assert (dest / "manifest.json").read_bytes() == b'{"a": 1}'
     assert sleeps == [3.0, 3.0]
     assert not (dest / "manifest.json.tmp").exists()
@@ -707,10 +717,10 @@ def test_the_manifest_move_gives_up_after_its_tries(tmp_path, monkeypatch):
         calls.append(dst)
         raise PermissionError("OneDrive holds the folder")
 
-    monkeypatch.setattr(off.os, "replace", held)
+    monkeypatch.setattr(seal_set.os, "replace", held)
     sleeps: list[float] = []
-    with pytest.raises(off.OffsiteError):
-        off.write_manifest(b"{}", dest, sleep=sleeps.append)
+    with pytest.raises(common.OffsiteError):
+        seal_set.write_manifest(b"{}", dest, sleep=sleeps.append)
     assert len(calls) == 10
     assert sleeps == [3.0] * 9
     assert not (dest / "manifest.json").exists()
@@ -769,7 +779,7 @@ def test_a_dry_run_writes_nothing_and_does_not_wait(backups, offsite, marks, cap
 def test_a_dry_run_writes_no_probe_file(backups, offsite, monkeypatch, capsys):
     _fake_set(backups, "duckdb", SET_ID)
     # A real run refuses an off-site root it cannot write; a dry run never tries.
-    monkeypatch.setattr(off.os, "access", lambda *_a, **_k: False)
+    monkeypatch.setattr(check_roots.os, "access", lambda *_a, **_k: False)
     assert _run(["--dry-run"], backups, offsite) == 0
     assert f"WOULD COPY duckdb {SET_ID} {SET_BYTES} bytes" in capsys.readouterr().out
     assert list(offsite.iterdir()) == []
@@ -789,22 +799,24 @@ def test_offsite_and_common_never_import_duckdb():
     assert result.returncode == 0, result.stderr
 
 
-def test_duckdb_bundle_backup_reuses_the_common_helpers(tmp_path):
-    from operations.backup import common
-    from operations.backup import duckdb_bundle_backup as ds
+def test_both_jobs_hash_with_the_one_common_helper(tmp_path):
+    from operations.backup import copy_to_offsite, verify_set
 
-    assert ds.sha256_file is common.sha256_file
-    assert ds.GIB == common.GIB
+    assert seal_set.sha256_file is common.sha256_file
+    assert verify_set.sha256_file is common.sha256_file
+    assert copy_to_offsite.sha256_file is common.sha256_file
     (tmp_path / "nightly-rebuild.running").write_text("100\n")
     (tmp_path / "nightly-backup.running").write_text("100\n")  # not a writer mark
-    assert common.fresh_marks(tmp_path, ds.WRITER_MARKS, 21600, 200.0) == ["nightly-rebuild"]
+    assert wait_for_quiet.fresh_marks(tmp_path, wait_for_quiet.WRITER_MARKS, 21600, 200.0) == [
+        "nightly-rebuild"
+    ]
 
 
 def test_an_off_site_copy_whose_manifest_does_not_read_is_dead(offsite):
     good = _fake_set(offsite, "duckdb", "20261013T100000Z")
     broken = _fake_set(offsite, "duckdb", "20261014T100000Z")
     (broken / "manifest.json").write_text("{not json", encoding="utf-8")
-    assert off.dead_folders(offsite, "duckdb", wanted=set()) == [broken]
+    assert prune_sets.dead_folders(offsite, "duckdb", wanted=set()) == [broken]
     assert good.is_dir()
 
 

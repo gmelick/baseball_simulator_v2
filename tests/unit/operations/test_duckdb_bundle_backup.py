@@ -1,5 +1,5 @@
-"""SIM-525 — the backups of the DuckDB file and the engine bundle
-(operations/backup/duckdb_bundle_backup.py).
+"""SIM-525 — the data backup of the DuckDB file and the engine bundle: its run
+(operations/backup/duckdb_bundle_backup.py) and its step files.
 
 Every test runs on tmp_path: a real small DuckDB file, a fake bundle tree with
 a relative link, and fake clocks, sleeps and openers, so the waits take no time.
@@ -16,8 +16,17 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from operations.backup import (
+    check_roots,
+    common,
+    copy_stores,
+    find_sets,
+    prune_sets,
+    verify_set,
+    wait_for_quiet,
+)
 from operations.backup import duckdb_bundle_backup as ds
-from operations.backup.backup_sets import complete_sets
+from operations.backup.find_sets import complete_sets
 
 BUILD_ID = "20261014T080000Z"
 
@@ -42,7 +51,7 @@ def _clean_env(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
     # The free-space floor is 10 GiB by default; the tests' disk has room unless a test says not.
-    monkeypatch.setattr(ds.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 10**15))
+    monkeypatch.setattr(check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 10**15))
 
 
 def _make_duckdb(path: Path) -> None:
@@ -148,7 +157,7 @@ def test_the_duckdb_copy_round_trips_with_the_manifest_counts(backups, data_root
     assert manifest["tool"] == "operations.backup.duckdb_bundle_backup"
     assert manifest["counts"] == {"derived.batters": 7, "main.misc": 0, "sim.pool": 3}
     assert manifest["wal_included"] is False
-    assert ds.count_copy(info.path / "baseball_sim.duckdb") == manifest["counts"]
+    assert verify_set.count_copy(info.path / "baseball_sim.duckdb") == manifest["counts"]
     assert manifest["duckdb_version"].startswith("v")
     paths = {f["path"] for f in manifest["files"]}
     assert "baseball_sim.duckdb" in paths
@@ -184,8 +193,8 @@ def test_the_wal_sidecar_is_copied_when_present(backups, tmp_path, monkeypatch):
         def close(self):
             pass
 
-    monkeypatch.setattr(ds, "count_copy", lambda _p: {})
-    final = ds.backup_duckdb(
+    monkeypatch.setattr(copy_stores, "count_copy", lambda _p: {})
+    final = copy_stores.backup_duckdb(
         backups,
         "20261015T100000Z",
         duckdb_path=src,
@@ -216,7 +225,9 @@ def test_the_bundle_copy_skips_the_in_use_marker(backups, data_root):
         f"{BUILD_ID}/park_geometry.json",
         f"{BUILD_ID}/pitch_pool/manifest.json",
     }
-    assert paths[f"{BUILD_ID}/park_geometry.json"] == ds.sha256_file(copy / "park_geometry.json")
+    assert paths[f"{BUILD_ID}/park_geometry.json"] == common.sha256_file(
+        copy / "park_geometry.json"
+    )
 
 
 def test_one_store_failing_still_runs_the_other_and_prunes_nothing(backups, data_root):
@@ -259,7 +270,7 @@ def test_every_partial_set_is_deleted_at_the_start(backups, data_root):
 def test_retention_keeps_the_newest_three_and_never_the_current(backups):
     for day in range(1, 6):
         _fake_set(backups, "duckdb", f"2026100{day}T100000Z")
-    removed = ds.prune_sets(backups, "duckdb", 3, current="20261005T100000Z")
+    removed = prune_sets.prune_sets(backups, "duckdb", 3, current="20261005T100000Z")
     assert removed == ["20261001T100000Z", "20261002T100000Z"]
     assert [s.set_id for s in complete_sets(backups, "duckdb")] == [
         "20261003T100000Z",
@@ -267,7 +278,7 @@ def test_retention_keeps_the_newest_three_and_never_the_current(backups):
         "20261005T100000Z",
     ]
     # Keep 0 still keeps the set the run just made.
-    ds.prune_sets(backups, "duckdb", 0, current="20261005T100000Z")
+    prune_sets.prune_sets(backups, "duckdb", 0, current="20261005T100000Z")
     assert [s.set_id for s in complete_sets(backups, "duckdb")] == ["20261005T100000Z"]
 
 
@@ -291,21 +302,21 @@ def test_a_successful_run_prunes_to_backup_keep(backups, data_root, monkeypatch)
 
 
 def test_the_guard_passes_with_room(backups):
-    _fake_set(backups, "duckdb", "20261001T100000Z", size=4 * ds.GIB)
-    assert ds.free_space_ok(backups, "duckdb", min_free_gb=10, factor=1.5)
+    _fake_set(backups, "duckdb", "20261001T100000Z", size=4 * common.GIB)
+    assert check_roots.free_space_for_set(backups, "duckdb", min_free_gb=10, factor=1.5)
 
 
 def test_the_guard_prunes_the_oldest_while_more_than_two_remain(backups, monkeypatch):
     for day in range(1, 5):
-        _fake_set(backups, "duckdb", f"2026100{day}T100000Z", size=4 * ds.GIB)
+        _fake_set(backups, "duckdb", f"2026100{day}T100000Z", size=4 * common.GIB)
 
     def disk_usage(_p):
         # Each deleted set frees 4 GiB; the guard needs 10 GiB.
         sets = len(complete_sets(backups, "duckdb"))
-        return DiskUsage(0, 0, (8 + (4 - sets) * 4) * ds.GIB)
+        return DiskUsage(0, 0, (8 + (4 - sets) * 4) * common.GIB)
 
-    monkeypatch.setattr(ds.shutil, "disk_usage", disk_usage)
-    assert ds.free_space_ok(backups, "duckdb", min_free_gb=10, factor=1.5)
+    monkeypatch.setattr(check_roots.shutil, "disk_usage", disk_usage)
+    assert check_roots.free_space_for_set(backups, "duckdb", min_free_gb=10, factor=1.5)
     assert [s.set_id for s in complete_sets(backups, "duckdb")] == [
         "20261002T100000Z",
         "20261003T100000Z",
@@ -315,9 +326,11 @@ def test_the_guard_prunes_the_oldest_while_more_than_two_remain(backups, monkeyp
 
 def test_the_guard_refuses_when_two_sets_remain(backups, data_root, monkeypatch):
     for day in range(1, 3):
-        _fake_set(backups, "duckdb", f"2026100{day}T100000Z", size=4 * ds.GIB)
-    monkeypatch.setattr(ds.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 9 * ds.GIB))
-    assert not ds.free_space_ok(backups, "duckdb", min_free_gb=10, factor=1.5)
+        _fake_set(backups, "duckdb", f"2026100{day}T100000Z", size=4 * common.GIB)
+    monkeypatch.setattr(
+        check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 9 * common.GIB)
+    )
+    assert not check_roots.free_space_for_set(backups, "duckdb", min_free_gb=10, factor=1.5)
     assert len(complete_sets(backups, "duckdb")) == 2
     # The run refuses before it writes a set.
     assert _run(["--only", "duckdb"], backups, data_root) == 2
@@ -326,11 +339,15 @@ def test_the_guard_refuses_when_two_sets_remain(backups, data_root, monkeypatch)
 
 
 def test_the_guard_needs_the_factor_times_the_newest_set(backups, monkeypatch):
-    _fake_set(backups, "bundle", "20261001T100000Z", size=20 * ds.GIB)
-    monkeypatch.setattr(ds.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 25 * ds.GIB))
-    assert not ds.free_space_ok(backups, "bundle", min_free_gb=10, factor=1.5)
-    monkeypatch.setattr(ds.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 31 * ds.GIB))
-    assert ds.free_space_ok(backups, "bundle", min_free_gb=10, factor=1.5)
+    _fake_set(backups, "bundle", "20261001T100000Z", size=20 * common.GIB)
+    monkeypatch.setattr(
+        check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 25 * common.GIB)
+    )
+    assert not check_roots.free_space_for_set(backups, "bundle", min_free_gb=10, factor=1.5)
+    monkeypatch.setattr(
+        check_roots.shutil, "disk_usage", lambda _p: DiskUsage(0, 0, 31 * common.GIB)
+    )
+    assert check_roots.free_space_for_set(backups, "bundle", min_free_gb=10, factor=1.5)
 
 
 # --- the writer wait ---------------------------------------------------------------------
@@ -343,7 +360,7 @@ def _mark(mark_dir: Path, name: str, epoch: float) -> None:
 
 def test_no_mark_proceeds_after_the_grace(tmp_path):
     clock = FakeClock()
-    assert ds.wait_for_marks(tmp_path, grace_s=60, clock=clock, sleep=clock.sleep)
+    assert wait_for_quiet.wait_for_marks(tmp_path, grace_s=60, clock=clock, sleep=clock.sleep)
     assert clock.sleeps == [60]
 
 
@@ -356,21 +373,23 @@ def test_a_fresh_mark_waits_until_it_clears(tmp_path):
         if len(clock.sleeps) == 3:
             (tmp_path / "nightly-rebuild.running").unlink()
 
-    assert ds.wait_for_marks(tmp_path, grace_s=60, poll_s=60, clock=clock, sleep=sleep)
+    assert wait_for_quiet.wait_for_marks(tmp_path, grace_s=60, poll_s=60, clock=clock, sleep=sleep)
     assert clock.sleeps == [60, 60, 60]
 
 
 def test_a_stale_mark_does_not_hold_the_backup(tmp_path):
     clock = FakeClock()
     _mark(tmp_path, "nightly-finals", clock.now - 21600 - 1)
-    assert ds.wait_for_marks(tmp_path, grace_s=0, stale_s=21600, clock=clock, sleep=clock.sleep)
+    assert wait_for_quiet.wait_for_marks(
+        tmp_path, grace_s=0, stale_s=21600, clock=clock, sleep=clock.sleep
+    )
     assert clock.sleeps == []
 
 
 def test_the_wait_gives_up_after_wait_s(tmp_path):
     clock = FakeClock()
     _mark(tmp_path, "nightly-finals", clock.now + 10**6)  # always fresh
-    assert not ds.wait_for_marks(
+    assert not wait_for_quiet.wait_for_marks(
         tmp_path, grace_s=60, wait_s=600, poll_s=60, clock=clock, sleep=clock.sleep
     )
     assert sum(clock.sleeps) == 60 + 600
@@ -399,7 +418,7 @@ def test_the_lock_error_is_retried_then_the_open_succeeds(tmp_path):
             raise duckdb.IOException(f'Could not set lock on file "{path}": Conflicting lock')
         return "con"
 
-    got = ds.open_read_only(
+    got = copy_stores.open_read_only(
         tmp_path / "x.duckdb", lock_poll_s=60, opener=opener, clock=clock, sleep=clock.sleep
     )
     assert got == "con"
@@ -414,7 +433,7 @@ def test_the_lock_retry_gives_up_after_lock_wait_s(tmp_path):
     def opener(path, read_only):
         raise duckdb.IOException("Could not set lock on file: already open")
 
-    got = ds.open_read_only(
+    got = copy_stores.open_read_only(
         tmp_path / "x.duckdb",
         lock_wait_s=300,
         lock_poll_s=60,
@@ -431,7 +450,7 @@ def test_another_open_error_rises_at_once(tmp_path):
         raise duckdb.IOException("No such file or directory")
 
     with pytest.raises(duckdb.IOException):
-        ds.open_read_only(tmp_path / "x.duckdb", opener=opener, sleep=lambda _s: None)
+        copy_stores.open_read_only(tmp_path / "x.duckdb", opener=opener, sleep=lambda _s: None)
 
 
 def test_a_held_lock_skips_the_duckdb_store(backups, data_root):
@@ -449,14 +468,14 @@ def test_a_held_lock_skips_the_duckdb_store(backups, data_root):
 
 
 def test_status_lists_the_newest_complete_set_of_each_store(backups, capsys):
-    _fake_set(backups, "postgres", "20261014T100000Z", size=5 * ds.GIB)
-    _fake_set(backups, "postgres", "20261015T100000Z", size=6 * ds.GIB)
+    _fake_set(backups, "postgres", "20261014T100000Z", size=5 * common.GIB)
+    _fake_set(backups, "postgres", "20261015T100000Z", size=6 * common.GIB)
     (backups / "postgres" / "20261016T100000Z").mkdir()  # no manifest: incomplete
     _fake_set(backups, "bundle", "20261015T100000Z")
     assert ds.main(["--backups-root", str(backups), "--status", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
     assert rows["postgres"]["set"] == "20261015T100000Z"
-    assert rows["postgres"]["bytes"] == 6 * ds.GIB
+    assert rows["postgres"]["bytes"] == 6 * common.GIB
     assert rows["postgres"]["sets"] == 2
     assert rows["duckdb"] is None
     assert rows["bundle"]["set"] == "20261015T100000Z"
@@ -479,7 +498,7 @@ def test_status_reads_the_backup_root_variable(backups, monkeypatch, capsys):
 @pytest.fixture
 def made(backups, data_root, monkeypatch):
     loaded = []
-    monkeypatch.setattr(ds, "load_bundle", lambda path: loaded.append(path))
+    monkeypatch.setattr(verify_set, "load_bundle", lambda path: loaded.append(path))
     assert _run([], backups, data_root) == 0
     return {"loaded": loaded}
 
@@ -515,7 +534,7 @@ def test_verify_fails_a_bundle_that_does_not_load(backups, data_root, made, monk
     def broken(path):
         raise FileNotFoundError("pitch_pool/manifest.json")
 
-    monkeypatch.setattr(ds, "load_bundle", broken)
+    monkeypatch.setattr(verify_set, "load_bundle", broken)
     assert ds.main(["--backups-root", str(backups), "--verify-set", "latest"]) == 1
 
 
@@ -549,7 +568,7 @@ def test_restore_duckdb_replaces_the_live_file(backups, data_root, made):
     assert not (data_root / "baseball_sim.duckdb.wal").exists()
     assert list(data_root.glob("baseball_sim.duckdb.wal.pre-restore-*"))
     assert not list(data_root.glob("*.restore-tmp"))
-    assert ds.count_copy(live)["sim.pool"] == 3
+    assert verify_set.count_copy(live)["sim.pool"] == 3
 
 
 def test_restore_bundle_publishes_the_restored_version(backups, data_root, made):
@@ -612,7 +631,7 @@ def test_a_broken_set_is_neither_counted_nor_pruned(backups, capsys):
         _fake_set(backups, "duckdb", f"2026100{day}T100000Z")
     broken = _fake_set(backups, "duckdb", "20261005T100000Z")
     (broken / "manifest.json").write_text("{not json", encoding="utf-8")
-    removed = ds.prune_sets(backups, "duckdb", 3, current=None)
+    removed = prune_sets.prune_sets(backups, "duckdb", 3, current=None)
     # Three good sets stay; the broken newest set does not take a good one's place.
     assert removed == ["20261001T100000Z"]
     assert broken.is_dir()
@@ -641,8 +660,8 @@ def test_a_bad_file_list_or_count_is_a_backup_error(tmp_path, manifest):
     path.mkdir(parents=True)
     (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     info = complete_sets(tmp_path, "duckdb")[0]
-    with pytest.raises(ds.BackupError, match="the manifest of duckdb/20261005T100000Z"):
-        ds.read_manifest(info)
+    with pytest.raises(common.BackupError, match="the manifest of duckdb/20261005T100000Z"):
+        find_sets.read_manifest(info)
 
 
 def test_the_status_text_ends_with_the_newest_drill(backups, capsys):

@@ -1,3 +1,44 @@
+# REFACTOR — `operations/` laid out by processing step; the backup readers hold one rule each (SIM-647 part 1b; SIM-662, SIM-663) — 2026-12-08
+
+**Why (Product Manager).** The two backup jobs run the same eight steps, but each job kept
+its steps in one long file, and four steps were written two or three times. Part 1b of the
+code layout (plan section 10.5 item 4) gives each step one file. The work is on the branch
+`sim647-part1b-operations-by-step`, stacked on part 2b. It is not merged and not deployed.
+
+**What changed (Data Engineer, QA / DevOps).**
+
+- **Ten step files** in `operations/backup/`: `check_roots`, `wait_for_quiet`, `find_sets`,
+  `copy_stores`, `copy_to_offsite`, `verify_set`, `seal_set`, `prune_sets`, `report_status`,
+  `restore_set`. Each holds both jobs' version of its step. `duckdb_bundle_backup.py` and
+  `copy_offsite.py` keep the recipe and the command. `backup_sets.py` is gone; the API's
+  backup-age gauge reads `report_status`, and its test now fails, not skips, when that import
+  breaks.
+- **One path rule for both manifest readers (SIM-663).** The data backup's reader refuses a
+  file path that is absolute, holds `..`, or names the manifest itself, as the off-site reader
+  did. Before, a damaged manifest could make the verify read a file outside the set and pass.
+- **The Postgres set lister skips a broken manifest (SIM-662).** `pg_backup.sh` counts a set
+  only when its manifest reads as one JSON object, logs each broken set, and never counts or
+  deletes it in the retention or the free-space guard. Before, a broken set took one of the
+  three places, and the retention deleted a good set in its place.
+- **Step C.** Names that other files import lost their underscore; `_finish_set` is
+  `seal_set`; `newest_drill` (read only by tests) is gone; the comments state what the code does.
+- **Left for the owner:** one copy routine or two (SIM-664). Both stay as they are.
+
+**The proof (QA / DevOps).** `docs/audit/records/2026-12-08-sim647-part1b-operations-by-step-proof.md`.
+213 of 214 old pieces are identical in the new tree. The old and the new code ran 40 command
+steps on the same synthetic stores (a real small DuckDB file, a bundle, Postgres sets, marks,
+locks, a full disk): no difference in exit codes, output, folder trees or manifests. The two
+tickets' cases ran apart and show the fixes.
+
+**Checks.** ruff, the format check and mypy pass. Host: `tests/unit/operations/` 265 passed,
+62 skipped. The container lane did not run: Docker was down from 07:01 UTC.
+
+**Before the first night after the merge:** run the set lister in the `db` container (the
+command is in the proof record), because its awk was tested under GNU awk only.
+
+**Tickets filed (Product Manager).** SIM-672: make the data backup's manifest reader as strict
+as the off-site reader. SIM-673: `pg_restore.sh` refuses a set whose manifest does not read.
+
 # REFACTOR — `ingest/` laid out by processing step, as plain functions; no row changed (SIM-647 part 2b) — 2026-12-08
 
 **Why (Product Manager).** Part 2 moved `ingest/` by data source, so one file still held

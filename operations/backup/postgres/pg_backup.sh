@@ -16,6 +16,9 @@
 #
 # TS is the UTC start time, %Y%m%dT%H%M%SZ. The set is built as <TS>.partial
 # and renamed after every file is synced. The next run deletes any partial set.
+# A set whose manifest.json does not read as one JSON object is broken: the
+# free-space guard and the retention neither count it nor delete it, and the
+# run logs its name for a person to check.
 # The live service may write during the dump, so the restore checks each
 # table's count against the two counts.
 #
@@ -80,15 +83,139 @@ psql_q() {
 # Escape a JSON string body: the backslash and the double quote.
 json_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
+# --- The set lister (tests/unit/operations/test_backup_sets.py runs this block alone) ---
+# A set is complete only when its manifest.json reads as one JSON object, the
+# rule of the Python lister (operations/backup/find_sets.py). A set whose
+# manifest does not read is broken: no lister counts it, and nothing deletes it.
+
+# Exit 0 when the file $1 holds one JSON object and nothing else. The awk
+# program follows the JSON grammar and reads NaN and Infinity, as Python does.
+# Like Python, it refuses a byte sequence that is not UTF-8.
+manifest_reads() {
+    LC_ALL=C awk '
+    BEGIN { for (i = 128; i < 256; i++) hi[sprintf("%c", i)] = i }
+    function byte_at(q,    c) { c = substr(s, q, 1); return (c in hi) ? hi[c] : 0 }
+    function utf8(    b, k, lo, up, i) {
+        b = byte_at(p)
+        if (b >= 194 && b <= 223) { k = 1; lo = 128; up = 191 }
+        else if (b == 224) { k = 2; lo = 160; up = 191 }
+        else if ((b >= 225 && b <= 236) || b == 238 || b == 239) { k = 2; lo = 128; up = 191 }
+        else if (b == 237) { k = 2; lo = 128; up = 159 }
+        else if (b == 240) { k = 3; lo = 144; up = 191 }
+        else if (b >= 241 && b <= 243) { k = 3; lo = 128; up = 191 }
+        else if (b == 244) { k = 3; lo = 128; up = 143 }
+        else return 0
+        for (i = 1; i <= k; i++) {
+            b = byte_at(p + i)
+            if (i == 1 && (b < lo || b > up)) return 0
+            if (i > 1 && (b < 128 || b > 191)) return 0
+        }
+        p += k + 1
+        return 1
+    }
+    function skip_ws() { while (p <= n && index(" \t\n\r", substr(s, p, 1)) > 0) p++ }
+    function value(    c) {
+        skip_ws()
+        c = substr(s, p, 1)
+        if (c == "{") return object()
+        if (c == "[") return array()
+        if (c == "\"") return string()
+        if (substr(s, p, 4) == "true" || substr(s, p, 4) == "null") { p += 4; return 1 }
+        if (substr(s, p, 5) == "false") { p += 5; return 1 }
+        if (substr(s, p, 3) == "NaN") { p += 3; return 1 }
+        if (substr(s, p, 8) == "Infinity") { p += 8; return 1 }
+        if (substr(s, p, 9) == "-Infinity") { p += 9; return 1 }
+        return number()
+    }
+    function object(    c) {
+        p++
+        skip_ws()
+        if (substr(s, p, 1) == "}") { p++; return 1 }
+        while (1) {
+            skip_ws()
+            if (substr(s, p, 1) != "\"" || !string()) return 0
+            skip_ws()
+            if (substr(s, p, 1) != ":") return 0
+            p++
+            if (!value()) return 0
+            skip_ws()
+            c = substr(s, p, 1)
+            p++
+            if (c == "}") return 1
+            if (c != ",") return 0
+        }
+    }
+    function array(    c) {
+        p++
+        skip_ws()
+        if (substr(s, p, 1) == "]") { p++; return 1 }
+        while (1) {
+            if (!value()) return 0
+            skip_ws()
+            c = substr(s, p, 1)
+            p++
+            if (c == "]") return 1
+            if (c != ",") return 0
+        }
+    }
+    function string(    c) {
+        p++
+        while (p <= n) {
+            c = substr(s, p, 1)
+            if (c == "\"") { p++; return 1 }
+            if (c == "\\") {
+                c = substr(s, p + 1, 1)
+                if (c != "" && index("\"\\/bfnrt", c) > 0) { p += 2; continue }
+                if (c == "u" && substr(s, p + 2, 4) ~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) { p += 6; continue }
+                return 0
+            }
+            if (c in hi) {
+                if (!utf8()) return 0
+                continue
+            }
+            if (c < " ") return 0
+            p++
+        }
+        return 0
+    }
+    function number() {
+        if (!match(substr(s, p, 1024), /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?/)) return 0
+        p += RLENGTH
+        return 1
+    }
+    { s = s $0 "\n" }
+    END {
+        n = length(s)
+        p = 1
+        skip_ws()
+        if (substr(s, p, 1) != "{" || !value()) exit 1
+        skip_ws()
+        if (p <= n) exit 1
+        exit 0
+    }' "$1" 2>/dev/null
+}
+
 # The complete sets of the store, oldest first (the names sort by time).
 complete_sets() {
     for d in "$store"/*; do
         [ -d "$d" ] || continue
         name="${d##*/}"
         case "$name" in *.partial) continue ;; esac
-        [ -f "$d/manifest.json" ] && echo "$name"
+        [ -f "$d/manifest.json" ] && manifest_reads "$d/manifest.json" && echo "$name"
     done | LC_ALL=C sort
 }
+
+# The broken sets of the store: a manifest.json that does not read.
+broken_sets() {
+    for d in "$store"/*; do
+        [ -d "$d" ] || continue
+        name="${d##*/}"
+        case "$name" in *.partial) continue ;; esac
+        [ -f "$d/manifest.json" ] || continue
+        manifest_reads "$d/manifest.json" || echo "$name"
+    done | LC_ALL=C sort
+}
+# --- end of the set lister ---
 
 # The bytes a set's manifest records, else the folder's size.
 set_bytes() {
@@ -168,6 +295,11 @@ for d in "$store"/*.partial; do
     [ -e "$d" ] || continue
     log "deleting the incomplete set ${d##*/}"
     rm -rf "$d"
+done
+
+# --- 2b. Name each broken set once; the guard and the retention leave it. ----
+for name in $(broken_sets); do
+    log "the set $name has a manifest that does not read; the guard and the retention leave it"
 done
 
 # --- 3. The free-space guard. -------------------------------------------------
