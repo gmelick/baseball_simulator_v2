@@ -28,8 +28,8 @@ ticket named 2027-01-01. The year-turn record of 2026-11-30 has the same note.
 
 - `POOL_WINDOW` in `tests/acceptance/bands.py` stays "full seasons 2023-2026". It records the
   window the band centres were measured on. When the window rolls,
-  `test_the_live_window_is_the_bands_window` fails on purpose. The fix then is to run the census on
-  W1 and restate the centres with `POOL_WINDOW`.
+  `test_the_live_window_is_the_bands_window` fails on purpose. The new ticket for the re-measure of
+  the centres (SIM-703) covers the fix.
 - The 45 certifying games are from 2024, 2025 and 2026, so all stay inside 2024-2027.
 - No other file in `validation/` freezes the window. The filter-cell measurement already reads
   `last_n_seasons`. The weight-fit tools default to 2024 on purpose, because their game lists are
@@ -52,7 +52,9 @@ passes (33 tests).
 **Deploy.** None yet. Compose mounts `validation/`, so the merge needs no image rebuild and no
 migration. No production step imports the folder.
 
-**Tickets (Product Manager).** SIM-693 is fixed, and its backlog row is deleted.
+**Tickets (Product Manager).** SIM-693 is fixed, and its backlog row is deleted. One new ticket, on
+the owner's word: re-measure the 16 band centres once 2027 games are in the pool (SIM-703, P2). When
+2023 leaves the window, the doubles centre moves by 2.2% against a band of 3%.
 
 # FEAT — the Savant numbers and the bullpen availability load every night; the missing 2026 rows are in (SIM-702; SIM-668) — 2026-12-16
 
