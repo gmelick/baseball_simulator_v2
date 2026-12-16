@@ -1,5 +1,5 @@
 """Tests of the calibrated game win probability,
-:func:`simulation.win_probability.win_probability`.
+:func:`simulation.outputs.win_probability.win_probability`.
 
 The tests build synthetic :class:`GameSimResult`s / :class:`GameSimSummary`s
 (no loop run, no database) and assert the calibration contract:
@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import pytest
 
+from simulation.game.box_score import GameSimResult
 from simulation.game_state import GameState
-from simulation.results import ConfidenceInterval, GameSimResult, GameSimSummary
-from simulation.win_probability import (
+from simulation.outputs.summarize_runs import ConfidenceInterval, GameSimSummary
+from simulation.outputs.win_probability import (
     IDENTITY_CALIBRATION,
     JEFFREYS_ALPHA,
     LAPLACE_ALPHA,

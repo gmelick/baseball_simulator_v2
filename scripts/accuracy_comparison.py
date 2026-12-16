@@ -174,7 +174,7 @@ from accuracy.selection import (  # noqa: E402
 )
 
 from db.dsn import dsn_label, require_dsn  # noqa: E402
-from simulation.win_probability import IDENTITY_CALIBRATION, CalibrationMap  # noqa: E402
+from simulation.outputs.win_probability import IDENTITY_CALIBRATION, CalibrationMap  # noqa: E402
 
 log = logging.getLogger("accuracy_comparison")
 
@@ -211,7 +211,7 @@ def _open_parent_duckdb(args: argparse.Namespace) -> Any:
     :func:`run` turns a ``None`` into a non-zero exit unless the operator passes
     ``--allow-neutral-parks``.
     """
-    from simulation.sim_kwargs import open_sim_duckdb
+    from simulation.setup.build_game_inputs import open_sim_duckdb
 
     return open_sim_duckdb(args.duckdb)
 
@@ -220,7 +220,9 @@ async def run(args: argparse.Namespace) -> int:
     """Run the comparison, print its tables, write the JSON report and return the
     exit code."""
     from api.state import load_calibration_report
-    from simulation.sim_kwargs import UnresolvedParkFactorError as _UnresolvedParkFactorError
+    from simulation.setup.build_game_inputs import (
+        UnresolvedParkFactorError as _UnresolvedParkFactorError,
+    )
 
     seasons = sorted({int(s) for s in args.seasons})
     do_game = args.markets in ("game", "all")

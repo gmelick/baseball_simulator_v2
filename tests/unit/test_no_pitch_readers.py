@@ -11,7 +11,7 @@ A reader that takes every result for a pitch is off by one there. These tests
 drive the real loop over a synthetic bundle whose pickoff rows make that play
 common, and pin one reader each:
 
-  * the play-by-play (``simulation/snapshots.py``) skips the result and keeps
+  * the play-by-play (``simulation/outputs/field_snapshots.py``) skips the result and keeps
     its sequence contiguous; it also starts a new at-bat after a thrown pitch
     that ends the half (a two-out caught stealing on a ball);
   * the replay builder (``api/routes/games.py`` ``_build_replay_artifacts``) keeps
@@ -47,13 +47,13 @@ from bundle.synthetic_bundle import (
     synthetic_artifacts,
     synthetic_sampler,
 )
+from simulation.game.play_game import StateMachine, simulate_game
 from simulation.game_state import NO_PITCH, Bases, GameState, Half, PlayResult
-from simulation.linescore import InningLine, linescore_from_plays
-from simulation.pitcher_decisions import decisions_from_plays
-from simulation.play_recorder import RecordingMachine
-from simulation.production_factory import apply_running_game_env
-from simulation.sim_loop import StateMachine, simulate_game
-from simulation.snapshots import PlayByPlay, thrown_pitches
+from simulation.make_workers import apply_running_game_env
+from simulation.outputs.field_snapshots import PlayByPlay, thrown_pitches
+from simulation.outputs.linescore import InningLine, linescore_from_plays
+from simulation.outputs.pitcher_decisions import decisions_from_plays
+from simulation.outputs.record_plays import RecordingMachine
 
 SEASON = 2024
 PITCHER = 477132
@@ -202,7 +202,7 @@ def _load_script(name: str):
 
 
 # ---------------------------------------------------------------------------
-# The play-by-play (simulation/snapshots.py)
+# The play-by-play (simulation/outputs/field_snapshots.py)
 # ---------------------------------------------------------------------------
 
 
@@ -373,8 +373,8 @@ class TestTheReplayBuilder:
         import api.routes.games as games_mod
 
         game, plays = _recorded_game_with_a_no_pitch()
-        from simulation.play_recorder import RecordedGame
-        from simulation.snapshots import PitchContext
+        from simulation.outputs.field_snapshots import PitchContext
+        from simulation.outputs.record_plays import RecordedGame
 
         # A recorded game carries the state before each step: one context per
         # result, no-pitch results included.
@@ -406,7 +406,7 @@ class TestTheReplayBuilder:
         paired the full stream with the thrown pitches' entries would shift
         every snapshot after the pickoff by one pitch."""
         from api.serialization import to_jsonable
-        from simulation.snapshots import StateAtPitch
+        from simulation.outputs.field_snapshots import StateAtPitch
 
         plays, _seen, (pbp, snapshots, _ls, _dec, _result) = self._build(monkeypatch)
         for play, entry, snap in zip(_thrown(plays), pbp.entries, snapshots, strict=True):
@@ -456,7 +456,7 @@ class TestTheGameCard:
 
 
 # ---------------------------------------------------------------------------
-# The game driver's pitch count (simulation/sim_loop.py simulate_game)
+# The game driver's pitch count (simulation/game/play_game.py simulate_game)
 # ---------------------------------------------------------------------------
 
 
@@ -554,9 +554,9 @@ class TestTheFlag:
         to the single pre-pitch draw) does nothing. The factory builds its
         sampler here over a classed synthetic bundle: the bundle load is the
         one step replaced."""
-        import simulation.production_factory as pf
+        import simulation.make_workers as pf
         from bundle.load_bundle import EngineArtifacts
-        from simulation.batch_runner import GameSpec
+        from simulation.run_batch import GameSpec
 
         art = _pickoff_artifacts(0.01)
         monkeypatch.setattr(EngineArtifacts, "load", classmethod(lambda cls, *a, **k: art))

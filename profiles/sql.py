@@ -352,7 +352,7 @@ def sql_credit_mask(prefix: str, slot_cols: tuple[str, ...], pitcher_expr: str) 
 
 #: The two fatigue columns, as window expressions over raw.pitches. They live
 #: at module level so a unit test can run them on a synthetic table against
-#: the live helper ``simulation.loop.values.times_through_order``: ONE
+#: the live helper ``simulation.game.values.times_through_order``: ONE
 #: definition on both sides of the draw.
 #:   * the pitches this pitcher threw in this game BEFORE this plate
 #:     appearance (an empty frame on his first one counts 0);

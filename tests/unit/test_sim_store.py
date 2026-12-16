@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from db import sim_store
-from simulation.snapshots import PlayByPlay, PlayByPlayEntry
+from simulation.outputs.field_snapshots import PlayByPlay, PlayByPlayEntry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DUCKDB_MIGRATION = REPO_ROOT / "db" / "migrations" / "duckdb" / "0008_sim356_play_stream.sql"

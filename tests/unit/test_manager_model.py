@@ -43,11 +43,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import simulation.production_factory as pf
+import simulation.make_workers as pf
 from bundle.synthetic_bundle import change_pool, league_artifacts, synthetic_sampler
-from simulation.batch_runner import GameSpec
+from simulation.game.play_game import StateMachine, simulate_game
 from simulation.game_state import Bases, GameState, Half, Team
-from simulation.sim_loop import StateMachine, simulate_game
+from simulation.run_batch import GameSpec
 
 SEASON = 2024
 PITCHER = 477132

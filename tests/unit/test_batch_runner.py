@@ -1,4 +1,4 @@
-"""Tests of the parallel batch runner, :mod:`simulation.batch_runner`.
+"""Tests of the parallel batch runner, :mod:`simulation.run_batch`.
 
 The tests run with NO DuckDB and NO Redis server: the picklable no-DB machine
 factory (over the synthetic bundle) drives the runner, and the cache is the
@@ -19,7 +19,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from simulation.batch_runner import (
+from simulation.outputs.summarize_runs import GameSimSummary
+from simulation.run_batch import (
     MAX_WORKER_CEILING,
     POOL_QUERY_TTL_S,
     SIM_RESULT_TTL_S,
@@ -31,10 +32,9 @@ from simulation.batch_runner import (
     derive_seed,
     make_cache,
 )
-from simulation.results import GameSimSummary
 
 # The picklable no-DB factory, and a lineup on each side so games progress and end.
-FACTORY = "simulation.batch_runner:rng_driven_machine_factory"
+FACTORY = "simulation.run_batch:rng_driven_machine_factory"
 AWAY_LINEUP = list(range(101, 110))
 HOME_LINEUP = list(range(201, 210))
 

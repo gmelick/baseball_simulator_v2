@@ -7,7 +7,7 @@ Two contracts are covered here (the wall-clock SLA itself is verified live in
 the container; these lock the CONTRACTS the speed-up rests on):
 
   1. **The factory has no fallback** -- with no engine-artifact bundle on disk,
-     :func:`simulation.production_factory.production_machine_factory` raises
+     :func:`simulation.make_workers.production_machine_factory` raises
      loudly and :func:`warm_worker_cache` reports ``False``.
 
   2. **Worker pre-warm** -- :func:`production_factory.warm_worker_cache` populates
@@ -25,14 +25,14 @@ from __future__ import annotations
 
 import pytest
 
-import simulation.production_factory as pf
-from simulation.batch_runner import BatchRunner, GameSpec
-from simulation.production_factory import (
+import simulation.make_workers as pf
+from simulation.game.play_game import StateMachine
+from simulation.make_workers import (
     production_machine_factory,
     reset_caches,
     warm_worker_cache,
 )
-from simulation.sim_loop import StateMachine
+from simulation.run_batch import BatchRunner, GameSpec
 
 
 class _FakeArt:
@@ -70,7 +70,7 @@ def _spec(**extra) -> GameSpec:
     }
     kw.update(extra)
     return GameSpec(
-        machine_factory="simulation.production_factory:production_machine_factory",
+        machine_factory="simulation.make_workers:production_machine_factory",
         sim_kwargs=kw,
     )
 
@@ -90,9 +90,9 @@ def _clean_caches_and_builders():
 
 class TestNoFallback:
     def test_dotted_ref_resolves_to_the_production_factory(self):
-        from simulation.batch_runner import _resolve_dotted
+        from simulation.run_batch import _resolve_dotted
 
-        ref = "simulation.production_factory:production_machine_factory"
+        ref = "simulation.make_workers:production_machine_factory"
         assert _resolve_dotted(ref) is production_machine_factory
 
     def test_factory_raises_loudly_without_a_bundle(self, tmp_path):

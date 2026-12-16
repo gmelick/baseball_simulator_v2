@@ -9,8 +9,8 @@ the run value, the batted ball, the fielding, the runners' movements and the
 running-game outcomes.
 
 This module holds the data shapes, their invariant guards and a few small
-mutators. The loop that drives them lives in ``simulation.sim_loop`` and
-``simulation.loop``; the run value comes from ``simulation.run_resolution``.
+mutators. The loop that drives them lives in ``simulation.game.play_game``; the run
+value comes from ``simulation.game.run_value``.
 ``docs/technical/sim-loop-cheat-sheet.md`` describes the loop on one page.
 
 The count, outs and score guards are light. The base-state guards are not:
@@ -18,12 +18,12 @@ The count, outs and score guards are light. The base-state guards are not:
 invariants, because the loop relies on them as correctness checks.
 
 The base bitmask (``Bases.runners_state``) uses the encoding of
-``simulation.run_resolution`` and ``derived.run_expectancy_matrix``::
+``simulation.game.run_value`` and ``derived.run_expectancy_matrix``::
 
     bit0 = 1B, bit1 = 2B, bit2 = 3B   (0=empty 1=1B 2=2B 3=1B+2B 4=3B 5=1B+3B
                                         6=2B+3B 7=loaded)
 
-so a ``GameState`` feeds ``run_resolution.re24_value(outs, runners_state)``
+so a ``GameState`` feeds ``run_value.re24_value(outs, runners_state)``
 directly. RE24 is the run expectancy of each of the 24 base-out states: the
 average runs scored from that state to the end of the half-inning.
 """
@@ -38,7 +38,7 @@ from enum import IntEnum
 # Value types / enums
 # ---------------------------------------------------------------------------
 
-#: Outs that end a half-inning (equal to run_resolution.OUTS_PER_INNING).
+#: Outs that end a half-inning. ``simulation.game.run_value`` imports this copy.
 OUTS_PER_INNING = 3
 #: Bases a runner can stand on.  A legal base state holds at most this many
 #: runners, and each of them is a different player.
@@ -54,15 +54,13 @@ STRIKES_FOR_STRIKEOUT = 3
 #: of 0.397 a team-game, about 82% of the measured walk surplus (the
 #: hit-by-pitch class, SIM-509).
 PITCH_OUTCOMES = ("ball", "called_strike", "swinging_strike", "foul", "in_play", "hit_by_pitch")
-#: The one pitch outcome that means the ball was put in play.
-CONTACT_PITCH_OUTCOME = "in_play"
 #: The ``pitch_outcome`` of a result on which no pitch was thrown: a pickoff
 #: before the pitch made the third out and ended the half-inning. It is NOT one
 #: of :data:`PITCH_OUTCOMES`: every reader that counts pitches, plate
 #: appearances or count transitions must skip it. Read :attr:`PlayResult.no_pitch`.
 NO_PITCH = "no_pitch"
 
-# Base bitmask helpers (shared encoding with run_resolution).
+# The base bitmask bits (the encoding of ``simulation.game.run_value``).
 _BIT_1B = 0b001
 _BIT_2B = 0b010
 _BIT_3B = 0b100
@@ -89,10 +87,10 @@ class Bases:
     Each slot holds the **runner's player id** (an int), or ``None`` when the
     base is empty, so the advancement draws can move each runner by name.
     :attr:`runners_state` derives the 3-bit occupancy mask that the run
-    expectancy lookup (``simulation.run_resolution``) reads.
+    expectancy lookup (``simulation.game.run_value``) reads.
 
-    The encoding of :attr:`runners_state` matches run_resolution and the
-    database: ``bit0=1B, bit1=2B, bit2=3B``.
+    The encoding of :attr:`runners_state` matches ``simulation.game.run_value`` and
+    the database: ``bit0=1B, bit1=2B, bit2=3B``.
     """
 
     first: int | None = None  # runner id on 1B, or None
@@ -101,7 +99,7 @@ class Bases:
 
     @property
     def runners_state(self) -> int:
-        """The 3-bit base-occupancy bitmask (run_resolution / RE24 encoding)."""
+        """The 3-bit base-occupancy bitmask (the RE24 encoding of ``run_value``)."""
         rs = 0
         if self.first is not None:
             rs |= _BIT_1B
@@ -322,7 +320,7 @@ class Bases:
 class ManagerContext:
     """The manager's context on the state: the leverage, the pens and the walk signal.
 
-    The manager hooks of the loop (``simulation.loop.manager``) write these
+    The manager hooks of the loop (``simulation.game.play_game``) write these
     fields; the pitching change and the intentional walk read them.
     """
 
@@ -405,7 +403,7 @@ class GameState:
     away_catcher_id: int | None = None
     # Each team's defense, ``{position name: player_id}``, keyed by the
     # canonical slot name ('P', 'C', '1B' .. 'RF'; the vocabulary of
-    # ``build_team_defense_map`` and ``snapshots.DEFENSE_POSITIONS``). The
+    # ``build_team_defense_map`` and ``field_snapshots.DEFENSE_POSITIONS``). The
     # fielding draw's fielder factor reads the CURRENT defender at each
     # position. Empty by default: the fielder factor is then neutral.
     home_defense: dict[str, int] = field(default_factory=dict)
@@ -421,14 +419,14 @@ class GameState:
     park: str | None = None  # the venue id as a digit string; the fence stage reads it
     # The venue's regressed run park factor for this game (``derived.park_factors``,
     # ``factor_type='R'``), centred near 1.0: above 1 a hitter's park, below 1 a
-    # pitcher's park. ``simulation.sim_kwargs`` resolves it once per game and
-    # writes it here; the worker has no database, so the state carries it as a
+    # pitcher's park. ``simulation.setup.build_game_inputs`` resolves it once per game
+    # and writes it here; the worker has no database, so the state carries it as a
     # number. The fielding draw's park kernel reads it (``SIM_PARK_KERNEL_SIGMA``;
-    # 0 = off). 1.0 is neutral. The API's state factory stamps
-    # ``sim_kwargs.UNRESOLVED_PARK_FACTOR`` here until the lookup runs.
+    # 0 = off). 1.0 is neutral. ``simulate_matchup.resolve_matchup_state`` stamps
+    # ``build_game_inputs.UNRESOLVED_PARK_FACTOR`` here until the lookup runs.
     park_run_factor: float = 1.0
     # The point-in-time cutoff for a backtest replay of this game, as YYYYMMDD,
-    # or None for a live game. ``sim_kwargs.resolve_asof_ymd`` computes it: the
+    # or None for a live game. ``build_game_inputs.resolve_asof_ymd`` computes it: the
     # day BEFORE the game, so the simulator never copies the plays it predicts.
     # ``sim_kwargs_from_state`` passes it on as ``"_asof_ymd"``, a key only the
     # factory reads (not a ``simulate_game`` parameter).
@@ -506,7 +504,7 @@ class GameState:
 
     @property
     def runners_state(self) -> int:
-        """The base-occupancy bitmask (RE24 / run_resolution encoding)."""
+        """The base-occupancy bitmask (the RE24 encoding of ``run_value``)."""
         return self.bases.runners_state
 
     def sampler_prefilter(self) -> tuple[int, str, int]:
@@ -558,7 +556,7 @@ class GameState:
         """Credit ``runs`` to a team (the current offense by default).
 
         This commits the whole runs that scored.  The run *value* (the change
-        in run expectancy) comes from ``simulation.run_resolution`` and lives
+        in run expectancy) comes from ``simulation.game.run_value`` and lives
         on ``PlayResult.runs``."""
         if runs < 0:
             raise ValueError("add_runs(runs) requires runs >= 0.")
@@ -655,7 +653,7 @@ class PlayResult:
     It carries the pitch outcome, the event, the run value and its provenance,
     the batted ball, the fielding, the runners' movements, the running-game
     outcomes and the committed next state.  The run value comes from
-    ``simulation.run_resolution``, so no reader re-derives it.
+    ``simulation.game.run_value``, so no reader re-derives it.
     """
 
     # ---- the pitch outcome ---------------------------------------------------
@@ -673,10 +671,10 @@ class PlayResult:
     # ---- the run value and its provenance ------------------------------------
     #: The run *value* of the play: the run expectancy (RE24) after, minus the
     #: run expectancy before, plus the runs that scored. Computed by
-    #: ``simulation.run_resolution.resolve_runs``; the loop never re-derives it.
+    #: ``simulation.game.run_value.resolve_runs``; the loop never re-derives it.
     runs: float = 0.0
     #: How ``runs`` was resolved: always "re24_delta"
-    #: (``run_resolution.RunResolution.method``).
+    #: (``simulation.game.run_value.RunResolution.method``).
     run_resolution_method: str | None = None
     #: The canonical outcome key the event resolved to, if any.
     canonical_event: str | None = None
@@ -774,6 +772,5 @@ __all__ = [
     "BALLS_FOR_WALK",
     "STRIKES_FOR_STRIKEOUT",
     "PITCH_OUTCOMES",
-    "CONTACT_PITCH_OUTCOME",
     "NO_PITCH",
 ]

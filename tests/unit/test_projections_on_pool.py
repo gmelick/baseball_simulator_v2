@@ -25,22 +25,23 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.routes.games as games_mod
-import simulation.batch_runner as batch_runner_mod
+import simulation.run_batch as batch_runner_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
-from simulation.batch_runner import (
+from simulation.game.box_score import BoxScore
+from simulation.game_state import GameState
+from simulation.outputs.prop_distributions import PropDistributionSet
+from simulation.outputs.record_plays import record_game_plays
+from simulation.run_batch import (
     BatchRunner,
     GameSpec,
     InMemoryCache,
     NullCache,
     derive_seed,
 )
-from simulation.game_state import GameState
-from simulation.play_recorder import record_game_plays
-from simulation.prop_distributions import PropDistributionSet
-from simulation.results import BoxScore
-from simulation.sim_kwargs import sim_kwargs_from_state
+from simulation.setup.build_game_inputs import sim_kwargs_from_state
 
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 _AWAY_STARTER = 301
 _HOME_STARTER = 401
@@ -210,7 +211,7 @@ class TestPlayerTags:
     def test_placeholder_relievers_take_their_starters_side(self):
         """A game with no pen in the box (a scheduled game) pitches the factory's
         placeholder arms, negative ids built from each starter's id."""
-        from simulation.production_factory import _default_bullpen_for_spec
+        from simulation.make_workers import _default_bullpen_for_spec
 
         kw = _kwargs()
         kw["bullpen"] = {}
@@ -224,7 +225,7 @@ class TestPlayerTags:
                 assert tags[pid].starting_pitcher is False
 
     def test_placeholder_relievers_get_a_label(self):
-        from simulation.production_factory import _default_bullpen_for_spec
+        from simulation.make_workers import _default_bullpen_for_spec
 
         kw = _kwargs()
         placeholder = _default_bullpen_for_spec(GameSpec(sim_kwargs=kw))
@@ -285,7 +286,7 @@ def patch_resolver(monkeypatch):
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
 
 
 @pytest.fixture()
@@ -300,7 +301,7 @@ def no_serial_replay():
     import pkgutil
 
     import api.routes
-    from simulation import play_recorder
+    from simulation.outputs import record_plays as play_recorder
 
     for info in pkgutil.iter_modules(api.routes.__path__):
         mod = importlib.import_module(f"api.routes.{info.name}")

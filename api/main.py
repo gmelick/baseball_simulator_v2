@@ -151,7 +151,7 @@ async def lifespan(app: FastAPI):
     # flag. In one open the prime reads the run factors and the manager
     # profiles into memory, then closes the file (simulation/sim_kwargs.py
     # holds the reasoning).
-    from simulation.sim_kwargs import (
+    from simulation.setup.build_game_inputs import (
         close_park_factor_source,
         prime_park_factor_source,
     )
@@ -307,7 +307,7 @@ def create_app() -> FastAPI:
     # make_cache() returns a RedisCache only when a server answers ping(), else
     # an in-process InMemoryCache, so the tests need no Redis.
     from api.routes.games import router as games_router
-    from simulation.batch_runner import make_cache
+    from simulation.run_batch import make_cache
 
     app.state.sim_cache = make_cache()
     app.include_router(games_router)

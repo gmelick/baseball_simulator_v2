@@ -2,7 +2,7 @@
 test_prop_wrappers.py
 ============================
 The seven prop markets beyond the eight core props in
-:mod:`simulation.prop_distributions` (the fifteen prop markets, SIM-421).
+:mod:`simulation.outputs.prop_distributions` (the fifteen prop markets, SIM-421).
 
 The platform builds a PMF (a probability mass function: value -> probability,
 summing to 1) for each of these props:
@@ -34,14 +34,14 @@ import math
 import numpy as np
 import pytest
 
-from simulation.prop_distributions import (
+from simulation.game.box_score import BoxScore, PlayerStatLine
+from simulation.outputs.prop_distributions import (
     _PROP_EXTRACTORS,
     ALL_PROPS,
     BATTER_PROPS,
     PITCHER_PROPS,
     PropDistributionSet,
 )
-from simulation.results import BoxScore, PlayerStatLine
 
 PITCHER = 477132
 BATTER = 545361

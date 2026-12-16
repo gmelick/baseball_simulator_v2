@@ -140,7 +140,7 @@ def test_lifespan_attaches_and_closes_sim_runner(monkeypatch):
     async def _drive():
         async with main_mod.lifespan(app):
             # During the lifespan the runner is attached and is a BatchRunner.
-            from simulation.batch_runner import BatchRunner
+            from simulation.run_batch import BatchRunner
 
             runner = getattr(app.state, "sim_runner", None)
             assert isinstance(runner, BatchRunner)
@@ -210,7 +210,7 @@ def _ro_lifespan_setup(monkeypatch, role_check):
     # (that raised the pytest process's peak memory past the 2 GB single-process
     # budget, SIM-280).
     import bundle.find_version as bundle_versions
-    import simulation.batch_runner as batch_runner
+    import simulation.run_batch as batch_runner
     from bundle.load_bundle import EngineArtifacts
 
     def _no_bundle(*_args, **_kwargs):

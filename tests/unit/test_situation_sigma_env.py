@@ -21,8 +21,8 @@ import pytest
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import HandPool
-from simulation.full_pool_sampler import FullPoolSampler
-from simulation.production_factory import DEFAULT_SIT_SIGMA, apply_sit_sigma_env
+from simulation.draws.sampler import FullPoolSampler
+from simulation.make_workers import DEFAULT_SIT_SIGMA, apply_sit_sigma_env
 
 _SEASON = 2024
 _LIVE = "100:2024"
@@ -85,7 +85,7 @@ def test_unset_keeps_default() -> None:
 def test_bad_value_keeps_default_and_warns(caplog: pytest.LogCaptureFixture) -> None:
     """A value that does not parse keeps 2.0 and logs a warning."""
     fp = _sampler()
-    with caplog.at_level(logging.WARNING, logger="simulation.production_factory"):
+    with caplog.at_level(logging.WARNING, logger="simulation.make_workers"):
         apply_sit_sigma_env(fp, {"SIM_SIT_SIGMA": "wide"})
     assert fp.sit_sigma == 2.0
     assert any("SIM_SIT_SIGMA" in rec.getMessage() for rec in caplog.records)

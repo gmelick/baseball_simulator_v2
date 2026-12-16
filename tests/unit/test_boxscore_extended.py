@@ -28,11 +28,11 @@ from __future__ import annotations
 import numpy as np
 
 from bundle.synthetic_bundle import fixed_play_artifacts, synthetic_sampler
+from simulation.game.box_score import PlayerStatLine
+from simulation.game.play_game import StateMachine
+from simulation.game.values import STEAL_CAUGHT, STEAL_SAFE, StealResolution
 from simulation.game_state import Bases, GameState, PlayResult
-from simulation.loop.boxscore import PlayerStatLine
-from simulation.loop.values import STEAL_CAUGHT, STEAL_SAFE, StealResolution
-from simulation.prop_distributions import _total_bases
-from simulation.sim_loop import StateMachine
+from simulation.outputs.prop_distributions import _total_bases
 
 SEASON = 2024
 PITCHER = 477132

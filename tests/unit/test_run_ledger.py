@@ -48,10 +48,10 @@ import numpy as np
 import pytest
 
 from bundle.synthetic_bundle import fixed_play_artifacts, synthetic_sampler
+from simulation.game.play_game import StateMachine
+from simulation.game.run_value import RE24_MATRIX, RunResolution, re24_value, resolve_runs
+from simulation.game.values import EVENT_WALK
 from simulation.game_state import Bases, GameState, Half, PlayResult
-from simulation.loop.values import EVENT_WALK
-from simulation.run_resolution import RE24_MATRIX, RunResolution, re24_value, resolve_runs
-from simulation.sim_loop import StateMachine
 
 SEASON = 2024
 PITCHER = 477132
@@ -155,8 +155,8 @@ class TestTheBeforeStateIsMeasuredBeforeThePlay:
         """
         from types import SimpleNamespace
 
+        from simulation.game.values import FieldingSignal
         from simulation.game_state import PlayResult
-        from simulation.loop.values import FieldingSignal
 
         class _TagFP:
             a = SimpleNamespace(adv_pools={"4_3_4": object()})
@@ -572,8 +572,8 @@ class TestTheLedgerChecksTheTransition:
         def _linear_weight(**_kw):
             return RunResolution(runs=0.33, method="linear_weight")
 
-        original = __import__("simulation.sim_loop", fromlist=["resolve_runs"]).resolve_runs
-        import simulation.sim_loop as sim_loop_module
+        original = __import__("simulation.game.play_game", fromlist=["resolve_runs"]).resolve_runs
+        import simulation.game.play_game as sim_loop_module
 
         sim_loop_module.resolve_runs = _linear_weight
         try:
@@ -623,12 +623,11 @@ class TestTheSnapshotIsACopy:
         Each of the four resolvers that commit must take its snapshot before the
         first line that can touch the bases.  The transition resolver consumes
         ``pre_bases``, so the snapshot must sit above its call.  The methods
-        live in the ``simulation/loop/`` mixins and resolve through
-        ``StateMachine``.
+        are methods of ``StateMachine`` in ``simulation/game/play_game.py``.
         """
         import inspect
 
-        import simulation.sim_loop as sim_loop_module
+        import simulation.game.play_game as sim_loop_module
 
         # The mutator strings are CALL SITES, precise enough that a prose mention
         # of the same method in a comment cannot match them.

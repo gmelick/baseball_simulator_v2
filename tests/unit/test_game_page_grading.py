@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from api.routes.betting import _grade
-from simulation.game_market_distributions import SegmentRuns
+from simulation.outputs.game_market_prices import SegmentRuns
 
 # Away 0 1 0 | 2 0 0 0 0 0 = 3; home 1 0 0 | 0 2 0 0 1 x = 4. Home scored first.
 GRID = {"away": [0, 1, 0, 2, 0, 0, 0, 0, 0], "home": [1, 0, 0, 0, 2, 0, 0, 1, None]}

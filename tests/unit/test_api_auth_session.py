@@ -65,11 +65,11 @@ def _build_client() -> TestClient:
 
     @asynccontextmanager
     async def _noop_lifespan(app):
-        from simulation.batch_runner import make_cache
+        from simulation.run_batch import make_cache
 
         app.state.sim_cache = make_cache()
         app.state.calibration_map = __import__(
-            "simulation.win_probability", fromlist=["IDENTITY_CALIBRATION"]
+            "simulation.outputs.win_probability", fromlist=["IDENTITY_CALIBRATION"]
         ).IDENTITY_CALIBRATION
         yield
 

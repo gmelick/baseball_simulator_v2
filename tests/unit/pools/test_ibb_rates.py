@@ -206,7 +206,7 @@ class TestTheWindow:
 
 class TestTheLoader:
     def test_the_loader_builds_the_rate_dict(self, monkeypatch, tmp_path):
-        import simulation.production_factory as pf
+        import simulation.make_workers as pf
 
         c = duckdb.connect(str(tmp_path / "t.duckdb"))
         c.execute("CREATE SCHEMA sim")
@@ -223,7 +223,7 @@ class TestTheLoader:
             pf.reset_caches()
 
     def test_a_missing_table_loads_none(self, monkeypatch, tmp_path):
-        import simulation.production_factory as pf
+        import simulation.make_workers as pf
 
         c = duckdb.connect(str(tmp_path / "empty.duckdb"))
         c.close()

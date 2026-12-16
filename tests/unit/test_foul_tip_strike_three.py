@@ -43,8 +43,8 @@ from db.statcast_codes import (
 from pools.build_pitch_pool import build_pitch_pool
 from pools.record_builds import POOL_BUILDER_VERSION
 from profiles.sql import SQL_OUTCOME_TYPE
+from simulation.game.values import EVENT_IN_PROGRESS, EVENT_STRIKEOUT, advance_count
 from simulation.game_state import PITCH_OUTCOMES
-from simulation.loop.values import EVENT_IN_PROGRESS, EVENT_STRIKEOUT, advance_count
 
 _BALL = "ball"
 _CALLED = "called_strike"

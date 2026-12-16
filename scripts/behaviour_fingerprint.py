@@ -69,8 +69,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-NODB_FACTORY = "simulation.batch_runner:rng_driven_machine_factory"
-PRODUCTION_FACTORY = "simulation.production_factory:production_machine_factory"
+NODB_FACTORY = "simulation.run_batch:rng_driven_machine_factory"
+PRODUCTION_FACTORY = "simulation.make_workers:production_machine_factory"
 
 #: The synthetic games' rosters: two nine-man lineups and two starters.
 _AWAY_LINEUP = list(range(101, 110))
@@ -200,7 +200,7 @@ def in_memory_bundle() -> Iterator[None]:
     """
     from bundle.load_bundle import EngineArtifacts
     from bundle.synthetic_bundle import league_artifacts
-    from simulation import production_factory
+    from simulation import make_workers as production_factory
 
     original = EngineArtifacts.__dict__["load"]
 
@@ -234,7 +234,7 @@ def _synthetic_kwargs() -> dict[str, Any]:
 def _run_games(
     label: str, factory_ref: str, kwargs: dict[str, Any], seeds: range
 ) -> dict[str, str]:
-    from simulation.play_recorder import record_game
+    from simulation.outputs.record_plays import record_game
 
     out: dict[str, str] = {}
     for seed in seeds:
@@ -286,8 +286,8 @@ async def _real_kwargs(game_pks: tuple[int, ...]) -> dict[int, dict[str, Any]]:
     import asyncpg
 
     from db.dsn import require_dsn
-    from simulation.lineup_resolver import resolve_game_state
-    from simulation.sim_kwargs import build_sim_kwargs, open_sim_duckdb
+    from simulation.setup.build_game_inputs import build_sim_kwargs, open_sim_duckdb
+    from simulation.setup.resolve_lineup import resolve_game_state
 
     duck = open_sim_duckdb()
     conn = await asyncpg.connect(require_dsn())
@@ -368,7 +368,7 @@ def production_kwargs(
 def run_production(
     bundle_dir: str, seeds: int, game_pks: tuple[int, ...], kwargs_cache: str | None
 ) -> dict[str, str]:
-    from simulation import production_factory
+    from simulation import make_workers as production_factory
 
     flags = compose_app_flags()
     os.environ[production_factory.PINNED_ARTIFACT_DIR_ENV] = bundle_dir

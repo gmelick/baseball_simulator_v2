@@ -55,10 +55,10 @@ from bundle.synthetic_bundle import (
     synthetic_sampler,
 )
 from bundle.worker_pools import STEAL_PITCH_CLASS_CODE, STEAL_PITCH_CLASSES, StealPool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game.play_game import StateMachine, simulate_game
+from simulation.game.values import STEAL_CAUGHT, STEAL_SAFE, StealResolution
 from simulation.game_state import NO_PITCH, PITCH_OUTCOMES, Bases, GameState, Half
-from simulation.loop.values import STEAL_CAUGHT, STEAL_SAFE, StealResolution
-from simulation.sim_loop import StateMachine, simulate_game
 
 SEASON = 2024
 PITCHER = 477132
@@ -507,7 +507,7 @@ class TestAPartlyClassedPoolKeepsTheSingleDraw:
 
     def test_the_new_order_is_off_and_every_pitch_row_stays(self, caplog):
         fp = _cell_sampler(self._pool())
-        with caplog.at_level(logging.WARNING, logger="simulation.full_pool_sampler"):
+        with caplog.at_level(logging.WARNING, logger="simulation.draws.sampler"):
             assert fp.has_steal_classes() is False
         meta = fp._steal_meta("2")
         assert "class_cells" not in meta and "pickoff_cells" not in meta

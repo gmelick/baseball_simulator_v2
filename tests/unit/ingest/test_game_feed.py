@@ -21,7 +21,7 @@ import api.routes.games_feed as games_feed
 from api.routes.games import router as games_router
 from api.routes.games_models import GameFeedCardModel
 from ingest.mlb.game_feed import parse_game_feed
-from simulation.batch_runner import InMemoryCache
+from simulation.run_batch import InMemoryCache
 
 FIX = Path(__file__).resolve().parents[2] / "fixtures" / "mlb_game_feed"
 

@@ -24,8 +24,8 @@ from __future__ import annotations
 import numpy as np
 
 from bundle.synthetic_bundle import league_artifacts, synthetic_sampler
+from simulation.game.play_game import StateMachine, simulate_game
 from simulation.game_state import Bases, GameState, Half
-from simulation.sim_loop import StateMachine, simulate_game
 
 SEASON = 2024
 PITCHER = 477132

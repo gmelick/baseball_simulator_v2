@@ -1,4 +1,4 @@
-"""Tests of simulation/play_recorder.py: the capture of ONE game's ordered
+"""Tests of simulation/outputs/record_plays.py: the capture of ONE game's ordered
 PlayResult stream, without changing the loop.
 
 What the tests cover:
@@ -17,13 +17,13 @@ over the synthetic bundle with no DuckDB and no Postgres.
 from __future__ import annotations
 
 from simulation.game_state import GameState, PlayResult
-from simulation.play_recorder import (
+from simulation.outputs.field_snapshots import PitchContext, PlayByPlay
+from simulation.outputs.record_plays import (
     DEFAULT_FACTORY_REF,
     RecordingMachine,
     RecordingStateMachine,
     record_game_plays,
 )
-from simulation.snapshots import PitchContext, PlayByPlay
 
 SIM_KWARGS = {
     "season": 2024,
@@ -82,7 +82,7 @@ def test_record_game_plays_differs_across_seeds():
 
 
 def test_default_factory_ref_is_the_no_db_rng_factory():
-    assert DEFAULT_FACTORY_REF == "simulation.batch_runner:rng_driven_machine_factory"
+    assert DEFAULT_FACTORY_REF == "simulation.run_batch:rng_driven_machine_factory"
 
 
 def test_underscore_kwargs_are_factory_only():

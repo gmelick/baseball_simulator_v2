@@ -24,8 +24,8 @@ import pytest
 
 duckdb = pytest.importorskip("duckdb")
 
-import simulation.sim_kwargs as sk  # noqa: E402
-from simulation.sim_kwargs import (  # noqa: E402
+import simulation.setup.build_game_inputs as sk
+from simulation.setup.build_game_inputs import (  # noqa: E402
     close_park_factor_source,
     park_factor_reason,
     prime_park_factor_source,
@@ -201,7 +201,7 @@ def test_a_failed_re_read_keeps_the_old_snapshot(park_db, monkeypatch, caplog):
     old_source = sk.park_factor_source_status()
     _bump_mtime(park_db)
     monkeypatch.setattr(sk, "open_sim_duckdb", lambda *_a, **_k: None)
-    caplog.set_level("WARNING", logger="simulation.sim_kwargs")
+    caplog.set_level("WARNING", logger="simulation.setup.build_game_inputs")
 
     assert refresh_park_factor_snapshot() is False
     assert refresh_park_factor_snapshot() is False

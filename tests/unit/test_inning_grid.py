@@ -6,7 +6,7 @@ cells of every iteration (``GameSimSummary.inning_grids``), so the cache can
 price the segment and team markets (the first inning, the first five innings,
 a team's runs). These tests pin four things:
 
-* the loop's grid equals the linescore that ``simulation.linescore`` derives
+* the loop's grid equals the linescore that ``simulation.outputs.linescore`` derives
   from the recorded plays of the same game, cell for cell;
 * the grid reads the state only and draws no random number, so it changes no
   game's outcome;
@@ -28,11 +28,11 @@ from pydantic import ValidationError
 from api.routes.games_models import _sim_summary_lite_from_stored, _with_half_width
 from api.schemas import GameSimSummaryLite
 from api.serialization import to_jsonable
-from simulation.game_market_distributions import SegmentRuns, segment_runs_from_summary
-from simulation.linescore import linescore_from_plays
-from simulation.loop.boxscore import GameSimResult
-from simulation.play_recorder import record_game_plays
-from simulation.results import GameSimSummary
+from simulation.game.box_score import GameSimResult
+from simulation.outputs.game_market_prices import SegmentRuns, segment_runs_from_summary
+from simulation.outputs.linescore import linescore_from_plays
+from simulation.outputs.record_plays import record_game_plays
+from simulation.outputs.summarize_runs import GameSimSummary
 
 SIM_KWARGS = {
     "season": 2024,

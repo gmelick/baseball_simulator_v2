@@ -41,10 +41,10 @@ from bundle.export_pitching_change_pool import build_pitching_change_pool
 from bundle.load_bundle import EngineArtifacts
 from bundle.synthetic_bundle import league_artifacts
 from bundle.worker_pools import ChangePool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game.play_game import StateMachine
 from simulation.game_state import GameState, Half, Team
-from simulation.production_factory import _manager_draw_enabled, apply_manager_env
-from simulation.sim_loop import StateMachine
+from simulation.make_workers import _manager_draw_enabled, apply_manager_env
 
 _SEASON = 2024
 
@@ -464,7 +464,7 @@ def _machine(manager=None, *, draw: bool = False) -> _Recorder:
 
 
 def _run_game(m: StateMachine, **kw):
-    from simulation.sim_loop import simulate_game
+    from simulation.game.play_game import simulate_game
 
     return simulate_game(
         state_machine=m,

@@ -78,7 +78,7 @@ def _app():
 
     @asynccontextmanager
     async def _noop_lifespan(app):
-        from simulation.batch_runner import make_cache
+        from simulation.run_batch import make_cache
 
         app.state.sim_cache = make_cache()
         yield

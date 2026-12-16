@@ -301,7 +301,7 @@ which no code writes.
 | `compute_park_factors` | One row per venue, season and event type: HR, 1B, 2B, 3B, BB, K, GB, FB and R (runs). `regressed_factor` pulls the overall factor toward 1.0 by the thin-sample rule, with the prior `PARK_PRIOR_PA` (2,000 plate appearances). `factor_vs_l` and `factor_vs_r` split on the batter's side (`stand`), unshrunk. A factor with no events reads 1.0. | `build_all` |
 
 The readers take the `R` row's `regressed_factor`: the simulator
-(`simulation/sim_kwargs.py`, `simulation/production_factory.py`), the situation engine
+(`simulation/setup/build_game_inputs.py`, `simulation/make_workers.py`), the situation engine
 and the bundle's reference tables.
 
 **Watch out:** the park factors ignore the cutoff, a defect: hold them to the cutoff
@@ -525,7 +525,7 @@ are in Statcast's hit coordinates (`hc_x`, `hc_y`); `hc_y` grows toward home pla
 | Function | What it does | Called by |
 |---|---|---|
 | `HC_SCALE`, `FIRST_BASE`, `SECOND_BASE`, `AVG_FIELDER_POS`, `AVG_THROW_VELO`, `INFIELD_EXCHANGE_TIME`, `OF_GOING_BACK_PENALTY_FPS`, `IF_AWAY_FROM_BAG_PENALTY_S`, `DEFAULT_SPRINT_SPEED_FPS` | 2.48 hit-coordinate units per foot; the bases; each position's average spot by batter side; the throw speeds; the 0.8 s exchange; the two penalties; the 27.0 ft/s default speed. | `fit_play_models.py`, `score_fielder_plays.py` |
-| `RUNS_PER_OAA_INFIELD`, `RUNS_PER_OAA_OUTFIELD`, `RUNS_PER_BLOCK_SAVED`, `RUNS_PER_STRIKE_ABOVE_AVG` | The run values from `simulation/constants.py`: 0.75, 0.90, 0.25 and 0.125. | `aggregate_fielder_seasons.py`, `score_catcher_pitches.py` |
+| `RUNS_PER_OAA_INFIELD`, `RUNS_PER_OAA_OUTFIELD`, `RUNS_PER_BLOCK_SAVED`, `RUNS_PER_STRIKE_ABOVE_AVG` | The run values from `simulation/vocabulary.py`: 0.75, 0.90, 0.25 and 0.125. | `aggregate_fielder_seasons.py`, `score_catcher_pitches.py` |
 | `GRAVITY_FPS2`, `ZONE_HALF_WIDTH` | Gravity in ft/s²; half the plate's width in feet. | `score_catcher_pitches.py`; `GRAVITY_FPS2` also `estimate_hang_time` |
 | `hc_to_feet`, `euclidean_hc`, `throw_seconds` | A hit-coordinate distance in feet; the straight-line distance; a throw's time (999.0 for no speed). | the outfield, infield and double-play steps |
 | `estimate_hang_time` | A batted ball's hang time: projectile motion with a drag correction, at least 0.5 s. | `compute_outfield_catch_probability` |
@@ -537,7 +537,7 @@ are in Statcast's hit coordinates (`hc_x`, `hc_y`); `hc_y` grows toward home pla
 | `sprint_speed_map` | Each player-season's sprint speed; a NULL reads 27.0 ft/s. | the infield and double-play steps |
 
 **Watch out:** the run values are a settled design decision (CLAUDE.md §10). Change them
-in [`simulation/constants.py`](../../simulation/constants.py), never here.
+in [`simulation/vocabulary.py`](../../simulation/vocabulary.py), never here.
 
 ### `profiles/write_temp_tables.py`
 
@@ -680,7 +680,7 @@ rows the builder's insert read. A check query that errors logs a warning and pas
 | `_mean`, `_game_weighted_mean` | A plain mean; a mean weighted by each manager's games. | `league_average_rows` |
 | `PITCHER_KEYS`, `BATTER_KEYS`, `FIELDER_KEYS`, `FIELDER_ARM_KEYS`, `FIELDER_SAVANT_KEYS`, `FIELDER_POSITIONS`, `BASERUNNER_KEYS`, `STEAL_RUNNER_KEYS`, `PITCHER_HOLD_KEYS`, `CATCHER_KEYS`, `MANAGER_KEYS` | The keys of each row. | `league_average_rows` |
 
-The readers: the eight player and manager engines, and `simulation/sim_kwargs.py`, which
+The readers: the eight player and manager engines, and `simulation/setup/build_game_inputs.py`, which
 reads the manager rows.
 
 **Watch out:** the step takes no cutoff. It reads the profile tables as they stand, so

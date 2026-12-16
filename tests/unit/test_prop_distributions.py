@@ -1,7 +1,7 @@
 """
 test_prop_distributions.py
 ======================
-The **prop-distribution aggregator** :mod:`simulation.prop_distributions`.
+The **prop-distribution aggregator** :mod:`simulation.outputs.prop_distributions`.
 
 These tests build synthetic per-game :class:`BoxScore`s (no loop run, no DB/FAISS)
 and assert the prop-PMF contract:
@@ -27,15 +27,15 @@ import statistics
 import numpy as np
 import pytest
 
+from simulation.game.box_score import BoxScore, GameSimResult, PlayerStatLine
 from simulation.game_state import GameState
-from simulation.prop_distributions import (
+from simulation.outputs.prop_distributions import (
     BATTER_PROPS,
     PITCHER_PROPS,
     PropDistribution,
     PropDistributionSet,
     _total_bases,
 )
-from simulation.results import BoxScore, GameSimResult, PlayerStatLine
 
 PITCHER = 477132
 BATTER = 545361

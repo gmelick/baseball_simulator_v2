@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 
 import api.routes.betting_pricing as pricing
 import api.routes.betting_stored_odds as stored_odds
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
 from betting.markets import BOOK_KIND, bettable_labels
 from betting.pricing import (
@@ -39,7 +39,7 @@ from betting.pricing import (
 )
 from simulation.game_state import GameState
 
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 def _imp(a: float) -> float:
@@ -396,7 +396,7 @@ def make_client(monkeypatch):
     async def _resolve(conn, game_pk, **kwargs):
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _resolve)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _resolve)
 
     def _make(pool):
         app = FastAPI()

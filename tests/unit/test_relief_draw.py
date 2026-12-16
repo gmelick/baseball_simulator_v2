@@ -41,21 +41,21 @@ import pytest
 from bundle.load_bundle import EngineArtifacts
 from bundle.synthetic_bundle import DEFAULT_CHANGE_RATES, change_pool, league_artifacts
 from bundle.worker_pools import ChangePool
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game.play_game import StateMachine
 from simulation.game_state import GameState, Half, Team
-from simulation.lineup_resolver import (
+from simulation.setup.build_game_inputs import (
+    MANAGER_TENDENCY_COLUMNS,
+    resolve_manager_profiles_onto_state,
+    sim_kwargs_from_state,
+)
+from simulation.setup.resolve_lineup import (
     LineupSlot,
     ResolvedLineup,
     TeamLineup,
     _attach_bullpens,
     bullpen_source_enabled,
 )
-from simulation.sim_kwargs import (
-    MANAGER_TENDENCY_COLUMNS,
-    resolve_manager_profiles_onto_state,
-    sim_kwargs_from_state,
-)
-from simulation.sim_loop import StateMachine
 
 _SEASON = 2024
 

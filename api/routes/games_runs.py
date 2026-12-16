@@ -26,7 +26,7 @@ from api.auth import require_auth
 from api.routes._common import _iso
 from api.routes.games_feed import _league_game_payload
 from api.routes.games_models import SimRunModel, WhatIfResult, _sim_summary_lite_from_stored
-from simulation.prop_distributions import PropDistributionSet
+from simulation.outputs.prop_distributions import PropDistributionSet
 
 router = APIRouter()
 

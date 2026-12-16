@@ -42,18 +42,18 @@ from api.schemas import (
 )
 from api.serialization import to_jsonable
 from betting.pricing import MarketSide, OddsQuote, moneyline_edge_report, prop_edge_report
+from simulation.game.box_score import BoxScore, GameSimResult
 from simulation.game_state import Bases, GameState, Half, PlayResult
-from simulation.prop_distributions import PropDistribution
-from simulation.results import ConfidenceInterval, GameSimResult, GameSimSummary
-from simulation.sim_loop import BoxScore
-from simulation.snapshots import (
+from simulation.outputs.field_snapshots import (
     FieldSnapshot,
     OverrideDelta,
     PlayByPlay,
     PlayerRef,
     StateAtPitch,
 )
-from simulation.win_probability import win_probability
+from simulation.outputs.prop_distributions import PropDistribution
+from simulation.outputs.summarize_runs import ConfidenceInterval, GameSimSummary
+from simulation.outputs.win_probability import win_probability
 
 # ===========================================================================
 # Helpers

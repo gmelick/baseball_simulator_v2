@@ -38,7 +38,7 @@ from api.routes.games_models import (
 )
 from api.schemas import GameSimSummaryLite
 from db import sim_store
-from simulation.batch_runner import POOL_QUERY_TTL_S
+from simulation.run_batch import POOL_QUERY_TTL_S
 
 log = logging.getLogger("api.routes.games")
 

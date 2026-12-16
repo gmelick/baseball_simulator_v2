@@ -2,7 +2,7 @@
 test_manager_decisions.py
 ===============================
 The manager decisions of the simulation loop's pre-pitch hook
-(``simulation/loop/manager.py``): the leverage index and the intentional walk.
+(``simulation/game/play_game.py``): the leverage index and the intentional walk.
 
 WHAT THIS COVERS
 ----------------
@@ -30,8 +30,8 @@ import numpy as np
 import pytest
 
 from bundle.synthetic_bundle import league_artifacts, synthetic_sampler
+from simulation.game.play_game import StateMachine, simulate_game
 from simulation.game_state import Bases, GameState, Half
-from simulation.sim_loop import StateMachine, simulate_game
 
 SEASON = 2024
 PITCHER = 477132

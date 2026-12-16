@@ -177,7 +177,7 @@ Measures three pool windows (W1 full seasons 2023–2026, the production window;
 
 [Source](../../scripts/measure_filter_cells.py) · 1,378 lines · Tests: [test_filter_cells.py](../../tests/unit/test_filter_cells.py), [test_pitch_cell_index.py](../../tests/unit/test_pitch_cell_index.py)
 
-Measures how full the pitch draw's 2,880 hard-filter cells are (base occupancy × outs × count × score band × home or away; the filter-cell occupancy measurement, SIM-451). It reports the share of all draws that land in an under-full cell for each candidate minimum (`DEFAULT_MIN_CELL` is 20 in `simulation/filter_cells.py`), and what each step of the widening ladder recovers.
+Measures how full the pitch draw's 2,880 hard-filter cells are (base occupancy × outs × count × score band × home or away; the filter-cell occupancy measurement, SIM-451). It reports the share of all draws that land in an under-full cell for each candidate minimum (`DEFAULT_MIN_CELL` is 20 in `simulation/draws/filter_cells.py`), and what each step of the widening ladder recovers.
 
 **Watch out:** its default `--output` is `docs/audit/2026-08-10-sim451-filter-cell-occupancy.json`, inside the docs tree rather than `results/`. Pass `--output`.
 

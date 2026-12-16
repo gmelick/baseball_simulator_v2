@@ -56,7 +56,7 @@ from accuracy.replay import _Counters, _process_one_game, _score_one_game, _tall
 from accuracy.report import aggregate_accuracy_comparison, format_accuracy_comparison  # noqa: E402
 
 from ingest.games.parse_box_score import parse_boxscore  # noqa: E402
-from simulation.prop_distributions import (  # noqa: E402
+from simulation.outputs.prop_distributions import (  # noqa: E402
     ALL_PROPS,
     PropDistribution,
     PropDistributionSet,
@@ -492,7 +492,7 @@ async def test_report_counters_carry_the_per_source_game_counts(monkeypatch, tmp
     """The JSON report's ``counters`` block names both sources, even on a run
     that found no games (both zero) — a dashboard reading the JSON must always
     find the keys."""
-    import simulation.sim_kwargs as sk
+    import simulation.setup.build_game_inputs as sk
 
     class _Con:
         def execute(self, *_a, **_k):
@@ -541,10 +541,10 @@ def _wire_score_one_game(monkeypatch, pset: PropDistributionSet, prop_odds: dict
     fake module in ``sys.modules`` supplies it, which keeps this test
     independent of the web framework the real module boots.
     """
-    import simulation.prop_distributions as pd_mod
-    import simulation.results as results_mod
-    import simulation.sim_kwargs as sk
-    import simulation.win_probability as wp_mod
+    import simulation.outputs.prop_distributions as pd_mod
+    import simulation.outputs.summarize_runs as results_mod
+    import simulation.outputs.win_probability as wp_mod
+    import simulation.setup.build_game_inputs as sk
 
     fake_state = types.SimpleNamespace(asof_ymd=None)
 

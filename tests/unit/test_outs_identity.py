@@ -44,10 +44,10 @@ from bundle.synthetic_bundle import (
     synthetic_sampler,
 )
 from bundle.worker_pools import StealPool
+from simulation.game.box_score import GameSimResult
+from simulation.game.play_game import StateMachine, simulate_game
 from simulation.game_state import PlayResult, Team
-from simulation.loop.boxscore import GameSimResult
-from simulation.play_recorder import RecordingMachine
-from simulation.sim_loop import StateMachine, simulate_game
+from simulation.outputs.record_plays import RecordingMachine
 
 SEASON = 2024
 GAMES = 25

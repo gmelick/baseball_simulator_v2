@@ -15,7 +15,7 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-from simulation.constants import DEFENSIVE_RUN_VALUES
+from simulation.vocabulary import DEFENSIVE_RUN_VALUES
 
 log = logging.getLogger("player_profile_computor")
 

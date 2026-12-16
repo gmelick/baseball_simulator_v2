@@ -32,7 +32,7 @@ from betting.pricing import (
     run_line_edge_report,
     spread_cover_prob,
 )
-from simulation.results import ConfidenceInterval, GameSimSummary
+from simulation.outputs.summarize_runs import ConfidenceInterval, GameSimSummary
 
 # ---------------------------------------------------------------------------
 # Synthetic-data helpers

@@ -76,15 +76,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
 from api.routes.games import router as games_router
 from pipeline.live.live_ingestion_pipeline import (
     connection_manager,
     ws_router,
 )
-from simulation.batch_runner import InMemoryCache
 from simulation.game_state import GameState
+from simulation.run_batch import InMemoryCache
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DUCK_MIGRATIONS = (
@@ -98,7 +98,7 @@ DUCK_MIGRATIONS = (
 # The no-DB, picklable rng factory -- the production factory ref is swapped to
 # this so the whole flow runs a real batch of the production loop over the
 # in-memory synthetic bundle, with no DuckDB file.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------
@@ -286,14 +286,14 @@ def duck_con():
 
 @pytest.fixture()
 def patch_resolver(monkeypatch):
-    """Monkeypatch resolve_game_state (as imported into the games module, which
+    """Monkeypatch resolve_game_state (as imported into simulation.simulate_matchup, which
     the betting router ALSO reuses) so every sim in the flow runs without a live
     Postgres/DuckDB."""
 
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _small_game_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
     return _fake_resolve_game_state
 
 

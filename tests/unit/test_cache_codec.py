@@ -2,7 +2,7 @@
 
 A pickle load runs code, so the Redis cache stores typed JSON (the stack
 hardening, SIM-443f). These tests pin the JSON codec
-(``simulation/cache_codec.py``) and the ``RedisCache`` that uses it, over a
+(``simulation/outputs/cache_codec.py``) and the ``RedisCache`` that uses it, over a
 dict-backed fake Redis client:
 
 * a summary and a prop set come back equal to what went in;
@@ -28,12 +28,12 @@ import numpy as np
 import pytest
 
 from api.serialization import to_jsonable
-from simulation import cache_codec
-from simulation.batch_runner import RedisCache, make_cache
-from simulation.loop.boxscore import GameSimResult
-from simulation.play_recorder import record_game_plays
-from simulation.prop_distributions import PropDistributionSet
-from simulation.results import ConfidenceInterval, GameSimSummary
+from simulation.game.box_score import GameSimResult
+from simulation.outputs import cache_codec
+from simulation.outputs.prop_distributions import PropDistributionSet
+from simulation.outputs.record_plays import record_game_plays
+from simulation.outputs.summarize_runs import ConfidenceInterval, GameSimSummary
+from simulation.run_batch import RedisCache, make_cache
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -283,7 +283,7 @@ def test_missing_key_is_a_miss():
 @pytest.mark.parametrize("value", [object(), {"day": date(2026, 10, 12)}, {1, 2}])
 def test_uncacheable_value_is_skipped_with_a_warning(value, caplog):
     client = _FakeRedis()
-    with caplog.at_level(logging.WARNING, logger="simulation.batch_runner"):
+    with caplog.at_level(logging.WARNING, logger="simulation.run_batch"):
         RedisCache(client).set("bad", value, 60)
     assert client.store == {}
     assert any("sim cache: skipped bad" in r.getMessage() for r in caplog.records)
@@ -311,7 +311,7 @@ def test_clear_deletes_only_the_prefix():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", ["simulation/cache_codec.py", "simulation/batch_runner.py"])
+@pytest.mark.parametrize("path", ["simulation/outputs/cache_codec.py", "simulation/run_batch.py"])
 def test_no_pickle_import(path):
     tree = ast.parse((REPO_ROOT / path).read_text(encoding="utf-8"))
     names: set[str] = set()

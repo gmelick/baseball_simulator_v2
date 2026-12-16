@@ -2,11 +2,11 @@
 test_batch_runner_concurrency.py
 =================
 The **concurrency STRESS test** for the parallel batch runner
-(:mod:`simulation.batch_runner`).
+(:mod:`simulation.run_batch`).
 
 WHAT THIS STRESSES
 ------------------
-The :class:`~simulation.batch_runner.BatchRunner` fan-out / fan-in across a
+The :class:`~simulation.run_batch.BatchRunner` fan-out / fan-in across a
 real ``ProcessPoolExecutor`` (``max_workers > 1``), driven by the picklable
 no-DB factory (the production machine over the in-memory league bundle), so it
 needs NO DuckDB / FAISS / Redis.  The "30 concurrent games" requirement is met
@@ -49,19 +49,19 @@ import glob
 import numpy as np
 import pytest
 
-from simulation.batch_runner import (
+from simulation.game.box_score import GameSimResult
+from simulation.game.values import REGULATION_INNINGS
+from simulation.outputs.summarize_runs import GameSimSummary
+from simulation.run_batch import (
     BatchRunner,
     GameSpec,
     NullCache,
     derive_seed,
 )
-from simulation.loop.boxscore import GameSimResult
-from simulation.loop.values import REGULATION_INNINGS
-from simulation.results import GameSimSummary
 
 # The picklable no-DB factory: the production StateMachine over the in-memory
 # league bundle, so every game runs to its end without a DB/FAISS.
-FACTORY = "simulation.batch_runner:rng_driven_machine_factory"
+FACTORY = "simulation.run_batch:rng_driven_machine_factory"
 AWAY_LINEUP = list(range(101, 110))
 HOME_LINEUP = list(range(201, 210))
 

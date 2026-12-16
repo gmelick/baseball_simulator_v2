@@ -1,7 +1,7 @@
 """
 test_lineup_resolver.py
 =======================
-The runtime lineup / substitution resolver (``simulation/lineup_resolver.py``):
+The runtime lineup / substitution resolver (``simulation/setup/resolve_lineup.py``):
 it reads the lineup store to BUILD a ``GameState``.
 
 These tests use a fake asyncpg connection (``_StubConn``, mirroring
@@ -39,7 +39,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from simulation.game_state import GameState, Half, Team  # noqa: E402
-from simulation.lineup_resolver import (  # noqa: E402
+from simulation.setup.resolve_lineup import (  # noqa: E402
     LineupNotIngestedError,
     LineupResolutionError,
     ResolvedLineup,
@@ -605,7 +605,7 @@ def test_build_from_directly_constructed_resolved_lineup():
     )
     # The rows path would be simpler; to prove pure construction, the test
     # builds the away TeamLineup with explicit slots:
-    from simulation.lineup_resolver import LineupSlot
+    from simulation.setup.resolve_lineup import LineupSlot
 
     away_slots = tuple(
         LineupSlot(

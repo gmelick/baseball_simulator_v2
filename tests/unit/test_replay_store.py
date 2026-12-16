@@ -25,20 +25,21 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
 from db import sim_store
-from simulation.batch_runner import BatchRunner, GameSpec, InMemoryCache
 from simulation.game_state import GameState
-from simulation.play_recorder import record_game
-from simulation.production_factory import (
+from simulation.make_workers import (
     _default_bullpen_for_spec,
     placeholder_reliever_number,
 )
-from simulation.sim_kwargs import sim_kwargs_from_state
-from simulation.snapshots import PitchContext, PlayByPlay, thrown_pitches
+from simulation.outputs.field_snapshots import PitchContext, PlayByPlay, thrown_pitches
+from simulation.outputs.record_plays import record_game
+from simulation.run_batch import BatchRunner, GameSpec, InMemoryCache
+from simulation.setup.build_game_inputs import sim_kwargs_from_state
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 _AWAY_STARTER = 301
 _HOME_STARTER = 401
 _CONTEXT_FIELDS = (
@@ -335,7 +336,7 @@ def patch_resolver(monkeypatch):
     async def _fake(conn, game_pk, **kwargs):
         return _state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake)
 
 
 class TestTheSampleGameRoute:
@@ -419,7 +420,7 @@ class TestTheSampleGameRoute:
         """The API process never records a game itself: it asks the runner,
         whose workers hold the sim bundle warm."""
 
-        from simulation import play_recorder
+        from simulation.outputs import record_plays as play_recorder
 
         assert getattr(games_mod, "record_game", None) is not play_recorder.record_game
         seen: list[tuple] = []

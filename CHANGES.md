@@ -1,3 +1,44 @@
+# REFACTOR — `simulation/` laid out by step; the game loop and the sampler each one class in one file (SIM-647 part 4) — 2026-12-08
+
+**Why (Product Manager).** The simulator was 43 files with the game loop spread over seven
+files of mixins and the sampler over nine. The owner chose one folder for the whole simulation
+in three steps (set up, play, summarize) and one class whole in one file for the loop and for
+the sampler (decisions 8 and 10 of 2026-12-05). This is part 4 of the code layout. The work is
+on the branch `sim647-part4-simulation-by-step`, stacked on part 3b. It is not merged and not
+deployed.
+
+**What changed (Backend Developer).**
+
+- **One way in:** `simulation/simulate_matchup.py` takes a game to a finished batch. The
+  simulation seam left `api/routes/games.py`; the route keeps the request and the response.
+- **Set up** (`simulation/setup/`): `resolve_lineup`, `resolve_pen` (from
+  `pipeline/bullpen_usage.py`), `build_game_inputs`, `start_from_play`.
+- **Play:** `make_workers.py`, `run_batch.py`, `game/play_game.py` (`StateMachine`, 2,891
+  lines), `game/values.py`, `game/box_score.py`, `game/run_value.py`, `draws/sampler.py`
+  (`FullPoolSampler`, 3,410 lines), `draws/kernels.py`, `draws/filter_cells.py`.
+- **Summarize** (`simulation/outputs/`): `summarize_runs`, `prop_distributions`,
+  `win_probability`, `game_market_prices`, `linescore`, `pitcher_decisions`, `record_plays`,
+  `field_snapshots`, `cache_codec`.
+- **One sector helper** in the sampler, in place of two copies of the park-sector expression.
+
+**The proof (QA / DevOps).** `docs/audit/records/2026-12-08-sim647-part4-simulation-by-step-proof.md`.
+The two merged classes keep every method body: 105 of 105 for the sampler, 47 of 48 for the loop
+(one call names the merged class). The game routes answer the same 24 requests the same way, and
+the OpenAPI schema is byte-identical. The behaviour fingerprint is equal on 3,000 game hashes.
+**The production fingerprint did not run** (Docker down); its commands are in the record.
+
+**Checks.** ruff, the format check and mypy pass. Host lanes: every test's outcome the same in
+the old tree and the branch, plus 21 new tests.
+
+**Before the deploy.** Rebuild the three images: the baked `scripts/` import moved modules. Each
+request misses the result cache once (the factory name is part of the key).
+
+**Tickets filed (Product Manager).** SIM-679 to SIM-686: one rule for an unscored actor in the
+draws (an owner decision); whether the cell path may differ from the whole-pool path; merge the
+sampler's copied helpers; merge the loop's and the outputs' copied tables; rename
+`new_half_inning`; remove inputs and fields nothing reads; place six simulation pieces in their
+step; every simulation route through the one way in.
+
 # REFACTOR — `profiles/`, `pools/` and `bundle/` laid out by step, as plain functions; one transaction per pool (SIM-647 part 3b; SIM-661) — 2026-12-08
 
 **Why (Product Manager).** The nightly build was one class of 15 mixins whose only shared state

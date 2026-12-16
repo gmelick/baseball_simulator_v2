@@ -82,11 +82,11 @@ Each builder runs the shared steps its own way:
 
 | Table | Bundle files | The draw that samples it | Other readers |
 |---|---|---|---|
-| `sim.pitch_pool` | `pitch_pool/{L,R}.*`, one set per batter hand | the pitch draw (`draw`, `simulation/sampler/pitch.py`) and the pitch-result draw (`_result_draw`, `simulation/sampler/pitch_result.py`) | the batted-ball pool and the two steal pools; the pitching-change and catcher-receiving exports; the pitch-to-pitch engine; the actor score tables; the label check |
-| `sim.outcome_pool` | `battedball_pool/{L,R}.*` | the fielding draw (`battedball_draw`, `simulation/sampler/fielding.py`). The pitch-result draw's batted ball is a row of this pool, found through `pitch_pool/{L,R}.bb_row.npy`. | the advancement pool; the park-geometry export; the batted-ball engine; the actor score tables |
-| `sim.steal_opportunity_pool` | `steal_pool/{2,3}.*`, one set per target base | the pickoff draw (`pickoff_draw`) and the steal draw (`steal_draw`), in `simulation/sampler/steal.py` | the steal-pool rebuild's checks; `scripts/pool_window_census.py`; `scripts/running_game_replay.py` |
-| `sim.advancement_opportunity_pool` | `advancement_pool/{key}.*`, one set per decision | the advancement draw (`advancement_draw`, `simulation/sampler/advancement.py`) | the outfield arm block (`fill_outfield_arm_block`, `profiles/fill_late_columns.py`); `scripts/pool_window_census.py` |
-| `sim.ibb_rates` | `ibb_rates.json` | the intentional walk (`_should_issue_ibb`, `simulation/loop/manager.py`) | none |
+| `sim.pitch_pool` | `pitch_pool/{L,R}.*`, one set per batter hand | the pitch draw (`draw`, `simulation/draws/sampler.py`) and the pitch-result draw (`_result_draw`, `simulation/draws/sampler.py`) | the batted-ball pool and the two steal pools; the pitching-change and catcher-receiving exports; the pitch-to-pitch engine; the actor score tables; the label check |
+| `sim.outcome_pool` | `battedball_pool/{L,R}.*` | the fielding draw (`battedball_draw`, `simulation/draws/sampler.py`). The pitch-result draw's batted ball is a row of this pool, found through `pitch_pool/{L,R}.bb_row.npy`. | the advancement pool; the park-geometry export; the batted-ball engine; the actor score tables |
+| `sim.steal_opportunity_pool` | `steal_pool/{2,3}.*`, one set per target base | the pickoff draw (`pickoff_draw`) and the steal draw (`steal_draw`), in `simulation/draws/sampler.py` | the steal-pool rebuild's checks; `scripts/pool_window_census.py`; `scripts/running_game_replay.py` |
+| `sim.advancement_opportunity_pool` | `advancement_pool/{key}.*`, one set per decision | the advancement draw (`advancement_draw`, `simulation/draws/sampler.py`) | the outfield arm block (`fill_outfield_arm_block`, `profiles/fill_late_columns.py`); `scripts/pool_window_census.py` |
+| `sim.ibb_rates` | `ibb_rates.json` | the intentional walk (`_should_issue_ibb`, `simulation/game/play_game.py`) | none |
 | `sim.stolen_base_pool` | none | none | none |
 
 ### The nightly order
@@ -234,7 +234,7 @@ guards the year turn.
 **No cutoff in a pool.** No pool build takes a cutoff date, so a pool holds every play of
 its seasons. The one-cutoff rule of the profile tables (one `asof_date` stamp per table)
 does not reach the pools. A backtest drops the later plays at draw time, through each
-row's game date (`set_asof`, `simulation/sampler/base.py`).
+row's game date (`set_asof`, `simulation/draws/sampler.py`).
 [test_pool_cutoff.py](../../tests/unit/pools/test_pool_cutoff.py) guards that cutoff. The
 intentional-walk rates have no game date, so no cutoff can cut them.
 
@@ -483,7 +483,7 @@ past it. A runner doubled off on a tag-up had no decision, so his row leaves the
 
 **Watch out:** the build drops the rows with no batter destination, and the rows whose
 `dest_outs_consistent` is not TRUE. The loop limits these five movements in the drawn
-fielding row to station to station (`_normalized_dests`, `simulation/loop/in_play.py`).
+fielding row to station to station (`_normalized_dests`, `simulation/game/play_game.py`).
 Each runner then moves only as many bases as the hit, so no extra base counts twice.
 
 ### `pools/build_ibb_rates.py`

@@ -56,10 +56,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.games import router as games_router
-from simulation.batch_runner import BatchRunner, GameSpec, InMemoryCache
 from simulation.game_state import GameState
+from simulation.run_batch import BatchRunner, GameSpec, InMemoryCache
 
 # ---------------------------------------------------------------------------
 # Knobs — intentionally modest so the suite is sandbox-bounded.
@@ -80,7 +80,7 @@ SEQUENTIAL_REQUESTS = 30
 POOL_WORKERS = 2
 
 #: The no-DB picklable factory the BatchRunner uses across worker processes.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 #: A stable game_pk for the test requests.
 TEST_GAME_PK = 745001
@@ -156,7 +156,7 @@ def patch_resolver(monkeypatch):
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _small_game_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 test_state_machine.py
 ======================
 The GameState-driven plate-appearance / half-inning **state machine**
-(:class:`simulation.sim_loop.StateMachine`).
+(:class:`simulation.game.play_game.StateMachine`).
 
 These tests exercise the count machine and half-inning logic in the
 *count-machine-only* mode (no sampler): :meth:`StateMachine.step_pitch` accepts
@@ -22,9 +22,9 @@ from __future__ import annotations
 
 import pytest
 
+from simulation.game.play_game import StateMachine, simulate_game
+from simulation.game.values import EVENT_STRIKEOUT, EVENT_WALK, CountAdvance, advance_count
 from simulation.game_state import Bases, GameState, Half, Team
-from simulation.loop.values import EVENT_STRIKEOUT, EVENT_WALK, CountAdvance, advance_count
-from simulation.sim_loop import StateMachine, simulate_game
 
 SEASON = 2024
 PITCHER = 477132

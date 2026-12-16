@@ -118,7 +118,7 @@ def bundle_provenance(calibration_path: str) -> dict[str, Any]:
 
     from types import SimpleNamespace
 
-    from simulation.production_factory import apply_running_game_env
+    from simulation.make_workers import apply_running_game_env
 
     flag = SimpleNamespace()
     apply_running_game_env(flag)

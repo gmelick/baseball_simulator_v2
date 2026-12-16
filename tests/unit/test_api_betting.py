@@ -30,13 +30,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
 from simulation.game_state import GameState
 
 # The no-DB, picklable factory. The app's factory ref points here, so /edges and
 # /signals run a real batch over the in-memory synthetic bundle, with no DuckDB.
-NO_DB_FACTORY_REF = "simulation.batch_runner:rng_driven_machine_factory"
+NO_DB_FACTORY_REF = "simulation.run_batch:rng_driven_machine_factory"
 
 
 # ---------------------------------------------------------------------------
@@ -93,13 +93,13 @@ def _build_app(*, pool, factory_ref=NO_DB_FACTORY_REF) -> FastAPI:
 
 @pytest.fixture
 def patch_resolver(monkeypatch):
-    """Monkeypatch resolve_game_state (as imported into the games module) so the
+    """Monkeypatch resolve_game_state (as imported into simulation.simulate_matchup) so the
     betting router's reused sim seam runs without a live Postgres/DuckDB."""
 
     async def _fake_resolve_game_state(conn, game_pk, **kwargs):
         return _small_game_state()
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _fake_resolve_game_state)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _fake_resolve_game_state)
     return _fake_resolve_game_state
 
 
@@ -259,12 +259,12 @@ def test_edges_no_pool_is_503():
 
 
 def test_edges_unknown_game_is_404(monkeypatch):
-    from simulation.lineup_resolver import LineupResolutionError
+    from simulation.setup.resolve_lineup import LineupResolutionError
 
     async def _raise(conn, game_pk, **kwargs):
         raise LineupResolutionError(f"game_pk={game_pk} not found")
 
-    monkeypatch.setattr(games_mod, "resolve_game_state", _raise)
+    monkeypatch.setattr(matchup_mod, "resolve_game_state", _raise)
     app = _build_app(pool=_FakePool())
     client = TestClient(app)
     resp = client.get("/api/betting/games/999999/edges?n_iterations=5")
@@ -367,7 +367,7 @@ def test_edges_uses_calibration_map_from_app_state(patch_resolver):
     ~0.5 the identity map would give.  Uses a fixed base_seed for
     determinism and requests moneyline-only so the home sim_prob is unambiguous.
     """
-    from simulation.win_probability import CalibrationMap
+    from simulation.outputs.win_probability import CalibrationMap
 
     # A map that clamps all sim probabilities to 0.1 regardless of the raw value.
     biased_map = CalibrationMap(fn=lambda _p: 0.1, name="away-bias-test")

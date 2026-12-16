@@ -130,7 +130,7 @@ without an image rebuild. The nightly job runs the mounted copy at its next star
 | `venue_dimensions.json` | The MLB Stats API's published fence distances, merged over the last copy. | `write_venue_dimensions` ([ingest](ingest.md#ingestparksload_fence_distancespy)), called by `build_park_geometry` | `build_park_geometry` |
 | `park_geometry_overrides.json` | Optional fence corrections a person writes by hand. | a person | `build_park_geometry` |
 | `receiving.json` | The league called-strike and got-away rates, and each catcher-season's framing multipliers and blocking ratio. | `build_receiving_profiles` | `EngineArtifacts.load`: the catcher receiving ratio |
-| `ibb_rates.json`, `venue_run_factors.json` | The intentional-walk rate per base-out cell; the regressed run factor per park and season. | `build_reference_tables` | `EngineArtifacts.load`: the worker factory (`simulation/production_factory.py`) |
+| `ibb_rates.json`, `venue_run_factors.json` | The intentional-walk rate per base-out cell; the regressed run factor per park and season. | `build_reference_tables` | `EngineArtifacts.load`: the worker factory (`simulation/make_workers.py`) |
 | `.published`, `.in_use.<host>` | The time of the publish; the app's in-use marker. | `publish_bundle_version`; `mark_in_use` | `prune_bundle_versions`; the backup reads `.published` |
 
 ### The load path in a worker
@@ -140,12 +140,12 @@ without an image rebuild. The nightly job runs the mounted copy at its next star
 2. `build_sim_runner` in [`api/startup.py`](../../api/startup.py) loads the bundle once with
    `EngineArtifacts.load`. It then calls `extract_shared_arrays`.
 3. `BatchRunner` copies each array once into a named shared-memory segment
-   (`publish_shared_arrays` in [`simulation/batch_runner.py`](../../simulation/batch_runner.py)).
+   (`publish_shared_arrays` in [`simulation/run_batch.py`](../../simulation/run_batch.py)).
 4. The runner starts its workers through forkserver by default (`SIM_MP_START_METHOD`).
    Each worker starts from a lean server process. At start, `_worker_init` attaches every
    segment as a read-only shared view.
 5. At its first game, a worker's factory picks the folder (`_artifact_dir` in
-   [`simulation/production_factory.py`](../../simulation/production_factory.py)). It takes
+   [`simulation/make_workers.py`](../../simulation/make_workers.py)). It takes
    the link under the `_pool_dir` run argument, else `BASEBALL_ENGINE_ARTIFACT_DIR`, else
    the link.
 6. `EngineArtifacts.load(folder, shared_views=views)` runs the three load steps. Each reader
@@ -428,7 +428,7 @@ side. It holds his pitches and batters faced so far, and whether he started.
 | Function | What it does | Called by |
 |---|---|---|
 | `build_pitching_change_pool` | Builds the pool in a temporary table. `sim.pitch_pool` gives each plate appearance's pitcher, pitches and recency; `derived.at_bat_situations` gives the boundary. Writes `change.sit.npy`, `change.meta.parquet`, `roles.parquet` and the manifest. Returns the manifest. | `build_bundle._build` |
-| `_default_game_context` | The one Postgres read (`fetch_game_context_sync` in [`pipeline/bullpen_usage.py`](../../pipeline/bullpen_usage.py)): each game's two managers, each appearance's rest and each arm's throwing hand. Returns None when `BASEBALL_DB_DSN` is unset or the read fails. | `build_pitching_change_pool` |
+| `_default_game_context` | The one Postgres read (`fetch_game_context_sync` in [`simulation/setup/resolve_pen.py`](../../simulation/setup/resolve_pen.py)): each game's two managers, each appearance's rest and each arm's throwing hand. Returns None when `BASEBALL_DB_DSN` is unset or the read fails. | `build_pitching_change_pool` |
 | `_CHANGE_SIT_COLS` | The six situation columns: pitch count, batters faced, inning, outs, runners, score difference. | `build_pitching_change_pool` |
 
 `game_context` picks the source of the manager and rest columns. `True` reads Postgres. A
@@ -697,11 +697,11 @@ one definition.
 | `venue_run_factors_from_rows` | The `(venue_id, season)` to factor map, keeping the factors from 0.5 to 2.0. None when none is left. | `EngineArtifacts.load`, `production_factory._load_venue_run_factors` |
 | `PARK_SECTOR_DEG` / `PARK_SPRAY_MIN` / `PARK_SPRAY_MAX` / `PARK_N_SECTORS` | The park grid: 10-degree sectors from −55 to +55, eleven in all. | `export_park_geometry.py`, `scripts/fence_check.py` |
 | `sector_of` / `park_sector` / `sector_midpoint` | The sector of each spray angle; the sector of one angle (only a test calls it); a sector's middle angle. | `sector_of`: `build_geometry_document`, `scripts/fence_check.py`. `sector_midpoint`: `published_at` |
-| `carry_design` / `carry_predict` | The carry model's design matrix, a quadratic in exit velocity and launch angle; the modelled carry of one ball. | `carry_design`: `export_park_geometry.py`. `carry_predict`: [`simulation/sampler/fence.py`](../../simulation/sampler/fence.py) |
-| `group_key` / `parse_group_key` / `group_for_season` | A season group's key, `"FIRST-LAST"`; its two seasons; the group that holds a season, else the latest. | `group_key`: `build_geometry_document`. `parse_group_key`: `simulation/sampler/fence.py`. `group_for_season`: `scripts/fence_check.py` |
+| `carry_design` / `carry_predict` | The carry model's design matrix, a quadratic in exit velocity and launch angle; the modelled carry of one ball. | `carry_design`: `export_park_geometry.py`. `carry_predict`: [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) |
+| `group_key` / `parse_group_key` / `group_for_season` | A season group's key, `"FIRST-LAST"`; its two seasons; the group that holds a season, else the latest. | `group_key`: `build_geometry_document`. `parse_group_key`: `simulation/draws/sampler.py`. `group_for_season`: `scripts/fence_check.py` |
 | `RECV_PZ_EDGES` | The pitch-height edges of the blocking cells: 0.5, 1.0 and 1.5 feet. | `recv_block_cell`, `export_catcher_receiving.py` |
-| `recv_zone_group` | The zone group of every pitch: 1 the heart (zone 5), 2 the in-zone edge, 3 outside (zones 11–14), 0 unknown. | [`simulation/sampler/pitch_result.py`](../../simulation/sampler/pitch_result.py) |
-| `recv_block_cell` | The blocking cell of every pitch, 0 to 7: four pitch-height buckets times in the zone or not. −1 when the geometry or zone is unknown. | `simulation/sampler/pitch_result.py` |
+| `recv_zone_group` | The zone group of every pitch: 1 the heart (zone 5), 2 the in-zone edge, 3 outside (zones 11–14), 0 unknown. | [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) |
+| `recv_block_cell` | The blocking cell of every pitch, 0 to 7: four pitch-height buckets times in the zone or not. −1 when the geometry or zone is unknown. | `simulation/draws/sampler.py` |
 
 `EngineArtifacts.load` reads `park_geometry.json` and `receiving.json` whole, through
 `read_json`. The draws apply the lookups above to them.
@@ -718,10 +718,10 @@ Its reader then stays neutral, unless the column's comment says otherwise.
 |---|---|---|
 | `HandPool` | One batter hand's pitch pool: geometry, situation, pitcher, batter, season, outcome type, recency. Optional: catcher, got-away, batting side, pitch count, times through the order, batted-ball row, zone, `game_ymd`. | `load_pitch_pools`, `synthetic_bundle.pitch_pool`; the pitch and pitch-result draws |
 | `BattedBallPool` | One batter hand's batted-ball pool: geometry, situation, batter, season, event, hits, outs, recency, and the optional columns of the parquet. | `load_battedball_pools`, `synthetic_bundle.battedball_pool`; the fielding draw, the fence stage, the advancement draws |
-| `StealPool` | One target base's steal opportunity pool. A missing pickoff column becomes all zeros, so the draw stages no pickoff. | `load_steal_pools`, `synthetic_bundle.steal_pools`, `simulation/sampler/steal.py`, `scripts/running_game_replay.py` |
+| `StealPool` | One target base's steal opportunity pool. A missing pickoff column becomes all zeros, so the draw stages no pickoff. | `load_steal_pools`, `synthetic_bundle.steal_pools`, `simulation/draws/sampler.py`, `scripts/running_game_replay.py` |
 | `AdvancementPool` | One runner decision's opportunity pool, attempted or not. | `load_advancement_pools`, `synthetic_bundle.advancement_pools` |
 | `ChangePool` | The pitching-change opportunity pool. | `load_change_pool`, `synthetic_bundle.change_pool` |
-| `STEAL_PITCH_CLASSES` / `STEAL_PITCH_CLASS_CODE` | The six pitch classes and their codes, 1 to 6. Code 0 means no class: a pickoff row. | `simulation/sampler/steal.py`, `synthetic_bundle`, `scripts/steal_pool_rebuild/` |
+| `STEAL_PITCH_CLASSES` / `STEAL_PITCH_CLASS_CODE` | The six pitch classes and their codes, 1 to 6. Code 0 means no class: a pickoff row. | `simulation/draws/sampler.py`, `synthetic_bundle`, `scripts/steal_pool_rebuild/` |
 | `steal_pitch_class_codes` | Maps the exported class names to int8 codes, once per distinct name. An unknown name reads 0 and logs a warning. | `load_steal_pools` |
 | `HAND_POOL_SHAREABLE_ATTRS` and the five other `*_SHAREABLE_ATTRS` tuples | The numeric columns of each pool, and the arrays of each actor embedding, that the parent places in shared memory. | `EngineArtifacts.extract_shared_arrays` |
 

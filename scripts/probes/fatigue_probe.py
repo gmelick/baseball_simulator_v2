@@ -66,9 +66,11 @@ from betting.markets import (  # noqa: E402
     graded_book_labels,
     graded_row_order_sql,
 )
-from simulation.batch_runner import GameSpec  # noqa: E402
-from simulation.production_factory import production_machine_factory  # noqa: E402
-from simulation.sim_loop import BoxScore, simulate_game, times_through_order  # noqa: E402
+from simulation.game.box_score import BoxScore  # noqa: E402
+from simulation.game.play_game import simulate_game  # noqa: E402
+from simulation.game.values import times_through_order  # noqa: E402
+from simulation.make_workers import production_machine_factory  # noqa: E402
+from simulation.run_batch import GameSpec  # noqa: E402
 
 
 def _load_scan_module() -> Any:

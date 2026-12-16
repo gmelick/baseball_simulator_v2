@@ -16,7 +16,7 @@ contiguous slice with its 12 count sub-cells inside it. What these tests pin:
   * a pre-0023 bundle (no ``bat_home``) has no side dimension — 1,440 cells —
     and places the same rows in the same (runners, outs, band, count) cell;
   * the drawn row's global index survives (the got-away / geometry reads);
-  * the cell algebra lives in ``simulation.filter_cells`` and the
+  * the cell algebra lives in ``simulation.draws.filter_cells`` and the
     filter-cell measurement script re-exports the very same objects;
   * the loop passes the live side when the index is on and a mid-PA base-out
     change re-selects the cell.
@@ -32,10 +32,10 @@ from tests.script_loader import load_script
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import HandPool
-from simulation import filter_cells as fc
-from simulation.full_pool_sampler import FullPoolSampler
+from simulation.draws import filter_cells as fc
+from simulation.draws.sampler import FullPoolSampler
+from simulation.game.play_game import StateMachine
 from simulation.game_state import Bases, GameState, Half, Team
-from simulation.sim_loop import StateMachine
 
 _SEASON = 2024
 _PITCHER = "100:2024"
@@ -339,7 +339,7 @@ class TestSideDimension:
 
 
 # ===========================================================================
-# The algebra lives in simulation.filter_cells; the measurement script re-exports it
+# The algebra lives in simulation.draws.filter_cells; the measurement script re-exports it
 # ===========================================================================
 
 

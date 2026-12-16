@@ -187,7 +187,7 @@ def test_the_bands_window_spans_the_export_floor() -> None:
     assert len(seasons) == RECENCY_FLOOR_SEASONS, (
         f"bands.POOL_WINDOW reads {bands.POOL_WINDOW!r} ({len(seasons)} seasons), but the "
         f"bundle exports RECENCY_FLOOR_SEASONS = {RECENCY_FLOOR_SEASONS} "
-        "(bundle/common.py); restate one of them"
+        "(pools/choose_seasons.py); restate one of them"
     )
 
 
@@ -196,7 +196,7 @@ def test_the_live_window_is_the_bands_window(window: list[int]) -> None:
     stated = _bands_seasons()
     assert window == stated, (
         f"the live pool's window is {window[0]}-{window[-1]} {window} "
-        f"(engine_artifacts.last_n_seasons, RECENCY_FLOOR_SEASONS = {RECENCY_FLOOR_SEASONS}), "
+        f"(pools.choose_seasons.last_n_seasons, RECENCY_FLOOR_SEASONS = {RECENCY_FLOOR_SEASONS}), "
         f"but bands.POOL_WINDOW reads {bands.POOL_WINDOW!r} {stated}. The window rolled "
         "and the band centres did not: re-run scripts/pool_window_census.py on the new "
         "window and restate the centres and POOL_WINDOW in tests/acceptance/bands.py."
