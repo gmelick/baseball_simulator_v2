@@ -233,7 +233,7 @@ def test_two_profiles_with_no_physical_data_score_a_perfect_physical_match() -> 
 
 @pytest.mark.parametrize("vs_hand", [None, "L", "R"])
 def test_score_all_and_score_pair_agree(vs_hand) -> None:
-    from tests.unit.test_batter_similarity import _build_synthetic_engine
+    from tests.unit.similarity.test_batter_similarity import _build_synthetic_engine
 
     engine = _build_synthetic_engine()
     keys = list(engine._profiles)
@@ -264,7 +264,7 @@ def test_the_calibration_report_carries_a_physical_sigma() -> None:
 
 
 def test_an_unfitted_physical_sigma_keeps_the_engine_default() -> None:
-    from tests.unit.test_batter_similarity import _build_synthetic_engine
+    from tests.unit.similarity.test_batter_similarity import _build_synthetic_engine
 
     engine = _build_synthetic_engine()
     before = engine._physical_rbf.sigma
@@ -273,7 +273,7 @@ def test_an_unfitted_physical_sigma_keeps_the_engine_default() -> None:
 
 
 def test_a_fitted_physical_sigma_is_applied() -> None:
-    from tests.unit.test_batter_similarity import _build_synthetic_engine
+    from tests.unit.similarity.test_batter_similarity import _build_synthetic_engine
 
     engine = _build_synthetic_engine()
     engine.apply_calibration(CalibrationReport(sigma_physical=1.234))
@@ -426,7 +426,7 @@ def sub_score_weights_for(platoon_context: bool, available: bool):
 def test_a_population_with_no_physical_data_scores_exactly_as_before() -> None:
     """End to end: the synthetic engine has no physical data, so its composite
     must match the four-group weighting computed by hand."""
-    from tests.unit.test_batter_similarity import _build_synthetic_engine
+    from tests.unit.similarity.test_batter_similarity import _build_synthetic_engine
 
     engine = _build_synthetic_engine()
     assert engine._normalizer.physical_mean is None  # the precondition

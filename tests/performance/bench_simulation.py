@@ -182,7 +182,7 @@ def _check_loop_threshold(name: str, measured: float, target: float, unit: str) 
 #
 # These reuse the project's in-memory engine-construction pattern: build the
 # engine object with __new__ to bypass the DuckDB-dependent constructor, then
-# feed synthetic numpy GMM profiles.  See tests/unit/test_pitcher_similarity.py
+# feed synthetic numpy GMM profiles.  See tests/unit/similarity/test_pitcher_similarity.py
 # (_build_synthetic_engine) for the canonical reference.
 # ---------------------------------------------------------------------------
 
@@ -554,7 +554,7 @@ def test_bench_phase4_simulation_loop(benchmark):
 # loop rotates the batter through it.  It seats a batter who reaches base by
 # his id.  Without a lineup the batter id is None, and the first hit trips the
 # base guard ("Bases.1B has a negative runner id: -1").  The two lineups
-# mirror the spec that tests/unit/test_batch_runner.py passes to the runner.
+# mirror the spec that tests/unit/simulation/test_batch_runner.py passes to the runner.
 _BENCH5_AWAY_LINEUP = list(range(101, 110))
 _BENCH5_HOME_LINEUP = list(range(201, 210))
 
@@ -582,7 +582,7 @@ def test_bench_phase4_batch_runner(benchmark):
     _BATCH_N = 3  # small batch — enough to exercise fan-in without a slow bench
     _BASE_SEED = 335
 
-    # The same spec shape tests/unit/test_batch_runner.py runs the runner on.
+    # The same spec shape tests/unit/simulation/test_batch_runner.py runs the runner on.
     # No inning cap: the game ends by its own rules (a decided game, extras
     # allowed), the contract production plays.
     spec = GameSpec(

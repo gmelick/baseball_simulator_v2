@@ -128,7 +128,7 @@ BATTER_RETIRED_EVENTS: frozenset[str] = frozenset(
 # Two profile sites still spell a code list inline: the pitcher's csw_rate and
 # the batter profile's swing list. A test pins that text. The sets live here,
 # not in the profile computor, so the API reads them without the computor's
-# duckdb and sklearn imports. `tests/unit/test_pitch_result_vocabulary.py`
+# duckdb and sklearn imports. `tests/unit/api/test_pitch_result_vocabulary.py`
 # holds the 17 (description, code) pairs that the loader stores.
 
 #: A ball: 'B', '*B' a ball in the dirt, 'P' a pitchout the batter took.

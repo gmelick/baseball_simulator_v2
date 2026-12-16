@@ -242,7 +242,7 @@ gunzip step. [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.
 
 ### `ingest/mlb/schedule.py`
 
-[Source](../../ingest/mlb/schedule.py) · 341 lines · Tests: [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py)
+[Source](../../ingest/mlb/schedule.py) · 341 lines · Tests: [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py)
 
 The one parser of the league schedule, and the one status mapper. The day slate takes its
 games from the schedule, not from the database (owner ruling 2026-08-29). The parser is
@@ -267,7 +267,7 @@ the `raw.games` CHECK refuses it.
 
 ### `ingest/mlb/game_feed.py`
 
-[Source](../../ingest/mlb/game_feed.py) · 689 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../ingest/mlb/game_feed.py) · 689 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py), [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py)
 
 The league's per-game feed, turned into plain dicts for the game page. The parsers are
 pure. The tests run them on trimmed recorded feeds in `tests/fixtures/mlb_game_feed/`. A
@@ -424,7 +424,7 @@ key. It then distorts that park's park factor with no error.
 
 ### `ingest/games/parse_box_score.py`
 
-[Source](../../ingest/games/parse_box_score.py) · 291 lines · Tests: [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py), [test_boxscore_reader.py](../../tests/unit/test_boxscore_reader.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py)
+[Source](../../ingest/games/parse_box_score.py) · 291 lines · Tests: [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py), [test_boxscore_reader.py](../../tests/unit/simulation/test_boxscore_reader.py), [test_accuracy_comparison_props.py](../../tests/unit/validation/test_accuracy_comparison_props.py)
 
 Step 3, parse. The box is the truth a sportsbook grades a player prop on (owner decision
 2026-09-12). A player who did not play has no row, so the book voids his bet. The file is pure.
@@ -442,7 +442,7 @@ in the game. A side with no team id in the box and none from the caller gets no 
 
 ### `ingest/games/parse_live_state.py`
 
-[Source](../../ingest/games/parse_live_state.py) · 469 lines · Tests: [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_game_state_builder.py](../../tests/unit/test_live_game_state_builder.py)
+[Source](../../ingest/games/parse_live_state.py) · 469 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/ingest/test_live_pipeline_bugs.py), [test_live_game_state_builder.py](../../tests/unit/ingest/test_live_game_state_builder.py)
 
 Step 3, parse, for the live service. One live game's feed into the `game_state` dict that
 `sim.lineup_state` stores and the browsers receive. The follower keeps one `PlayHistory`
@@ -550,7 +550,7 @@ answers HTTP 200 with no pitch. `write_play_events` skips its write when
 
 ### `ingest/games/write_live_state.py`
 
-[Source](../../ingest/games/write_live_state.py) · 30 lines · Tests: [test_live_pipeline_upsert.py](../../tests/integration/test_live_pipeline_upsert.py), [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py)
+[Source](../../ingest/games/write_live_state.py) · 30 lines · Tests: [test_live_pipeline_upsert.py](../../tests/integration/test_live_pipeline_upsert.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
 
 Step 5, write, for the live service. `write_live_state` upserts the game's live row of
 `sim.lineup_state` with the built state. The row lives 24 hours after its last write. The
@@ -577,7 +577,7 @@ after a failure takes the outcome `loaded` or `empty`, and the ledger clears its
 
 ### `ingest/games/connection.py`
 
-[Source](../../ingest/games/connection.py) · 127 lines · Tests: [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
+[Source](../../ingest/games/connection.py) · 127 lines · Tests: [test_etl_connection_pool.py](../../tests/unit/ingest/test_etl_connection_pool.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_secrets_baseline.py](../../tests/unit/ingest/test_secrets_baseline.py), [test_etl_flow.py](../../tests/integration/test_etl_flow.py)
 
 The Postgres connections of one run, and what the run learned about the schema.
 
@@ -689,7 +689,7 @@ each game before first pitch, and once after it.
 
 ### `ingest/lineups/load_posted_lineups.py`
 
-[Source](../../ingest/lineups/load_posted_lineups.py) · 380 lines · Tests: [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py)
+[Source](../../ingest/lineups/load_posted_lineups.py) · 380 lines · Tests: [test_published_lineup_writer.py](../../tests/unit/live/test_published_lineup_writer.py)
 
 | Function | What it does | Called by |
 |---|---|---|
@@ -791,7 +791,7 @@ Each file is one small load. `ingest/parks/__init__.py` lists the two.
 
 ### `ingest/parks/load_fence_distances.py`
 
-[Source](../../ingest/parks/load_fence_distances.py) · 152 lines · Tests: [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/test_fence_stage.py)
+[Source](../../ingest/parks/load_fence_distances.py) · 152 lines · Tests: [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py), [test_fence_stage.py](../../tests/unit/bundle/test_fence_stage.py)
 
 The MLB API's published fence distances. They are the prior (the starting estimate) of a
 park's fence line (the fence certification, SIM-478). The prior applies where the pool's
@@ -837,7 +837,7 @@ lists the files: the three runs first, then the steps they share.
 
 ### `ingest/savant/load_leaderboards.py`
 
-[Source](../../ingest/savant/load_leaderboards.py) · 200 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py)
+[Source](../../ingest/savant/load_leaderboards.py) · 200 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py)
 
 The run of the leaderboards: every board of the registry, one table per board.
 
@@ -900,7 +900,7 @@ table keeps `competitive_runs`, so a reader sets its own minimum.
 
 ### `ingest/savant/board_registry.py`
 
-[Source](../../ingest/savant/board_registry.py) · 519 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py)
+[Source](../../ingest/savant/board_registry.py) · 519 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_arm_angle_decision.py](../../tests/unit/similarity/test_arm_angle_decision.py)
 
 Step 1, find. The registry of the twelve leaderboards. Each `SavantBoard` names its
 address, how its query names the season, its target table and its columns. Each board
@@ -945,7 +945,7 @@ HTTP 200. Parsed as CSV, that page reads as an empty season; `parse_rows` refuse
 
 ### `ingest/savant/check_savant_rows.py`
 
-[Source](../../ingest/savant/check_savant_rows.py) · 240 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
+[Source](../../ingest/savant/check_savant_rows.py) · 240 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
 
 Step 4, check. A Savant row has typed values, the season or day asked for, and a known player.
 

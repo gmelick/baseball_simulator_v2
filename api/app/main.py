@@ -289,7 +289,7 @@ def create_app() -> FastAPI:
     # ws_router. require_auth takes a Request, and FastAPI supplies none in a
     # WebSocket scope, so on ws_router it would fail every handshake; the
     # WebSocket handler calls authenticate_websocket first instead.
-    # tests/unit/test_route_auth_coverage.py walks app.routes and fails on any
+    # tests/unit/api/test_route_auth_coverage.py walks app.routes and fails on any
     # ungated data route.
     from api.routes.auth import router as auth_router
 

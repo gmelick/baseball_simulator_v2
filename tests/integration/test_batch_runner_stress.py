@@ -91,7 +91,7 @@ HOME_LINEUP = list(range(201, 210))
 
 
 # ---------------------------------------------------------------------------
-# Fakes + app wiring (mirror tests/unit/test_api_games.py + bench_api_simulate)
+# Fakes + app wiring (mirror tests/unit/simulation/test_api_games.py + bench_api_simulate)
 # ---------------------------------------------------------------------------
 
 

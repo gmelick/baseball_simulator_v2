@@ -21,7 +21,7 @@ The contract (the full document: ``docs/similarity_visualization_spec.md``):
 
 The route handler is thin: it asks the engine for the SimilarityResult list,
 resolves the names, and leaves the rest to the pure helpers of this module,
-which ``tests/unit/test_similarity_endpoint.py`` tests without an HTTP layer.
+which ``tests/unit/api/test_similarity_endpoint.py`` tests without an HTTP layer.
 """
 
 from __future__ import annotations

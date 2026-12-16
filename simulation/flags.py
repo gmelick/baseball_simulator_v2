@@ -5,7 +5,7 @@ its name, its type, its code default, the work that owns it and a one-line
 meaning. Code reads a flag only through the readers below, so one table says
 what each flag does and what an unset flag means. The production values live in
 the ``app`` service of ``docker-compose.yml``; the unit tests pin their own in
-``tests/conftest.py``. ``tests/unit/test_flag_registry.py`` fails when the code
+``tests/conftest.py``. ``tests/unit/simulation/test_flag_registry.py`` fails when the code
 reads a ``SIM_*`` name that is not registered, or when compose sets an
 unregistered one.
 

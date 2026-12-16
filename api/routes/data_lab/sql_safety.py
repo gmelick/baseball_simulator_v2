@@ -44,7 +44,7 @@ rejected even though the pool's ``search_path`` is ``raw``, so the rule never
 depends on a session setting.
 
 This module has no route and no engine, so the validator is unit-tested
-without an HTTP layer or a live DB (``tests/unit/test_sql_safety.py``). It
+without an HTTP layer or a live DB (``tests/unit/api/test_sql_safety.py``). It
 imports one constant from ``api.routes._common``, which pulls in FastAPI's
 ``HTTPException`` and nothing else.
 """

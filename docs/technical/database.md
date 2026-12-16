@@ -310,7 +310,7 @@ Three unit tests hold the prose to the files on disk:
   current head lags it.
 - [`test_docs_duckdb_version.py`](../../tests/unit/test_docs_duckdb_version.py) does the
   same for the DuckDB version.
-- [`test_sim_store.py`](../../tests/unit/test_sim_store.py) holds the version file equal
+- [`test_sim_store.py`](../../tests/unit/simulation/test_sim_store.py) holds the version file equal
   to the newest numbered DuckDB migration.
 
 A migration ticket updates the version phrases in the same commit.
@@ -341,7 +341,7 @@ are in `operations/backup/postgres/`; the `db` container runs them. See
 
 ### `db/sim_store.py`
 
-[Source](../../db/sim_store.py) · 925 lines · Tests: [test_sim_store.py](../../tests/unit/test_sim_store.py), [test_replay_store.py](../../tests/unit/test_replay_store.py), [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py)
+[Source](../../db/sim_store.py) · 925 lines · Tests: [test_sim_store.py](../../tests/unit/simulation/test_sim_store.py), [test_replay_store.py](../../tests/unit/simulation/test_replay_store.py), [test_api_games_plays.py](../../tests/unit/simulation/test_api_games_plays.py), [test_api_game_card.py](../../tests/unit/simulation/test_api_game_card.py)
 
 The persistence layer of the simulation runs and the replay. Each function does one round
 trip on a connection the caller opened: asyncpg for Postgres, duckdb for the replay file.
@@ -366,7 +366,7 @@ the newest run of any kind on a database before Alembic 0030.
 
 ### `db/introspect.py`
 
-[Source](../../db/introspect.py) · 119 lines · Tests: [test_db_introspect.py](../../tests/unit/test_db_introspect.py)
+[Source](../../db/introspect.py) · 119 lines · Tests: [test_db_introspect.py](../../tests/unit/db/test_db_introspect.py)
 
 The one "does this table or column exist" probe. Code that reads an optional table or
 column (one a migration adds, or one a test fixture leaves out) asks the catalog first.
@@ -384,7 +384,7 @@ identifier.
 
 ### `db/statcast_codes.py`
 
-[Source](../../db/statcast_codes.py) · 474 lines · Tests: [test_out_label.py](../../tests/unit/ingest/test_out_label.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py), [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py), [test_transition_pool.py](../../tests/unit/test_transition_pool.py)
+[Source](../../db/statcast_codes.py) · 474 lines · Tests: [test_out_label.py](../../tests/unit/ingest/test_out_label.py), [test_pitch_result_vocabulary.py](../../tests/unit/api/test_pitch_result_vocabulary.py), [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_foul_tip_strike_three.py](../../tests/unit/pools/test_foul_tip_strike_three.py), [test_steal_labels.py](../../tests/unit/profiles/test_steal_labels.py), [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py)
 
 The one place that decides what a `raw.pitches` row means. Every out label derives from
 `events`, the plate-appearance result on its last pitch, never from `outs_on_pitch`. The
@@ -426,7 +426,7 @@ the Savant boards, the bullpen and the backup tests).
 
 ### `db/migrations/duckdb/`
 
-[Source](../../db/migrations/duckdb/) · 32 files · Tests: [test_sim_store.py](../../tests/unit/test_sim_store.py), [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py)
+[Source](../../db/migrations/duckdb/) · 32 files · Tests: [test_sim_store.py](../../tests/unit/simulation/test_sim_store.py), [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py), [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py)
 
 The DuckDB migrations, one per schema change. The [DuckDB table](#duckdb-numbered-sql)
 above lists each. `db/sim_store.py` applies four of them to the replay file; the rest are
@@ -434,7 +434,7 @@ applied to the analytics file by hand or by a rebuild script.
 
 ### `db/schemas/02_duckdb_schema.sql`
 
-[Source](../../db/schemas/02_duckdb_schema.sql) · 1,482 lines · Tests: [test_delete_seasons_coverage.py](../../tests/unit/profiles/test_delete_seasons_coverage.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py)
+[Source](../../db/schemas/02_duckdb_schema.sql) · 1,482 lines · Tests: [test_delete_seasons_coverage.py](../../tests/unit/profiles/test_delete_seasons_coverage.py), [test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py)
 
 The analytics file's full schema, applied on every connect by the profile computor
 (`profiles/connection.py`'s `apply_schema` reads it from `db/schemas/` under the working
@@ -446,7 +446,7 @@ tables.
 
 ### `db/schemas/01_postgres_schema.sql`
 
-[Source](../../db/schemas/01_postgres_schema.sql) · 1352 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py)
+[Source](../../db/schemas/01_postgres_schema.sql) · 1352 lines · Tests: [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_error_ledger.py](../../tests/unit/ingest/test_etl_error_ledger.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py)
 
 A reference copy of the Postgres DDL with comments on each table. No code applies it, and
 it is incomplete: it has no `raw.savant_pitch_tracking` (0020) and no `raw.game_bullpen`
@@ -457,7 +457,7 @@ unit tests read it to check a column or a CHECK constraint.
 
 ### `db/schemas/duckdb_schema_version.txt`
 
-[Source](../../db/schemas/duckdb_schema_version.txt) · 1 line · Tests: [test_sim_store.py](../../tests/unit/test_sim_store.py), [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py)
+[Source](../../db/schemas/duckdb_schema_version.txt) · 1 line · Tests: [test_sim_store.py](../../tests/unit/simulation/test_sim_store.py), [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py)
 
 The DuckDB schema version as one number. It must equal the newest numbered DuckDB
 migration.
@@ -476,7 +476,7 @@ echoes a command.
 
 ### `db/dsn.py`
 
-[Source](../../db/dsn.py) · 94 lines · Tests: [test_db_dsn.py](../../tests/unit/test_db_dsn.py)
+[Source](../../db/dsn.py) · 94 lines · Tests: [test_db_dsn.py](../../tests/unit/db/test_db_dsn.py)
 
 `require_dsn` returns `BASEBALL_DB_DSN` or raises an error that names the variable. The code
 carries no default password. `dsn_label` gives `host[:port]/dbname` for a log line. The

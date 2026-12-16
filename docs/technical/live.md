@@ -105,7 +105,7 @@ have no effect.
 
 ### `live/follow_games.py`
 
-[Source](../../live/follow_games.py) · 880 lines · Tests: [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/test_live_pipeline_setup.py), [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py), [test_odds_writers.py](../../tests/unit/test_odds_writers.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_provider_ingestion.py](../../tests/unit/test_odds_provider_ingestion.py), [test_odds_provider_pin.py](../../tests/unit/test_odds_provider_pin.py), [test_odds_vocabulary.py](../../tests/unit/test_odds_vocabulary.py), [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_live_game_upsert.py](../../tests/integration/test_live_game_upsert.py)
+[Source](../../live/follow_games.py) · 880 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/ingest/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/live/test_live_pipeline_setup.py), [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_published_lineup_writer.py](../../tests/unit/live/test_published_lineup_writer.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_live_game_upsert.py](../../tests/integration/test_live_game_upsert.py)
 
 `LiveIngestionPipeline`, the game follower. It is a class because it holds what lives
 between polls: the Postgres pool, the Redis client, the league reader, the socket
@@ -140,7 +140,7 @@ imported (`logging.basicConfig`), in the app's process too.
 
 ### `live/app.py`
 
-[Source](../../live/app.py) · 178 lines · Tests: [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_resimulate_cooldown.py](../../tests/unit/test_live_resimulate_cooldown.py), [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
+[Source](../../live/app.py) · 178 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_resimulate_cooldown.py](../../tests/unit/live/test_live_resimulate_cooldown.py), [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_route_auth_coverage.py](../../tests/unit/api/test_route_auth_coverage.py), [test_api_main_wiring.py](../../tests/unit/api/test_api_main_wiring.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
 
 | Function | What it does | Called from |
 |---|---|---|
@@ -160,7 +160,7 @@ the start). `_EASTERN` is the league's time zone.
 
 ### `live/mlb_socket.py`
 
-[Source](../../live/mlb_socket.py) · 86 lines · Tests: [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py)
+[Source](../../live/mlb_socket.py) · 86 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
 
 `MLBGameWebSocket`: one game's MLB push socket. Any message is a change signal; the
 socket calls the follower's refresh and never reads the message. It reconnects with a
@@ -168,7 +168,7 @@ doubling backoff and stops on a normal close.
 
 ### `live/broadcast.py`
 
-[Source](../../live/broadcast.py) · 261 lines · Tests: [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/test_live_connection_manager.py), [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py)
+[Source](../../live/broadcast.py) · 261 lines · Tests: [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/live/test_live_connection_manager.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
 
 The road from the live service to the browsers. The channel stores nothing. A browser
 that connects late gets the next message; the game page reads `/live` for the current

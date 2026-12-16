@@ -40,7 +40,7 @@ row (-0.41% in 2023, fading to -0.16% in 2026). It is not a label error.
 
 The check cannot see a swap between a called and a swinging strike, or between
 in-play sub-types: the count machine treats each group alike. The unit truth
-tables (``tests/unit/test_foul_tip_strike_three.py``) guard those.
+tables (``tests/unit/pools/test_foul_tip_strike_three.py``) guard those.
 
 THE WINDOW
 ==========

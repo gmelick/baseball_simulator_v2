@@ -149,7 +149,7 @@ def _check_sla(name: str, measured_s: float, target_s: float) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Fakes + app wiring (mirror tests/unit/test_api_games.py exactly)
+# Fakes + app wiring (mirror tests/unit/simulation/test_api_games.py exactly)
 # ---------------------------------------------------------------------------
 
 

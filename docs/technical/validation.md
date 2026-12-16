@@ -154,7 +154,7 @@ every name from its own module.
 
 ## `validation/sim_stats.py`
 
-[Source](../../validation/sim_stats.py) · 664 lines · Tests: [test_smoke_outs_gate.py](../../tests/unit/test_smoke_outs_gate.py), [test_fence_counters.py](../../tests/unit/test_fence_counters.py)
+[Source](../../validation/sim_stats.py) · 664 lines · Tests: [test_smoke_outs_gate.py](../../tests/unit/simulation/test_smoke_outs_gate.py), [test_fence_counters.py](../../tests/unit/validation/test_fence_counters.py)
 
 The smoke run of the production simulator. It resolves each game's state, builds the
 production machine and plays `--iters` games per game key (default 200) in one process. It
@@ -168,7 +168,7 @@ ruling 2026-09-16).
 | `resolve_state(game_pk, duck)` | The game's state from the lineup resolver, with the venue's park factor, the venue and both managers' profiles on it. | `main`; `weight_fit/offline_draw_fit.py`, `running_game_replay.build_sampler`, `scripts/probes/fatigue_probe.py`, `manager_probe.py` |
 | `FACTORY_REF` | The dotted path of the production factory. | the same callers |
 | `_MLB_2025` / `_MLB_HOME_WIN_PCT` | The nine per-team rates and the home win share of the 2025 season. | `_print_report`; [test_band_arithmetic.py](../../tests/acceptance/test_band_arithmetic.py) parses them against `bands.py` |
-| `_REALISM_FLAGS` | The `SIM_*` flags the report prints and records. | `main`; [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) scans them |
+| `_REALISM_FLAGS` | The `SIM_*` flags the report prints and records. | `main`; [test_script_flag_names.py](../../tests/unit/simulation/test_script_flag_names.py) scans them |
 | `_game_summary` / `_aggregate` / `_print_report` | One game's totals and home/away split; the per-channel means; the report. | `main` |
 | `outs_credit_check` | The pitchers' credited outs against the outs each game played (`outs_played`). A difference makes the tool exit 1: its one gate. It names up to five differing game-sims to replay. | `main` |
 | `_fence_counter_summary` / `_fence_d_read` / `_margin_counter_summary` | The fence stage's counters and the D read (passed ≤ 0.1%, no rows ≤ 0.5%, over 9 ± 1%); the wall-margin band's counters. A read, not a gate. | `main` |
@@ -182,7 +182,7 @@ DuckDB. While a writer holds the file, every park factor is 1.0, and the run pri
 
 ## `validation/balanced_game_set.py`
 
-[Source](../../validation/balanced_game_set.py) · 377 lines · Tests: none ([test_fence_check.py](../../tests/unit/test_fence_check.py) stands in for its `PoolRates`)
+[Source](../../validation/balanced_game_set.py) · 377 lines · Tests: none ([test_fence_check.py](../../tests/unit/bundle/test_fence_check.py) stands in for its `PoolRates`)
 
 Builds the balanced certifying set (owner ruling 2026-09-09). A candidate is a full-day
 slate: fifteen regular-season Final games on one date, every team on the field once,
@@ -234,7 +234,7 @@ DuckDB will not open read-only.
 
 ## `validation/fence_check.py`
 
-[Source](../../validation/fence_check.py) · 1,438 lines · Tests: [test_fence_check.py](../../tests/unit/test_fence_check.py)
+[Source](../../validation/fence_check.py) · 1,438 lines · Tests: [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py)
 
 The certification of the outfield fence lines in `park_geometry.json` (the fence
 certification, SIM-478/479/480). It replays the fence stage's rule on every real fly ball
@@ -265,7 +265,7 @@ geometry rebuild. [Bundle](bundle.md) describes the geometry and its builder.
 
 ## `validation/boxscore_audit.py`
 
-[Source](../../validation/boxscore_audit.py) · 469 lines · Tests: [test_boxscore_reader.py](../../tests/unit/test_boxscore_reader.py), [test_prop_ground_truth.py](../../tests/unit/test_prop_ground_truth.py)
+[Source](../../validation/boxscore_audit.py) · 469 lines · Tests: [test_boxscore_reader.py](../../tests/unit/simulation/test_boxscore_reader.py), [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py)
 
 The study behind the box-score ground truth (SIM-545). It derives every per-player total
 the platform can build from `raw.pitches` and `raw.play_events`. It compares each with
@@ -283,7 +283,7 @@ games and writes nothing. Sample hundreds of games, never dozens.
 
 ## `validation/measure_filter_cells.py`
 
-[Source](../../validation/measure_filter_cells.py) · 1,356 lines · Tests: [test_filter_cells.py](../../tests/unit/test_filter_cells.py), [test_pitch_cell_index.py](../../tests/unit/test_pitch_cell_index.py)
+[Source](../../validation/measure_filter_cells.py) · 1,356 lines · Tests: [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py), [test_pitch_cell_index.py](../../tests/unit/simulation/test_pitch_cell_index.py)
 
 Measures how full the pitch draw's 2,880 hard-filter cells are: base occupancy × outs ×
 count × score band × home or away (the filter-cell occupancy measurement, SIM-451). The
@@ -311,7 +311,7 @@ the tests.
 
 ## `validation/running_game_replay.py`
 
-[Source](../../validation/running_game_replay.py) · 1,472 lines · Tests: [test_running_game_replay.py](../../tests/unit/test_running_game_replay.py), [test_steal_weights_seam.py](../../tests/unit/test_steal_weights_seam.py)
+[Source](../../validation/running_game_replay.py) · 1,472 lines · Tests: [test_running_game_replay.py](../../tests/unit/validation/test_running_game_replay.py), [test_steal_weights_seam.py](../../tests/unit/bundle/test_steal_weights_seam.py)
 
 The running-game replay (the running game on the pitch, SIM-554). It replays real
 pitches on which a steal was possible through the production sampler, without playing
@@ -336,7 +336,7 @@ memory, so no table is rebuilt and the app stays up.
 
 ## `validation/replay_chi_squared.py`
 
-[Source](../../validation/replay_chi_squared.py) · 488 lines · Tests: [test_replay_chi_squared.py](../../tests/unit/test_replay_chi_squared.py) (slow)
+[Source](../../validation/replay_chi_squared.py) · 488 lines · Tests: [test_replay_chi_squared.py](../../tests/unit/validation/test_replay_chi_squared.py) (slow)
 
 The historical-replay harness: a chi-squared goodness-of-fit test of the simulator's runs
 per team-game. It has no command. With no database, the default machine is the
@@ -384,7 +384,7 @@ best price a bettor could take; the scoring never reads it.
 
 ### `validation/accuracy/accuracy_comparison.py`
 
-[Source](../../validation/accuracy/accuracy_comparison.py) · 598 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/test_accuracy_comparison.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py), [test_accuracy_hypothetical_return.py](../../tests/unit/test_accuracy_hypothetical_return.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py), [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py)
+[Source](../../validation/accuracy/accuracy_comparison.py) · 598 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_accuracy_comparison_props.py](../../tests/unit/validation/test_accuracy_comparison_props.py), [test_accuracy_hypothetical_return.py](../../tests/unit/validation/test_accuracy_hypothetical_return.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py), [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py)
 
 The command line. `run` loads the calibration file, opens the sim DuckDB, selects the
 games, replays them, prints the tables and writes the report. The report holds the
@@ -419,7 +419,7 @@ still weight a backtest game.
 
 ### `validation/accuracy/selection.py`
 
-[Source](../../validation/accuracy/selection.py) · 203 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/test_accuracy_comparison.py), [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py)
+[Source](../../validation/accuracy/selection.py) · 203 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_script_flag_names.py](../../tests/unit/simulation/test_script_flag_names.py)
 
 | Name | What it does | Called from |
 |---|---|---|
@@ -429,7 +429,7 @@ still weight a backtest game.
 
 ### `validation/accuracy/replay.py`
 
-[Source](../../validation/accuracy/replay.py) · 785 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/test_accuracy_comparison.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py), [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py)
+[Source](../../validation/accuracy/replay.py) · 785 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_accuracy_comparison_props.py](../../tests/unit/validation/test_accuracy_comparison_props.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py), [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py)
 
 | Name | What it does | Called from |
 |---|---|---|
@@ -446,7 +446,7 @@ default), as in `simulation/run_batch.py`.
 
 ### `validation/accuracy/pricing.py`
 
-[Source](../../validation/accuracy/pricing.py) · 573 lines · Tests: [test_odds_readers.py](../../tests/unit/test_odds_readers.py), [test_accuracy_comparison.py](../../tests/unit/test_accuracy_comparison.py), [test_segment_markets.py](../../tests/unit/test_segment_markets.py)
+[Source](../../validation/accuracy/pricing.py) · 573 lines · Tests: [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py), [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_segment_markets.py](../../tests/unit/betting/test_segment_markets.py)
 
 The closing prices. Only the listed sportsbooks are graded: never the vendor's blend, a
 fantasy app, an exchange or a prediction market ([Betting](betting.md#bettingmarketspy)).
@@ -462,7 +462,7 @@ fantasy app, an exchange or a prediction market ([Betting](betting.md#bettingmar
 
 ### `validation/accuracy/grading.py`
 
-[Source](../../validation/accuracy/grading.py) · 704 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/test_accuracy_comparison.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py), [test_segment_markets.py](../../tests/unit/test_segment_markets.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py), [test_prop_ground_truth.py](../../tests/unit/test_prop_ground_truth.py)
+[Source](../../validation/accuracy/grading.py) · 704 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_accuracy_comparison_props.py](../../tests/unit/validation/test_accuracy_comparison_props.py), [test_segment_markets.py](../../tests/unit/betting/test_segment_markets.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py), [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py)
 
 What really happened, and one record per priced market. A run line is a pair only when
 the away spread is the negative of the home spread. Otherwise it is two separate bets
@@ -482,7 +482,7 @@ over the book's margin.
 
 ### `validation/accuracy/records.py`
 
-[Source](../../validation/accuracy/records.py) · 257 lines · Tests: [test_accuracy_comparison_markets.py](../../tests/unit/test_accuracy_comparison_markets.py), [test_segment_markets.py](../../tests/unit/test_segment_markets.py)
+[Source](../../validation/accuracy/records.py) · 257 lines · Tests: [test_accuracy_comparison_markets.py](../../tests/unit/simulation/test_accuracy_comparison_markets.py), [test_segment_markets.py](../../tests/unit/betting/test_segment_markets.py)
 
 | Name | What it does | Called from |
 |---|---|---|
@@ -494,7 +494,7 @@ over the book's margin.
 
 ### `validation/accuracy/report.py`
 
-[Source](../../validation/accuracy/report.py) · 368 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/test_accuracy_comparison.py), [test_accuracy_minimum_sample.py](../../tests/unit/test_accuracy_minimum_sample.py)
+[Source](../../validation/accuracy/report.py) · 368 lines · Tests: [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_accuracy_minimum_sample.py](../../tests/unit/validation/test_accuracy_minimum_sample.py)
 
 | Name | What it does | Called from |
 |---|---|---|
@@ -503,7 +503,7 @@ over the book's margin.
 
 ### `validation/accuracy/confidence.py`
 
-[Source](../../validation/accuracy/confidence.py) · 249 lines · Tests: [test_accuracy_minimum_sample.py](../../tests/unit/test_accuracy_minimum_sample.py), [test_accuracy_hypothetical_return.py](../../tests/unit/test_accuracy_hypothetical_return.py)
+[Source](../../validation/accuracy/confidence.py) · 249 lines · Tests: [test_accuracy_minimum_sample.py](../../tests/unit/validation/test_accuracy_minimum_sample.py), [test_accuracy_hypothetical_return.py](../../tests/unit/validation/test_accuracy_hypothetical_return.py)
 
 The minimum sample: the edge floor `betting.pricing.DEFAULT_MIN_EDGE` (0.02), shrunk by
 `DETECTION_MARGIN` (1.6), at a two-sided 0.05 level Bonferroni-corrected by the number of
@@ -518,7 +518,7 @@ market rows. The spread is clustered by game. A row backed by fewer than ten gam
 
 ### `validation/accuracy/hypothetical_return.py`
 
-[Source](../../validation/accuracy/hypothetical_return.py) · 369 lines · Tests: [test_accuracy_hypothetical_return.py](../../tests/unit/test_accuracy_hypothetical_return.py)
+[Source](../../validation/accuracy/hypothetical_return.py) · 369 lines · Tests: [test_accuracy_hypothetical_return.py](../../tests/unit/validation/test_accuracy_hypothetical_return.py)
 
 The opt-in dollar-return table (`--report-hypothetical-return`). It selects each record
 where the two probabilities differ by at least `--edge-threshold`. For each, it prices a
@@ -533,7 +533,7 @@ false: it is a diagnostic, not a betting edge.
 
 ### `validation/accuracy/pair_accuracy.py`
 
-[Source](../../validation/accuracy/pair_accuracy.py) · 396 lines · Tests: [test_pair_accuracy.py](../../tests/unit/test_pair_accuracy.py), [test_accuracy_fit_instruments.py](../../tests/unit/test_accuracy_fit_instruments.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py)
+[Source](../../validation/accuracy/pair_accuracy.py) · 396 lines · Tests: [test_pair_accuracy.py](../../tests/unit/validation/test_pair_accuracy.py), [test_accuracy_fit_instruments.py](../../tests/unit/validation/test_accuracy_fit_instruments.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
 
 Pairs two accuracy reports of the same games, seeds and bundle: the OFF arm (A) and the
 ON arm (B). The buckets are all records, each market type and each market. With a DSN,
@@ -554,7 +554,7 @@ the props also split by the starter's real pitch count. Per bucket it reports:
 
 ### `validation/accuracy/market_skill.py`
 
-[Source](../../validation/accuracy/market_skill.py) · 629 lines · Tests: [test_market_calibration.py](../../tests/unit/test_market_calibration.py), [test_accuracy_fit_instruments.py](../../tests/unit/test_accuracy_fit_instruments.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py)
+[Source](../../validation/accuracy/market_skill.py) · 629 lines · Tests: [test_market_calibration.py](../../tests/unit/validation/test_market_calibration.py), [test_accuracy_fit_instruments.py](../../tests/unit/validation/test_accuracy_fit_instruments.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
 
 The per-market skill table of one read (the accuracy fit, SIM-548). It merges several
 reports of one configuration on disjoint game sets. Per market it prints:
@@ -580,7 +580,7 @@ own standard error, with weights. A negative Z means the compared read is more a
 
 ### `validation/accuracy/calibrate_markets.py`
 
-[Source](../../validation/accuracy/calibrate_markets.py) · 565 lines · Tests: [test_market_calibration.py](../../tests/unit/test_market_calibration.py), [test_accuracy_fit_instruments.py](../../tests/unit/test_accuracy_fit_instruments.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py)
+[Source](../../validation/accuracy/calibrate_markets.py) · 565 lines · Tests: [test_market_calibration.py](../../tests/unit/validation/test_market_calibration.py), [test_accuracy_fit_instruments.py](../../tests/unit/validation/test_accuracy_fit_instruments.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
 
 Fits a per-market calibration map on the `--fit` reports and reads it on the `--check`
 reports, which must share no game. The default map is logistic,
@@ -604,7 +604,7 @@ reader.
 
 ### `validation/props/validate_props.py`
 
-[Source](../../validation/props/validate_props.py) · 546 lines · Tests: [test_validate_props.py](../../tests/unit/test_validate_props.py), [test_calibration_reconciliation.py](../../tests/unit/test_calibration_reconciliation.py), [test_prop_ground_truth.py](../../tests/unit/test_prop_ground_truth.py), [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py)
+[Source](../../validation/props/validate_props.py) · 546 lines · Tests: [test_validate_props.py](../../tests/unit/simulation/test_validate_props.py), [test_calibration_reconciliation.py](../../tests/unit/similarity/test_calibration_reconciliation.py), [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py), [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py)
 
 Validates the win probabilities and the prop distributions against completed games. Per
 Final game it resolves the state and its park factor. It then replays the game
@@ -636,7 +636,7 @@ Run: `make validate-props FLAGS="--seasons 2024 --iterations 100 --write-calibra
 
 ### `validation/props/prop_validation.py`
 
-[Source](../../validation/props/prop_validation.py) · 820 lines · Tests: [test_validate_props.py](../../tests/unit/test_validate_props.py), [test_boxscore_reader.py](../../tests/unit/test_boxscore_reader.py), [test_prop_ground_truth.py](../../tests/unit/test_prop_ground_truth.py)
+[Source](../../validation/props/prop_validation.py) · 820 lines · Tests: [test_validate_props.py](../../tests/unit/simulation/test_validate_props.py), [test_boxscore_reader.py](../../tests/unit/simulation/test_boxscore_reader.py), [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py)
 
 The scoring of yes/no forecasts and the prop totals. It reuses the log-loss clip and the
 bin count of [`backtesting/backtester.py`](#validationbacktestingbacktesterpy), so the two
@@ -656,7 +656,7 @@ layers agree.
 
 ### `validation/props/ground_truth.py`
 
-[Source](../../validation/props/ground_truth.py) · 76 lines · Tests: [test_prop_ground_truth.py](../../tests/unit/test_prop_ground_truth.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py)
+[Source](../../validation/props/ground_truth.py) · 76 lines · Tests: [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py), [test_accuracy_comparison_props.py](../../tests/unit/validation/test_accuracy_comparison_props.py)
 
 The one reader of what really happened in a game (SIM-618). The prop validation and the
 accuracy comparison both grade on it, and neither keeps a copy. The callers take the box
@@ -676,7 +676,7 @@ weights are fitted together, once, when the owner calls the model final (owner r
 
 ### `validation/weight_fit/designed_experiment.py`
 
-[Source](../../validation/weight_fit/designed_experiment.py) · 542 lines · Tests: [test_designed_experiment.py](../../tests/unit/test_designed_experiment.py), [test_accuracy_fit_instruments.py](../../tests/unit/test_accuracy_fit_instruments.py)
+[Source](../../validation/weight_fit/designed_experiment.py) · 542 lines · Tests: [test_designed_experiment.py](../../tests/unit/validation/test_designed_experiment.py), [test_accuracy_fit_instruments.py](../../tests/unit/validation/test_accuracy_fit_instruments.py)
 
 The designed experiment on the full simulator. `--factors` names one to six `SIM_*`
 weights, each with a production level, a candidate level and an optional mid level. Up to
@@ -746,7 +746,7 @@ database. The package re-exports nothing.
 
 ### `validation/backtesting/backtester.py`
 
-[Source](../../validation/backtesting/backtester.py) · 541 lines · Tests: [test_probabilistic_backtester.py](../../tests/unit/test_probabilistic_backtester.py)
+[Source](../../validation/backtesting/backtester.py) · 541 lines · Tests: [test_probabilistic_backtester.py](../../tests/unit/validation/test_probabilistic_backtester.py)
 
 Scores a probability distribution over discrete outcomes against the outcome that
 happened. A row's confidence is its largest probability.

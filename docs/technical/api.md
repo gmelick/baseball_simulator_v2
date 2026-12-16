@@ -225,7 +225,7 @@ so a production route reads both lookups from the boot snapshot.
 
 ### `api/app/main.py`
 
-[Source](../../api/app/main.py) · 483 lines · Tests: [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_replay_store.py](../../tests/unit/test_replay_store.py), [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_openapi_snapshot.py](../../tests/unit/test_openapi_snapshot.py)
+[Source](../../api/app/main.py) · 483 lines · Tests: [test_api_main_wiring.py](../../tests/unit/api/test_api_main_wiring.py), [test_route_auth_coverage.py](../../tests/unit/api/test_route_auth_coverage.py), [test_replay_store.py](../../tests/unit/simulation/test_replay_store.py), [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py), [test_openapi_snapshot.py](../../tests/unit/api/test_openapi_snapshot.py)
 
 The app factory and the lifespan. `app = create_app()` at the bottom is what uvicorn serves.
 
@@ -248,7 +248,7 @@ route; Starlette matches routes in registration order.
 
 ### `api/app/startup.py`
 
-[Source](../../api/app/startup.py) · 459 lines · Tests: [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_worker_prewarm.py](../../tests/unit/test_worker_prewarm.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py)
+[Source](../../api/app/startup.py) · 459 lines · Tests: [test_api_main_wiring.py](../../tests/unit/api/test_api_main_wiring.py), [test_worker_prewarm.py](../../tests/unit/simulation/test_worker_prewarm.py), [test_sql_console_pool.py](../../tests/unit/api/test_sql_console_pool.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py)
 
 The lifespan's steps that no test patches, one function per step. They log under `api.app.main`,
 so the boot reads as one log.
@@ -274,7 +274,7 @@ the source module reaches it. Never set `LIVE_PIPELINE_ENABLED` on the compose s
 
 ### `api/app/env_check.py`
 
-[Source](../../api/app/env_check.py) · 68 lines · Tests: [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py)
+[Source](../../api/app/env_check.py) · 68 lines · Tests: [test_route_auth_coverage.py](../../tests/unit/api/test_route_auth_coverage.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -282,7 +282,7 @@ the source module reaches it. Never set `LIVE_PIPELINE_ENABLED` on the compose s
 
 ### `api/app/state.py`
 
-[Source](../../api/app/state.py) · 471 lines · Tests: [test_api_state.py](../../tests/unit/test_api_state.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py), [test_similarity_endpoint.py](../../tests/unit/test_similarity_endpoint.py)
+[Source](../../api/app/state.py) · 471 lines · Tests: [test_api_state.py](../../tests/unit/api/test_api_state.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_calibration_fit_and_apply.py](../../tests/unit/similarity/test_calibration_fit_and_apply.py), [test_similarity_endpoint.py](../../tests/unit/api/test_similarity_endpoint.py)
 
 The builders of the resources the lifespan attaches. Each is a plain function, so a test runs
 it without the app.
@@ -309,7 +309,7 @@ names by hand; an engine added here and not there is built but never shown.
 
 ### `api/app/bundle_watch.py`
 
-[Source](../../api/app/bundle_watch.py) · 147 lines · Tests: [test_bundle_versions.py](../../tests/unit/bundle/test_bundle_versions.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py)
+[Source](../../api/app/bundle_watch.py) · 147 lines · Tests: [test_bundle_versions.py](../../tests/unit/bundle/test_bundle_versions.py), [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py), [test_api_main_wiring.py](../../tests/unit/api/test_api_main_wiring.py)
 
 The app picks up a nightly rebuild by restarting itself. The bundle path
 `/data/play_pool/engine_artifacts` is a link to a version folder
@@ -328,7 +328,7 @@ workers inherit the environment.
 
 ### `ingest/mlb/client.py`
 
-[Source](../../ingest/mlb/client.py) · 261 lines · Tests: [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../ingest/mlb/client.py) · 261 lines · Tests: [test_slate_endpoint.py](../../tests/unit/api/test_slate_endpoint.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py)
 
 The app's reader of the league's public endpoints, over one lazy `aiohttp` session.
 
@@ -341,7 +341,7 @@ The app's reader of the league's public endpoints, over one lazy `aiohttp` sessi
 
 ### `api/app/sim_jobs.py`
 
-[Source](../../api/app/sim_jobs.py) · 365 lines · Tests: [test_sim_jobs.py](../../tests/unit/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../api/app/sim_jobs.py) · 365 lines · Tests: [test_sim_jobs.py](../../tests/unit/simulation/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py)
 
 The run registry (the run jobs of the live slate, SIM-519). A run is a `sim.sim_runs` row
 whose state goes queued → running → done, failed or cancelled.
@@ -359,7 +359,7 @@ whose state goes queued → running → done, failed or cancelled.
 
 ### `api/app/auth.py`
 
-[Source](../../api/app/auth.py) · 655 lines · Tests: [test_api_auth.py](../../tests/unit/test_api_auth.py), [test_api_auth_session.py](../../tests/unit/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_trusted_proxy.py](../../tests/unit/test_trusted_proxy.py)
+[Source](../../api/app/auth.py) · 655 lines · Tests: [test_api_auth.py](../../tests/unit/api/test_api_auth.py), [test_api_auth_session.py](../../tests/unit/api/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/api/test_route_auth_coverage.py), [test_trusted_proxy.py](../../tests/unit/api/test_trusted_proxy.py)
 
 The security primitives: the login check, the rate limit, the latency window and the CORS
 list. The section [Logging in](#logging-in) explains the model.
@@ -382,12 +382,12 @@ list. The section [Logging in](#logging-in) explains the model.
 `TRUSTED_PROXY_HOSTS` (production `nginx`), `CORS_ORIGINS`, `FRONTEND_URL`, `ENVIRONMENT`.
 
 **Watch out:** There is no default secret or password: `_get_secret_key` and
-`_get_auth_password` raise when the variable is blank. `tests/unit/test_route_auth_coverage.py`
+`_get_auth_password` raise when the variable is blank. `tests/unit/api/test_route_auth_coverage.py`
 walks `app.routes` and fails on any data route without the gate.
 
 ### `api/app/middleware.py`
 
-[Source](../../api/app/middleware.py) · 49 lines · Tests: [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_park_factor_snapshot.py](../../tests/unit/test_park_factor_snapshot.py)
+[Source](../../api/app/middleware.py) · 49 lines · Tests: [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py), [test_park_factor_snapshot.py](../../tests/unit/simulation/test_park_factor_snapshot.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -395,7 +395,7 @@ walks `app.routes` and fails on any data route without the gate.
 
 ### `api/app/errors.py`
 
-[Source](../../api/app/errors.py) · 59 lines · Tests: [test_api_error_envelope.py](../../tests/unit/test_api_error_envelope.py)
+[Source](../../api/app/errors.py) · 59 lines · Tests: [test_api_error_envelope.py](../../tests/unit/api/test_api_error_envelope.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -403,7 +403,7 @@ walks `app.routes` and fails on any data route without the gate.
 
 ### `api/app/serialization.py`
 
-[Source](../../api/app/serialization.py) · 140 lines · Tests: [test_api_schemas.py](../../tests/unit/test_api_schemas.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_cache_codec.py](../../tests/unit/test_cache_codec.py), [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py)
+[Source](../../api/app/serialization.py) · 140 lines · Tests: [test_api_schemas.py](../../tests/unit/simulation/test_api_schemas.py), [test_api_game_card.py](../../tests/unit/simulation/test_api_game_card.py), [test_cache_codec.py](../../tests/unit/simulation/test_cache_codec.py), [test_no_pitch_readers.py](../../tests/unit/simulation/test_no_pitch_readers.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -416,7 +416,7 @@ Removing that check lets numpy scalars reach the wire.
 
 ### `api/schemas/` (a package)
 
-[Source](../../api/schemas/__init__.py) · 1,285 lines in 8 files · Tests: [test_api_schemas.py](../../tests/unit/test_api_schemas.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py), [test_odds_live_pages.py](../../tests/unit/test_odds_live_pages.py)
+[Source](../../api/schemas/__init__.py) · 1,285 lines in 8 files · Tests: [test_api_schemas.py](../../tests/unit/simulation/test_api_schemas.py), [test_api_game_card.py](../../tests/unit/simulation/test_api_game_card.py), [test_inning_grid.py](../../tests/unit/simulation/test_inning_grid.py), [test_odds_live_pages.py](../../tests/unit/api/test_odds_live_pages.py)
 
 One Pydantic model per simulation or betting dataclass, with JSON-native fields. Each has a
 `from_dataclass` (or `from_jsonable`, `from_prop_set`) builder, so no numpy value reaches the
@@ -434,13 +434,13 @@ wire. `__init__.py` re-exports every public model: `from api.schemas import X`.
 
 **Watch out:** A model's docstring and fields are the OpenAPI schema. A change to either, or
 to a route's `description=`, needs `scripts/export_openapi.py` run in the app image and
-`npm run gen:api` in the same commit; `tests/unit/test_openapi_snapshot.py` fails on drift.
+`npm run gen:api` in the same commit; `tests/unit/api/test_openapi_snapshot.py` fails on drift.
 
 ## The game routes
 
 ### `api/routes/game.py`
 
-[Source](../../api/routes/game.py) · 1674 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_projections_on_pool.py](../../tests/unit/test_projections_on_pool.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
+[Source](../../api/routes/game.py) · 1674 lines · Tests: [test_api_games.py](../../tests/unit/simulation/test_api_games.py), [test_api_game_card.py](../../tests/unit/simulation/test_api_game_card.py), [test_api_games_plays.py](../../tests/unit/simulation/test_api_games_plays.py), [test_projections_on_pool.py](../../tests/unit/simulation/test_projections_on_pool.py), [test_api_end_to_end.py](../../tests/integration/test_api_end_to_end.py)
 
 The aggregate `/api/games` router (prefix, tag, login), every route that runs a simulation,
 the replay reads, and the seam those routes share. It includes `games_slate`, `games_feed` and
@@ -476,7 +476,7 @@ calls in this file (8) and in `betting.py` (1); a new park-blind call site fails
 
 ### `api/routes/slate.py`
 
-[Source](../../api/routes/slate.py) · 650 lines · Tests: [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_api_games.py](../../tests/unit/test_api_games.py)
+[Source](../../api/routes/slate.py) · 650 lines · Tests: [test_slate_endpoint.py](../../tests/unit/api/test_slate_endpoint.py), [test_api_games.py](../../tests/unit/simulation/test_api_games.py)
 
 The day slate and one game's status card. The league schedule says which games exist; the
 database adds the lineup flag and its source, the venue city and the newest run.
@@ -493,7 +493,7 @@ its columns. A suspended game appears on its resume day too; the route keeps one
 
 ### `api/routes/game_feed.py`
 
-[Source](../../api/routes/game_feed.py) · 397 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py), [test_api_games.py](../../tests/unit/test_api_games.py)
+[Source](../../api/routes/game_feed.py) · 397 lines · Tests: [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py), [test_api_games.py](../../tests/unit/simulation/test_api_games.py)
 
 The real game: one cached copy of the league's per-game feed, and the live service's stored
 state.
@@ -509,7 +509,7 @@ state.
 
 ### `api/routes/game_runs.py`
 
-[Source](../../api/routes/game_runs.py) · 172 lines · Tests: [test_sim_jobs.py](../../tests/unit/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../api/routes/game_runs.py) · 172 lines · Tests: [test_sim_jobs.py](../../tests/unit/simulation/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py)
 
 The reads of a game's runs. The routes that start a run live in `games.py`.
 
@@ -523,7 +523,7 @@ The reads of a game's runs. The routes that start a run live in `games.py`.
 
 ### `api/routes/game_models.py`
 
-[Source](../../api/routes/game_models.py) · 592 lines · Tests: [test_api_games.py](../../tests/unit/test_api_games.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py)
+[Source](../../api/routes/game_models.py) · 592 lines · Tests: [test_api_games.py](../../tests/unit/simulation/test_api_games.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py), [test_slate_endpoint.py](../../tests/unit/api/test_slate_endpoint.py), [test_inning_grid.py](../../tests/unit/simulation/test_inning_grid.py)
 
 The request and response models of `/api/games`: the slate (`GameCard`,
 `GamesOnDateResponse`, `GameCardAggregateResponse`), the feed (`GameFeedCardModel`,
@@ -539,7 +539,7 @@ runs (`SimRunRequest`, `SimRunModel`, `WhatIfRequest`, `WhatIfStarted`, `WhatIfR
 
 ### `api/routes/betting.py`
 
-[Source](../../api/routes/betting.py) · 606 lines · Tests: [test_api_betting.py](../../tests/unit/test_api_betting.py), [test_segment_edges.py](../../tests/unit/test_segment_edges.py), [test_game_page_grading.py](../../tests/unit/test_game_page_grading.py), [test_live_run_lines.py](../../tests/unit/test_live_run_lines.py)
+[Source](../../api/routes/betting.py) · 606 lines · Tests: [test_api_betting.py](../../tests/unit/simulation/test_api_betting.py), [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py), [test_game_page_grading.py](../../tests/unit/simulation/test_game_page_grading.py), [test_live_run_lines.py](../../tests/unit/simulation/test_live_run_lines.py)
 
 The aggregate `/api/betting` router, `/edges`, `/signals`, the simulation they price from and
 the grading on the real final. It includes `betting_card`.
@@ -556,7 +556,7 @@ mounted into the `app` container like `api/`, so an edit to either needs no imag
 
 ### `api/routes/betting_pricing.py`
 
-[Source](../../api/routes/betting_pricing.py) · 875 lines · Tests: [test_segment_edges.py](../../tests/unit/test_segment_edges.py), [test_odds_live_pages.py](../../tests/unit/test_odds_live_pages.py)
+[Source](../../api/routes/betting_pricing.py) · 875 lines · Tests: [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py), [test_odds_live_pages.py](../../tests/unit/api/test_odds_live_pages.py)
 
 The edge math. A market's prices come from, in order: the injected query parameters or the
 `prices` document, then the stored lines. A market with neither has no price: it gets no
@@ -576,7 +576,7 @@ fire on them (an owner ruling on the segment markets, SIM-546).
 
 ### `api/routes/betting_stored_odds.py`
 
-[Source](../../api/routes/betting_stored_odds.py) · 466 lines · Tests: [test_odds_last_seen.py](../../tests/unit/test_odds_last_seen.py), [test_odds_live_pages.py](../../tests/unit/test_odds_live_pages.py), [test_segment_edges.py](../../tests/unit/test_segment_edges.py)
+[Source](../../api/routes/betting_stored_odds.py) · 466 lines · Tests: [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_live_pages.py](../../tests/unit/api/test_odds_live_pages.py), [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py)
 
 The stored price source: each sportsbook's latest usable one-book row (`bp:<id>`) in
 `raw.game_odds` (one book per odds row, SIM-555).
@@ -590,7 +590,7 @@ The stored price source: each sportsbook's latest usable one-book row (`bp:<id>`
 
 ### `api/routes/betting_card.py`
 
-[Source](../../api/routes/betting_card.py) · 177 lines · Tests: [test_slate_card_odds.py](../../tests/unit/test_slate_card_odds.py)
+[Source](../../api/routes/betting_card.py) · 177 lines · Tests: [test_slate_card_odds.py](../../tests/unit/api/test_slate_card_odds.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -601,7 +601,7 @@ The stored price source: each sportsbook's latest usable one-book row (`bp:<id>`
 
 ### `api/routes/data_lab/sql_safety.py`
 
-[Source](../../api/routes/data_lab/sql_safety.py) · 699 lines · Tests: [test_sql_safety.py](../../tests/unit/test_sql_safety.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py)
+[Source](../../api/routes/data_lab/sql_safety.py) · 699 lines · Tests: [test_sql_safety.py](../../tests/unit/api/test_sql_safety.py), [test_sql_console_pool.py](../../tests/unit/api/test_sql_console_pool.py)
 
 The one read-only SQL path. The console and the assistant both run their SQL through it, so
 the assistant can do nothing the console cannot.
@@ -623,7 +623,7 @@ allowlist off.
 
 ### `api/routes/data_lab/sql_runner.py`
 
-[Source](../../api/routes/data_lab/sql_runner.py) · 104 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py)
+[Source](../../api/routes/data_lab/sql_runner.py) · 104 lines · Tests: [test_read_only_routes.py](../../tests/unit/api/test_read_only_routes.py), [test_sql_console_pool.py](../../tests/unit/api/test_sql_console_pool.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -631,7 +631,7 @@ allowlist off.
 
 ### `api/routes/data_lab/ai_assistant.py`
 
-[Source](../../api/routes/data_lab/ai_assistant.py) · 367 lines · Tests: [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
+[Source](../../api/routes/data_lab/ai_assistant.py) · 367 lines · Tests: [test_sql_console_pool.py](../../tests/unit/api/test_sql_console_pool.py), [test_pitch_result_vocabulary.py](../../tests/unit/api/test_pitch_result_vocabulary.py)
 
 The optional Data Lab assistant. It writes read-only SQL, runs it through `sql_safety`, and
 narrates the result over server-sent events.
@@ -649,7 +649,7 @@ boots without the package or the key.
 
 ### `api/routes/data_lab/analytics.py`
 
-[Source](../../api/routes/data_lab/analytics.py) · 463 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_game_type_filter.py](../../tests/unit/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py)
+[Source](../../api/routes/data_lab/analytics.py) · 463 lines · Tests: [test_read_only_routes.py](../../tests/unit/api/test_read_only_routes.py), [test_game_type_filter.py](../../tests/unit/api/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/api/test_pitch_result_vocabulary.py)
 
 Nine parameterised summaries of `raw.pitches` on the read-only pool. Each query is bounded by
 `season` (an indexed filter on a table of about ten million rows) and leaves out the flagged
@@ -670,7 +670,7 @@ Savant's: a foul tip counts. A new season route without `_filter_game_type` fail
 
 ### `api/routes/data_lab/players.py`
 
-[Source](../../api/routes/data_lab/players.py) · 155 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
+[Source](../../api/routes/data_lab/players.py) · 155 lines · Tests: [test_read_only_routes.py](../../tests/unit/api/test_read_only_routes.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -682,7 +682,7 @@ Savant's: a foul tip counts. A new season route without `_filter_game_type` fail
 
 ### `api/routes/data_lab/schema_introspect.py`
 
-[Source](../../api/routes/data_lab/schema_introspect.py) · 95 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
+[Source](../../api/routes/data_lab/schema_introspect.py) · 95 lines · Tests: [test_read_only_routes.py](../../tests/unit/api/test_read_only_routes.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -692,7 +692,7 @@ Savant's: a foul tip counts. A new season route without `_filter_game_type` fail
 
 ### `api/routes/data_lab/data_health.py`
 
-[Source](../../api/routes/data_lab/data_health.py) · 118 lines · Tests: [test_api_data_health.py](../../tests/unit/test_api_data_health.py), [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py)
+[Source](../../api/routes/data_lab/data_health.py) · 118 lines · Tests: [test_api_data_health.py](../../tests/unit/api/test_api_data_health.py), [test_read_only_routes.py](../../tests/unit/api/test_read_only_routes.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -700,7 +700,7 @@ Savant's: a foul tip counts. A new season route without `_filter_game_type` fail
 
 ### `api/routes/similarity/similarity.py`
 
-[Source](../../api/routes/similarity/similarity.py) · 490 lines · Tests: [test_similarity_endpoint.py](../../tests/unit/test_similarity_endpoint.py)
+[Source](../../api/routes/similarity/similarity.py) · 490 lines · Tests: [test_similarity_endpoint.py](../../tests/unit/api/test_similarity_endpoint.py)
 
 The pitcher similarity explorer. The route is thin; the binning and the diagnostic are pure
 helpers that `similarity_explorer.py` reuses.
@@ -716,7 +716,7 @@ helpers that `similarity_explorer.py` reuses.
 
 ### `api/routes/similarity/similarity_explorer.py`
 
-[Source](../../api/routes/similarity/similarity_explorer.py) · 726 lines · Tests: [test_similarity_explorer_adapters.py](../../tests/unit/test_similarity_explorer_adapters.py)
+[Source](../../api/routes/similarity/similarity_explorer.py) · 726 lines · Tests: [test_similarity_explorer_adapters.py](../../tests/unit/similarity/test_similarity_explorer_adapters.py)
 
 The explorer across all eleven engines. Eight score engines return a 0-to-1 composite with
 sub-scores; three distance engines (situation, pitch-to-pitch, batted ball) return a distance
@@ -734,7 +734,7 @@ confidence discount. The adapter weights are copies of the engines' weights.
 
 ### `api/routes/metrics.py`
 
-[Source](../../api/routes/metrics.py) · 633 lines · Tests: [test_metrics_endpoint.py](../../tests/unit/test_metrics_endpoint.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py)
+[Source](../../api/routes/metrics.py) · 633 lines · Tests: [test_metrics_endpoint.py](../../tests/unit/api/test_metrics_endpoint.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py)
 
 `GET /metrics` in the Prometheus text format. It uses `prometheus_client` when it imports, else
 a hand-written writer with the same series names.
@@ -751,7 +751,7 @@ a hand-written writer with the same series names.
 
 ### `api/routes/auth.py`
 
-[Source](../../api/routes/auth.py) · 181 lines · Tests: [test_api_auth_session.py](../../tests/unit/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py)
+[Source](../../api/routes/auth.py) · 181 lines · Tests: [test_api_auth_session.py](../../tests/unit/api/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/api/test_route_auth_coverage.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -763,7 +763,7 @@ a hand-written writer with the same series names.
 
 ### `api/routes/_common.py`
 
-[Source](../../api/routes/_common.py) · 112 lines · Tests: [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_api_data_health.py](../../tests/unit/test_api_data_health.py)
+[Source](../../api/routes/_common.py) · 112 lines · Tests: [test_read_only_routes.py](../../tests/unit/api/test_read_only_routes.py), [test_api_data_health.py](../../tests/unit/api/test_api_data_health.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|

@@ -117,7 +117,7 @@ commands that have no unit test. The CI `unit-tests` job reads the line rate fro
 
 ### `tests/conftest.py`
 
-[Source](../../tests/conftest.py) · 373 lines · Tests: [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py), [test_odds_provider_pin.py](../../tests/unit/test_odds_provider_pin.py)
+[Source](../../tests/conftest.py) · 373 lines · Tests: [test_no_pitch_readers.py](../../tests/unit/simulation/test_no_pitch_readers.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
 
 The root conftest. It sets the environment at import time, for the whole process, so
 the unit lane's output stays byte-identical (the same, bit for bit) whatever the
@@ -153,7 +153,7 @@ the production order of the pickoff and steal draws.
 | `sample_feed`, `sample_game_state` | A minimal MLB live feed and the game state the live builder makes from it |
 | `_ensure_current_event_loop` (autouse) | A usable current event loop before every test. pytest-asyncio leaves the loop `None` after an async test, and a later sync test would fail only in a full run |
 
-**Watch out:** `tests/unit/test_no_pitch_readers.py` reads this file's text and fails
+**Watch out:** `tests/unit/simulation/test_no_pitch_readers.py` reads this file's text and fails
 if it pins `SIM_STEAL_PITCH_CLASS`.
 
 ### `tests/script_loader.py`
@@ -374,14 +374,14 @@ in the same commit as the change.
 | [test_docs_alembic_head.py](../../tests/unit/test_docs_alembic_head.py) | `CLAUDE.md`, `WORKFLOW.md`, `docs/technical/architecture.md` and `docs/technical/database.md` state the newest Alembic migration as `Alembic head **NNNN**`; `WORKFLOW.md`'s `alembic current` check shows it |
 | [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py) | The same four documents state the version in `db/schemas/duckdb_schema_version.txt` as `DuckDB schema **vNN**`, and the version file equals the newest DuckDB migration |
 | [test_docs_file_index.py](../../tests/unit/test_docs_file_index.py) | `docs/technical/file-index.md` lists every source file in its review stage; the fix is `python scripts/docs_file_index.py`. It skips without `git` (the app image has none), so CI runs it |
-| [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py) (`test_the_cited_section_still_says_it`) | `CLAUDE.md` §11 still says "Runs run ~7-8% low" |
-| [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py) | `docs/technical/similarity.md` (inside the pitcher engine's section) and the loop cheat sheet carry the arm-angle decision (SIM-533) |
-| [test_openapi_snapshot.py](../../tests/unit/test_openapi_snapshot.py) | `frontend/openapi.json` equals the app's OpenAPI schema, and `schema.d.ts` covers its routes |
-| [test_flag_registry.py](../../tests/unit/test_flag_registry.py) | Every `SIM_*` name the API or simulator reads, and every `SIM_*` key in the compose `app` environment, is in `simulation/flags.py` |
-| [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | Every `SIM_*` name in `scripts/` (less `scripts/probes/`) and in `validation/` is registered |
+| [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py) (`test_the_cited_section_still_says_it`) | `CLAUDE.md` §11 still says "Runs run ~7-8% low" |
+| [test_arm_angle_decision.py](../../tests/unit/similarity/test_arm_angle_decision.py) | `docs/technical/similarity.md` (inside the pitcher engine's section) and the loop cheat sheet carry the arm-angle decision (SIM-533) |
+| [test_openapi_snapshot.py](../../tests/unit/api/test_openapi_snapshot.py) | `frontend/openapi.json` equals the app's OpenAPI schema, and `schema.d.ts` covers its routes |
+| [test_flag_registry.py](../../tests/unit/simulation/test_flag_registry.py) | Every `SIM_*` name the API or simulator reads, and every `SIM_*` key in the compose `app` environment, is in `simulation/flags.py` |
+| [test_script_flag_names.py](../../tests/unit/simulation/test_script_flag_names.py) | Every `SIM_*` name in `scripts/` (less `scripts/probes/`) and in `validation/` is registered |
 | [test_band_arithmetic.py](../../tests/acceptance/test_band_arithmetic.py) | Floor citations name a file and section; the lane's flags match compose |
 | [test_no_default_password.py](../../tests/unit/test_no_default_password.py) | No tracked file holds the retired default password; compose publishes the internal ports on loopback and reads every secret with no default; the scheduler INI holds no DSN; the nightly shell scripts need `BASEBALL_DB_DSN` |
-| [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py) | `.env.example` documents the required variables; `.gitignore` keeps `.env` out |
+| [test_secrets_baseline.py](../../tests/unit/ingest/test_secrets_baseline.py) | `.env.example` documents the required variables; `.gitignore` keeps `.env` out |
 | [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py) | The three Ofelia backup jobs (10:00 and 10:30 UTC) and the compose mounts of the backup folders |
 | [test_nginx_resolve.py](../../tests/unit/test_nginx_resolve.py) | nginx re-resolves the app's name while it runs |
 | [test_migration_chain.py](../../tests/unit/test_migration_chain.py), [test_schema_pitch_indexes.py](../../tests/unit/test_schema_pitch_indexes.py) | The first eleven Alembic migrations chain; the `raw.pitches` indexes match their migrations |
@@ -390,11 +390,11 @@ in the same commit as the change.
 
 | Test | What it holds |
 |---|---|
-| [test_run_ledger.py](../../tests/unit/test_run_ledger.py) | Each resolver snapshots the bases before it changes them (`inspect.getsource` of each method) |
-| [test_pitcher_outs_credit.py](../../tests/unit/test_pitcher_outs_credit.py) | `_record_outs` is the one writer of a box line's `outs_recorded`, across `sim_loop.py` and every `simulation/loop/` module |
-| [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py) | Every reader of a per-pitch result skips a no-pitch result |
+| [test_run_ledger.py](../../tests/unit/simulation/test_run_ledger.py) | Each resolver snapshots the bases before it changes them (`inspect.getsource` of each method) |
+| [test_pitcher_outs_credit.py](../../tests/unit/simulation/test_pitcher_outs_credit.py) | `_record_outs` is the one writer of a box line's `outs_recorded`, across `sim_loop.py` and every `simulation/loop/` module |
+| [test_no_pitch_readers.py](../../tests/unit/simulation/test_no_pitch_readers.py) | Every reader of a per-pitch result skips a no-pitch result |
 | [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py) | Every `np.load` in the bundle loader passes `allow_pickle=False` |
-| [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py) | Every non-exempt route of the real app requires a login |
+| [test_route_auth_coverage.py](../../tests/unit/api/test_route_auth_coverage.py) | Every non-exempt route of the real app requires a login |
 | [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py) (`TestHttpHygiene`) | No module of `ingest/` opens a URL of its own; `ingest/mlb/client.py` calls `urlopen` once; no module of `ingest/` imports `requests` |
 
 ## Unit tests by code area
@@ -406,76 +406,76 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 
 | File | What it pins |
 |---|---|
-| [test_state_machine.py](../../tests/unit/test_state_machine.py) | The count machine and the half-inning roll |
-| [test_simulate_game_driver.py](../../tests/unit/test_simulate_game_driver.py) | The full-game driver: regulation, walk-off, extra innings, the ghost runner, seeding |
-| [test_simulate_game_requires_lineup.py](../../tests/unit/test_simulate_game_requires_lineup.py) | A game with no batting order is refused before the first pitch |
-| [test_game_state_contract.py](../../tests/unit/test_game_state_contract.py), [test_base_invariants.py](../../tests/unit/test_base_invariants.py) | The `GameState` / `PlayResult` contract; the base guards and runner conservation |
-| [test_run_ledger.py](../../tests/unit/test_run_ledger.py), [test_run_resolution.py](../../tests/unit/test_run_resolution.py) | The run ledger takes both base-out states; the event vocabulary and the run-expectancy delta (RE24) |
-| [test_simulation_constants.py](../../tests/unit/test_simulation_constants.py) | The outcome vocabulary and the defensive run constants |
-| [test_rng_streams.py](../../tests/unit/test_rng_streams.py) | The loop's and the sampler's random streams are independent |
-| [test_fielding_and_baserunning_steps.py](../../tests/unit/test_fielding_and_baserunning_steps.py) | The fielding step, the baserunning and steal step, the dropped third strike |
-| [test_running_game_on_the_pitch.py](../../tests/unit/test_running_game_on_the_pitch.py) | The pickoff before the pitch, the steal after its result, the void and got-away rules (SIM-554) |
-| [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py) | Every reader handles a pickoff third out with no pitch |
-| [test_dropped_third_strike_credits.py](../../tests/unit/test_dropped_third_strike_credits.py), [test_steal_run_credit.py](../../tests/unit/test_steal_run_credit.py), [test_runner_run_credit.py](../../tests/unit/test_runner_run_credit.py) | Box credits: the dropped-third-strike reach, a steal run (no RBI, earned), each runner's R |
-| [test_player_stat_lines.py](../../tests/unit/test_player_stat_lines.py), [test_boxscore_extended.py](../../tests/unit/test_boxscore_extended.py) | Per-player stat lines and the extended box fields |
-| [test_pitcher_outs_credit.py](../../tests/unit/test_pitcher_outs_credit.py), [test_outs_identity.py](../../tests/unit/test_outs_identity.py), [test_play_pitcher_decisions.py](../../tests/unit/test_play_pitcher_decisions.py) | Every out on a pitcher's line (SIM-557); the play names its pitcher for the win module |
-| [test_manager_decisions.py](../../tests/unit/test_manager_decisions.py), [test_manager_model.py](../../tests/unit/test_manager_model.py), [test_situational_decisions.py](../../tests/unit/test_situational_decisions.py) | Leverage and the intentional walk; the pitch count and the `SIM_MANAGER` gate; whole games with and without a manager profile |
-| [test_matchup_weight_cache.py](../../tests/unit/test_matchup_weight_cache.py) | The sampler's weights refresh on three separate keys |
-| [test_receiving_kernel_consumers.py](../../tests/unit/test_receiving_kernel_consumers.py) | The got-away pitch: read from the drawn row, resolved in the loop |
+| [test_state_machine.py](../../tests/unit/simulation/test_state_machine.py) | The count machine and the half-inning roll |
+| [test_simulate_game_driver.py](../../tests/unit/simulation/test_simulate_game_driver.py) | The full-game driver: regulation, walk-off, extra innings, the ghost runner, seeding |
+| [test_simulate_game_requires_lineup.py](../../tests/unit/simulation/test_simulate_game_requires_lineup.py) | A game with no batting order is refused before the first pitch |
+| [test_game_state_contract.py](../../tests/unit/simulation/test_game_state_contract.py), [test_base_invariants.py](../../tests/unit/simulation/test_base_invariants.py) | The `GameState` / `PlayResult` contract; the base guards and runner conservation |
+| [test_run_ledger.py](../../tests/unit/simulation/test_run_ledger.py), [test_run_resolution.py](../../tests/unit/simulation/test_run_resolution.py) | The run ledger takes both base-out states; the event vocabulary and the run-expectancy delta (RE24) |
+| [test_simulation_constants.py](../../tests/unit/simulation/test_simulation_constants.py) | The outcome vocabulary and the defensive run constants |
+| [test_rng_streams.py](../../tests/unit/simulation/test_rng_streams.py) | The loop's and the sampler's random streams are independent |
+| [test_fielding_and_baserunning_steps.py](../../tests/unit/simulation/test_fielding_and_baserunning_steps.py) | The fielding step, the baserunning and steal step, the dropped third strike |
+| [test_running_game_on_the_pitch.py](../../tests/unit/simulation/test_running_game_on_the_pitch.py) | The pickoff before the pitch, the steal after its result, the void and got-away rules (SIM-554) |
+| [test_no_pitch_readers.py](../../tests/unit/simulation/test_no_pitch_readers.py) | Every reader handles a pickoff third out with no pitch |
+| [test_dropped_third_strike_credits.py](../../tests/unit/simulation/test_dropped_third_strike_credits.py), [test_steal_run_credit.py](../../tests/unit/simulation/test_steal_run_credit.py), [test_runner_run_credit.py](../../tests/unit/simulation/test_runner_run_credit.py) | Box credits: the dropped-third-strike reach, a steal run (no RBI, earned), each runner's R |
+| [test_player_stat_lines.py](../../tests/unit/simulation/test_player_stat_lines.py), [test_boxscore_extended.py](../../tests/unit/simulation/test_boxscore_extended.py) | Per-player stat lines and the extended box fields |
+| [test_pitcher_outs_credit.py](../../tests/unit/simulation/test_pitcher_outs_credit.py), [test_outs_identity.py](../../tests/unit/simulation/test_outs_identity.py), [test_play_pitcher_decisions.py](../../tests/unit/simulation/test_play_pitcher_decisions.py) | Every out on a pitcher's line (SIM-557); the play names its pitcher for the win module |
+| [test_manager_decisions.py](../../tests/unit/simulation/test_manager_decisions.py), [test_manager_model.py](../../tests/unit/simulation/test_manager_model.py), [test_situational_decisions.py](../../tests/unit/simulation/test_situational_decisions.py) | Leverage and the intentional walk; the pitch count and the `SIM_MANAGER` gate; whole games with and without a manager profile |
+| [test_matchup_weight_cache.py](../../tests/unit/simulation/test_matchup_weight_cache.py) | The sampler's weights refresh on three separate keys |
+| [test_receiving_kernel_consumers.py](../../tests/unit/simulation/test_receiving_kernel_consumers.py) | The got-away pitch: read from the drawn row, resolved in the loop |
 | [test_synthetic_bundle.py](../../tests/unit/bundle/test_synthetic_bundle.py) | The in-memory bundle's shape |
-| [test_baseball_sniff.py](../../tests/unit/test_baseball_sniff.py) (slow), [test_invalid_state_detection.py](../../tests/unit/test_invalid_state_detection.py) (slow) | Whole games produce sane baseball and never an invalid state |
+| [test_baseball_sniff.py](../../tests/unit/simulation/test_baseball_sniff.py) (slow), [test_invalid_state_detection.py](../../tests/unit/simulation/test_invalid_state_detection.py) (slow) | Whole games produce sane baseball and never an invalid state |
 
 ### The sampler (`simulation/draws/sampler.py`, `simulation/sampler/`)
 
 | File | What it pins |
 |---|---|
-| [test_pitch_cell_index.py](../../tests/unit/test_pitch_cell_index.py) | The pitch draw's cell index (runners, outs, count, score band, side) and its widening |
-| [test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py) | The pitch / pitch-result split: the pitch first, then its result |
-| [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/test_actor_powers.py) | The actor score matrices and their powers |
-| [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py) | Fatigue, the batting side and the drawn-pitch weights, and the pool columns they read |
-| [test_fielding_draw.py](../../tests/unit/test_fielding_draw.py), [test_transition_draw.py](../../tests/unit/test_transition_draw.py), [test_realism_consumers.py](../../tests/unit/test_realism_consumers.py) | The fielding draw's filters and weights; the transition draw and the five advancement draws; the platoon, park and fielder inputs |
-| [test_fence_stage.py](../../tests/unit/test_fence_stage.py), [test_fence_carry_and_margin.py](../../tests/unit/test_fence_carry_and_margin.py), [test_fence_season_groups.py](../../tests/unit/test_fence_season_groups.py) | The park geometry, the carry model, the fence stage and its amendments (SIM-478) |
-| [test_steal_draw.py](../../tests/unit/test_steal_draw.py), [test_steal_weights_seam.py](../../tests/unit/test_steal_weights_seam.py) | The steal opportunity draw and its weights as a seam |
-| [test_manager_draw.py](../../tests/unit/test_manager_draw.py), [test_relief_draw.py](../../tests/unit/test_relief_draw.py) | The pitching change as a draw; the reliever draw over the real pen (SIM-427) |
-| [test_receiving_ratio.py](../../tests/unit/test_receiving_ratio.py) | The catcher receiving ratio on taken pitches (built, off) |
-| [test_situation_sigma_env.py](../../tests/unit/test_situation_sigma_env.py), [test_sampler_hot_path_cache.py](../../tests/unit/test_sampler_hot_path_cache.py) | The situation bandwidth's variable; the per-plate-appearance cache |
+| [test_pitch_cell_index.py](../../tests/unit/simulation/test_pitch_cell_index.py) | The pitch draw's cell index (runners, outs, count, score band, side) and its widening |
+| [test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py) | The pitch / pitch-result split: the pitch first, then its result |
+| [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py) | The actor score matrices and their powers |
+| [test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py) | Fatigue, the batting side and the drawn-pitch weights, and the pool columns they read |
+| [test_fielding_draw.py](../../tests/unit/bundle/test_fielding_draw.py), [test_transition_draw.py](../../tests/unit/simulation/test_transition_draw.py), [test_realism_consumers.py](../../tests/unit/bundle/test_realism_consumers.py) | The fielding draw's filters and weights; the transition draw and the five advancement draws; the platoon, park and fielder inputs |
+| [test_fence_stage.py](../../tests/unit/bundle/test_fence_stage.py), [test_fence_carry_and_margin.py](../../tests/unit/bundle/test_fence_carry_and_margin.py), [test_fence_season_groups.py](../../tests/unit/bundle/test_fence_season_groups.py) | The park geometry, the carry model, the fence stage and its amendments (SIM-478) |
+| [test_steal_draw.py](../../tests/unit/bundle/test_steal_draw.py), [test_steal_weights_seam.py](../../tests/unit/bundle/test_steal_weights_seam.py) | The steal opportunity draw and its weights as a seam |
+| [test_manager_draw.py](../../tests/unit/bundle/test_manager_draw.py), [test_relief_draw.py](../../tests/unit/simulation/test_relief_draw.py) | The pitching change as a draw; the reliever draw over the real pen (SIM-427) |
+| [test_receiving_ratio.py](../../tests/unit/bundle/test_receiving_ratio.py) | The catcher receiving ratio on taken pitches (built, off) |
+| [test_situation_sigma_env.py](../../tests/unit/simulation/test_situation_sigma_env.py), [test_sampler_hot_path_cache.py](../../tests/unit/bundle/test_sampler_hot_path_cache.py) | The situation bandwidth's variable; the per-plate-appearance cache |
 | [test_pool_cutoff.py](../../tests/unit/pools/test_pool_cutoff.py) | The pools offer no play from after the simulated game's date |
 
 ### The runner and its outputs
 
 | File | What it pins |
 |---|---|
-| [test_batch_runner.py](../../tests/unit/test_batch_runner.py) (slow), [test_batch_runner_concurrency.py](../../tests/unit/test_batch_runner_concurrency.py) (slow), [test_batch_runner_hit_rate.py](../../tests/unit/test_batch_runner_hit_rate.py) | The batch runner, its concurrency, the `_` prefix on factory-only kwargs |
-| [test_persistent_process_pool.py](../../tests/unit/test_persistent_process_pool.py) (slow), [test_shared_memory_attach.py](../../tests/unit/test_shared_memory_attach.py) (slow), [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py) | The warm worker pool and the shared-memory attach of the bundle arrays |
-| [test_worker_forkserver.py](../../tests/unit/test_worker_forkserver.py), [test_worker_prewarm.py](../../tests/unit/test_worker_prewarm.py) (slow) | The forkserver start method; the worker prewarm contracts |
+| [test_batch_runner.py](../../tests/unit/simulation/test_batch_runner.py) (slow), [test_batch_runner_concurrency.py](../../tests/unit/simulation/test_batch_runner_concurrency.py) (slow), [test_batch_runner_hit_rate.py](../../tests/unit/simulation/test_batch_runner_hit_rate.py) | The batch runner, its concurrency, the `_` prefix on factory-only kwargs |
+| [test_persistent_process_pool.py](../../tests/unit/simulation/test_persistent_process_pool.py) (slow), [test_shared_memory_attach.py](../../tests/unit/simulation/test_shared_memory_attach.py) (slow), [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py) | The warm worker pool and the shared-memory attach of the bundle arrays |
+| [test_worker_forkserver.py](../../tests/unit/simulation/test_worker_forkserver.py), [test_worker_prewarm.py](../../tests/unit/simulation/test_worker_prewarm.py) (slow) | The forkserver start method; the worker prewarm contracts |
 | [test_bundle_worker_and_boot.py](../../tests/unit/bundle/test_bundle_worker_and_boot.py) | Workers read only the bundle; the app restarts on a new version and waits for a DuckDB writer at boot |
-| [test_cache_codec.py](../../tests/unit/test_cache_codec.py) | The Redis cache stores typed JSON, never a pickle |
-| [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_api_realism_wiring.py](../../tests/unit/test_api_realism_wiring.py), [test_park_factor_snapshot.py](../../tests/unit/test_park_factor_snapshot.py), [test_manager_profile_snapshot.py](../../tests/unit/test_manager_profile_snapshot.py) | The one `simulate_game` kwargs builder; the defense and park inputs; the app holds no DuckDB handle; the API's runs read each manager's profile from the boot snapshot (SIM-575) |
-| [test_lineup_resolver.py](../../tests/unit/test_lineup_resolver.py), [test_starter_resolution.py](../../tests/unit/test_starter_resolution.py), [test_fielder_map.py](../../tests/unit/test_fielder_map.py), [test_bullpen_usage.py](../../tests/unit/test_bullpen_usage.py) | The lineup resolver; the starter from the official box (SIM-558); the per-position fielder map; the pen from the box (`simulation/setup/resolve_pen.py`) |
-| [test_game_sim_summary.py](../../tests/unit/test_game_sim_summary.py), [test_win_probability.py](../../tests/unit/test_win_probability.py) | The multi-game summary; the calibrated win probability |
-| [test_prop_distributions.py](../../tests/unit/test_prop_distributions.py), [test_prop_wrappers.py](../../tests/unit/test_prop_wrappers.py) | The fifteen prop distributions |
-| [test_segment_markets.py](../../tests/unit/test_segment_markets.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py), [test_linescore.py](../../tests/unit/test_linescore.py) | Every game market from the inning grid; the grid; the linescore |
-| [test_pitcher_decisions.py](../../tests/unit/test_pitcher_decisions.py) | The win, loss and save |
-| [test_play_recorder.py](../../tests/unit/test_play_recorder.py), [test_play_snapshots.py](../../tests/unit/test_play_snapshots.py) | One game's ordered play stream; the field and play-by-play snapshots |
-| [test_flag_registry.py](../../tests/unit/test_flag_registry.py) | The `SIM_*` flag registry is whole |
+| [test_cache_codec.py](../../tests/unit/simulation/test_cache_codec.py) | The Redis cache stores typed JSON, never a pickle |
+| [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py), [test_api_realism_wiring.py](../../tests/unit/simulation/test_api_realism_wiring.py), [test_park_factor_snapshot.py](../../tests/unit/simulation/test_park_factor_snapshot.py), [test_manager_profile_snapshot.py](../../tests/unit/simulation/test_manager_profile_snapshot.py) | The one `simulate_game` kwargs builder; the defense and park inputs; the app holds no DuckDB handle; the API's runs read each manager's profile from the boot snapshot (SIM-575) |
+| [test_lineup_resolver.py](../../tests/unit/simulation/test_lineup_resolver.py), [test_starter_resolution.py](../../tests/unit/simulation/test_starter_resolution.py), [test_fielder_map.py](../../tests/unit/simulation/test_fielder_map.py), [test_bullpen_usage.py](../../tests/unit/simulation/test_bullpen_usage.py) | The lineup resolver; the starter from the official box (SIM-558); the per-position fielder map; the pen from the box (`simulation/setup/resolve_pen.py`) |
+| [test_game_sim_summary.py](../../tests/unit/simulation/test_game_sim_summary.py), [test_win_probability.py](../../tests/unit/simulation/test_win_probability.py) | The multi-game summary; the calibrated win probability |
+| [test_prop_distributions.py](../../tests/unit/simulation/test_prop_distributions.py), [test_prop_wrappers.py](../../tests/unit/simulation/test_prop_wrappers.py) | The fifteen prop distributions |
+| [test_segment_markets.py](../../tests/unit/betting/test_segment_markets.py), [test_inning_grid.py](../../tests/unit/simulation/test_inning_grid.py), [test_linescore.py](../../tests/unit/simulation/test_linescore.py) | Every game market from the inning grid; the grid; the linescore |
+| [test_pitcher_decisions.py](../../tests/unit/simulation/test_pitcher_decisions.py) | The win, loss and save |
+| [test_play_recorder.py](../../tests/unit/simulation/test_play_recorder.py), [test_play_snapshots.py](../../tests/unit/simulation/test_play_snapshots.py) | One game's ordered play stream; the field and play-by-play snapshots |
+| [test_flag_registry.py](../../tests/unit/simulation/test_flag_registry.py) | The `SIM_*` flag registry is whole |
 
 ### The similarity engines and calibration (`similarity/`)
 
 | File | What it pins |
 |---|---|
-| [test_pitcher_similarity.py](../../tests/unit/test_pitcher_similarity.py), [test_pitcher_similarity_contract.py](../../tests/unit/test_pitcher_similarity_contract.py), [test_pitcher_engine_calibration.py](../../tests/unit/test_pitcher_engine_calibration.py) | The pitcher engine, its result shape, its arsenal calibration |
-| [test_arsenal_cache_vectorized.py](../../tests/unit/test_arsenal_cache_vectorized.py), [test_arsenal_w2_standardization.py](../../tests/unit/test_arsenal_w2_standardization.py) | The arsenal distance cache; the W₂ (Wasserstein-2) distance on one scale |
-| [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py) | The arm angle and spin shape are not pitcher features (SIM-533) |
-| [test_batter_similarity.py](../../tests/unit/test_batter_similarity.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py) | The batter engine; its physical group and the arm measurements |
-| [test_fielder_similarity.py](../../tests/unit/test_fielder_similarity.py), [test_fielder_oaa_jump_model.py](../../tests/unit/test_fielder_oaa_jump_model.py), [test_outfield_arm_model.py](../../tests/unit/test_outfield_arm_model.py) | The fielder engine; outs above average and the outfield jump; the outfield arm group |
-| [test_baserunner_extra_base_similarity.py](../../tests/unit/test_baserunner_extra_base_similarity.py), [test_baserunner_steal_engine.py](../../tests/unit/test_baserunner_steal_engine.py), [test_baserunner_steal_scores.py](../../tests/unit/test_baserunner_steal_scores.py), [test_weighted_rbf_kernel.py](../../tests/unit/test_weighted_rbf_kernel.py) | The two runner engines and the shared weighted RBF kernel (a similarity that falls off as a bell curve with distance) |
-| [test_catcher_engine_throwing.py](../../tests/unit/test_catcher_engine_throwing.py), [test_catcher_similarity_scores.py](../../tests/unit/test_catcher_similarity_scores.py) | The catcher engine |
-| [test_pitcher_steal_similarity.py](../../tests/unit/test_pitcher_steal_similarity.py) | The pitcher-against-the-run engine |
-| [test_manager_similarity.py](../../tests/unit/test_manager_similarity.py), [test_manager_usage_score.py](../../tests/unit/test_manager_usage_score.py) | The manager engine and its usage columns |
-| [test_situation_similarity.py](../../tests/unit/test_situation_similarity.py), [test_situation_engine_queries.py](../../tests/unit/test_situation_engine_queries.py), [test_situation_metadata_store.py](../../tests/unit/test_situation_metadata_store.py) | The situation engine's KD-tree and its columnar metadata |
-| [test_pitch_pitch_engine.py](../../tests/unit/test_pitch_pitch_engine.py), [test_batted_ball_engine.py](../../tests/unit/test_batted_ball_engine.py) | The two FAISS nearest-neighbour engines |
-| [test_engine_build_smoke.py](../../tests/unit/test_engine_build_smoke.py), [test_engine_calibration_regression.py](../../tests/unit/test_engine_calibration_regression.py) | Each engine's `build()`; the RBF sigma fit and the FAISS lookup |
-| [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py), [test_calibration_report_json.py](../../tests/unit/test_calibration_report_json.py), [test_calibration_reconciliation.py](../../tests/unit/test_calibration_reconciliation.py) | The calibration report reaches every engine; its JSON form and the win-probability map; the fit runs on the live schema |
+| [test_pitcher_similarity.py](../../tests/unit/similarity/test_pitcher_similarity.py), [test_pitcher_similarity_contract.py](../../tests/unit/similarity/test_pitcher_similarity_contract.py), [test_pitcher_engine_calibration.py](../../tests/unit/similarity/test_pitcher_engine_calibration.py) | The pitcher engine, its result shape, its arsenal calibration |
+| [test_arsenal_cache_vectorized.py](../../tests/unit/similarity/test_arsenal_cache_vectorized.py), [test_arsenal_w2_standardization.py](../../tests/unit/similarity/test_arsenal_w2_standardization.py) | The arsenal distance cache; the W₂ (Wasserstein-2) distance on one scale |
+| [test_arm_angle_decision.py](../../tests/unit/similarity/test_arm_angle_decision.py) | The arm angle and spin shape are not pitcher features (SIM-533) |
+| [test_batter_similarity.py](../../tests/unit/similarity/test_batter_similarity.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py) | The batter engine; its physical group and the arm measurements |
+| [test_fielder_similarity.py](../../tests/unit/similarity/test_fielder_similarity.py), [test_fielder_oaa_jump_model.py](../../tests/unit/similarity/test_fielder_oaa_jump_model.py), [test_outfield_arm_model.py](../../tests/unit/similarity/test_outfield_arm_model.py) | The fielder engine; outs above average and the outfield jump; the outfield arm group |
+| [test_baserunner_extra_base_similarity.py](../../tests/unit/similarity/test_baserunner_extra_base_similarity.py), [test_baserunner_steal_engine.py](../../tests/unit/similarity/test_baserunner_steal_engine.py), [test_baserunner_steal_scores.py](../../tests/unit/similarity/test_baserunner_steal_scores.py), [test_weighted_rbf_kernel.py](../../tests/unit/similarity/test_weighted_rbf_kernel.py) | The two runner engines and the shared weighted RBF kernel (a similarity that falls off as a bell curve with distance) |
+| [test_catcher_engine_throwing.py](../../tests/unit/similarity/test_catcher_engine_throwing.py), [test_catcher_similarity_scores.py](../../tests/unit/similarity/test_catcher_similarity_scores.py) | The catcher engine |
+| [test_pitcher_steal_similarity.py](../../tests/unit/similarity/test_pitcher_steal_similarity.py) | The pitcher-against-the-run engine |
+| [test_manager_similarity.py](../../tests/unit/similarity/test_manager_similarity.py), [test_manager_usage_score.py](../../tests/unit/similarity/test_manager_usage_score.py) | The manager engine and its usage columns |
+| [test_situation_similarity.py](../../tests/unit/similarity/test_situation_similarity.py), [test_situation_engine_queries.py](../../tests/unit/similarity/test_situation_engine_queries.py), [test_situation_metadata_store.py](../../tests/unit/similarity/test_situation_metadata_store.py) | The situation engine's KD-tree and its columnar metadata |
+| [test_pitch_pitch_engine.py](../../tests/unit/similarity/test_pitch_pitch_engine.py), [test_batted_ball_engine.py](../../tests/unit/similarity/test_batted_ball_engine.py) | The two FAISS nearest-neighbour engines |
+| [test_engine_build_smoke.py](../../tests/unit/similarity/test_engine_build_smoke.py), [test_engine_calibration_regression.py](../../tests/unit/similarity/test_engine_calibration_regression.py) | Each engine's `build()`; the RBF sigma fit and the FAISS lookup |
+| [test_calibration_fit_and_apply.py](../../tests/unit/similarity/test_calibration_fit_and_apply.py), [test_calibration_report_json.py](../../tests/unit/similarity/test_calibration_report_json.py), [test_calibration_reconciliation.py](../../tests/unit/similarity/test_calibration_reconciliation.py) | The calibration report reaches every engine; its JSON form and the win-probability map; the fit runs on the live schema |
 
 ### The profiles and pools (`profiles/`, `pools/`)
 
@@ -486,16 +486,16 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 | [test_one_cutoff_per_table.py](../../tests/unit/profiles/test_one_cutoff_per_table.py), [test_delete_seasons_coverage.py](../../tests/unit/profiles/test_delete_seasons_coverage.py), [test_profile_index_recreate.py](../../tests/unit/profiles/test_profile_index_recreate.py) | One `asof_date` per profile table (SIM-551); a full rebuild deletes every season-keyed table; the index recreate |
 | [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py), [test_point_in_time_pitcher_manager.py](../../tests/unit/profiles/test_point_in_time_pitcher_manager.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py) | No profile reads data dated after its cutoff |
 | [test_gmm_batch_pipeline.py](../../tests/unit/profiles/test_gmm_batch_pipeline.py), [test_arsenal_fit_reproducible.py](../../tests/unit/profiles/test_arsenal_fit_reproducible.py) (slow), [test_barrel_definition.py](../../tests/unit/profiles/test_barrel_definition.py) | The pitch-mix model (GMM) batch; the same pitches in any stored order give the same arsenal (SIM-580); the barrel definition |
-| [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_out_label.py](../../tests/unit/ingest/test_out_label.py), [test_steal_labels.py](../../tests/unit/test_steal_labels.py) | The pitch-code sets, the out label and the steal labels agree across the profile SQL and the pool build |
-| [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py) | A two-strike foul tip is strike three (SIM-553); a hit by pitch is its own outcome |
+| [test_profile_code_sets.py](../../tests/unit/profiles/test_profile_code_sets.py), [test_out_label.py](../../tests/unit/ingest/test_out_label.py), [test_steal_labels.py](../../tests/unit/profiles/test_steal_labels.py) | The pitch-code sets, the out label and the steal labels agree across the profile SQL and the pool build |
+| [test_foul_tip_strike_three.py](../../tests/unit/pools/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/simulation/test_hit_by_pitch.py) | A two-strike foul tip is strike three (SIM-553); a hit by pitch is its own outcome |
 | [test_fielder_oaa_jump_profile.py](../../tests/unit/profiles/test_fielder_oaa_jump_profile.py), [test_fielder_placeholder_schema.py](../../tests/unit/profiles/test_fielder_placeholder_schema.py), [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py) | The fielder profile's Savant columns, its temp-table placeholders, the outfield arm block |
-| [test_lead_distance.py](../../tests/unit/test_lead_distance.py) | Savant's lead and hold measures in the steal and baserunning models (SIM-531) |
-| [test_manager_defensive_subs.py](../../tests/unit/test_manager_defensive_subs.py), [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py) | Late defensive subs count plate appearances; the catcher's uncaught third strikes |
+| [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py) | Savant's lead and hold measures in the steal and baserunning models (SIM-531) |
+| [test_manager_defensive_subs.py](../../tests/unit/profiles/test_manager_defensive_subs.py), [test_uncaught_strike_three.py](../../tests/unit/pools/test_uncaught_strike_three.py) | Late defensive subs count plate appearances; the catcher's uncaught third strikes |
 | [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_park_geometry_builder.py](../../tests/unit/bundle/test_park_geometry_builder.py) | Park factors and their splits; the version-2 park geometry |
 | [test_pool_pull_relative_spray.py](../../tests/unit/pools/test_pool_pull_relative_spray.py), [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py) | The handedness-corrected spray angle; recency weight and the incremental rebuild |
 | [test_pool_chain.py](../../tests/unit/pools/test_pool_chain.py) | The count chain of the pitch pool and the label check |
 | [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py) | The measured intentional-walk rate table |
-| [test_transition_pool.py](../../tests/unit/test_transition_pool.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py) | The transition columns and the advancement pool; the steal pool's pitch class and pickoff rows; the fielding chain and sprint speed |
+| [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py), [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py) | The transition columns and the advancement pool; the steal pool's pitch class and pickoff rows; the fielding chain and sprint speed |
 
 ### The bundle (`bundle/`)
 
@@ -518,46 +518,46 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 | [test_etl_schedule_final_filter.py](../../tests/unit/ingest/test_etl_schedule_final_filter.py), [test_etl_starting_lineups.py](../../tests/unit/ingest/test_etl_starting_lineups.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py) | Only final games load; the starting lineup rows; each starter's starting position (SIM-559) |
 | [test_release_speed_bounds.py](../../tests/unit/ingest/test_release_speed_bounds.py), [test_play_events.py](../../tests/unit/ingest/test_play_events.py) | The 50–110 mph bounds; the non-pitch play events |
 | [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py) | Venue resolution and the NULL venue |
-| [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_boxscore_reader.py](../../tests/unit/test_boxscore_reader.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py) | The official box score: parser, reader, the per-game bullpen listing |
+| [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_boxscore_reader.py](../../tests/unit/simulation/test_boxscore_reader.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py) | The official box score: parser, reader, the per-game bullpen listing |
 | [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py) | Roster and injured-list availability |
 | [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py) | The Savant loader's season guards; the outs-above-average and jump boards |
-| [test_db_dsn.py](../../tests/unit/test_db_dsn.py) | The connection string has no default password |
+| [test_db_dsn.py](../../tests/unit/db/test_db_dsn.py) | The connection string has no default password |
 
 ### The live service and the slate (`live/`, `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`)
 
 | File | What it pins |
 |---|---|
-| [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/test_live_pipeline_setup.py) | The game follower and its app |
-| [test_live_bridge.py](../../tests/unit/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/test_live_connection_manager.py), [test_live_game_state_builder.py](../../tests/unit/test_live_game_state_builder.py), [test_live_resimulate_cooldown.py](../../tests/unit/test_live_resimulate_cooldown.py) | The Redis bridge and heartbeat, the WebSocket fan-out, the live game state (`build_live_state`), the resimulate cooldown |
-| [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py) | The posted-lineup load |
+| [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/ingest/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/live/test_live_pipeline_setup.py) | The game follower and its app |
+| [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_live_connection_manager.py](../../tests/unit/live/test_live_connection_manager.py), [test_live_game_state_builder.py](../../tests/unit/ingest/test_live_game_state_builder.py), [test_live_resimulate_cooldown.py](../../tests/unit/live/test_live_resimulate_cooldown.py) | The Redis bridge and heartbeat, the WebSocket fan-out, the live game state (`build_live_state`), the resimulate cooldown |
+| [test_published_lineup_writer.py](../../tests/unit/live/test_published_lineup_writer.py) | The posted-lineup load |
 | [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_feed.py](../../tests/unit/ingest/test_game_feed.py) | The schedule client; the game feed parser and route |
 
 ### Odds and betting (`betting/`)
 
 | File | What it pins |
 |---|---|
-| [test_odds_provider_pin.py](../../tests/unit/test_odds_provider_pin.py), [test_odds_provider_ingestion.py](../../tests/unit/test_odds_provider_ingestion.py), [test_odds_provider_retry.py](../../tests/unit/test_odds_provider_retry.py) | The test lane's key removal, the live prop cycle, the retry |
-| [test_bettingpros_provider.py](../../tests/unit/test_bettingpros_provider.py), [test_historical_odds_load.py](../../tests/unit/test_historical_odds_load.py), [test_odds_loader_retry.py](../../tests/unit/test_odds_loader_retry.py) | The BettingPros provider, the historical loader, its retry option |
-| [test_odds_vocabulary.py](../../tests/unit/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/test_odds_book_vocabulary.py) | The fifteen prop markets, the fifteen game markets, the book labels |
-| [test_odds_one_book_per_row.py](../../tests/unit/test_odds_one_book_per_row.py), [test_odds_writers.py](../../tests/unit/test_odds_writers.py), [test_odds_readers.py](../../tests/unit/test_odds_readers.py), [test_odds_matcher.py](../../tests/unit/test_odds_matcher.py) | One book per odds row (SIM-555): the guard, the writers, the readers, the played-schedule matcher; migrations 0028 and 0031 |
-| [test_odds_hash_dedup.py](../../tests/unit/test_odds_hash_dedup.py), [test_odds_last_seen.py](../../tests/unit/test_odds_last_seen.py), [test_odds_closing_rows.py](../../tests/unit/test_odds_closing_rows.py), [test_odds_hash.py](../../tests/unit/test_odds_hash.py) | Quote dedup, the last-seen stamp, the live closing rows, the odds hash and migration 0012 |
-| [test_bet_signal_pricing.py](../../tests/unit/test_bet_signal_pricing.py), [test_bet_signal_run_line.py](../../tests/unit/test_bet_signal_run_line.py), [test_bet_signal.py](../../tests/unit/test_bet_signal.py) | `betting/pricing.py`: prices, no-vig, edge and EV; the run line; the bet gate and stake |
+| [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py) | The test lane's key removal, the live prop cycle, the retry |
+| [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_historical_odds_load.py](../../tests/unit/betting/test_historical_odds_load.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py) | The BettingPros provider, the historical loader, its retry option |
+| [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/betting/test_odds_book_vocabulary.py) | The fifteen prop markets, the fifteen game markets, the book labels |
+| [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py), [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py) | One book per odds row (SIM-555): the guard, the writers, the readers, the played-schedule matcher; migrations 0028 and 0031 |
+| [test_odds_hash_dedup.py](../../tests/unit/betting/test_odds_hash_dedup.py), [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_hash.py](../../tests/unit/betting/test_odds_hash.py) | Quote dedup, the last-seen stamp, the live closing rows, the odds hash and migration 0012 |
+| [test_bet_signal_pricing.py](../../tests/unit/simulation/test_bet_signal_pricing.py), [test_bet_signal_run_line.py](../../tests/unit/betting/test_bet_signal_run_line.py), [test_bet_signal.py](../../tests/unit/betting/test_bet_signal.py) | `betting/pricing.py`: prices, no-vig, edge and EV; the run line; the bet gate and stake |
 
 ### The API (`api/`) and the replay store (`db/sim_store.py`)
 
 | File | What it pins |
 |---|---|
-| [test_api_main_wiring.py](../../tests/unit/test_api_main_wiring.py), [test_api_state.py](../../tests/unit/test_api_state.py), [test_api_error_envelope.py](../../tests/unit/test_api_error_envelope.py), [test_api_schemas.py](../../tests/unit/test_api_schemas.py) | Routers, lifespan, CORS, rate limit; the boot builders; the error envelope; the response models |
-| [test_api_auth.py](../../tests/unit/test_api_auth.py), [test_api_auth_session.py](../../tests/unit/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/test_route_auth_coverage.py), [test_trusted_proxy.py](../../tests/unit/test_trusted_proxy.py) | CORS and latency middleware; the session login; login on every route; the client address behind nginx |
-| [test_openapi_snapshot.py](../../tests/unit/test_openapi_snapshot.py) | The frontend's API snapshot is current (SIM-573) |
-| [test_api_games.py](../../tests/unit/test_api_games.py), [test_slate_endpoint.py](../../tests/unit/test_slate_endpoint.py), [test_incomplete_lineup_api.py](../../tests/unit/test_incomplete_lineup_api.py) | The game routes; the schedule-driven slate; 503 for an unplayable lineup |
-| [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_api_plays_pagination.py](../../tests/unit/test_api_plays_pagination.py), [test_api_game_card.py](../../tests/unit/test_api_game_card.py), [test_replay_store.py](../../tests/unit/test_replay_store.py), [test_sim_store.py](../../tests/unit/test_sim_store.py) | The replay routes, their pagination, the game card, the replay file, the sim store and its migrations |
-| [test_projections_on_pool.py](../../tests/unit/test_projections_on_pool.py), [test_sim_jobs.py](../../tests/unit/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py) | Projections on the worker pool; the run jobs; the what-if from a real plate appearance |
-| [test_api_betting.py](../../tests/unit/test_api_betting.py), [test_segment_edges.py](../../tests/unit/test_segment_edges.py), [test_live_run_lines.py](../../tests/unit/test_live_run_lines.py), [test_odds_live_pages.py](../../tests/unit/test_odds_live_pages.py), [test_slate_card_odds.py](../../tests/unit/test_slate_card_odds.py), [test_game_page_grading.py](../../tests/unit/test_game_page_grading.py) | The betting routes: edges and signals for every market, run lines by shape, one book per row, the card odds, grading on the real final |
-| [test_api_data_health.py](../../tests/unit/test_api_data_health.py), [test_read_only_routes.py](../../tests/unit/test_read_only_routes.py), [test_sql_console_pool.py](../../tests/unit/test_sql_console_pool.py), [test_sql_safety.py](../../tests/unit/test_sql_safety.py) | The Data Lab: freshness, the read-only pool, the SQL console guard |
-| [test_game_type_filter.py](../../tests/unit/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/test_pitch_result_vocabulary.py) | The Data Lab's regular-season default (SIM-572) and its pitch-result codes (SIM-571) |
-| [test_similarity_endpoint.py](../../tests/unit/test_similarity_endpoint.py), [test_similarity_explorer_adapters.py](../../tests/unit/test_similarity_explorer_adapters.py) | The pitcher similarity explorer and the engine adapters |
-| [test_metrics_endpoint.py](../../tests/unit/test_metrics_endpoint.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py) | `/metrics` and the backup-age gauges |
+| [test_api_main_wiring.py](../../tests/unit/api/test_api_main_wiring.py), [test_api_state.py](../../tests/unit/api/test_api_state.py), [test_api_error_envelope.py](../../tests/unit/api/test_api_error_envelope.py), [test_api_schemas.py](../../tests/unit/simulation/test_api_schemas.py) | Routers, lifespan, CORS, rate limit; the boot builders; the error envelope; the response models |
+| [test_api_auth.py](../../tests/unit/api/test_api_auth.py), [test_api_auth_session.py](../../tests/unit/api/test_api_auth_session.py), [test_route_auth_coverage.py](../../tests/unit/api/test_route_auth_coverage.py), [test_trusted_proxy.py](../../tests/unit/api/test_trusted_proxy.py) | CORS and latency middleware; the session login; login on every route; the client address behind nginx |
+| [test_openapi_snapshot.py](../../tests/unit/api/test_openapi_snapshot.py) | The frontend's API snapshot is current (SIM-573) |
+| [test_api_games.py](../../tests/unit/simulation/test_api_games.py), [test_slate_endpoint.py](../../tests/unit/api/test_slate_endpoint.py), [test_incomplete_lineup_api.py](../../tests/unit/simulation/test_incomplete_lineup_api.py) | The game routes; the schedule-driven slate; 503 for an unplayable lineup |
+| [test_api_games_plays.py](../../tests/unit/simulation/test_api_games_plays.py), [test_api_plays_pagination.py](../../tests/unit/api/test_api_plays_pagination.py), [test_api_game_card.py](../../tests/unit/simulation/test_api_game_card.py), [test_replay_store.py](../../tests/unit/simulation/test_replay_store.py), [test_sim_store.py](../../tests/unit/simulation/test_sim_store.py) | The replay routes, their pagination, the game card, the replay file, the sim store and its migrations |
+| [test_projections_on_pool.py](../../tests/unit/simulation/test_projections_on_pool.py), [test_sim_jobs.py](../../tests/unit/simulation/test_sim_jobs.py), [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py) | Projections on the worker pool; the run jobs; the what-if from a real plate appearance |
+| [test_api_betting.py](../../tests/unit/simulation/test_api_betting.py), [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py), [test_live_run_lines.py](../../tests/unit/simulation/test_live_run_lines.py), [test_odds_live_pages.py](../../tests/unit/api/test_odds_live_pages.py), [test_slate_card_odds.py](../../tests/unit/api/test_slate_card_odds.py), [test_game_page_grading.py](../../tests/unit/simulation/test_game_page_grading.py) | The betting routes: edges and signals for every market, run lines by shape, one book per row, the card odds, grading on the real final |
+| [test_api_data_health.py](../../tests/unit/api/test_api_data_health.py), [test_read_only_routes.py](../../tests/unit/api/test_read_only_routes.py), [test_sql_console_pool.py](../../tests/unit/api/test_sql_console_pool.py), [test_sql_safety.py](../../tests/unit/api/test_sql_safety.py) | The Data Lab: freshness, the read-only pool, the SQL console guard |
+| [test_game_type_filter.py](../../tests/unit/api/test_game_type_filter.py), [test_pitch_result_vocabulary.py](../../tests/unit/api/test_pitch_result_vocabulary.py) | The Data Lab's regular-season default (SIM-572) and its pitch-result codes (SIM-571) |
+| [test_similarity_endpoint.py](../../tests/unit/api/test_similarity_endpoint.py), [test_similarity_explorer_adapters.py](../../tests/unit/similarity/test_similarity_explorer_adapters.py) | The pitcher similarity explorer and the engine adapters |
+| [test_metrics_endpoint.py](../../tests/unit/api/test_metrics_endpoint.py), [test_backup_age_gauge.py](../../tests/unit/operations/test_backup_age_gauge.py) | `/metrics` and the backup-age gauges |
 
 ### The database schema (`db/`)
 
@@ -565,7 +565,7 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 |---|---|
 | [test_migration_chain.py](../../tests/unit/test_migration_chain.py), [test_schema_pitch_indexes.py](../../tests/unit/test_schema_pitch_indexes.py) | The Alembic chain; the `raw.pitches` indexes |
 | [test_pool_index_prune.py](../../tests/unit/test_pool_index_prune.py), [test_pool_index_reconcile.py](../../tests/unit/test_pool_index_reconcile.py) | DuckDB migrations 0005 and 0006 on the pool indexes |
-| [test_db_introspect.py](../../tests/unit/test_db_introspect.py) | The table and column existence probe |
+| [test_db_introspect.py](../../tests/unit/db/test_db_introspect.py) | The table and column existence probe |
 | [test_docs_alembic_head.py](../../tests/unit/test_docs_alembic_head.py), [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py), [test_docs_file_index.py](../../tests/unit/test_docs_file_index.py) | The documents cite the current schema versions; the file index is current |
 
 ### Operations, backups and deployment
@@ -575,7 +575,7 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 | [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_common.py](../../tests/unit/operations/test_backup_common.py), [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py) | The DuckDB and bundle backups, their shared helpers, the set listers, the manifest readers and the status, the off-site copy |
 | [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_pg_backup_script.py](../../tests/unit/operations/test_pg_backup_script.py), [test_schedule_drill.py](../../tests/unit/operations/test_schedule_drill.py) | The restore drill; the scheduler wiring; the Postgres dump and restore scripts; the drill's two Windows scheduled tasks |
 | [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_retry_wrapper.py](../../tests/unit/operations/test_retry_wrapper.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py) | The rebuild waits for the finals; the crash-retry wrapper; the shell scripts need `BASEBALL_DB_DSN` |
-| [test_no_default_password.py](../../tests/unit/test_no_default_password.py), [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py), [test_gen_secrets.py](../../tests/unit/operations/test_gen_secrets.py) | No default password; the secrets baseline; the secrets generator |
+| [test_no_default_password.py](../../tests/unit/test_no_default_password.py), [test_secrets_baseline.py](../../tests/unit/ingest/test_secrets_baseline.py), [test_gen_secrets.py](../../tests/unit/operations/test_gen_secrets.py) | No default password; the secrets baseline; the secrets generator |
 | [test_nginx_resolve.py](../../tests/unit/test_nginx_resolve.py), [test_check_file_integrity.py](../../tests/unit/test_check_file_integrity.py) | nginx re-resolves the app; the file-integrity guard |
 
 **Watch out:** the five shell-script tests (`test_ingest_wait.py`, `test_retry_wrapper.py`,
@@ -590,17 +590,17 @@ A test imports a tool by its package name, for example
 
 | File | What it pins |
 |---|---|
-| [test_accuracy_comparison.py](../../tests/unit/test_accuracy_comparison.py), [test_accuracy_comparison_markets.py](../../tests/unit/test_accuracy_comparison_markets.py), [test_accuracy_comparison_props.py](../../tests/unit/test_accuracy_comparison_props.py) | The sim-vs-closing-line accuracy comparison, its market map, its prop grading on the box score |
-| [test_accuracy_hypothetical_return.py](../../tests/unit/test_accuracy_hypothetical_return.py), [test_accuracy_minimum_sample.py](../../tests/unit/test_accuracy_minimum_sample.py), [test_accuracy_fit_instruments.py](../../tests/unit/test_accuracy_fit_instruments.py) | The opt-in dollar return; the minimum sample sizes; the joint-fit instruments |
-| [test_pair_accuracy.py](../../tests/unit/test_pair_accuracy.py), [test_designed_experiment.py](../../tests/unit/test_designed_experiment.py), [test_market_calibration.py](../../tests/unit/test_market_calibration.py) | Pairing two reports; the designed experiment; the market calibration fit |
-| [test_validate_props.py](../../tests/unit/test_validate_props.py) | Prop validation and the win-probability reliability curve |
-| [test_prop_ground_truth.py](../../tests/unit/test_prop_ground_truth.py) | The one prop ground-truth reader, `validation/props/ground_truth.py` (SIM-618). The prop validation and the accuracy comparison call the same two readers and keep no copy. A missing box-score table reads as empty, with one warning. The tests also pin one strikeout label set (`pools.check_pool_labels`) and one pair of source names. The box-score audit reads the prop validation's hit and walk labels |
-| [test_fence_check.py](../../tests/unit/test_fence_check.py), [test_fence_counters.py](../../tests/unit/test_fence_counters.py) | The fence certification metrics; the smoke run's fence counters |
-| [test_filter_cells.py](../../tests/unit/test_filter_cells.py) (slow) | The filter-cell measurement |
-| [test_running_game_replay.py](../../tests/unit/test_running_game_replay.py) | The running-game replay |
-| [test_smoke_outs_gate.py](../../tests/unit/test_smoke_outs_gate.py) | `validation/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played |
-| [test_replay_chi_squared.py](../../tests/unit/test_replay_chi_squared.py) (slow) | The historical-replay harness and its chi-squared fit |
-| [test_probabilistic_backtester.py](../../tests/unit/test_probabilistic_backtester.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py) | The backtester's calibration metrics; the recency walk-forward |
+| [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_accuracy_comparison_markets.py](../../tests/unit/simulation/test_accuracy_comparison_markets.py), [test_accuracy_comparison_props.py](../../tests/unit/validation/test_accuracy_comparison_props.py) | The sim-vs-closing-line accuracy comparison, its market map, its prop grading on the box score |
+| [test_accuracy_hypothetical_return.py](../../tests/unit/validation/test_accuracy_hypothetical_return.py), [test_accuracy_minimum_sample.py](../../tests/unit/validation/test_accuracy_minimum_sample.py), [test_accuracy_fit_instruments.py](../../tests/unit/validation/test_accuracy_fit_instruments.py) | The opt-in dollar return; the minimum sample sizes; the joint-fit instruments |
+| [test_pair_accuracy.py](../../tests/unit/validation/test_pair_accuracy.py), [test_designed_experiment.py](../../tests/unit/validation/test_designed_experiment.py), [test_market_calibration.py](../../tests/unit/validation/test_market_calibration.py) | Pairing two reports; the designed experiment; the market calibration fit |
+| [test_validate_props.py](../../tests/unit/simulation/test_validate_props.py) | Prop validation and the win-probability reliability curve |
+| [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py) | The one prop ground-truth reader, `validation/props/ground_truth.py` (SIM-618). The prop validation and the accuracy comparison call the same two readers and keep no copy. A missing box-score table reads as empty, with one warning. The tests also pin one strikeout label set (`pools.check_pool_labels`) and one pair of source names. The box-score audit reads the prop validation's hit and walk labels |
+| [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py), [test_fence_counters.py](../../tests/unit/validation/test_fence_counters.py) | The fence certification metrics; the smoke run's fence counters |
+| [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py) (slow) | The filter-cell measurement |
+| [test_running_game_replay.py](../../tests/unit/validation/test_running_game_replay.py) | The running-game replay |
+| [test_smoke_outs_gate.py](../../tests/unit/simulation/test_smoke_outs_gate.py) | `validation/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played |
+| [test_replay_chi_squared.py](../../tests/unit/validation/test_replay_chi_squared.py) (slow) | The historical-replay harness and its chi-squared fit |
+| [test_probabilistic_backtester.py](../../tests/unit/validation/test_probabilistic_backtester.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py) | The backtester's calibration metrics; the recency walk-forward |
 
 ### Scripts (`scripts/`)
 
@@ -608,9 +608,9 @@ A test loads a script through [`tests/script_loader.py`](#testsscript_loaderpy).
 
 | File | What it pins |
 |---|---|
-| [test_fatigue_kernel_scan.py](../../tests/unit/test_fatigue_kernel_scan.py) | The fatigue-kernel scan |
-| [test_steal_weight_volume_probe.py](../../tests/unit/test_steal_weight_volume_probe.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py) | The steal-weight probe; the steal-pool rebuild |
-| [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | The flag names of `scripts/` and `validation/` |
+| [test_fatigue_kernel_scan.py](../../tests/unit/simulation/test_fatigue_kernel_scan.py) | The fatigue-kernel scan |
+| [test_steal_weight_volume_probe.py](../../tests/unit/test_steal_weight_volume_probe.py), [test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py) | The steal-weight probe; the steal-pool rebuild |
+| [test_script_flag_names.py](../../tests/unit/simulation/test_script_flag_names.py) | The flag names of `scripts/` and `validation/` |
 
 ## CI workflows
 

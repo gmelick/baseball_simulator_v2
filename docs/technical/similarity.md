@@ -117,7 +117,7 @@ root logger.
 
 ### `similarity/engines/kernel.py`
 
-[Source](../../similarity/engines/kernel.py) · 203 lines · Tests: [test_similarity_kernel.py](../../tests/unit/test_similarity_kernel.py), [test_weighted_rbf_kernel.py](../../tests/unit/test_weighted_rbf_kernel.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py)
+[Source](../../similarity/engines/kernel.py) · 203 lines · Tests: [test_similarity_kernel.py](../../tests/unit/similarity/test_similarity_kernel.py), [test_weighted_rbf_kernel.py](../../tests/unit/similarity/test_weighted_rbf_kernel.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py)
 
 The one copy of each kernel form and of the z-score. A kernel is the record
 `Kernel(sigma, gamma, weights)`; the functions compute the score. The three forms give
@@ -139,7 +139,7 @@ weights except in the last digit; the masked form differs wherever a feature is 
 
 ### `similarity/engines/arsenal_distance.py`
 
-[Source](../../similarity/engines/arsenal_distance.py) · 151 lines · Tests: [test_similarity_kernel.py](../../tests/unit/test_similarity_kernel.py), [test_arsenal_w2_standardization.py](../../tests/unit/test_arsenal_w2_standardization.py), [test_pitcher_similarity.py](../../tests/unit/test_pitcher_similarity.py)
+[Source](../../similarity/engines/arsenal_distance.py) · 151 lines · Tests: [test_similarity_kernel.py](../../tests/unit/similarity/test_similarity_kernel.py), [test_arsenal_w2_standardization.py](../../tests/unit/similarity/test_arsenal_w2_standardization.py), [test_pitcher_similarity.py](../../tests/unit/similarity/test_pitcher_similarity.py)
 
 The W₂ distance between two pitchers' GMMs. The cost to move component i onto component j is
 their squared Bures-Wasserstein distance (the closed-form W₂² between two Gaussians, which
@@ -158,7 +158,7 @@ last digit. The cache keeps the orientation it computes first.
 
 ### `similarity/engines/arsenal_cache.py`
 
-[Source](../../similarity/engines/arsenal_cache.py) · 432 lines · Tests: [test_arsenal_cache_vectorized.py](../../tests/unit/test_arsenal_cache_vectorized.py), [test_pitcher_similarity.py](../../tests/unit/test_pitcher_similarity.py), [test_pitcher_engine_calibration.py](../../tests/unit/test_pitcher_engine_calibration.py)
+[Source](../../similarity/engines/arsenal_cache.py) · 432 lines · Tests: [test_arsenal_cache_vectorized.py](../../tests/unit/similarity/test_arsenal_cache_vectorized.py), [test_pitcher_similarity.py](../../tests/unit/similarity/test_pitcher_similarity.py), [test_pitcher_engine_calibration.py](../../tests/unit/similarity/test_pitcher_engine_calibration.py)
 
 `ArsenalCache`, the pitcher engine's store of pairwise W₂ distances. One distance costs about
 0.5 ms, and a query scores every same-hand pitcher, so the cache keeps each distance once. It
@@ -195,7 +195,7 @@ in the `app` service of [docker-compose.yml](../../docker-compose.yml).
 
 ### `similarity/engines/pitcher.py`
 
-[Source](../../similarity/engines/pitcher.py) · 1,318 lines · Tests: [test_pitcher_similarity.py](../../tests/unit/test_pitcher_similarity.py), [test_pitcher_similarity_contract.py](../../tests/unit/test_pitcher_similarity_contract.py), [test_pitcher_engine_calibration.py](../../tests/unit/test_pitcher_engine_calibration.py), [test_arsenal_w2_standardization.py](../../tests/unit/test_arsenal_w2_standardization.py), [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py)
+[Source](../../similarity/engines/pitcher.py) · 1,318 lines · Tests: [test_pitcher_similarity.py](../../tests/unit/similarity/test_pitcher_similarity.py), [test_pitcher_similarity_contract.py](../../tests/unit/similarity/test_pitcher_similarity_contract.py), [test_pitcher_engine_calibration.py](../../tests/unit/similarity/test_pitcher_engine_calibration.py), [test_arsenal_w2_standardization.py](../../tests/unit/similarity/test_arsenal_w2_standardization.py), [test_arm_angle_decision.py](../../tests/unit/similarity/test_arm_angle_decision.py)
 
 Compares two pitcher-seasons of the same throwing hand. Each pitcher-season's arsenal is a GMM
 over eight dimensions, fitted by the profile build. The arsenal score is
@@ -229,12 +229,12 @@ pairs of 2024, no candidate added more than 0.009 R² on the outcomes the score 
 A weight per arsenal dimension is a candidate for the comprehensive sweep (SIM-548), not a
 feature. The record is the decision block above `GMM_FEATURE_NAMES` and
 [the study plan](../audit/2026-09-18-sim533-pitcher-arm-angle-spin-shape-plan.md).
-`tests/unit/test_arm_angle_decision.py` holds that no profile build, engine or artifact
+`tests/unit/similarity/test_arm_angle_decision.py` holds that no profile build, engine or artifact
 builder reads Savant's arm angle.
 
 ### `similarity/engines/batter.py`
 
-[Source](../../similarity/engines/batter.py) · 1,306 lines · Tests: [test_batter_similarity.py](../../tests/unit/test_batter_similarity.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_engine_build_smoke.py](../../tests/unit/test_engine_build_smoke.py)
+[Source](../../similarity/engines/batter.py) · 1,306 lines · Tests: [test_batter_similarity.py](../../tests/unit/similarity/test_batter_similarity.py), [test_batter_physical_features.py](../../tests/unit/profiles/test_batter_physical_features.py), [test_engine_build_smoke.py](../../tests/unit/similarity/test_engine_build_smoke.py)
 
 Compares batter-seasons on five sub-scores:
 
@@ -271,7 +271,7 @@ change `fit_constants/batter.py` with any feature list.
 
 ### `similarity/engines/fielder.py`
 
-[Source](../../similarity/engines/fielder.py) · 1,532 lines · Tests: [test_fielder_similarity.py](../../tests/unit/test_fielder_similarity.py), [test_fielder_oaa_jump_model.py](../../tests/unit/test_fielder_oaa_jump_model.py), [test_outfield_arm_model.py](../../tests/unit/test_outfield_arm_model.py)
+[Source](../../similarity/engines/fielder.py) · 1,532 lines · Tests: [test_fielder_similarity.py](../../tests/unit/similarity/test_fielder_similarity.py), [test_fielder_oaa_jump_model.py](../../tests/unit/similarity/test_fielder_oaa_jump_model.py), [test_outfield_arm_model.py](../../tests/unit/similarity/test_outfield_arm_model.py)
 
 Compares fielder-seasons strictly within one position; each of 1B, 2B, 3B, SS, LF, CF and RF
 has its own table (`PositionPartition`), and a player's seasons at two positions are two
@@ -305,7 +305,7 @@ three jump parts load as NaN when a league row lacks them; an absent measurement
 
 ### `similarity/engines/baserunner.py`
 
-[Source](../../similarity/engines/baserunner.py) · 792 lines · Tests: [test_baserunner_extra_base_similarity.py](../../tests/unit/test_baserunner_extra_base_similarity.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_calibration_reconciliation.py](../../tests/unit/test_calibration_reconciliation.py)
+[Source](../../similarity/engines/baserunner.py) · 792 lines · Tests: [test_baserunner_extra_base_similarity.py](../../tests/unit/similarity/test_baserunner_extra_base_similarity.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_calibration_reconciliation.py](../../tests/unit/similarity/test_calibration_reconciliation.py)
 
 The advancement-runner engine: compares runners on taking the extra base on a ball in play.
 Speed 0.35 (sprint speed); aggression 0.40 (the overall and four per-situation attempt rates,
@@ -326,7 +326,7 @@ when sprint speed is empty.
 
 ### `similarity/engines/baserunner_steal.py`
 
-[Source](../../similarity/engines/baserunner_steal.py) · 774 lines · Tests: [test_baserunner_steal_engine.py](../../tests/unit/test_baserunner_steal_engine.py), [test_baserunner_steal_scores.py](../../tests/unit/test_baserunner_steal_scores.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py)
+[Source](../../similarity/engines/baserunner_steal.py) · 774 lines · Tests: [test_baserunner_steal_engine.py](../../tests/unit/similarity/test_baserunner_steal_engine.py), [test_baserunner_steal_scores.py](../../tests/unit/similarity/test_baserunner_steal_scores.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py)
 
 The steal-runner engine. Tendency 0.45 (attempts per plate appearance begun on first, and at
 third per plate appearance begun on second); lead 0.45 (the lead off the bag and the jump on
@@ -347,7 +347,7 @@ build reads no report, so a refit is copied in by hand.
 
 ### `similarity/engines/catcher.py`
 
-[Source](../../similarity/engines/catcher.py) · 720 lines · Tests: [test_catcher_similarity_scores.py](../../tests/unit/test_catcher_similarity_scores.py), [test_catcher_engine_throwing.py](../../tests/unit/test_catcher_engine_throwing.py), [test_engine_calibration_regression.py](../../tests/unit/test_engine_calibration_regression.py)
+[Source](../../similarity/engines/catcher.py) · 720 lines · Tests: [test_catcher_similarity_scores.py](../../tests/unit/similarity/test_catcher_similarity_scores.py), [test_catcher_engine_throwing.py](../../tests/unit/similarity/test_catcher_engine_throwing.py), [test_engine_calibration_regression.py](../../tests/unit/similarity/test_engine_calibration_regression.py)
 
 Compares catcher-seasons on four defensive sub-scores: framing (strikes above expectation per
 called pitch, framing runs, shadow-zone and heart-zone strike rates), blocking, throwing
@@ -371,7 +371,7 @@ engine.
 
 ### `similarity/engines/pitcher_steal.py`
 
-[Source](../../similarity/engines/pitcher_steal.py) · 587 lines · Tests: [test_pitcher_steal_similarity.py](../../tests/unit/test_pitcher_steal_similarity.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py)
+[Source](../../similarity/engines/pitcher_steal.py) · 587 lines · Tests: [test_pitcher_steal_similarity.py](../../tests/unit/similarity/test_pitcher_steal_similarity.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py)
 
 The pitcher-against-the-run engine. Outcome 0.35 (stolen bases allowed per nine innings, the
 caught-stealing rate when runners go, the attempt rate allowed); hold 0.65 (the lead and the
@@ -388,7 +388,7 @@ own, so this engine is apart from the pitcher engine. Data: `derived.pitcher_ste
 
 ### `similarity/engines/manager.py`
 
-[Source](../../similarity/engines/manager.py) · 654 lines · Tests: [test_manager_similarity.py](../../tests/unit/test_manager_similarity.py), [test_manager_usage_score.py](../../tests/unit/test_manager_usage_score.py)
+[Source](../../similarity/engines/manager.py) · 654 lines · Tests: [test_manager_similarity.py](../../tests/unit/similarity/test_manager_similarity.py), [test_manager_usage_score.py](../../tests/unit/similarity/test_manager_usage_score.py)
 
 Compares manager-seasons. Pitcher usage 0.40 (starter pitch count, starts ended before 100
 pitches, the closer's entry leverage, relievers' share of high-leverage pitches, opener and
@@ -412,7 +412,7 @@ These three return a distance, not a 0-to-1 score, and no draw reads them.
 
 ### `similarity/engines/situation.py`
 
-[Source](../../similarity/engines/situation.py) · 741 lines · Tests: [test_situation_similarity.py](../../tests/unit/test_situation_similarity.py), [test_situation_engine_queries.py](../../tests/unit/test_situation_engine_queries.py), [test_situation_metadata_store.py](../../tests/unit/test_situation_metadata_store.py)
+[Source](../../similarity/engines/situation.py) · 741 lines · Tests: [test_situation_similarity.py](../../tests/unit/similarity/test_situation_similarity.py), [test_situation_engine_queries.py](../../tests/unit/similarity/test_situation_engine_queries.py), [test_situation_metadata_store.py](../../tests/unit/similarity/test_situation_metadata_store.py)
 
 Finds the K historical plate appearances whose state before the first pitch is nearest a
 query state. It z-scores eleven features, scales each by the square root of its weight, and
@@ -428,7 +428,7 @@ score difference is clipped to ±5. Data: `derived.at_bat_situations`.
 
 ### `similarity/engines/pitch_pitch.py`
 
-[Source](../../similarity/engines/pitch_pitch.py) · 515 lines · Tests: [test_pitch_pitch_engine.py](../../tests/unit/test_pitch_pitch_engine.py), [test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py), [test_engine_build_smoke.py](../../tests/unit/test_engine_build_smoke.py)
+[Source](../../similarity/engines/pitch_pitch.py) · 515 lines · Tests: [test_pitch_pitch_engine.py](../../tests/unit/similarity/test_pitch_pitch_engine.py), [test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py), [test_engine_build_smoke.py](../../tests/unit/similarity/test_engine_build_smoke.py)
 
 Indexes every pitch of `sim.pitch_pool` by ten physics features in FAISS (a library for fast
 nearest-neighbour search; `IndexFlatL2`, an exact search; `index_kind="hnsw"` builds an
@@ -440,11 +440,11 @@ approximate graph index). The weights (`FEATURE_WEIGHTS`) are hand-set.
 | `query` / `query_batch` | The K-nearest pitch lookup. | no route calls it |
 
 **Watch out:** the sampler keeps a copy of `FEATURE_WEIGHTS` so it never imports FAISS.
-`tests/unit/test_pitch_result_split.py` holds the copy equal to the engine's weights.
+`tests/unit/bundle/test_pitch_result_split.py` holds the copy equal to the engine's weights.
 
 ### `similarity/engines/batted_ball.py`
 
-[Source](../../similarity/engines/batted_ball.py) · 520 lines · Tests: [test_batted_ball_engine.py](../../tests/unit/test_batted_ball_engine.py), [test_engine_build_smoke.py](../../tests/unit/test_engine_build_smoke.py)
+[Source](../../similarity/engines/batted_ball.py) · 520 lines · Tests: [test_batted_ball_engine.py](../../tests/unit/similarity/test_batted_ball_engine.py), [test_engine_build_smoke.py](../../tests/unit/similarity/test_engine_build_smoke.py)
 
 Indexes the batted balls of `sim.outcome_pool` that carry all three launch measures, in FAISS.
 Each neighbour carries its real outcome (`result_hits`: 0 = no hit, 1 = single … 4 = home
@@ -459,7 +459,7 @@ run).
 
 ### `similarity/build_actor_scores.py`
 
-[Source](../../similarity/build_actor_scores.py) · 226 lines · Tests: [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/test_actor_powers.py), [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py)
+[Source](../../similarity/build_actor_scores.py) · 226 lines · Tests: [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py), [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -473,7 +473,7 @@ this loop once (the random crash class of CLAUDE.md §2a).
 
 ### `similarity/check_concentration.py`
 
-[Source](../../similarity/check_concentration.py) · 182 lines · Tests: [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/test_actor_powers.py)
+[Source](../../similarity/check_concentration.py) · 182 lines · Tests: [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -490,7 +490,7 @@ same feature space the engine scores in.
 
 ### `similarity/fit_constants/run_fit.py`
 
-[Source](../../similarity/fit_constants/run_fit.py) · 315 lines · Tests: [test_fit_all_engines.py](../../tests/unit/test_fit_all_engines.py)
+[Source](../../similarity/fit_constants/run_fit.py) · 315 lines · Tests: [test_fit_all_engines.py](../../tests/unit/similarity/test_fit_all_engines.py)
 
 | Function / class | What it does | Called from |
 |---|---|---|
@@ -507,7 +507,7 @@ writes the whole file, so it drops the win-probability reliability curve until
 
 ### `similarity/fit_constants/fit_shared.py`
 
-[Source](../../similarity/fit_constants/fit_shared.py) · 420 lines · Tests: [test_calibration_reconciliation.py](../../tests/unit/test_calibration_reconciliation.py), [test_engine_calibration_regression.py](../../tests/unit/test_engine_calibration_regression.py), [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py)
+[Source](../../similarity/fit_constants/fit_shared.py) · 420 lines · Tests: [test_calibration_reconciliation.py](../../tests/unit/similarity/test_calibration_reconciliation.py), [test_engine_calibration_regression.py](../../tests/unit/similarity/test_engine_calibration_regression.py), [test_calibration_fit_and_apply.py](../../tests/unit/similarity/test_calibration_fit_and_apply.py)
 
 The fits every engine shares. Each reads a feature matrix and returns one fitted value.
 
@@ -528,7 +528,7 @@ two rows in the table's stored order (SIM-637), and seven fits read their tables
 
 ### `similarity/fit_constants/` (one file per engine)
 
-[Source](../../similarity/fit_constants/) · Tests: [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py), [test_lead_distance.py](../../tests/unit/test_lead_distance.py), [test_fielder_oaa_jump_model.py](../../tests/unit/test_fielder_oaa_jump_model.py), [test_outfield_arm_model.py](../../tests/unit/test_outfield_arm_model.py)
+[Source](../../similarity/fit_constants/) · Tests: [test_calibration_fit_and_apply.py](../../tests/unit/similarity/test_calibration_fit_and_apply.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_fielder_oaa_jump_model.py](../../tests/unit/similarity/test_fielder_oaa_jump_model.py), [test_outfield_arm_model.py](../../tests/unit/similarity/test_outfield_arm_model.py)
 
 Each function takes `(conn, seasons, target, report)` and returns the report with its
 engine's fields set.
@@ -551,7 +551,7 @@ SQL expressions; keep the two in step.
 
 ### `similarity/fit_constants/write_report.py`
 
-[Source](../../similarity/fit_constants/write_report.py) · 344 lines · Tests: [test_calibration_report_json.py](../../tests/unit/test_calibration_report_json.py), [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py), [test_validate_props.py](../../tests/unit/test_validate_props.py)
+[Source](../../similarity/fit_constants/write_report.py) · 344 lines · Tests: [test_calibration_report_json.py](../../tests/unit/similarity/test_calibration_report_json.py), [test_calibration_fit_and_apply.py](../../tests/unit/similarity/test_calibration_fit_and_apply.py), [test_validate_props.py](../../tests/unit/simulation/test_validate_props.py)
 
 `CalibrationReport`, the record of every fitted value. It also carries the win-probability
 reliability curve, which the prop validation writes.
@@ -566,7 +566,7 @@ reliability curve, which the prop validation writes.
 
 ### `similarity/check_scores.py`
 
-[Source](../../similarity/check_scores.py) · 891 lines · Tests: [test_check_scores_command.py](../../tests/unit/test_check_scores_command.py), [test_baserunner_steal_scores.py](../../tests/unit/test_baserunner_steal_scores.py)
+[Source](../../similarity/check_scores.py) · 891 lines · Tests: [test_check_scores_command.py](../../tests/unit/similarity/test_check_scores_command.py), [test_baserunner_steal_scores.py](../../tests/unit/similarity/test_baserunner_steal_scores.py)
 
 Checks a built engine's scores without changing the engine: a collapsed, inflated or flat
 score, the balance between sub-scores, a player's similarity to his own other seasons, and

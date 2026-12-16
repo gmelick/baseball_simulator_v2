@@ -235,8 +235,8 @@ def last_n_seasons(con: Any, n: int) -> list[int]:
 # The algebra lives in ``simulation/filter_cells.py``, so the sampler's cell
 # index and this measurement share ONE definition (no production step imports
 # ``validation/``). The names below are
-# re-exported unchanged; ``tests/unit/test_filter_cells.py`` reads them
-# from this module and ``tests/unit/test_pitch_cell_index.py`` pins that they
+# re-exported unchanged; ``tests/unit/validation/test_filter_cells.py`` reads them
+# from this module and ``tests/unit/simulation/test_pitch_cell_index.py`` pins that they
 # ARE the module's objects.
 from simulation.draws.filter_cells import (  # noqa: E402
     _BASE_LABELS,  # noqa: F401 — re-exported for the filter-cell tests and the JSON report

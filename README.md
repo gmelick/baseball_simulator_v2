@@ -90,7 +90,7 @@ takes hours; the [operator's manual](WORKFLOW.md) gives the steps in order. Then
 | [Architecture](docs/technical/architecture.md) | The system on one page. |
 | [Code review path](docs/technical/code-review-path.md) | An order to read the whole codebase in: a one-hour tour, then fifteen stages. |
 | [File index](docs/technical/file-index.md) | Every source file, in review order, with its purpose and its tests. |
-| [Technical reference](docs/technical/README.md) | One page per area: simulation, similarity, pipeline, database, betting, API, frontend, scripts, tests. |
+| [Technical reference](docs/technical/README.md) | One page per area: simulation, similarity, profiles, pools, the bundle, ingestion, the live service, database, betting, API, measurement, operations, frontend, scripts, tests. |
 | [WORKFLOW.md](WORKFLOW.md) | The operator's manual: bring-up, the nightly jobs, health checks, backups, troubleshooting. |
 | [CLAUDE.md](CLAUDE.md) | The project guide: the owner's standing rulings, the conventions and the operating traps. |
 | [agent_team.md](agent_team.md) | The nine roles of the agent team. |
@@ -98,19 +98,26 @@ takes hours; the [operator's manual](WORKFLOW.md) gives the steps in order. Then
 
 ## Repository layout
 
+The folders follow the steps the program runs. Each folder's files are its steps, as plain
+functions; a class stays only where it holds something loaded or alive.
+
 | Folder | What it holds |
 |---|---|
-| `simulation/` | The simulator: the state machine (`sim_loop.py`, `loop/`), the sampler that makes every draw (`full_pool_sampler.py`, `sampler/`), the runner and the outputs. |
-| `similarity/` | The eleven similarity engines, their calibration and the backtester. |
-| `ingest/` | The loaders of the raw data: the MLB Stats API, Baseball Savant, the box scores, the bullpens and the venues. |
-| `pipeline/` | The live game-day service (`live/`) and the nightly builds (`batch/`). |
-| `betting/` | The pricing math: implied probability, margin removal, edge, expected value, the bet signal. |
-| `api/` | The FastAPI app: its boot, the login, the routes, the run jobs. |
+| `ingest/` | Get the facts: the loaders of the raw data (the MLB Stats API, Baseball Savant, the box scores, the bullpens, the parks, the posted lineups and the live game state). |
+| `betting/` | Get the odds and price against them: the BettingPros client, the one odds load path, the current odds, the no-vig probabilities, the edge and the bet signal. |
+| `profiles/` | Build each player's season profile in DuckDB `derived.*`. |
+| `pools/` | Build the play pools in DuckDB `sim.*`. |
+| `similarity/` | Score how alike two players are (the eleven engines), build the score matrices and fit the engines' constants (`make calibrate`). |
+| `bundle/` | Package the pools and the matrices into the versioned bundle, and load it in every worker. |
+| `simulation/` | Simulate: set up a matchup, play the games (the game loop and the sampler, one class each), summarize the runs. `simulate_matchup.py` is the one way in. |
+| `live/` | The game-day service's watch loop: when a game's status changes, it calls the steps in `ingest/` and `betting/`. |
+| `api/` | Serve the screens: the app's boot (`app/`), the routes by page and the response models. |
+| `validation/` | Measure the model: the accuracy comparison, the prop validation, the run statistics, the fence check, the backtests and the weight fit. |
+| `operations/` | Keep it running: the nightly jobs and their wrappers, the backups, the off-site copy, the restore drill and the secrets generator. |
 | `db/` | The Postgres and DuckDB schemas, the migrations, the database roles and the database address reader (`dsn.py`). |
 | `frontend/` | The React 18 + Vite + TypeScript app. |
-| `operations/` | The nightly shell jobs and their wrappers, the backups, the off-site copy, the restore drill and the secrets generator. |
-| `scripts/` | The loaders, the pool rebuilds, the measurement tools and the probes. |
-| `tests/` | The unit, regression, acceptance, integration and performance lanes. |
+| `scripts/` | Developer tools: the pool rebuilds, the one-off loaders and the probes. |
+| `tests/` | The unit tests (one folder per program folder), the regression, acceptance, integration and performance lanes. |
 | `deploy/` | nginx, Prometheus and Grafana, and the job scheduler's config. |
 | `docs/` | The technical reference, the decision records, the plans and the archive. |
 

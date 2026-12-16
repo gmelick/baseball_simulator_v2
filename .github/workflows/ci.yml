@@ -665,7 +665,7 @@ jobs:
 
       # SIM-573: the generated API types must equal a fresh generation from the
       # committed snapshot (frontend/openapi.json). The unit test
-      # tests/unit/test_openapi_snapshot.py holds the snapshot to the API.
+      # tests/unit/api/test_openapi_snapshot.py holds the snapshot to the API.
       - name: Generated API types match the snapshot
         run: |
           npm run gen:api

@@ -152,7 +152,7 @@ each route.
 
 ### `simulation/simulate_matchup.py`
 
-[Source](../../simulation/simulate_matchup.py) · 267 lines · Tests: [test_simulate_matchup.py](../../tests/unit/test_simulate_matchup.py), [test_api_games.py](../../tests/unit/test_api_games.py), [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_incomplete_lineup_api.py](../../tests/unit/test_incomplete_lineup_api.py)
+[Source](../../simulation/simulate_matchup.py) · 267 lines · Tests: [test_simulate_matchup.py](../../tests/unit/simulation/test_simulate_matchup.py), [test_api_games.py](../../tests/unit/simulation/test_api_games.py), [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py), [test_incomplete_lineup_api.py](../../tests/unit/simulation/test_incomplete_lineup_api.py)
 
 A game id to a finished batch. The file holds the steps of a simulation; a route keeps the
 request (the database pool, the runner, the overrides) and the response.
@@ -178,7 +178,7 @@ lineup resolver where this file calls it: `simulation.simulate_matchup.resolve_g
 
 ### `simulation/game_state.py`
 
-[Source](../../simulation/game_state.py) · 776 lines · Tests: [test_game_state_contract.py](../../tests/unit/test_game_state_contract.py), [test_base_invariants.py](../../tests/unit/test_base_invariants.py), [test_invalid_state_detection.py](../../tests/unit/test_invalid_state_detection.py), [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py)
+[Source](../../simulation/game_state.py) · 776 lines · Tests: [test_game_state_contract.py](../../tests/unit/simulation/test_game_state_contract.py), [test_base_invariants.py](../../tests/unit/simulation/test_base_invariants.py), [test_invalid_state_detection.py](../../tests/unit/simulation/test_invalid_state_detection.py), [test_no_pitch_readers.py](../../tests/unit/simulation/test_no_pitch_readers.py)
 
 The data the game loop reads and writes. `GameState` is one game's mutable state. It holds the
 count, the outs, the bases, the score, and both batting orders with their slot pointers. It
@@ -203,7 +203,7 @@ no draw reads it: the reliever draw reads the rest from `pitcher_recent_usage`.
 
 ### `simulation/flags.py`
 
-[Source](../../simulation/flags.py) · 544 lines · Tests: [test_flag_registry.py](../../tests/unit/test_flag_registry.py), [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py)
+[Source](../../simulation/flags.py) · 544 lines · Tests: [test_flag_registry.py](../../tests/unit/simulation/test_flag_registry.py), [test_script_flag_names.py](../../tests/unit/simulation/test_script_flag_names.py)
 
 The registry of every `SIM_*` flag: its name, type, code default, the work that owns it and a
 one-line meaning. Code reads a flag only through these readers.
@@ -222,7 +222,7 @@ test fails when code reads, or compose sets, an unregistered name.
 
 ### `simulation/vocabulary.py`
 
-[Source](../../simulation/vocabulary.py) · 158 lines · Tests: [test_simulation_constants.py](../../tests/unit/test_simulation_constants.py), [test_run_resolution.py](../../tests/unit/test_run_resolution.py)
+[Source](../../simulation/vocabulary.py) · 158 lines · Tests: [test_simulation_constants.py](../../tests/unit/simulation/test_simulation_constants.py), [test_run_resolution.py](../../tests/unit/simulation/test_run_resolution.py)
 
 The shared vocabularies: the thirteen canonical plate-appearance outcomes, the map from
 Statcast's event strings onto them, the position numbers and the defensive run values. A reach
@@ -238,7 +238,7 @@ from the base-out states (`game/run_value.py`).
 
 ### `simulation/what_if.py`
 
-[Source](../../simulation/what_if.py) · 179 lines · Tests: [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../simulation/what_if.py) · 179 lines · Tests: [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py)
 
 Applies the user's managerial moves to a start state: pinch hitters, a new pitcher, pinch
 runners and defensive changes. Every entering player must be on the start state's eligible
@@ -254,7 +254,7 @@ lists, so a player who left cannot return. The API's what-if route runs the two 
 
 ### `simulation/setup/resolve_lineup.py`
 
-[Source](../../simulation/setup/resolve_lineup.py) · 998 lines · Tests: [test_lineup_resolver.py](../../tests/unit/test_lineup_resolver.py), [test_starter_resolution.py](../../tests/unit/test_starter_resolution.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py), [test_fielder_map.py](../../tests/unit/test_fielder_map.py), [test_incomplete_lineup_api.py](../../tests/unit/test_incomplete_lineup_api.py)
+[Source](../../simulation/setup/resolve_lineup.py) · 998 lines · Tests: [test_lineup_resolver.py](../../tests/unit/simulation/test_lineup_resolver.py), [test_starter_resolution.py](../../tests/unit/simulation/test_starter_resolution.py), [test_starting_position.py](../../tests/unit/ingest/test_starting_position.py), [test_fielder_map.py](../../tests/unit/simulation/test_fielder_map.py), [test_incomplete_lineup_api.py](../../tests/unit/simulation/test_incomplete_lineup_api.py)
 
 Reads a game's lineups from Postgres (`raw.games`, `raw.game_lineups`, `raw.players`,
 `raw.game_player_stats`, `raw.game_bullpen`) and builds the starting `GameState`. The logic
@@ -278,7 +278,7 @@ a real game reads as "game not found".
 
 ### `simulation/setup/resolve_pen.py`
 
-[Source](../../simulation/setup/resolve_pen.py) · 301 lines · Tests: [test_bullpen_usage.py](../../tests/unit/test_bullpen_usage.py)
+[Source](../../simulation/setup/resolve_pen.py) · 301 lines · Tests: [test_bullpen_usage.py](../../tests/unit/simulation/test_bullpen_usage.py)
 
 The pen's facts for the pitching-change draw and the reliever draw. Each arm gets four facts:
 
@@ -305,7 +305,7 @@ doubleheader do not see each other's usage.
 
 ### `simulation/setup/build_game_inputs.py`
 
-[Source](../../simulation/setup/build_game_inputs.py) · 1158 lines · Tests: [test_sim_kwargs.py](../../tests/unit/test_sim_kwargs.py), [test_park_factor_snapshot.py](../../tests/unit/test_park_factor_snapshot.py), [test_pool_cutoff.py](../../tests/unit/pools/test_pool_cutoff.py), [test_api_realism_wiring.py](../../tests/unit/test_api_realism_wiring.py), [test_manager_profile_snapshot.py](../../tests/unit/test_manager_profile_snapshot.py)
+[Source](../../simulation/setup/build_game_inputs.py) · 1158 lines · Tests: [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py), [test_park_factor_snapshot.py](../../tests/unit/simulation/test_park_factor_snapshot.py), [test_pool_cutoff.py](../../tests/unit/pools/test_pool_cutoff.py), [test_api_realism_wiring.py](../../tests/unit/simulation/test_api_realism_wiring.py), [test_manager_profile_snapshot.py](../../tests/unit/simulation/test_manager_profile_snapshot.py)
 
 The one builder that turns a resolved `GameState` into sim kwargs, with the park-factor lookup
 and the managers' profiles. The API and every script use the one builder, so they cannot send
@@ -332,7 +332,7 @@ key fails the unit lane. A new kwarg needs a matching `simulate_game` parameter,
 
 ### `simulation/setup/start_from_play.py`
 
-[Source](../../simulation/setup/start_from_play.py) · 131 lines · Tests: [test_game_page_whatif.py](../../tests/unit/test_game_page_whatif.py)
+[Source](../../simulation/setup/start_from_play.py) · 131 lines · Tests: [test_game_page_whatif.py](../../tests/unit/simulation/test_game_page_whatif.py)
 
 Starts a game at a plate appearance of the real game (the game page's what-if). A start state
 is plain data. It holds the inning, the outs, the runners and the score. It holds both batting
@@ -351,7 +351,7 @@ half. `ingest.mlb.game_feed.state_at_pa` builds it. It travels to the workers as
 
 ### `simulation/make_workers.py`
 
-[Source](../../simulation/make_workers.py) · 629 lines · Tests: [test_actor_powers.py](../../tests/unit/test_actor_powers.py), [test_manager_model.py](../../tests/unit/test_manager_model.py), [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py), [test_situation_sigma_env.py](../../tests/unit/test_situation_sigma_env.py), [test_worker_prewarm.py](../../tests/unit/test_worker_prewarm.py)
+[Source](../../simulation/make_workers.py) · 629 lines · Tests: [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py), [test_manager_model.py](../../tests/unit/simulation/test_manager_model.py), [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py), [test_situation_sigma_env.py](../../tests/unit/simulation/test_situation_sigma_env.py), [test_worker_prewarm.py](../../tests/unit/simulation/test_worker_prewarm.py)
 
 The production machine factory. It builds the sampler over the on-disk bundle once per worker
 process. It sets every `SIM_*` switch on the sampler and attaches the manager when
@@ -378,7 +378,7 @@ None when the request has no cutoff.
 
 ### `simulation/run_batch.py`
 
-[Source](../../simulation/run_batch.py) · 1253 lines · Tests: [test_batch_runner.py](../../tests/unit/test_batch_runner.py), [test_persistent_process_pool.py](../../tests/unit/test_persistent_process_pool.py), [test_shared_memory_attach.py](../../tests/unit/test_shared_memory_attach.py), [test_worker_forkserver.py](../../tests/unit/test_worker_forkserver.py), [test_worker_prewarm.py](../../tests/unit/test_worker_prewarm.py)
+[Source](../../simulation/run_batch.py) · 1253 lines · Tests: [test_batch_runner.py](../../tests/unit/simulation/test_batch_runner.py), [test_persistent_process_pool.py](../../tests/unit/simulation/test_persistent_process_pool.py), [test_shared_memory_attach.py](../../tests/unit/simulation/test_shared_memory_attach.py), [test_worker_forkserver.py](../../tests/unit/simulation/test_worker_forkserver.py), [test_worker_prewarm.py](../../tests/unit/simulation/test_worker_prewarm.py)
 
 The parallel Monte-Carlo runner. It plays one matchup N times across worker processes and folds
 the results. A worker never receives a live sampler. It receives a picklable `GameSpec` and
@@ -404,11 +404,11 @@ runner uses min(CPU count − 1, 10).
 
 **Watch out:** keep the forkserver start method. A forked worker inherits the app's engines
 (about 6 GB), and its memory grows toward that. A forkserver worker loads only the bundle.
-`tests/unit/test_cache_codec.py` fails if this file or `cache_codec.py` imports `pickle`.
+`tests/unit/simulation/test_cache_codec.py` fails if this file or `cache_codec.py` imports `pickle`.
 
 ### `simulation/game/play_game.py`
 
-[Source](../../simulation/game/play_game.py) · 2891 lines · Tests: [test_state_machine.py](../../tests/unit/test_state_machine.py), [test_simulate_game_driver.py](../../tests/unit/test_simulate_game_driver.py), [test_run_ledger.py](../../tests/unit/test_run_ledger.py), [test_pitcher_outs_credit.py](../../tests/unit/test_pitcher_outs_credit.py), [test_rng_streams.py](../../tests/unit/test_rng_streams.py), [test_simulate_game_requires_lineup.py](../../tests/unit/test_simulate_game_requires_lineup.py)
+[Source](../../simulation/game/play_game.py) · 2891 lines · Tests: [test_state_machine.py](../../tests/unit/simulation/test_state_machine.py), [test_simulate_game_driver.py](../../tests/unit/simulation/test_simulate_game_driver.py), [test_run_ledger.py](../../tests/unit/simulation/test_run_ledger.py), [test_pitcher_outs_credit.py](../../tests/unit/simulation/test_pitcher_outs_credit.py), [test_rng_streams.py](../../tests/unit/simulation/test_rng_streams.py), [test_simulate_game_requires_lineup.py](../../tests/unit/simulation/test_simulate_game_requires_lineup.py)
 
 The game loop. `StateMachine` is one class, whole in this file, and `simulate_game` drives it
 through one game. The methods follow the order of a pitch. Each section below is one section of
@@ -430,9 +430,9 @@ sets after it: `bullpen` (the placeholder pen) and `manager_draw`. The attribute
 #### The manager's decisions
 
 With no manager wired (`self.manager is None`), every hook does nothing. Tests:
-[test_manager_draw.py](../../tests/unit/test_manager_draw.py),
-[test_relief_draw.py](../../tests/unit/test_relief_draw.py),
-[test_manager_decisions.py](../../tests/unit/test_manager_decisions.py),
+[test_manager_draw.py](../../tests/unit/bundle/test_manager_draw.py),
+[test_relief_draw.py](../../tests/unit/simulation/test_relief_draw.py),
+[test_manager_decisions.py](../../tests/unit/simulation/test_manager_decisions.py),
 [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py).
 
 | Method | What it does | Called by |
@@ -450,9 +450,9 @@ With no manager wired (`self.manager is None`), every hook does nothing. Tests:
 The steal, the pickoff and the got-away advance (a wild pitch or a passed ball). In production
 the pickoff draw runs before the pitch and the steal draw after it (the running game on the
 pitch). Without the pitch class, one draw before the pitch answers both questions. Tests:
-[test_running_game_on_the_pitch.py](../../tests/unit/test_running_game_on_the_pitch.py),
-[test_steal_draw.py](../../tests/unit/test_steal_draw.py),
-[test_steal_run_credit.py](../../tests/unit/test_steal_run_credit.py).
+[test_running_game_on_the_pitch.py](../../tests/unit/simulation/test_running_game_on_the_pitch.py),
+[test_steal_draw.py](../../tests/unit/bundle/test_steal_draw.py),
+[test_steal_run_credit.py](../../tests/unit/simulation/test_steal_run_credit.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -469,8 +469,8 @@ pitch). Without the pitch class, one draw before the pitch answers both question
 
 #### The pitch draw
 
-Tests: [test_matchup_weight_cache.py](../../tests/unit/test_matchup_weight_cache.py),
-[test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py).
+Tests: [test_matchup_weight_cache.py](../../tests/unit/simulation/test_matchup_weight_cache.py),
+[test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -481,9 +481,9 @@ Tests: [test_matchup_weight_cache.py](../../tests/unit/test_matchup_weight_cache
 The fielding draw picks one row of the batted-ball pool; that row's event, outs and runner
 destinations become the play. Five extra-base movements are the runners' own choices, so the
 advancement draws decide them instead of the row. Tests:
-[test_transition_draw.py](../../tests/unit/test_transition_draw.py),
-[test_fielding_and_baserunning_steps.py](../../tests/unit/test_fielding_and_baserunning_steps.py),
-[test_fielding_draw.py](../../tests/unit/test_fielding_draw.py).
+[test_transition_draw.py](../../tests/unit/simulation/test_transition_draw.py),
+[test_fielding_and_baserunning_steps.py](../../tests/unit/simulation/test_fielding_and_baserunning_steps.py),
+[test_fielding_draw.py](../../tests/unit/bundle/test_fielding_draw.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -497,9 +497,9 @@ advancement draws decide them instead of the row. Tests:
 
 #### The plate appearances that end without a ball in play
 
-Tests: [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py),
-[test_dropped_third_strike_credits.py](../../tests/unit/test_dropped_third_strike_credits.py),
-[test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py).
+Tests: [test_hit_by_pitch.py](../../tests/unit/simulation/test_hit_by_pitch.py),
+[test_dropped_third_strike_credits.py](../../tests/unit/simulation/test_dropped_third_strike_credits.py),
+[test_uncaught_strike_three.py](../../tests/unit/pools/test_uncaught_strike_three.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -511,9 +511,9 @@ Tests: [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py),
 
 #### The run ledger and the out recorder
 
-Tests: [test_run_ledger.py](../../tests/unit/test_run_ledger.py),
-[test_pitcher_outs_credit.py](../../tests/unit/test_pitcher_outs_credit.py),
-[test_outs_identity.py](../../tests/unit/test_outs_identity.py).
+Tests: [test_run_ledger.py](../../tests/unit/simulation/test_run_ledger.py),
+[test_pitcher_outs_credit.py](../../tests/unit/simulation/test_pitcher_outs_credit.py),
+[test_outs_identity.py](../../tests/unit/simulation/test_outs_identity.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -524,9 +524,9 @@ Tests: [test_run_ledger.py](../../tests/unit/test_run_ledger.py),
 
 #### The box-score credit
 
-Tests: [test_player_stat_lines.py](../../tests/unit/test_player_stat_lines.py),
-[test_runner_run_credit.py](../../tests/unit/test_runner_run_credit.py),
-[test_dropped_third_strike_credits.py](../../tests/unit/test_dropped_third_strike_credits.py).
+Tests: [test_player_stat_lines.py](../../tests/unit/simulation/test_player_stat_lines.py),
+[test_runner_run_credit.py](../../tests/unit/simulation/test_runner_run_credit.py),
+[test_dropped_third_strike_credits.py](../../tests/unit/simulation/test_dropped_third_strike_credits.py).
 Two credits happen elsewhere, when the play happens: a pitcher's outs (`_record_outs`) and the
 steal credits (the running game).
 
@@ -565,7 +565,7 @@ API's runs) is checked only after a pitch that does not roll the half. So a game
 
 ### `simulation/game/values.py`
 
-[Source](../../simulation/game/values.py) · 288 lines · Tests: [test_state_machine.py](../../tests/unit/test_state_machine.py), [test_rng_streams.py](../../tests/unit/test_rng_streams.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py)
+[Source](../../simulation/game/values.py) · 288 lines · Tests: [test_state_machine.py](../../tests/unit/simulation/test_state_machine.py), [test_rng_streams.py](../../tests/unit/simulation/test_rng_streams.py), [test_hit_by_pitch.py](../../tests/unit/simulation/test_hit_by_pitch.py)
 
 The game loop's constants, its value records and the count machine. Nothing here changes a
 `GameState`.
@@ -583,7 +583,7 @@ The game loop's constants, its value records and the count machine. Nothing here
 
 ### `simulation/game/box_score.py`
 
-[Source](../../simulation/game/box_score.py) · 179 lines · Tests: [test_player_stat_lines.py](../../tests/unit/test_player_stat_lines.py), [test_boxscore_extended.py](../../tests/unit/test_boxscore_extended.py), [test_outs_identity.py](../../tests/unit/test_outs_identity.py)
+[Source](../../simulation/game/box_score.py) · 179 lines · Tests: [test_player_stat_lines.py](../../tests/unit/simulation/test_player_stat_lines.py), [test_boxscore_extended.py](../../tests/unit/simulation/test_boxscore_extended.py), [test_outs_identity.py](../../tests/unit/simulation/test_outs_identity.py)
 
 The per-game box score and the game result. Import the three classes from here; no other
 module re-exports them.
@@ -596,7 +596,7 @@ module re-exports them.
 
 ### `simulation/game/run_value.py`
 
-[Source](../../simulation/game/run_value.py) · 209 lines · Tests: [test_run_resolution.py](../../tests/unit/test_run_resolution.py), [test_run_ledger.py](../../tests/unit/test_run_ledger.py)
+[Source](../../simulation/game/run_value.py) · 209 lines · Tests: [test_run_resolution.py](../../tests/unit/simulation/test_run_resolution.py), [test_run_ledger.py](../../tests/unit/simulation/test_run_ledger.py)
 
 The run value of one play: the run expectancy after, minus the run expectancy before, plus the
 runs that scored. Run expectancy (RE24) is the average runs from each of the 24 base-out states
@@ -610,7 +610,7 @@ to the end of the inning.
 
 ### `simulation/draws/sampler.py`
 
-[Source](../../simulation/draws/sampler.py) · 3410 lines · Tests: [test_pitch_cell_index.py](../../tests/unit/test_pitch_cell_index.py), [test_fielding_draw.py](../../tests/unit/test_fielding_draw.py), [test_steal_draw.py](../../tests/unit/test_steal_draw.py), [test_transition_draw.py](../../tests/unit/test_transition_draw.py), [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/test_actor_powers.py)
+[Source](../../simulation/draws/sampler.py) · 3410 lines · Tests: [test_pitch_cell_index.py](../../tests/unit/simulation/test_pitch_cell_index.py), [test_fielding_draw.py](../../tests/unit/bundle/test_fielding_draw.py), [test_steal_draw.py](../../tests/unit/bundle/test_steal_draw.py), [test_transition_draw.py](../../tests/unit/simulation/test_transition_draw.py), [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py)
 
 The sampler. `FullPoolSampler(artifacts, rng, *, sit_sigma=2.0, platoon_off_weight=0.6,
 home_off_weight=1.0)` makes every draw over one `EngineArtifacts` bundle. It is one class,
@@ -636,7 +636,7 @@ random number from `self.rng`.
 #### The shared machinery
 
 Tests: [test_pool_cutoff.py](../../tests/unit/pools/test_pool_cutoff.py),
-[test_actor_matrices.py](../../tests/unit/test_actor_matrices.py),
+[test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py),
 [test_pitcher_sim_matrix.py](../../tests/unit/bundle/test_pitcher_sim_matrix.py).
 
 | Method | What it does | Called by |
@@ -653,8 +653,8 @@ advancement. A new draw over a dated pool must apply the cutoff and update that 
 
 #### The pitching-change draw and the reliever draw
 
-Tests: [test_manager_draw.py](../../tests/unit/test_manager_draw.py),
-[test_relief_draw.py](../../tests/unit/test_relief_draw.py).
+Tests: [test_manager_draw.py](../../tests/unit/bundle/test_manager_draw.py),
+[test_relief_draw.py](../../tests/unit/simulation/test_relief_draw.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -675,9 +675,9 @@ Tests: [test_manager_draw.py](../../tests/unit/test_manager_draw.py),
 
 The draws read the steal opportunity pool. It holds one row per real pitch with a stealable
 runner. It also holds the pickoff rows: real pickoffs thrown before any pitch of their pair.
-The pools are keyed by the target base. Tests: [test_steal_draw.py](../../tests/unit/test_steal_draw.py),
-[test_steal_weights_seam.py](../../tests/unit/test_steal_weights_seam.py),
-[test_running_game_on_the_pitch.py](../../tests/unit/test_running_game_on_the_pitch.py).
+The pools are keyed by the target base. Tests: [test_steal_draw.py](../../tests/unit/bundle/test_steal_draw.py),
+[test_steal_weights_seam.py](../../tests/unit/bundle/test_steal_weights_seam.py),
+[test_running_game_on_the_pitch.py](../../tests/unit/simulation/test_running_game_on_the_pitch.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -698,10 +698,10 @@ A row's weight is the pitcher factor times recency (fixed while the pitcher, the
 the season and the catcher stay the same). That base is multiplied by the batter factor and the
 base-out situation kernel (fixed for the plate appearance), then by the gated extras. The
 weight splits into twelve count buckets once per plate appearance; each pitch is one draw in the
-live count's bucket. Tests: [test_pitch_cell_index.py](../../tests/unit/test_pitch_cell_index.py),
-[test_matchup_weight_cache.py](../../tests/unit/test_matchup_weight_cache.py),
-[test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py),
-[test_sampler_hot_path_cache.py](../../tests/unit/test_sampler_hot_path_cache.py).
+live count's bucket. Tests: [test_pitch_cell_index.py](../../tests/unit/simulation/test_pitch_cell_index.py),
+[test_matchup_weight_cache.py](../../tests/unit/simulation/test_matchup_weight_cache.py),
+[test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py),
+[test_sampler_hot_path_cache.py](../../tests/unit/bundle/test_sampler_hot_path_cache.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -723,9 +723,9 @@ and `SIM_PITCH_BATTER_POWER` (1.0).
 
 With the split on, the pitch draw picks the pitch thrown. The result draw then picks the play
 among the same candidate rows, weighted toward rows whose pitch resembles the drawn one. Tests:
-[test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py),
-[test_receiving_ratio.py](../../tests/unit/test_receiving_ratio.py),
-[test_receiving_kernel_consumers.py](../../tests/unit/test_receiving_kernel_consumers.py).
+[test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py),
+[test_receiving_ratio.py](../../tests/unit/bundle/test_receiving_ratio.py),
+[test_receiving_kernel_consumers.py](../../tests/unit/simulation/test_receiving_kernel_consumers.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -743,10 +743,10 @@ among the same candidate rows, weighted toward rows whose pitch resembles the dr
 
 Before the fielding draw, the born ball's carry meets the live park's fence at its direction.
 The fence lines come from the park geometry document (`park_geometry.json` in the bundle).
-Tests: [test_fence_stage.py](../../tests/unit/test_fence_stage.py),
-[test_fence_carry_and_margin.py](../../tests/unit/test_fence_carry_and_margin.py),
-[test_fence_season_groups.py](../../tests/unit/test_fence_season_groups.py),
-[test_fence_sector_index.py](../../tests/unit/test_fence_sector_index.py).
+Tests: [test_fence_stage.py](../../tests/unit/bundle/test_fence_stage.py),
+[test_fence_carry_and_margin.py](../../tests/unit/bundle/test_fence_carry_and_margin.py),
+[test_fence_season_groups.py](../../tests/unit/bundle/test_fence_season_groups.py),
+[test_fence_sector_index.py](../../tests/unit/simulation/test_fence_sector_index.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -765,9 +765,9 @@ decisive fence), `SIM_CARRY_OFFSET` (code default off; production on), `SIM_BB_M
 
 The filters, in order: the exact base-out cell (always), the born ball's class, the fence stage
 and the wall-margin band. The drawn row carries its whole base-out transition. Tests:
-[test_fielding_draw.py](../../tests/unit/test_fielding_draw.py),
-[test_transition_draw.py](../../tests/unit/test_transition_draw.py),
-[test_realism_consumers.py](../../tests/unit/test_realism_consumers.py).
+[test_fielding_draw.py](../../tests/unit/bundle/test_fielding_draw.py),
+[test_transition_draw.py](../../tests/unit/simulation/test_transition_draw.py),
+[test_realism_consumers.py](../../tests/unit/bundle/test_realism_consumers.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -791,8 +791,8 @@ default off; production on). The platoon weight (0.6) is a constructor default, 
 #### The advancement draws
 
 Each (scenario, from base, target base) is its own pool of real opportunities, attempted or not.
-Tests: [test_transition_draw.py](../../tests/unit/test_transition_draw.py),
-[test_run_ledger.py](../../tests/unit/test_run_ledger.py).
+Tests: [test_transition_draw.py](../../tests/unit/simulation/test_transition_draw.py),
+[test_run_ledger.py](../../tests/unit/simulation/test_run_ledger.py).
 
 | Method | What it does | Called by |
 |---|---|---|
@@ -803,7 +803,7 @@ Tests: [test_transition_draw.py](../../tests/unit/test_transition_draw.py),
 
 ### `simulation/draws/kernels.py`
 
-[Source](../../simulation/draws/kernels.py) · 73 lines · Tests: [test_pitch_result_split.py](../../tests/unit/test_pitch_result_split.py)
+[Source](../../simulation/draws/kernels.py) · 73 lines · Tests: [test_pitch_result_split.py](../../tests/unit/bundle/test_pitch_result_split.py)
 
 The sampler's module-level helpers.
 
@@ -815,7 +815,7 @@ The sampler's module-level helpers.
 
 ### `simulation/draws/filter_cells.py`
 
-[Source](../../simulation/draws/filter_cells.py) · 194 lines · Tests: [test_filter_cells.py](../../tests/unit/test_filter_cells.py), [test_pitch_cell_index.py](../../tests/unit/test_pitch_cell_index.py), [test_fatigue_kernel_scan.py](../../tests/unit/test_fatigue_kernel_scan.py)
+[Source](../../simulation/draws/filter_cells.py) · 194 lines · Tests: [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py), [test_pitch_cell_index.py](../../tests/unit/simulation/test_pitch_cell_index.py), [test_fatigue_kernel_scan.py](../../tests/unit/simulation/test_fatigue_kernel_scan.py)
 
 The one definition of the pitch draw's hard-filter cell: runners (8) × outs (3) × count (12) ×
 score band (5) × batting side (2) = 2,880 cells. The score bands are ≤−3, −2 to −1, 0, +1 to +2
@@ -834,7 +834,7 @@ cell widens.
 
 ### `simulation/outputs/summarize_runs.py`
 
-[Source](../../simulation/outputs/summarize_runs.py) · 368 lines · Tests: [test_game_sim_summary.py](../../tests/unit/test_game_sim_summary.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py), [test_cache_codec.py](../../tests/unit/test_cache_codec.py)
+[Source](../../simulation/outputs/summarize_runs.py) · 368 lines · Tests: [test_game_sim_summary.py](../../tests/unit/simulation/test_game_sim_summary.py), [test_inning_grid.py](../../tests/unit/simulation/test_inning_grid.py), [test_cache_codec.py](../../tests/unit/simulation/test_cache_codec.py)
 
 The summary of N games of one matchup. The per-game types live in `game/box_score.py`.
 
@@ -846,7 +846,7 @@ The summary of N games of one matchup. The per-game types live in `game/box_scor
 
 ### `simulation/outputs/prop_distributions.py`
 
-[Source](../../simulation/outputs/prop_distributions.py) · 511 lines · Tests: [test_prop_distributions.py](../../tests/unit/test_prop_distributions.py), [test_prop_wrappers.py](../../tests/unit/test_prop_wrappers.py), [test_projections_on_pool.py](../../tests/unit/test_projections_on_pool.py)
+[Source](../../simulation/outputs/prop_distributions.py) · 511 lines · Tests: [test_prop_distributions.py](../../tests/unit/simulation/test_prop_distributions.py), [test_prop_wrappers.py](../../tests/unit/simulation/test_prop_wrappers.py), [test_projections_on_pool.py](../../tests/unit/simulation/test_projections_on_pool.py)
 
 One probability mass function (PMF: the probability of each whole-number value) per player and
 prop over the N games. Fifteen props: pitchers K, BB, ER, OUTS, H_ALLOWED; batters H, HR, RBI,
@@ -864,7 +864,7 @@ matching odds vocabulary entry in `betting/markets.py`.
 
 ### `simulation/outputs/win_probability.py`
 
-[Source](../../simulation/outputs/win_probability.py) · 389 lines · Tests: [test_win_probability.py](../../tests/unit/test_win_probability.py), [test_calibration_report_json.py](../../tests/unit/test_calibration_report_json.py)
+[Source](../../simulation/outputs/win_probability.py) · 389 lines · Tests: [test_win_probability.py](../../tests/unit/simulation/test_win_probability.py), [test_calibration_report_json.py](../../tests/unit/similarity/test_calibration_report_json.py)
 
 The calibrated home and away win probability of a run.
 
@@ -875,7 +875,7 @@ The calibrated home and away win probability of a run.
 
 ### `simulation/outputs/game_market_prices.py`
 
-[Source](../../simulation/outputs/game_market_prices.py) · 394 lines · Tests: [test_segment_markets.py](../../tests/unit/test_segment_markets.py), [test_segment_edges.py](../../tests/unit/test_segment_edges.py), [test_game_page_grading.py](../../tests/unit/test_game_page_grading.py)
+[Source](../../simulation/outputs/game_market_prices.py) · 394 lines · Tests: [test_segment_markets.py](../../tests/unit/betting/test_segment_markets.py), [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py), [test_game_page_grading.py](../../tests/unit/simulation/test_game_page_grading.py)
 
 Prices every game market the book posts, from the per-game inning grids. The markets: the
 full-game, first-inning and first-five moneyline, total and run line. Then each team's
@@ -895,7 +895,7 @@ through the reliability curve.
 
 ### `simulation/outputs/linescore.py`
 
-[Source](../../simulation/outputs/linescore.py) · 255 lines · Tests: [test_linescore.py](../../tests/unit/test_linescore.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py)
+[Source](../../simulation/outputs/linescore.py) · 255 lines · Tests: [test_linescore.py](../../tests/unit/simulation/test_linescore.py), [test_inning_grid.py](../../tests/unit/simulation/test_inning_grid.py)
 
 The linescore (runs per inning, plus each team's runs, hits and errors) of one recorded game.
 
@@ -905,7 +905,7 @@ The linescore (runs per inning, plus each team's runs, hits and errors) of one r
 
 ### `simulation/outputs/pitcher_decisions.py`
 
-[Source](../../simulation/outputs/pitcher_decisions.py) · 326 lines · Tests: [test_pitcher_decisions.py](../../tests/unit/test_pitcher_decisions.py), [test_play_pitcher_decisions.py](../../tests/unit/test_play_pitcher_decisions.py)
+[Source](../../simulation/outputs/pitcher_decisions.py) · 326 lines · Tests: [test_pitcher_decisions.py](../../tests/unit/simulation/test_pitcher_decisions.py), [test_play_pitcher_decisions.py](../../tests/unit/simulation/test_play_pitcher_decisions.py)
 
 The winning, losing and save pitchers of one recorded game, by the MLB rules. The win goes to
 the pitcher of record when the lead is taken for good. A starter needs five innings for the win
@@ -917,7 +917,7 @@ the pitcher of record when the lead is taken for good. A starter needs five inni
 
 ### `simulation/outputs/record_plays.py`
 
-[Source](../../simulation/outputs/record_plays.py) · 260 lines · Tests: [test_play_recorder.py](../../tests/unit/test_play_recorder.py), [test_replay_store.py](../../tests/unit/test_replay_store.py)
+[Source](../../simulation/outputs/record_plays.py) · 260 lines · Tests: [test_play_recorder.py](../../tests/unit/simulation/test_play_recorder.py), [test_replay_store.py](../../tests/unit/simulation/test_replay_store.py)
 
 Keeps the ordered `PlayResult` stream of one game without changing the game loop. A wrapper,
 `RecordingMachine`, sits around the factory's machine and keeps each result and the state before
@@ -935,7 +935,7 @@ recorded play points at the final state.
 
 ### `simulation/outputs/field_snapshots.py`
 
-[Source](../../simulation/outputs/field_snapshots.py) · 523 lines · Tests: [test_play_snapshots.py](../../tests/unit/test_play_snapshots.py), [test_api_games_plays.py](../../tests/unit/test_api_games_plays.py), [test_no_pitch_readers.py](../../tests/unit/test_no_pitch_readers.py)
+[Source](../../simulation/outputs/field_snapshots.py) · 523 lines · Tests: [test_play_snapshots.py](../../tests/unit/simulation/test_play_snapshots.py), [test_api_games_plays.py](../../tests/unit/simulation/test_api_games_plays.py), [test_no_pitch_readers.py](../../tests/unit/simulation/test_no_pitch_readers.py)
 
 The data shapes of the game page's replay, and their pure builders.
 
@@ -949,7 +949,7 @@ The data shapes of the game page's replay, and their pure builders.
 
 ### `simulation/outputs/cache_codec.py`
 
-[Source](../../simulation/outputs/cache_codec.py) · 72 lines · Tests: [test_cache_codec.py](../../tests/unit/test_cache_codec.py)
+[Source](../../simulation/outputs/cache_codec.py) · 72 lines · Tests: [test_cache_codec.py](../../tests/unit/simulation/test_cache_codec.py)
 
 The JSON codec of the Redis sim cache. Every value is an envelope `{"t": tag, "v": payload}`
 with the tag `summary`, `prop_set` or `json`. A pickle load runs code, so the cache never stores

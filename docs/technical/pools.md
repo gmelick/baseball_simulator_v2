@@ -195,12 +195,12 @@ goes last: in the DDL, in a numbered DuckDB migration and in the SELECT, togethe
 [database page](database.md) holds the migration rule. These tests run a builder against
 the real DDL, so a column out of order fails them:
 
-* [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py): the pitch pool;
-* [test_transition_pool.py](../../tests/unit/test_transition_pool.py): the batted-ball and advancement pools;
-* [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py): the steal-opportunity pool;
+* [test_foul_tip_strike_three.py](../../tests/unit/pools/test_foul_tip_strike_three.py): the pitch pool;
+* [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py): the batted-ball and advancement pools;
+* [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py): the steal-opportunity pool;
 * [test_ibb_rates.py](../../tests/unit/pools/test_ibb_rates.py): the intentional-walk rates.
 
-[test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py) checks the order
+[test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py) checks the order
 of the pitch pool's last columns, in the SELECT and in the DDL. No test builds the
 stolen-base pool.
 
@@ -240,8 +240,8 @@ intentional-walk rates have no game date, so no cutoff can cut them.
 
 **A migration of a pool table.** The nightly job applies no DuckDB migration. Apply
 migration 0031 only through `scripts/rebuild_steal_pool.py --apply-migration`.
-[test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) and
-[test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py) guard the rule.
+[test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py) and
+[test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py) guard the rule.
 
 ---
 
@@ -260,7 +260,7 @@ label check. It names the steps before and after. Import every name from its own
 
 ### `pools/choose_seasons.py`
 
-[Source](../../pools/choose_seasons.py) · 131 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_filter_cells.py](../../tests/unit/test_filter_cells.py), [test_pool_label_check.py](../../tests/acceptance/test_pool_label_check.py)
+[Source](../../pools/choose_seasons.py) · 131 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py), [test_pool_label_check.py](../../tests/acceptance/test_pool_label_check.py)
 
 Step 1, choose. The seasons a build covers, and the reference season it weighs them
 against.
@@ -278,7 +278,7 @@ of one run share one reference season, and a fresh pool still takes a new refere
 
 ### `pools/weight_by_recency.py`
 
-[Source](../../pools/weight_by_recency.py) · 84 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py), [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py)
+[Source](../../pools/weight_by_recency.py) · 84 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py), [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py)
 
 Step 2, weight. The weight a row carries for the age of its season.
 
@@ -324,7 +324,7 @@ numerator and the pickoff rows read that column, not this SQL.
 
 ### `pools/record_builds.py`
 
-[Source](../../pools/record_builds.py) · 80 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py)
+[Source](../../pools/record_builds.py) · 80 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_profile_data_additions.py](../../tests/unit/profiles/test_profile_data_additions.py), [test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py), [test_hit_by_pitch.py](../../tests/unit/simulation/test_hit_by_pitch.py), [test_foul_tip_strike_three.py](../../tests/unit/pools/test_foul_tip_strike_three.py), [test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py)
 
 Step 5, record. The builder version, and one build record per pool and season. The gate
 reads the records. The two rebuild scripts read them back to check a rebuild.
@@ -350,7 +350,7 @@ keyword `own_transaction`, and calls the five shared steps.
 
 ### `pools/build_pitch_pool.py`
 
-[Source](../../pools/build_pitch_pool.py) · 186 lines · Tests: [test_replace_pool_rows.py](../../tests/unit/pools/test_replace_pool_rows.py), [test_uncaught_strike_three.py](../../tests/unit/test_uncaught_strike_three.py), [test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/test_hit_by_pitch.py), [test_draw_conditioning.py](../../tests/unit/test_draw_conditioning.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py)
+[Source](../../pools/build_pitch_pool.py) · 186 lines · Tests: [test_replace_pool_rows.py](../../tests/unit/pools/test_replace_pool_rows.py), [test_uncaught_strike_three.py](../../tests/unit/pools/test_uncaught_strike_three.py), [test_foul_tip_strike_three.py](../../tests/unit/pools/test_foul_tip_strike_three.py), [test_hit_by_pitch.py](../../tests/unit/simulation/test_hit_by_pitch.py), [test_draw_conditioning.py](../../tests/unit/bundle/test_draw_conditioning.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py)
 
 Build 1: `sim.pitch_pool`, one row per clean pitch. The pitch draw and the pitch-result
 draw sample it. The batted-ball pool and the two steal pools read it, so it builds first.
@@ -380,7 +380,7 @@ only.
 
 ### `pools/build_batted_ball_pool.py`
 
-[Source](../../pools/build_batted_ball_pool.py) · 253 lines · Tests: [test_transition_pool.py](../../tests/unit/test_transition_pool.py), [test_pool_pull_relative_spray.py](../../tests/unit/pools/test_pool_pull_relative_spray.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py)
+[Source](../../pools/build_batted_ball_pool.py) · 253 lines · Tests: [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py), [test_pool_pull_relative_spray.py](../../tests/unit/pools/test_pool_pull_relative_spray.py), [test_etl_reload_game.py](../../tests/unit/ingest/test_etl_reload_game.py)
 
 Build 2: `sim.outcome_pool`, one row per ball in play, with the whole base-out transition
 of the play. The fielding draw samples it.
@@ -425,7 +425,7 @@ script uses it (delete or wire up the data nobody reads, SIM-631).
 
 ### `pools/build_steal_opportunity_pool.py`
 
-[Source](../../pools/build_steal_opportunity_pool.py) · 396 lines · Tests: [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py), [test_steal_draw.py](../../tests/unit/test_steal_draw.py)
+[Source](../../pools/build_steal_opportunity_pool.py) · 396 lines · Tests: [test_steal_pool_data.py](../../tests/unit/bundle/test_steal_pool_data.py), [test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py), [test_steal_draw.py](../../tests/unit/bundle/test_steal_draw.py)
 
 Build 4: `sim.steal_opportunity_pool`, one row per pitch where a steal was possible,
 attempted or not, plus the pickoff rows. The pickoff draw and the steal draw sample it.
@@ -459,7 +459,7 @@ runner held at third, an out at home, and a pickoff at first with second base ta
 
 ### `pools/build_advancement_pool.py`
 
-[Source](../../pools/build_advancement_pool.py) · 196 lines · Tests: [test_transition_pool.py](../../tests/unit/test_transition_pool.py); the run order: [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py)
+[Source](../../pools/build_advancement_pool.py) · 196 lines · Tests: [test_transition_pool.py](../../tests/unit/bundle/test_transition_pool.py); the run order: [test_outfield_arm_block.py](../../tests/unit/profiles/test_outfield_arm_block.py), [test_point_in_time_runner_catcher_fielder.py](../../tests/unit/profiles/test_point_in_time_runner_catcher_fielder.py)
 
 Build 5: `sim.advancement_opportunity_pool`, one row per runner decision on a ball in play,
 attempted or not. A decision is a runner's choice to try for an extra base. The advancement
@@ -548,7 +548,7 @@ the chain with `pa_only=True`: only the pool rows of such groups. The band centr
 census and the acceptance test run it. The check cannot see a swap between a called and a
 swinging strike. Nor can it see a swap between two in-play kinds: the count machine treats
 each pair alike. The truth tables in
-[test_foul_tip_strike_three.py](../../tests/unit/test_foul_tip_strike_three.py) guard
+[test_foul_tip_strike_three.py](../../tests/unit/pools/test_foul_tip_strike_three.py) guard
 those. The pitch clock's automatic balls have no pitch row. So the chain's walks read a few
 tenths of a percent low. That gap is not a label error. A new runner event in `events`
 counts as a plate appearance until you add it to `_NON_PA_EVENTS`. A FAIL is a coding
