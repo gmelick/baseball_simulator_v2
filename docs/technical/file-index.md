@@ -19,14 +19,14 @@ Every source and config file in the repository, in the order of the [code review
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 84 | 16,804 |
 | [8. Running many games and reading the results](#stage-8) | 19 | 8,832 |
-| [9. Odds and betting](#stage-9) | 9 | 5,139 |
+| [9. Odds and betting](#stage-9) | 9 | 5,140 |
 | [10. The API](#stage-10) | 44 | 13,628 |
 | [11. Game day: the live service](#stage-11) | 6 | 1,549 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,928 |
 | [14. Measurement and maintenance tools](#stage-14) | 60 | 26,353 |
 | [15. Tests and CI](#stage-15) | 324 | 124,498 |
-| **All** | **819** | **270,166** |
+| **All** | **819** | **270,167** |
 
 <a id="stage-1"></a>
 
@@ -353,7 +353,7 @@ Where the bookmakers' prices come from, and how the model's numbers become edges
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`betting/markets.py`](../../betting/markets.py) | 417 | Our market names and our book labels: the vocabulary every odds reader and writer shares. | 15: `test_segment_markets.py`, `test_odds_game_markets.py`, `test_odds_matcher.py` +12 |
+| [`betting/markets.py`](../../betting/markets.py) | 418 | Our market names and our book labels: the vocabulary every odds reader and writer shares. | 15: `test_segment_markets.py`, `test_odds_game_markets.py`, `test_odds_matcher.py` +12 |
 | [`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py) | 215 | The rules that match a BettingPros event to an MLB game. | 2: `test_odds_matcher.py`, `test_bettingpros_provider.py` |
 | [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,511 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
 | [`betting/validate_odds.py`](../../betting/validate_odds.py) | 426 | The load guard: it refuses an odds row that cannot be one bet. | 10: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +7 |

@@ -1,0 +1,454 @@
+SIM-705 - the graded book order, re-read on every loaded season (2019-2026), 2026-12-16
+
+QUESTION. GRADED_BOOK_PREFERENCE was set on 2024-2025 only (sim555_book_sharpness.txt). Does the
+order hold on all eight seasons, and does another order do better?
+
+ANSWER. Keep the order. No other order is reliably better.
+
+METHOD. Read-only. Every sportsbook's latest closing row of every Final game, 2019-2026 (props from
+2021): the 15 game markets and the 15 prop markets. Each two-way (or three-way) price is de-vigged
+and scored against the official result by the squared error (the Brier score; lower is better).
+A unit is one bet: a game and market, or a player and prop. Per unit only the books on the shared
+line count (the line most sportsbooks posted); a push is left out. A book's effect is fitted with
+one effect per unit, so every unit with two or more books counts; the first read needed every
+compared book on the same game. Ranges are 90%, from 1,000 resamples of whole games (400 in the
+per-market tables). All numbers are x1e5 of Brier, relative to the named book; minus is sharper.
+
+LEFT OUT. The vendor's blend (its first-inning run lines are mislabelled in 2023 and 2025). Run
+lines whose two spreads are not opposite (two separate bets, SIM-549). Lines whose results sit far
+from the price: first-inning totals at 1.0; Fanatics' first-five totals at 3.0 or less in 2021-2022;
+DraftKings' 2024 hits lines above the shared line (SIM-706).
+The BY SEASON table at the end is from the run before the last two exclusions took effect: it still
+holds the blend and those DraftKings hits rows. FanDuel's segment figures there are the blend's
+fault, not FanDuel's skill.
+
+LIMITS. The read scores prices at the shared line only; it does not score a book's choice of line.
+SugarHouse copies BetRivers and PartyCasino copies BetMGM, so each pair is one opinion.
+The per-market tables hold about 200 comparisons, so some clear their range by chance.
+
+== CLEAN full, all seasons: 75579 units, 17688 games; gap to DraftKings x1e5 (minus = sharper) [90% range] chance-better
+   Fanatics        -13 [   -25,    +1] 0.94  n 37240
+   theScore        -11 [   -23,    +1] 0.93  n 30693
+   BetRivers        -8 [   -20,    +6] 0.85  n 57776
+   SugarHouse       -5 [   -18,    +7] 0.74  n 58202
+   BetMGM           -3 [   -17,   +10] 0.66  n 43722
+   FanDuel          -2 [   -15,   +12] 0.59  n 60509
+   PartyCasino      -2 [   -15,   +11] 0.60  n 41162
+   Caesars          -0 [   -13,   +12] 0.52  n 39461
+   DraftKings       0   n 65368
+   bet365           +3 [    -8,   +14] 0.35  n 24922
+   Hard Rock        +3 [   -12,   +20] 0.34  n 21052
+
+== CLEAN segment, all seasons: 86276 units, 14517 games; gap to DraftKings x1e5 (minus = sharper) [90% range] chance-better
+   DraftKings       0   n 35493
+   Hard Rock       +11 [   -10,   +32] 0.17  n 19675
+   PartyCasino     +20 [    +5,   +36] 0.02  n 43100
+   BetMGM          +20 [    +5,   +36] 0.02  n 43792
+   Caesars         +20 [    +2,   +38] 0.04  n 32105
+   BetRivers       +21 [    +5,   +38] 0.02  n 59395
+   theScore        +22 [    +6,   +39] 0.01  n 29534
+   FanDuel         +23 [    +1,   +44] 0.05  n 23509
+   SugarHouse      +23 [    +7,   +41] 0.01  n 59397
+   bet365          +25 [    +4,   +47] 0.03  n 23748
+   Fanatics        +31 [    +8,   +52] 0.01  n 19913
+
+== CLEAN pitcher, all seasons: 68448 units, 14135 games; gap to DraftKings x1e5 (minus = sharper) [90% range] chance-better
+   theScore        -25 [   -43,    -9] 0.99  n 22557
+   Caesars          -6 [   -19,    +6] 0.81  n 42164
+   DraftKings       0   n 52280
+   Fanatics         +1 [   -21,   +22] 0.47  n 22240
+   Hard Rock        +4 [   -15,   +23] 0.38  n 28916
+   PartyCasino      +4 [   -12,   +19] 0.35  n 51941
+   BetMGM           +5 [   -12,   +19] 0.34  n 52270
+   FanDuel          +6 [   -19,   +32] 0.36  n 22205
+   BetRivers       +23 [    -7,   +53] 0.11  n 15717
+   SugarHouse      +31 [    -1,   +60] 0.06  n 15748
+
+== CLEAN batter, all seasons: 1816118 units, 14362 games; gap to DraftKings x1e5 (minus = sharper) [90% range] chance-better
+   bet365           -7 [   -10,    -4] 1.00  n 660657
+   BetRivers        -0 [    -9,   +10] 0.50  n 392385
+   DraftKings       0   n 1329607
+   SugarHouse       +1 [    -8,   +11] 0.40  n 393314
+   BetMGM           +7 [    +4,   +10] 0.00  n 1418629
+   PartyCasino      +7 [    +4,   +10] 0.00  n 1413547
+   Hard Rock       +13 [    +8,   +18] 0.00  n 667285
+   Fanatics        +15 [    +9,   +20] 0.00  n 331634
+   theScore        +26 [   +23,   +30] 0.00  n 748048
+   Caesars         +32 [   +28,   +35] 0.00  n 1089221
+
+######## units DraftKings does not price, by market (vs BetMGM; FanDuel where BetMGM is absent)
+
+== doubles: 77343 units, 5373 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Hard Rock       -52 [   -72,   -31] 1.00  n 6188
+   BetRivers       -40 [   -56,   -23] 1.00  n 29669
+   SugarHouse      -38 [   -54,   -22] 1.00  n 29878
+   bet365          -36 [   -45,   -29] 1.00  n 35765
+   PartyCasino      -0 [    -1,    +0] 0.62  n 75546
+   BetMGM           0   n 75735
+   theScore       +120 [   +85,  +153] 0.00  n 4002
+   Caesars        +130 [  +119,  +142] 0.00  n 46416
+
+== earned_runs: 7408 units, 4516 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Fanatics        -43 [  -129,   +48] 0.77  n 473
+   Hard Rock        -9 [   -75,   +68] 0.56  n 484
+   PartyCasino      -1 [    -4,    +2] 0.76  n 7376
+   BetMGM           0   n 7394
+   Caesars          +1 [   -26,   +32] 0.49  n 4710
+
+== f1_moneyline: 6400 units, 6400 games; gap to SugarHouse x1e5 (minus = sharper) [90% range] chance-better
+   SugarHouse       0   n 5538
+   BetRivers        +0 [    -3,    +4] 0.47  n 5531
+   FanDuel          +7 [   -22,   +37] 0.38  n 4978
+   Fanatics        +34 [    -6,   +82] 0.09  n 2559
+   PartyCasino     +34 [   -73,  +156] 0.34  n 293
+   bet365          +47 [    +4,   +90] 0.04  n 2593
+   BetMGM          +54 [   -56,  +182] 0.24  n 293
+
+== f1_runline: 1808 units, 1808 games; gap to Fanatics x1e5 (minus = sharper) [90% range] chance-better
+   Fanatics         0   n 1797
+   theScore        +50 [   +15,   +83] 0.01  n 1794
+   Hard Rock       +86 [   -11,  +184] 0.07  n 244
+
+== f1_total: 4075 units, 4075 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   BetMGM           0   n 2290
+   PartyCasino      +4 [    -0,    +8] 0.07  n 2286
+   BetRivers       +31 [   -49,  +110] 0.27  n 4007
+   SugarHouse      +40 [   -45,  +121] 0.23  n 4010
+   FanDuel         +73 [   -37,  +203] 0.15  n 1032
+
+== f5_moneyline: 8380 units, 8380 games; gap to FanDuel x1e5 (minus = sharper) [90% range] chance-better
+   theScore        -16 [   -97,   +56] 0.66  n 2797
+   BetRivers        -1 [   -49,   +54] 0.52  n 5235
+   SugarHouse       -1 [   -48,   +56] 0.51  n 5240
+   FanDuel          0   n 6353
+   Caesars         +13 [  -102,  +117] 0.46  n 2128
+   Fanatics        +42 [   -22,  +107] 0.14  n 2812
+
+== f5_runline: 8544 units, 8544 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Fanatics        -18 [   -51,   +19] 0.80  n 1570
+   Caesars          -9 [   -36,   +22] 0.69  n 6173
+   PartyCasino      -7 [   -15,    +0] 0.94  n 7902
+   BetMGM           0   n 7888
+   Hard Rock        +6 [   -32,   +46] 0.41  n 3975
+   BetRivers       +18 [   -15,   +48] 0.18  n 7345
+   SugarHouse      +21 [   -14,   +53] 0.15  n 7335
+   theScore        +40 [   +11,   +69] 0.01  n 5199
+
+== f5_team_total_away: 195 units, 195 games; gap to Caesars x1e5 (minus = sharper) [90% range] chance-better
+
+== f5_team_total_home: 200 units, 200 games; gap to theScore x1e5 (minus = sharper) [90% range] chance-better
+
+== f5_total: 9235 units, 9235 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   BetMGM           0   n 7004
+   PartyCasino      +1 [    -6,    +8] 0.46  n 6999
+   theScore         +9 [   -31,   +44] 0.34  n 3842
+   Caesars         +11 [   -25,   +49] 0.31  n 5567
+   bet365          +12 [   -18,   +47] 0.30  n 5534
+   BetRivers       +15 [   -23,   +57] 0.30  n 6841
+   SugarHouse      +15 [   -24,   +58] 0.28  n 6838
+   Hard Rock       +21 [   -18,   +60] 0.18  n 3713
+   Fanatics        +35 [   -19,   +85] 0.14  n 2592
+
+== first_inning_run: 987 units, 987 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   bet365          -66 [  -165,   +24] 0.86  n 922
+   PartyCasino      -5 [   -13,    +2] 0.90  n 986
+   BetMGM           0   n 987
+
+== first_to_score: 8344 units, 8344 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Fanatics       -173 [  -288,   -73] 0.99  n 2461
+   bet365         -164 [  -276,   -58] 0.99  n 4797
+   theScore       -159 [  -267,   -66] 0.99  n 4832
+   BetRivers      -125 [  -227,   -36] 0.97  n 5520
+   SugarHouse     -125 [  -227,   -36] 0.97  n 5523
+   PartyCasino      -0 [   -11,   +10] 0.47  n 3403
+   BetMGM           0   n 3396
+   FanDuel          +6 [  -119,  +124] 0.46  n 563
+   Caesars         +57 [   +11,  +102] 0.02  n 3044
+
+== hits: 22373 units, 3865 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   PartyCasino      -2 [    -4,    +0] 0.94  n 21292
+   BetMGM           0   n 21286
+   BetRivers        +1 [   -57,   +61] 0.46  n 4422
+   Caesars          +5 [   -24,   +34] 0.39  n 7572
+   SugarHouse       +7 [   -52,   +64] 0.40  n 4423
+   theScore        +10 [   -15,   +36] 0.22  n 6368
+   Fanatics        +13 [   -19,   +48] 0.22  n 7642
+   Hard Rock       +39 [    -5,   +75] 0.07  n 7159
+
+== hits_allowed: 868 units, 627 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Hard Rock      -177 [  -340,   +15] 0.93  n 762
+   Fanatics        -99 [  -278,  +106] 0.77  n 771
+   Caesars         -63 [  -184,   +88] 0.75  n 696
+   theScore        -31 [  -164,  +112] 0.62  n 597
+   PartyCasino      -2 [   -20,   +14] 0.61  n 538
+   BetMGM           0   n 539
+
+== hits_runs_rbis: 5662 units, 803 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   PartyCasino      -2 [    -6,    +3] 0.73  n 4508
+   BetMGM           0   n 4513
+   Fanatics         +2 [   -17,   +22] 0.42  n 5446
+   theScore        +32 [    -2,   +72] 0.07  n 5042
+   Caesars         +32 [    +5,   +65] 0.03  n 5272
+
+== home_runs: 112159 units, 7954 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   BetMGM           0   n 71647
+   PartyCasino      +0 [    -0,    +1] 0.30  n 71647
+   bet365           +6 [    +3,   +10] 0.01  n 49356
+   theScore        +12 [    +6,   +19] 0.00  n 93942
+   Fanatics        +31 [    +7,   +56] 0.02  n 1188
+   Hard Rock       +60 [   +53,   +67] 0.00  n 82961
+
+== moneyline: 564 units, 564 games; gap to SugarHouse x1e5 (minus = sharper) [90% range] chance-better
+   theScore       -378 [  -768,   -63] 0.98  n 406
+   BetMGM         -331 [  -670,   -69] 0.98  n 475
+   PartyCasino    -328 [  -671,   -75] 0.99  n 467
+   Fanatics       -265 [  -585,   -47] 0.98  n 482
+   Caesars        -233 [  -559,    -1] 0.95  n 485
+   bet365         -187 [  -412,   -25] 0.97  n 409
+   FanDuel         -92 [  -418,  +158] 0.69  n 438
+   Hard Rock       -61 [  -211,   +76] 0.79  n 380
+   SugarHouse       0   n 532
+   BetRivers       +25 [   -35,   +75] 0.29  n 475
+
+== outs_recorded: 869 units, 634 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   theScore        -21 [  -141,  +104] 0.60  n 530
+   Caesars          -9 [  -152,  +128] 0.52  n 629
+   BetMGM           0   n 821
+   PartyCasino      +2 [   -22,   +28] 0.51  n 820
+   Hard Rock       +16 [   -89,  +125] 0.40  n 677
+   Fanatics        +83 [   -62,  +206] 0.15  n 726
+
+== rbis: 14880 units, 2976 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Hard Rock       -61 [   -97,   -28] 1.00  n 5628
+   BetRivers       -25 [   -98,   +40] 0.68  n 2655
+   SugarHouse      -24 [   -98,   +44] 0.67  n 2654
+   Fanatics        -19 [   -47,   +13] 0.83  n 5872
+   BetMGM           0   n 14271
+   PartyCasino      +0 [    -2,    +2] 0.45  n 14270
+   theScore         +7 [   -22,   +36] 0.31  n 2557
+   Caesars         +12 [   -10,   +34] 0.17  n 6864
+
+== runline: 567 units, 567 games; gap to Fanatics x1e5 (minus = sharper) [90% range] chance-better
+   SugarHouse      -12 [  -114,  +100] 0.58  n 471
+   theScore         -9 [   -81,   +73] 0.55  n 385
+   BetRivers        -1 [   -99,  +104] 0.50  n 464
+   Fanatics         0   n 495
+   bet365          +36 [   -25,  +102] 0.20  n 377
+   FanDuel         +42 [   -60,  +136] 0.26  n 395
+   Hard Rock       +59 [   -18,  +142] 0.11  n 352
+   BetMGM          +64 [    -4,  +137] 0.06  n 473
+   PartyCasino     +75 [    +9,  +144] 0.04  n 467
+   Caesars         +76 [   +12,  +145] 0.04  n 473
+
+== runs: 9791 units, 1518 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   bet365          -39 [   -68,   -10] 0.98  n 2601
+   BetRivers       -13 [  -107,   +88] 0.56  n 2429
+   SugarHouse       -6 [   -95,   +96] 0.53  n 2426
+   PartyCasino      -1 [    -3,    +1] 0.86  n 9040
+   BetMGM           0   n 9038
+   Hard Rock        +1 [   -39,   +40] 0.49  n 5673
+   Caesars         +16 [    -8,   +45] 0.14  n 8868
+   theScore        +32 [    -2,   +64] 0.07  n 3036
+
+== singles: 78093 units, 5700 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   SugarHouse      -29 [  -104,   +44] 0.74  n 3037
+   BetRivers       -23 [  -100,   +47] 0.71  n 3035
+   Hard Rock        -8 [   -39,   +22] 0.67  n 7064
+   Fanatics         -7 [   -49,   +35] 0.59  n 5741
+   bet365           -5 [   -12,    +3] 0.85  n 35757
+   PartyCasino      -0 [    -1,    +0] 0.82  n 75063
+   BetMGM           0   n 75249
+   theScore         +4 [   -17,   +25] 0.38  n 5923
+   Caesars          +6 [    -4,   +14] 0.15  n 50753
+
+== stolen_bases: 47704 units, 7110 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   bet365         -115 [  -127,  -103] 1.00  n 20243
+   theScore        -58 [   -76,   -41] 1.00  n 1069
+   BetRivers       -52 [   -99,    -1] 0.95  n 3971
+   SugarHouse      -46 [   -93,    +5] 0.93  n 3997
+   BetMGM           0   n 45910
+   PartyCasino      +0 [    -0,    +0] 0.24  n 45834
+   Hard Rock        +6 [    -4,   +16] 0.17  n 12475
+   Fanatics        +93 [    -4,  +202] 0.07  n 252
+
+== strikeouts: 2635 units, 1710 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   FanDuel         -84 [  -191,   +21] 0.91  n 1854
+   Caesars         -78 [  -182,   +35] 0.88  n 639
+   theScore        -29 [  -171,   +99] 0.60  n 309
+   Fanatics        -22 [  -135,   +96] 0.64  n 624
+   Hard Rock       -19 [  -137,   +97] 0.58  n 616
+   BetMGM           0   n 2415
+   PartyCasino     +16 [    -7,   +42] 0.11  n 2170
+   BetRivers      +168 [   +16,  +348] 0.03  n 798
+   SugarHouse     +177 [   +26,  +356] 0.03  n 798
+
+== team_total_away: 2017 units, 2017 games; gap to BetRivers x1e5 (minus = sharper) [90% range] chance-better
+   Fanatics       -189 [  -391,  +123] 0.86  n 356
+   theScore       -140 [  -328,   +93] 0.81  n 281
+   Hard Rock       -46 [  -242,  +211] 0.57  n 261
+   SugarHouse      -20 [   -43,    -2] 0.97  n 1736
+   FanDuel         -10 [   -89,   +60] 0.63  n 1250
+   BetRivers        0   n 1739
+
+== team_total_home: 1993 units, 1993 games; gap to BetRivers x1e5 (minus = sharper) [90% range] chance-better
+   BetRivers        0   n 1745
+   SugarHouse      +36 [   +17,   +57] 0.00  n 1741
+   Hard Rock       +41 [  -184,  +234] 0.39  n 252
+   theScore        +52 [  -172,  +267] 0.36  n 263
+   FanDuel         +81 [    -6,  +154] 0.06  n 1260
+   Fanatics       +166 [   -78,  +376] 0.13  n 312
+
+== total: 863 units, 863 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Hard Rock       -80 [  -161,   +16] 0.90  n 201
+   PartyCasino     -13 [   -31,    +4] 0.89  n 698
+   bet365           -4 [   -81,   +65] 0.57  n 305
+   theScore         -1 [  -102,  +105] 0.47  n 219
+   BetMGM           0   n 698
+   SugarHouse      +14 [   -60,   +82] 0.39  n 713
+   Fanatics        +19 [   -40,   +81] 0.32  n 670
+   BetRivers       +34 [   -40,  +104] 0.25  n 660
+   FanDuel         +46 [   -38,  +122] 0.19  n 405
+   Caesars         +60 [    -5,  +131] 0.07  n 665
+
+== total_bases: 54704 units, 6213 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Caesars          -2 [   -12,    +9] 0.64  n 34297
+   PartyCasino      -1 [    -2,    +0] 0.84  n 50223
+   BetMGM           0   n 50232
+   BetRivers        +2 [   -97,  +101] 0.52  n 1433
+   SugarHouse       +4 [   -94,  +100] 0.51  n 1431
+   Hard Rock        +5 [   -16,   +23] 0.35  n 27405
+   theScore         +5 [   -21,   +27] 0.39  n 17209
+   bet365           +7 [   -12,   +27] 0.33  n 10293
+   Fanatics        +10 [   -11,   +29] 0.19  n 28445
+
+== triples: 42458 units, 4908 games; gap to BetMGM x1e5 (minus = sharper) [90% range] chance-better
+   Hard Rock       -65 [   -74,   -54] 1.00  n 28603
+   bet365          -24 [   -32,   -15] 1.00  n 28567
+   BetMGM           0   n 17028
+   PartyCasino      +0 [    -0,    +0] 0.53  n 17027
+   Caesars        +291 [  +240,  +339] 0.00  n 1922
+
+== walks: 516 units, 350 games; gap to Caesars x1e5 (minus = sharper) [90% range] chance-better
+   theScore        -43 [  -140,   +62] 0.78  n 516
+   Caesars          0   n 516
+
+pooled order, all seasons: ['DraftKings', 'bet365', 'BetRivers', 'FanDuel', 'SugarHouse', 'BetMGM', 'PartyCasino', 'Fanatics', 'Hard Rock', 'theScore', 'Caesars']
+
+######## out of sample: the order is chosen without the season, then graded on it
+2021 ['DraftKings', 'bet365', 'BetRivers', 'SugarHouse', 'FanDuel', 'PartyCasino']
+     full     differ on    605 of    6723 units; new minus today x1e5    +89 [+18,+156]
+     segment  differ on   2609 of   12128 units; new minus today x1e5    -37 [-83,+12]
+     pitcher  differ on   4164 of    5558 units; new minus today x1e5    -31 [-76,+13]
+     batter   differ on 110427 of  150955 units; new minus today x1e5     -0 [-1,+0]
+2022 ['DraftKings', 'bet365', 'SugarHouse', 'BetRivers', 'BetMGM', 'PartyCasino']
+     full     differ on   2964 of   11740 units; new minus today x1e5    -68 [-104,-32]
+     segment  differ on   3503 of    9587 units; new minus today x1e5    +11 [-47,+75]
+     pitcher  differ on    415 of    7236 units; new minus today x1e5   +144 [-128,+421]
+     batter   differ on   2783 of  231572 units; new minus today x1e5    -17 [-65,+28]
+2023 ['DraftKings', 'bet365', 'BetRivers', 'SugarHouse', 'FanDuel', 'BetMGM']
+     full     differ on   1734 of   12038 units; new minus today x1e5    +42 [-28,+111]
+     segment  differ on   5058 of   11540 units; new minus today x1e5    -44 [-89,-1]
+     pitcher  differ on    218 of    8780 units; new minus today x1e5     +0 [-239,+240]
+     batter   differ on  93461 of  328794 units; new minus today x1e5    -41 [-47,-34]
+2024 ['DraftKings', 'bet365', 'BetMGM', 'PartyCasino', 'FanDuel', 'BetRivers']
+     full     differ on    346 of   12026 units; new minus today x1e5    -65 [-162,+28]
+     segment  differ on   4320 of   11950 units; new minus today x1e5    +32 [-4,+65]
+     pitcher  differ on 3 units
+     batter   differ on  24700 of  333808 units; new minus today x1e5    -11 [-20,-2]
+2025 ['DraftKings', 'bet365', 'FanDuel', 'BetRivers', 'SugarHouse', 'Hard Rock']
+     full     differ on    926 of   12283 units; new minus today x1e5     +2 [-66,+72]
+     segment  differ on   8284 of   17570 units; new minus today x1e5     -5 [-36,+24]
+     pitcher  differ on   1072 of   14661 units; new minus today x1e5    +36 [-59,+130]
+     batter   differ on  63901 of  390988 units; new minus today x1e5     +8 [+3,+13]
+2026 ['DraftKings', 'bet365', 'BetRivers', 'SugarHouse', 'FanDuel', 'PartyCasino']
+     full     differ on   2012 of   12188 units; new minus today x1e5    +42 [-19,+121]
+     segment  differ on   9701 of   23501 units; new minus today x1e5     +2 [-24,+28]
+     pitcher  differ on   4183 of   23026 units; new minus today x1e5    +33 [+2,+67]
+     batter   differ on 129385 of  380001 units; new minus today x1e5    +14 [+10,+18]
+
+ bet365 second
+     full     differ on   2068 of   75579 units; new minus today x1e5     +1 [-32,+35]
+     segment  differ on  13817 of   86276 units; new minus today x1e5    +10 [-14,+33]
+     pitcher  differ on 0 units
+     batter   differ on 158087 of 1816118 units; new minus today x1e5    -23 [-27,-20]
+
+ theScore second
+     full     differ on   2258 of   75579 units; new minus today x1e5    -17 [-60,+24]
+     segment  differ on   9717 of   86276 units; new minus today x1e5    +18 [-6,+44]
+     pitcher  differ on   2202 of   68448 units; new minus today x1e5     -5 [-63,+56]
+     batter   differ on  96891 of 1816118 units; new minus today x1e5    +16 [+9,+23]
+
+ BetRivers second
+     full     differ on   6568 of   75579 units; new minus today x1e5     +2 [-34,+39]
+     segment  differ on  30770 of   86276 units; new minus today x1e5     +5 [-13,+24]
+     pitcher  differ on   1679 of   68448 units; new minus today x1e5   +130 [+23,+238]
+     batter   differ on  47913 of 1816118 units; new minus today x1e5    -30 [-47,-13]
+
+ pooled
+     full     differ on   7967 of   75579 units; new minus today x1e5     -0 [-31,+29]
+     segment  differ on  36999 of   86276 units; new minus today x1e5     +0 [-16,+16]
+     pitcher  differ on   4013 of   68448 units; new minus today x1e5    +14 [-51,+83]
+     batter   differ on 224347 of 1816118 units; new minus today x1e5     -9 [-13,-5]
+
+
+BY SEASON: effect x1e5 vs DraftKings
+
+ full
+               2019     2020    2021    2022    2023    2024    2025    2026
+DraftKings     +0±0     +0±0    +0±0    +0±0    +0±0    +0±0    +0±0    +0±0
+BetMGM               -140±73  +18±19   +6±39  -11±12   -5±17   +6±12   +3±11
+FanDuel      +45±50  -110±66   -7±19  -15±28   +3±12  -19±13   +5±15   -7±12
+theScore                                              -18±14   -7±12   -5±11
+BetRivers    +14±42  -101±61   +1±11  -39±27   +2±15   -9±17   +2±15  +14±17
+bet365                                        +29±15   +1±12   +2±12   -2±10
+Caesars              -130±69   -3±16  +20±29  +23±13   -2±13  -24±14   +6±12
+Hard Rock                                                     +17±12   -3±12
+Fanatics     -18±40  -117±66   +4±12  -28±29   -3±13          -15±28   -2±12
+SugarHouse   -35±32  -106±62   +8±12  -19±28   +6±15  -10±17   +4±15  +11±17
+PartyCasino                   +14±20   -2±37  -11±12   -3±16  +10±12   +6±11
+Blend        +70±30  -120±66  +10±11  +30±30   -6±14   +5±15   -3±10    -2±8
+
+ segment
+               2021    2022     2023     2024      2025    2026
+DraftKings     +0±0    +0±0     +0±0     +0±0      +0±0    +0±0
+BetMGM       +24±26  +34±31   +15±24   +84±30    +31±20  +19±18
+FanDuel              +83±53  -138±42   +93±30   -529±64  -27±21
+theScore                               +69±37    +49±20  +18±14
+BetRivers     -12±9  +26±45   -14±24  +105±30    +48±21  +45±21
+bet365                                +132±30    +33±26  +26±22
+Caesars      +42±36  +25±28   +22±24   +64±32     -7±28  +59±18
+Hard Rock                                        +47±24  +16±19
+Fanatics     +93±40  +83±74    -6±26           +150±109  +13±16
+SugarHouse    -10±9  +44±45   -13±24  +105±30    +48±21  +45±21
+PartyCasino  +27±27  +32±32   +14±24   +84±30    +28±21  +23±17
+Blend        +13±15  +93±56   +67±25  +147±34   +180±24  +19±12
+
+ pitcher
+               2021     2022    2023    2024    2025    2026
+DraftKings     +0±0     +0±0    +0±0    +0±0    +0±0    +0±0
+BetMGM       -42±51   +32±29  -27±26  +36±19  -13±18   +0±17
+FanDuel      -99±65   +89±57  -24±36  +26±31  +14±32  -45±20
+theScore                                      -36±18  -26±13
+BetRivers             +79±49  -28±39   +2±32          +49±28
+bet365                                                      
+Caesars                +8±27  -16±26  +11±21   -7±17  -14±12
+Hard Rock                                     -12±17   +3±17
+Fanatics                                       -7±23   -3±17
+SugarHouse           +120±51  -33±39   +0±31          +46±28
+PartyCasino  -38±51   +33±29  -31±26  +35±19  -15±18   +1±17
+Blend        -65±44   +28±22  -24±22   +0±13   -5±12   -8±10
+
+ batter
+              2021    2022   2023   2024   2025  2026
+DraftKings    +0±0    +0±0   +0±0   +0±0   +0±0  +0±0
+BetMGM       -19±9   +43±5  +11±2   -5±2   -6±4  +1±6
+FanDuel                                              
+theScore                           +30±2  +13±3  -9±6
+BetRivers           +61±14  +18±9  -30±8             
+bet365                      -16±3   -6±2  -11±4      
+Caesars              +83±6  +46±4  +27±3   +7±3  +2±4
+Hard Rock                                  +7±4  -9±6
+Fanatics                     +6±3         +23±9  -0±6
+SugarHouse          +64±14  +19±9  -29±8             
+PartyCasino  -19±9   +42±5  +11±2   -5±2   -6±4  +2±6
+Blend        -16±7   +28±3   +7±2   +1±2   -3±3  -2±4
