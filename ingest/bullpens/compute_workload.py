@@ -10,8 +10,11 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
+import duckdb
+
+from db.dsn import attach_pg
+
 if TYPE_CHECKING:
-    import duckdb
     import pandas as pd
 
 log = logging.getLogger(__name__)
@@ -159,18 +162,16 @@ def compute_bullpen_workload(conn: duckdb.DuckDBPyConnection, seasons: list[int]
     return df
 
 
-def _load_workload_records(
-    duckdb_path: str, pg_dsn: str, seasons: list[int]
-) -> list[dict[str, Any]]:
+def _load_workload_records(pg_dsn: str, seasons: list[int]) -> list[dict[str, Any]]:
     """The bullpen workload rows of ``seasons``, as records.
 
-    The function opens the profile build's DuckDB connection (which attaches
-    Postgres read-only) and runs :func:`compute_bullpen_workload` on it.
+    The query runs on an in-memory DuckDB connection with Postgres attached
+    read-only. It opens no DuckDB file, so it needs no lock and can run beside
+    the profile build.
     """
-    from profiles.connection import open_connection
-
-    conn = open_connection(duckdb_path, pg_dsn)
+    conn = duckdb.connect()
     try:
+        attach_pg(conn, pg_dsn)
         df = compute_bullpen_workload(conn, seasons)
     finally:
         conn.close()

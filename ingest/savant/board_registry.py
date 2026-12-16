@@ -129,7 +129,9 @@ class SavantBoard:
     #: True when the board accepts ``dateStart`` / ``dateEnd``, so the loader can
     #: pull it as of a date. The fielding and running boards have no date control.
     supports_date_range: bool = False
-    #: The target column for the cutoff date of an as-of pull.
+    #: The target column for the date a row's data runs to: the cutoff of an as-of
+    #: pull, else the day of the pull. It is part of the table's primary key, so
+    #: each day's pull adds rows. The profile build reads the newest one.
     asof_column: str | None = None
 
     def season_params(self, season: int) -> dict[str, str]:
@@ -206,6 +208,8 @@ BOARDS: dict[str, SavantBoard] = {
         player_column="id",
         split_column="split",
         splits=_HAND_SPLITS,
+        supports_date_range=True,
+        asof_column="asof_date",
         extra={
             "type": "batter",
             "minSwings": "0",
@@ -226,6 +230,8 @@ BOARDS: dict[str, SavantBoard] = {
         player_column="id",
         split_column="split",
         splits=_HAND_SPLITS,
+        supports_date_range=True,
+        asof_column="asof_date",
         extra={
             "type": "batter",
             "minSwings": "0",

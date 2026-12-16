@@ -75,10 +75,10 @@ def _resolve_game_meta(
     meta_cache: dict[int, _GameMeta | None],
     timeout: float = MLB_TIMEOUT_S,
 ) -> _GameMeta | None:
-    """The date and the two team ids of ``game_pk``, from the MLB schedule; None on failure.
+    """The date and the two team ids of ``game_pk``; None when the schedule has no such game.
 
-    ``meta_cache`` holds each answer of the run, a failure included, so a game
-    costs one read.
+    A failed read raises. ``meta_cache`` holds each answer of the run, a None
+    included, so a game costs one read.
 
     The date is the schedule's ``officialDate``: the local date of play.
     Never cut it from ``gameDate``, a UTC time. A western night game's UTC
@@ -87,9 +87,9 @@ def _resolve_game_meta(
     """
     if game_pk in meta_cache:
         return meta_cache[game_pk]
+    data = _mlb_get("schedule", {"sportId": 1, "gamePk": game_pk}, timeout)
     meta: _GameMeta | None = None
     try:
-        data = _mlb_get("schedule", {"sportId": 1, "gamePk": game_pk}, timeout)
         entries = schedule_entries(data)
         game = entries[played_index(entries)][1]  # IndexError when none: caught below
         meta = _GameMeta(
@@ -155,35 +155,19 @@ def _fetch_team_pitchers(
     """A team's pitching staff on a date, with each arm's roster status.
 
     The ``active`` roster gives the active staff. An injured arm drops off
-    that roster, so the ``fullSeason`` roster adds the IL arms. A failed
-    read logs and the function returns what it has.
+    that roster, so the ``fullSeason`` roster adds the IL arms. A failed read
+    raises, and so does an active roster with no pitcher: a part of a staff,
+    once stored, would read as a whole one, and no run would load the game again.
     """
-    statuses: dict[int, PitcherStatus] = {}
-    try:
-        active = _mlb_get(
-            f"teams/{team_id}/roster",
-            {"rosterType": "active", "date": date_str},
-            timeout,
-        )
-        statuses.update(parse_roster(active))
-    except Exception as exc:  # noqa: BLE001
-        log.warning(
-            "SIM-433: active roster fetch failed (team %s, %s): %s",
-            team_id,
-            date_str,
-            exc,
-        )
-    try:
-        full = _mlb_get(
-            f"teams/{team_id}/roster",
-            {"rosterType": "fullSeason", "date": date_str},
-            timeout,
-        )
-        for pid, st in parse_roster(full).items():
-            # Add only an IL arm the active read lacks. Never override an
-            # arm the active read already holds.
-            if st.on_il and pid not in statuses:
-                statuses[pid] = st
-    except Exception as exc:  # noqa: BLE001
-        log.debug("SIM-433: full-season roster fetch skipped (team %s): %s", team_id, exc)
+    path = f"teams/{team_id}/roster"
+    active = _mlb_get(path, {"rosterType": "active", "date": date_str}, timeout)
+    statuses = parse_roster(active)
+    if not statuses:
+        raise RuntimeError(f"team {team_id}, {date_str}: the active roster names no pitcher")
+    full = _mlb_get(path, {"rosterType": "fullSeason", "date": date_str}, timeout)
+    for pid, st in parse_roster(full).items():
+        # Add only an IL arm the active read lacks. Never override an arm the
+        # active read already holds.
+        if st.on_il and pid not in statuses:
+            statuses[pid] = st
     return statuses

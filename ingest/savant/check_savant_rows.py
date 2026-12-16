@@ -37,6 +37,24 @@ def check_row_seasons(board: SavantBoard, rows: list[dict[str, str]], season: in
         raise SeasonParamError(f"{board.name}: asked for {season}, rows carry {sorted(bad)!r}.")
 
 
+def check_board_columns(board: SavantBoard, rows: list[dict[str, str]]) -> None:
+    """Raise ``ValueError`` when the CSV lacks a column that the registry names.
+
+    A renamed column would otherwise read as missing on every row, and the upsert
+    would write NULL over the season's good numbers. An empty CSV passes.
+    """
+    if not rows:
+        return
+    needed = {board.player_column, *(src for src, _ in board.columns)}
+    if board.season_column:
+        needed.add(board.season_column)
+    if board.split_column and not board.splits:  # the label comes from the CSV
+        needed.add(board.split_column)
+    missing = needed - rows[0].keys()
+    if missing:
+        raise ValueError(f"{board.name}: the CSV lacks the columns {sorted(missing)}")
+
+
 #: The target columns that hold a label, not a number.
 _TEXT_TARGETS = frozenset({"bat_side", "split", "position", "primary_position"})
 

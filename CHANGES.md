@@ -1,3 +1,82 @@
+# FEAT — the Savant numbers and the bullpen availability load every night; the missing 2026 rows are in (SIM-702; SIM-668) — 2026-12-16
+
+**Why (Product Manager).** Three Savant loads and the bullpen availability load ran only by
+hand, so their tables went stale during the season. The pitch tracking ended on 2026-08-29. The
+bullpen table held 911 of the 2,429 regular-season games of 2026 and no postseason game. The
+season boards and the sprint speeds came from mid-September, 7 to 12% short of the final counts.
+The batter, baserunner, fielder, catcher and manager profiles read these tables. The owner
+approved two stages: load the missing rows by hand at once, then put the loads on the nightly
+schedule. The second stage is on the branch `claude/zen-wozniak-21498f`. It is not merged and
+not deployed.
+
+**Stage 1: the missing 2026 rows (Data Engineer).** Run in production on 2026-12-16, 11:05 to
+11:38 UTC, with the deployed loaders and a one-off script for the bullpens. No step failed.
+
+- **Pitch tracking:** 114,080 pitches over 29 days. All 184 regular-season days of 2026 are in,
+  and every pitch of `raw.pitches` has its tracking row.
+- **Season boards and sprint speeds:** ten boards (5,112 rows) and 612 sprint speeds, each equal
+  to Savant's final count.
+- **Bullpen availability:** 1,560 games (45,689 rows). All 2,469 finished games of 2026 have
+  rows for both teams, and so do the two missing 2025 postseason games.
+- **Still from September:** the bat-tracking and swing-path boards. The deployed loader cannot
+  write them (below). From 2024 on the batter profile reads the per-pitch data, so no 2026
+  profile waits for them. The first night of the new job loads them.
+
+The nightly rebuild of 2026-12-17 recomputes the 2026 profiles from these rows. No calibration
+refit is needed.
+
+**Stage 2: the two jobs (Data Engineer).**
+
+- **`nightly-savant`** (07:30 UTC, `python -m ingest.savant.load_nightly`) loads the pitch
+  tracking, the twelve boards and the sprint speeds. It loads every day with a game that has
+  fewer tracking rows than pitches, and the last three days again. It pulls a season's boards
+  until two days after the season's last regular-season game. One failed part does not stop the
+  others, and the job then exits 1.
+- **`nightly-bullpen`** (07:30 UTC, `python -m ingest.bullpens.load_bullpen_availability
+  --missing`) loads every finished game of last season and this season with no rows. A game that
+  arrives late also rebuilds the same teams' stored games of the next three days, because their
+  rest values count it.
+- Both run all year inside `with_mark.sh` and `with_retry.sh`. In the offseason they find
+  nothing. The 08:00 rebuild waits for both, at most two hours.
+
+**The defects fixed on the way.**
+
+- **The two swing boards could not be written.** Migration 0021 put `asof_date` in their primary
+  key, and the board registry never got the column, so Postgres refused the upsert. An
+  integration test now compares every Savant upsert with its table's key.
+- **The bullpen load opened the profile database writable** (SIM-668). It now computes the
+  workload on an in-memory DuckDB. The `--duckdb` flag is gone, and `ingest/` no longer imports
+  `profiles/`.
+- **A game whose roster read failed was stored in part and never retried.** Now it writes
+  nothing, and the next night retries it.
+- **The pitch-tracking load asked Savant for postseason days**, which return nothing.
+- **A renamed Savant column stored empty values in silence.** Now the load refuses the board
+  before it writes.
+
+**The proof (QA / DevOps).**
+
+- **The real pages, a scratch database** holding a copy of the 2026 tables. The first Savant run
+  loaded 42 parts with no failure, and the second run found nothing to do. The bullpen job
+  loaded 19 missing games, and its second run loaded none.
+- **The workload** of 21,189 pitcher-games is equal before and after the fix.
+- **The short-day rule:** over 7,288 games of 2024 to 2026, Savant never holds fewer pitches
+  than `raw.pitches`.
+- **Production against the scratch database:** the ten boards and the sprint speeds have the
+  same counts. The one-off script and the new job both loaded the same 19 games: 576 of the 578
+  bullpen rows are equal. The two others differ in the days of rest, which the scratch copy
+  cannot know, because it holds no 2025 pitch.
+- **What the first night will do:** the new find steps, read-only against production after the
+  backfill, name only the two swing boards. The bullpen job finds no missing game.
+- **An independent review** of the branch found five defects, all fixed with tests.
+- **The lanes** in the app image: 6,582 unit tests, 23 slow tests, 33 regression tests and mypy
+  pass. On the host, the 17 migration tests and ruff pass.
+
+**Before the deploy.** Recreate the scheduler in the deploy window, with no `.running` mark. No
+image rebuild, no migration. The first night writes the two swing boards (about 3,900 rows).
+
+**Tickets (Product Manager).** The nightly schedule (SIM-702) and the DuckDB lock of the bullpen
+load (SIM-668) are fixed on the branch; their rows close at the deploy.
+
 # DEPLOY — the code layout by program step is live, parts 1b to 7 (SIM-647; SIM-618, SIM-661, SIM-662, SIM-663 and SIM-692 closed) — 2026-12-16
 
 **What happened (QA / DevOps).** The owner merged the first three pull requests of the code

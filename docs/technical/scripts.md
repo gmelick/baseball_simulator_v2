@@ -90,7 +90,7 @@ measuring tools: `python -m validation.pool_window_census`,
 
 ### `scripts/rebuild_steal_pool.py` and `scripts/steal_pool_rebuild/`
 
-[Source](../../scripts/rebuild_steal_pool.py) · 459 lines · Tests: [test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py)
+[Source](../../scripts/rebuild_steal_pool.py) · 458 lines · Tests: [test_steal_pool_rebuild.py](../../tests/unit/pools/test_steal_pool_rebuild.py)
 
 Rebuilds `sim.steal_opportunity_pool` for the running game on the pitch (SIM-554; builder
 `sim554.1`). The pool gains the class of the pitch each row rode (`pitch_class`) and the
@@ -178,7 +178,7 @@ record compares two commits on one day; it is not a golden file.
 
 ### `scripts/docs_file_index.py`
 
-[Source](../../scripts/docs_file_index.py) · 847 lines · Tests: [test_docs_file_index.py](../../tests/unit/test_docs_file_index.py)
+[Source](../../scripts/docs_file_index.py) · 857 lines · Tests: [test_docs_file_index.py](../../tests/unit/test_docs_file_index.py)
 
 Writes [file-index.md](file-index.md): every tracked source and config file, grouped by the
 stage of the [code review path](code-review-path.md) that reads it, with its size, the

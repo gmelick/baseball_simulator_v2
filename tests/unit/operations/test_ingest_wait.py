@@ -1,9 +1,10 @@
-"""The nightly rebuild waits for the finals load.
+"""The nightly rebuild waits for the night's raw-data loads.
 
-The scheduler can fire the finals load and the rebuild in the same second.
+The scheduler can fire the loads and the rebuild in the same second.
 ``operations/jobs/with_mark.sh`` marks an ingest job while it runs and records
 its last exit; ``operations/jobs/wait_for_ingest.sh`` holds the rebuild until the finals
-load has run today, and runs it when it has not.
+load has run today, and runs it when it has not. It also waits while the Savant or the
+bullpen load runs.
 """
 
 from __future__ import annotations
@@ -110,10 +111,11 @@ def test_no_finals_load_today_runs_it_first(tmp_path):
     assert ran.exists()
 
 
-def test_the_wait_holds_while_the_finals_load_runs(tmp_path):
+@pytest.mark.parametrize("job", ["nightly-finals", "nightly-savant", "nightly-bullpen"])
+def test_the_wait_holds_while_a_load_runs(tmp_path, job):
     marks = tmp_path / "marks"
     marks.mkdir()
-    running = marks / "nightly-finals.running"
+    running = marks / f"{job}.running"
     running.write_text(str(int(time.time())))
     proc = subprocess.Popen(
         ["sh", str(SCRIPTS / "wait_for_ingest.sh")],
@@ -148,6 +150,28 @@ def test_the_wait_gives_up_and_never_fails_the_rebuild(tmp_path):
     res = _run("wait_for_ingest.sh", env=_env(marks, INGEST_WAIT_S="2"), timeout=30)
     assert res.returncode == 0
     assert "the rebuild goes on" in res.stdout
+
+
+def test_a_slow_savant_load_does_not_skip_the_finals_load(tmp_path):
+    """The wait gives up on the Savant load, and the finals load still runs first."""
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    (marks / "nightly-savant.running").write_text(str(int(time.time())))
+    (marks / "nightly-finals.last").write_text("2020-01-01 0 x\n")
+    ran = tmp_path / "ran"
+    env = _env(marks, INGEST_WAIT_S="2", INGEST_FINALS_CMD=f"touch {ran}")
+    assert _run("wait_for_ingest.sh", env=env, timeout=30).returncode == 0
+    assert ran.exists()
+
+
+def test_a_slow_finals_load_never_gets_a_second_one_beside_it(tmp_path):
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    (marks / "nightly-finals.running").write_text(str(int(time.time())))
+    ran = tmp_path / "ran"
+    env = _env(marks, INGEST_WAIT_S="2", INGEST_FINALS_CMD=f"touch {ran}")
+    assert _run("wait_for_ingest.sh", env=env, timeout=30).returncode == 0
+    assert not ran.exists()
 
 
 def test_a_failing_finals_load_does_not_fail_the_rebuild(tmp_path):

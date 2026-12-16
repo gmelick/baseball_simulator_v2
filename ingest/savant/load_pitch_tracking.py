@@ -1,5 +1,8 @@
 """Run by hand: load Savant's per-pitch tracking measurements, one day per request.
 
+The nightly load (``load_nightly.py``) calls :func:`load_day` for the missing
+days; this command loads the days it is told to.
+
 The loader writes ``raw.savant_pitch_tracking``, one row per pitch. For each
 day, this file calls the steps in order: the fetch (``fetch_savant.py``), the
 day check and the typed rows (``check_savant_rows.py``), and the upsert
@@ -63,6 +66,7 @@ from ingest.savant.fetch_savant import (
     fetch_csv,
     parse_rows,
 )
+from ingest.savant.find_missing_savant import regular_season_days, tracked_days
 from ingest.savant.write_savant_rows import PITCH_TRACKING_UPSERT_SQL, upsert_rows
 
 log = logging.getLogger(__name__)
@@ -91,35 +95,19 @@ def load_day(conn, day: dt.date, *, dry_run: bool = False) -> int:
 def season_days(season: int, conn=None) -> list[dt.date]:
     """Return the days to request for ``season``.
 
-    The function prefers the days with games in ``raw.pitches``: any other day
-    is a request that returns nothing. With no games for the season in the
-    database, it falls back to the calendar window.
+    The function prefers the regular-season game days in ``raw.games``. With no
+    game of the season in the database, it falls back to the calendar window.
     """
     if conn is not None:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT DISTINCT game_date FROM raw.pitches WHERE season = %s ORDER BY game_date",
-                (season,),
-            )
-            days = [r[0] for r in cur.fetchall()]
+        days = regular_season_days(conn, season)
         if days:
             return days
-        log.warning("season %d: no games in raw.pitches; falling back to the calendar.", season)
+        log.warning("season %d: no game in raw.games; falling back to the calendar.", season)
     first = dt.date(season, *SEASON_FIRST_MONTH_DAY)
     last = min(dt.date(season, *SEASON_LAST_MONTH_DAY), dt.date.today())
     if last < first:
         return []
     return [first + dt.timedelta(days=i) for i in range((last - first).days + 1)]
-
-
-def loaded_days(conn, season: int) -> set[dt.date]:
-    """Return the days of ``season`` that already have tracking rows."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT DISTINCT game_date FROM raw.savant_pitch_tracking WHERE season = %s",
-            (season,),
-        )
-        return {r[0] for r in cur.fetchall()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -153,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         done: set[dt.date] = set()
         if args.resume and conn is not None:
             for season in {d.year for d in days}:
-                done |= loaded_days(conn, season)
+                done |= tracked_days(conn, season)
         for i, day in enumerate(days, 1):
             if day in done:
                 skipped += 1

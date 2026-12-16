@@ -208,11 +208,13 @@ def test_the_ofelia_ini_holds_no_credential() -> None:
     assert "environment =" not in text
     assert "postgresql://" not in text
     assert RETIRED_PASSWORD not in text
-    # The finals load, the rebuild, the data backup and the off-site copy of
-    # the backup sets run in the jobs container.
-    assert text.count(f"container = {JOBS_CONTAINER}") == 4
+    # The finals, Savant and bullpen loads, the rebuild, the data backup and the
+    # off-site copy of the backup sets run in the jobs container.
+    assert text.count(f"container = {JOBS_CONTAINER}") == 6
     for job in (
         "nightly-finals",
+        "nightly-savant",
+        "nightly-bullpen",
         "nightly-rebuild",
         "nightly-backup-data",
         "nightly-backup-offsite",

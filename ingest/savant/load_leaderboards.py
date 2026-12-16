@@ -1,7 +1,10 @@
 """Run by hand: load the Baseball Savant leaderboards of the registry into their raw tables.
 
+The nightly load (``load_nightly.py``) calls :func:`load_board_season` for the
+boards of the season in play; this command loads the boards it is told to.
+
 For each board and season, this file calls the steps in order. The loader
-fetches the CSV (``fetch_savant.py``). It checks the season, types each row and
+fetches the CSV (``fetch_savant.py``). It checks the columns and the season, types each row and
 drops the rows of players the database has never seen
 (``check_savant_rows.py``). It upserts the rest (``write_savant_rows.py``).
 
@@ -47,6 +50,7 @@ from ingest.savant.board_registry import (
     SavantBoard,
 )
 from ingest.savant.check_savant_rows import (
+    check_board_columns,
     check_row_seasons,
     coerce_board_row,
     filter_to_known_players,
@@ -85,6 +89,7 @@ def load_board_season(
     for label, value in pulls:
         body = fetcher(build_board_url(board, season, value, asof))
         rows = parse_rows(body)
+        check_board_columns(board, rows)
         check_row_seasons(board, rows, season)
         log.info(
             "%s %d%s: %d rows returned.",

@@ -8,7 +8,7 @@
 # epoch. When it ends, the mark goes and <name>.last holds one line:
 #   <UTC date> <exit code> <UTC timestamp>
 # The mark spans every attempt of a with_retry.sh inside it. The other jobs
-# read the marks to order themselves: the rebuild waits for the finals load,
+# read the marks to order themselves: the rebuild waits for the raw-data loads,
 # and the data backup waits for the rebuild.
 #
 # The marks live in /data/ingest_marks by default. When that folder cannot be

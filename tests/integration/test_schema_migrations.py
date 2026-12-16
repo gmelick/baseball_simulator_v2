@@ -41,6 +41,12 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
 from betting.markets import GAME_MARKET_TYPES, PROP_STATS
+from ingest.savant.board_registry import BOARDS
+from ingest.savant.write_savant_rows import (
+    PITCH_TRACKING_UPSERT_SQL,
+    SPRINT_SPEED_UPSERT_SQL,
+    upsert_sql,
+)
 from tests.integration.conftest import assert_table_exists
 
 pytestmark = pytest.mark.integration
@@ -505,6 +511,26 @@ class TestSchemaMigrations:
             )
             assert is_nullable == "YES", f"raw.{table}.last_seen_at must accept NULL (the old rows)"
             assert default is None, f"raw.{table}.last_seen_at has a default ({default})"
+
+    def test_every_savant_upsert_matches_its_tables_key(self, pg_connection: sa.Connection) -> None:
+        """Postgres refuses an ``ON CONFLICT`` that names no unique key of the table.
+
+        Migration 0021 added ``asof_date`` to two keys and the board registry did
+        not follow, so the next load of those boards would have failed (SIM-702).
+        The database plans each statement and writes nothing.
+        """
+        statements = {board.name: upsert_sql(board) for board in BOARDS.values()}
+        statements["pitch_tracking"] = PITCH_TRACKING_UPSERT_SQL
+        statements["sprint_speed"] = SPRINT_SPEED_UPSERT_SQL
+        refused: dict[str, str] = {}
+        for name, sql in statements.items():
+            planned = "EXPLAIN " + re.sub(r"%\(\w+\)s", "NULL", sql)
+            try:
+                with pg_connection.begin_nested():
+                    pg_connection.execute(text(planned))
+            except sa.exc.DBAPIError as exc:
+                refused[name] = str(exc.orig).splitlines()[0]
+        assert refused == {}
 
     def test_raw_etl_freshness_table_exists(self, pg_connection: sa.Connection) -> None:
         """raw.etl_data_freshness must exist. Migration 0003 creates it."""
