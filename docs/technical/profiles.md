@@ -67,10 +67,9 @@ inside each builder. A shared row names a file that several steps use.
 
 | Caller | What it runs |
 |---|---|
-| The `nightly-rebuild` job at 08:00 UTC ([`deploy/ofelia/config.ini`](../../deploy/ofelia/config.ini)) | [`operations/jobs/nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) in the `jobs` container. The script waits for the finals load. Then it runs `python -m profiles.build_profiles --seasons <UTC year>`, then the bundle build. `with_retry.sh` gives the job up to three attempts after a crash. |
+| The `nightly-rebuild` job at 08:00 UTC ([`deploy/ofelia/config.ini`](../../deploy/ofelia/config.ini)) | [`operations/jobs/nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) in the `jobs` container. The script waits for the three raw-data loads. Then it runs `python -m profiles.build_profiles --seasons <UTC year>`, then the bundle build. `with_retry.sh` gives the job up to three attempts after a crash. |
 | `make profile-computor` | The same command with no flags: the current season. |
 | A full recompute, by hand ([WORKFLOW.md](../../WORKFLOW.md)) | `--seasons 2017 … 2026 --full-rebuild`. Then check `sim.pool_build_metadata.builder_version`, rebuild the bundle and refit the calibration. |
-| The bullpen load ([`ingest/bullpens/compute_workload.py`](../../ingest/bullpens/compute_workload.py), `_load_workload_records`) | `open_connection` only. It borrows the build's connection for `compute_bullpen_workload`, then closes it. |
 
 The operations page describes the nightly jobs and their marks ([Operations](operations.md)).
 
@@ -234,7 +233,7 @@ The build's one connection: the DuckDB file, with Postgres attached read-only as
 
 | Function | What it does | Called by |
 |---|---|---|
-| `open_connection` | Opens the DuckDB file, creating it when absent. Attaches Postgres read-only (`db.dsn.attach_pg`). Applies the schema. The caller closes the connection. | `build_profiles.run`; `ingest/bullpens/compute_workload.py` (`_load_workload_records`) |
+| `open_connection` | Opens the DuckDB file, creating it when absent. Attaches Postgres read-only (`db.dsn.attach_pg`). Applies the schema. The caller closes the connection. | `build_profiles.run` |
 | `apply_schema` | Runs `db/schemas/02_duckdb_schema.sql` when `derived.pitcher_season_metrics` is not readable. Every statement there is `CREATE ... IF NOT EXISTS`. Without the file, it creates the two schemas only and logs a warning. | `open_connection` |
 
 ---

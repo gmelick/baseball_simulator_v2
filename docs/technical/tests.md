@@ -108,8 +108,8 @@ A test's own `@pytest.mark.timeout(N)` beats the command-line timeout:
 
 `[tool.coverage.run]` in `pyproject.toml` measures the twelve program folders,
 `validation` included. It omits the command-line, diagnostic and live-database
-modules that the unit lane only touches through mocks, and the three measuring
-commands that have no unit test. The CI `unit-tests` job reads the line rate from
+modules that the unit lane only touches through mocks, and three measuring commands
+that read the live databases. The CI `unit-tests` job reads the line rate from
 `coverage.xml` and fails below 80%. On the host on 2026-12-08 the unit lane measured
 86.6% with `validation` in this scope, and 89.9% without it.
 
@@ -249,7 +249,7 @@ never a line number; `test_band_arithmetic.py` enforces this.
 
 ### `tests/acceptance/conftest.py`
 
-[Source](../../tests/acceptance/conftest.py) · 954 lines · Tests: [test_band_arithmetic.py](../../tests/acceptance/test_band_arithmetic.py)
+[Source](../../tests/acceptance/conftest.py) · 955 lines · Tests: [test_band_arithmetic.py](../../tests/acceptance/test_band_arithmetic.py)
 
 | Name | What it does |
 |---|---|
@@ -519,7 +519,8 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 | [test_release_speed_bounds.py](../../tests/unit/ingest/test_release_speed_bounds.py), [test_play_events.py](../../tests/unit/ingest/test_play_events.py) | The 50–110 mph bounds; the non-pitch play events |
 | [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py) | Venue resolution and the NULL venue |
 | [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_boxscore_reader.py](../../tests/unit/simulation/test_boxscore_reader.py), [test_game_bullpen_listing.py](../../tests/unit/ingest/test_game_bullpen_listing.py) | The official box score: parser, reader, the per-game bullpen listing |
-| [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py) | Roster and injured-list availability |
+| [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py) | Roster and injured-list availability; the missing-games mode; a failed roster read stores nothing |
+| [test_savant_nightly.py](../../tests/unit/ingest/test_savant_nightly.py), [test_load_schedule.py](../../tests/unit/operations/test_load_schedule.py) | The nightly Savant load: what it finds missing and how it survives a failure; the scheduler wiring of the two 07:30 UTC loads |
 | [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py) | The Savant loader's season guards; the outs-above-average and jump boards |
 | [test_db_dsn.py](../../tests/unit/db/test_db_dsn.py) | The connection string has no default password |
 
@@ -596,6 +597,7 @@ A test imports a tool by its package name, for example
 | [test_validate_props.py](../../tests/unit/simulation/test_validate_props.py) | Prop validation and the win-probability reliability curve |
 | [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py) | The one prop ground-truth reader, `validation/props/ground_truth.py` (SIM-618). The prop validation and the accuracy comparison call the same two readers and keep no copy. A missing box-score table reads as empty, with one warning. The tests also pin one strikeout label set (`pools.check_pool_labels`) and one pair of source names. The box-score audit reads the prop validation's hit and walk labels |
 | [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py), [test_fence_counters.py](../../tests/unit/validation/test_fence_counters.py) | The fence certification metrics; the smoke run's fence counters |
+| [test_tools_follow_the_pool_window.py](../../tests/unit/validation/test_tools_follow_the_pool_window.py) | The balanced game set, the pool-window census and the fence check read the pool window from the pool: 2023-2026 before the first 2027 game, 2024-2027 after it (SIM-693) |
 | [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py) (slow) | The filter-cell measurement |
 | [test_running_game_replay.py](../../tests/unit/validation/test_running_game_replay.py) | The running-game replay |
 | [test_smoke_outs_gate.py](../../tests/unit/simulation/test_smoke_outs_gate.py) | `validation/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played |
@@ -616,7 +618,7 @@ A test loads a script through [`tests/script_loader.py`](#testsscript_loaderpy).
 
 ### `.github/workflows/ci.yml`
 
-[Source](../../.github/workflows/ci.yml) · 759 lines
+[Source](../../.github/workflows/ci.yml) · 760 lines
 
 Runs on every push to any branch, and on a pull request to `main` or `release/**`.
 Python jobs use 3.13 and `pip install -r requirements-dev.txt`; the frontend jobs use

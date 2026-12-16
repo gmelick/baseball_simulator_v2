@@ -60,7 +60,7 @@ really happened in a game, for the accuracy comparison and the prop validation. 
 | **Pool totals** | The play pool's own per-opportunity rates. The simulator's frequencies certify against them (owner ruling 2026-08-20). |
 | **Count chain** | The pool's outcome shares at each count, run from 0-0 to the end of the plate appearance ([Play pools](pools.md)). |
 | **Label check** | The count chain against real plate appearances from `raw.pitches`. A gap over 0.5% means a coding defect in the pool. |
-| **Pool window** | The seasons the pools draw from: the last three completed seasons plus the current one. |
+| **Pool window** | The seasons the pools draw from: the last three completed seasons plus the current one. The tools read it from the pool (`last_n_seasons` in [`pools/choose_seasons.py`](pools.md#poolschoose_seasonspy)). It rolls when the first game of a new season reaches the pool, not on 1 January. |
 | **The D read** | Check D of the fence certification: the fence stage's own counters in a run. The share of air balls the stage passed, the share with no matching rows, and the share it called over each have a pass line. |
 | **Actor-matched expectation** | A game's expected rate from its own starters' and batters' pool rates, weighted by their plate appearances. |
 | **The jar** | Every candidate row of one draw with its weight, read as a probability table instead of one draw. |
@@ -182,20 +182,21 @@ DuckDB. While a writer holds the file, every park factor is 1.0, and the run pri
 
 ## `validation/balanced_game_set.py`
 
-[Source](../../validation/balanced_game_set.py) · 377 lines · Tests: none ([test_fence_check.py](../../tests/unit/bundle/test_fence_check.py) stands in for its `PoolRates`)
+[Source](../../validation/balanced_game_set.py) · 387 lines · Tests: [test_tools_follow_the_pool_window.py](../../tests/unit/validation/test_tools_follow_the_pool_window.py); [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py) stands in for its `PoolRates`
 
-Builds the balanced certifying set (owner ruling 2026-09-09). A candidate is a full-day
-slate: fifteen regular-season Final games on one date, every team on the field once,
-every lineup ingested. Each game's actor-matched expectation covers eight channels. Three
-are per plate appearance: strikeouts, walks and hit by pitch. Five are per ball in play:
-singles, doubles, triples, home runs and reach on error. The tool picks `--slates` dates from
-distinct seasons (default 3). The pick minimises the largest relative deviation from the
-pool's totals, then the distance of the mean park factor from 1.0. It prints the games in
-a park-balanced order (extremes paired) for `tests/acceptance/bands.py`.
+Builds the balanced certifying set (owner ruling 2026-09-09) over the pool window, read
+from the pool. A candidate is a full-day slate: fifteen regular-season Final games on one
+date, every team on the field once, every lineup ingested. Each game's actor-matched
+expectation covers eight channels. Three are per plate appearance: strikeouts, walks and
+hit by pitch. Five are per ball in play: singles, doubles, triples, home runs and reach
+on error. The tool picks `--slates` dates from distinct seasons (default 3). The pick
+minimises the largest relative deviation from the pool's totals, then the distance of the
+mean park factor from 1.0. It prints the games in a park-balanced order (extremes paired)
+for `tests/acceptance/bands.py`.
 
 | Name | What it does | Called from |
 |---|---|---|
-| `PoolRates` | Each actor-season's own recency-weighted rates in the pitch and batted-ball pools, and the pool's totals for the window. | `main`; `fence_check.lane_expectations` |
+| `PoolRates` | Each actor-season's own recency-weighted rates in the pitch and batted-ball pools, and the pool's totals, over the seasons given. | `main`; `fence_check.lane_expectations` |
 | `_slates` / `_lineups` | The candidate dates; each game's eighteen starting batters and two starting pitchers. | `main`; `_lineups` also `fence_check.lane_expectations` |
 | `_game_expectation` | One game's expectation per channel: the batters' side and the pitchers' side, averaged. The pitchers' side gives the starters 60% of the plate appearances and the pool's totals the rest. | `main`; `fence_check.lane_expectations` |
 | `_park_factors` / `_balanced_order` | The regressed run factor per venue and season; the game order. | `main` |
@@ -207,10 +208,17 @@ a park-balanced order (extremes paired) for `tests/acceptance/bands.py`.
 
 ## `validation/pool_window_census.py`
 
-[Source](../../validation/pool_window_census.py) · 293 lines · Tests: none ([test_pool_label_check.py](../../tests/acceptance/test_pool_label_check.py) runs the same label check)
+[Source](../../validation/pool_window_census.py) · 313 lines · Tests: [test_tools_follow_the_pool_window.py](../../tests/unit/validation/test_tools_follow_the_pool_window.py) (the windows); [test_pool_label_check.py](../../tests/acceptance/test_pool_label_check.py) runs the same label check
 
-Measures three pool windows: W1, full seasons 2023 to 2026 (the production window); W2,
-2024 to 2026; W3, a rolling three years. Per window it prints:
+Measures three pool windows. `pool_windows` reads them from the pool, so they roll with it:
+
+| Window | The seasons | In December 2026 |
+|---|---|---|
+| W1 | The pool window, which production uses | 2023 to 2026 |
+| W2 | The pool window without its oldest season | 2024 to 2026 |
+| W3 | A rolling three years, up to the newest game in the pool | 2023-10-29 to 2026-10-28 |
+
+Per window it prints:
 
 - the pitch pool's volume and its count-chain centres, flat and recency-weighted;
 - the label check;
@@ -234,12 +242,15 @@ DuckDB will not open read-only.
 
 ## `validation/fence_check.py`
 
-[Source](../../validation/fence_check.py) · 1,438 lines · Tests: [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py)
+[Source](../../validation/fence_check.py) · 1,441 lines · Tests: [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py); [test_tools_follow_the_pool_window.py](../../tests/unit/validation/test_tools_follow_the_pool_window.py) (the window)
 
 The certification of the outfield fence lines in `park_geometry.json` (the fence
 certification, SIM-478/479/480). It replays the fence stage's rule on every real fly ball
 and line drive of the window. The ball's own distance is the carry. A ball with no
 distance counts as passed. The thresholds sit in `THRESHOLDS`.
+
+The window is `--seasons`, else the seasons the geometry was built on (its `seasons` key),
+else the pool window. The per-park read B2 always takes its rates over the pool window.
 
 | Check | What it reads | Pass line |
 |---|---|---|

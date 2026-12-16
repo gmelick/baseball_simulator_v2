@@ -12,29 +12,38 @@ The steps, in the order the run calls them:
 2. Find (:func:`_group_by_game`): the games of those workload records, and
    each pitcher's appearance timeline. An arm who did not pitch in a game
    takes his rest from the timeline, so an unused arm who threw yesterday
-   still reads unavailable.
+   still reads unavailable. With ``--missing``, :func:`_games_to_load` drops
+   the games that already have rows; the timeline keeps them.
 3. Fetch (``fetch_rosters.py``): each game's date and teams, then each team's
    active roster and injured list (IL) on that date.
 4. Check (``decide_availability.py``): one row per pitcher, available or not,
    with the reason.
 5. Write (:func:`_persist`): upsert the rows. A second run refreshes them.
-6. Record: log the rows stored and the games. A failed game logs a warning,
-   and the run goes on. The command exits 0.
+6. Record: log the rows stored and the failed games. A failed game stores
+   nothing, and the run goes on. ``MAX_OUTAGES_IN_A_ROW`` games in a row that
+   get no answer stop the run. The command exits 1 when a game failed.
+
+The ``nightly-bullpen`` scheduler job runs ``--missing`` at 07:30 UTC, all year
+(``deploy/ofelia/config.ini``). A failed game has no rows, so the next night
+loads it again.
 
 The tests stub the network read (``fetch_rosters._mlb_get``) and the write
-(:func:`_persist`). Run it (``--dsn`` defaults to ``BASEBALL_DB_DSN``; a season
-reads the network for every game, so it is slow)::
+(:func:`_persist`). The address comes from ``BASEBALL_DB_DSN``, or ``--dsn``::
 
-    python -m ingest.bullpens.load_bullpen_availability --seasons 2024 --duckdb /data/baseball_sim.duckdb
+    # every game of last season and this one that has no rows
+    python -m ingest.bullpens.load_bullpen_availability --missing
+    # every game of a season, stored or not: five reads a game, so it is slow
+    python -m ingest.bullpens.load_bullpen_availability --seasons 2024
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import Iterable, Mapping
-from datetime import date
-from typing import Any
+import sys
+from collections.abc import Iterable, Mapping, Set
+from datetime import UTC, date, datetime
+from typing import Any, NamedTuple
 
 from db.dsn import require_dsn
 from ingest.bullpens.compute_workload import _as_date, _load_workload_records
@@ -46,8 +55,25 @@ from ingest.bullpens.fetch_rosters import (
     _GameMeta,
     _resolve_game_meta,
 )
+from ingest.command_log import set_up_command_log
+from ingest.games.find_missing_games import default_seasons
+from ingest.mlb.client import is_transient
 
 log = logging.getLogger(__name__)
+
+#: The days before a game whose pitches decide an arm's availability
+#: (``compute_workload.py``: the pitches of the last 3 days).
+REST_WINDOW_DAYS = 3
+
+#: One read takes at most about 70 seconds to fail: four tries of 15 seconds.
+MAX_OUTAGES_IN_A_ROW = 5
+
+
+class LoadCounts(NamedTuple):
+    """What one run did: the rows stored and the games that failed."""
+
+    rows: int
+    failed_games: tuple[int, ...]
 
 
 def _group_by_game(
@@ -69,6 +95,49 @@ def _group_by_game(
     return by_game, timeline
 
 
+def _games_with_rows(pg_dsn: str, seasons: list[int]) -> set[int]:
+    """Find step: the games of ``seasons`` that already have availability rows."""
+    import psycopg2
+
+    conn = psycopg2.connect(pg_dsn)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT DISTINCT a.game_pk FROM raw.game_bullpen_availability a "
+                "JOIN raw.games g USING (game_pk) WHERE g.season = ANY(%s)",
+                (seasons,),
+            )
+            return {int(r[0]) for r in cur.fetchall()}
+    finally:
+        conn.close()
+
+
+def _games_to_load(by_game: Mapping[int, list[Mapping[str, Any]]], stored: Set[int]) -> list[int]:
+    """Find step of ``--missing``: the games with no rows, and the stored games they change.
+
+    A game loaded late (a suspended game, or one whose load had failed) changes
+    the recent pitches of its arms. So each stored game of the same two teams in
+    the next ``REST_WINDOW_DAYS`` days is built again.
+    """
+    played = {
+        pk: (_as_date(recs[0].get("game_date")), {int(r["team_id"]) for r in recs})
+        for pk, recs in by_game.items()
+    }
+    late = [played[pk] for pk in by_game if pk not in stored]
+
+    def is_changed(pk: int) -> bool:
+        day, teams = played[pk]
+        return any(
+            day is not None
+            and late_day is not None
+            and 0 < (day - late_day).days <= REST_WINDOW_DAYS
+            and not teams.isdisjoint(late_teams)
+            for late_day, late_teams in late
+        )
+
+    return [pk for pk in by_game if pk not in stored or is_changed(pk)]
+
+
 def load_game_availability(
     game_pk: int,
     workload: Iterable[Mapping[str, Any]],
@@ -85,7 +154,7 @@ def load_game_availability(
     the teams that pitched. ``timeline`` maps a pitcher id to his
     ``(date, pitches)`` appearances. ``meta_cache`` holds the schedule answers
     of the run. A game with no workload rows, or whose schedule entry does not
-    resolve, writes nothing.
+    resolve, writes nothing. A failed read raises, and the game writes nothing.
     """
     records = list(workload)
     if not records:
@@ -119,19 +188,26 @@ def load_availability(
     pg_dsn: str | None = None,
     rest_pitches_3d: int = REST_PITCHES_3D,
     timeout: float = MLB_TIMEOUT_S,
-) -> int:
-    """Build and store the availability of every game in ``workload_records``.
+    stored_games: Set[int] = frozenset(),
+) -> LoadCounts:
+    """Build and store the availability of the games in ``workload_records``.
 
     ``workload_records`` is the whole :func:`compute_bullpen_workload` output,
     as records. ``pg_dsn`` is the Postgres DSN of the write, ``rest_pitches_3d``
     the ``recent_use`` threshold and ``timeout`` the HTTP time-out in seconds
-    per MLB read. A failed game logs a warning, and the run goes on. Returns
-    the rows stored.
+    per MLB read. ``stored_games`` already have rows: :func:`_games_to_load`
+    drops them, and their appearances still count toward each arm's rest. A
+    game that stores no row is a failed game. Returns the rows stored and the
+    failed games.
     """
     by_game, timeline = _group_by_game(workload_records)
+    games = {pk: by_game[pk] for pk in _games_to_load(by_game, stored_games)}
+    log.info("%d game(s) to load, %d up to date.", len(games), len(by_game) - len(games))
     meta_cache: dict[int, _GameMeta | None] = {}
     total = 0
-    for game_pk, recs in by_game.items():
+    failed: list[int] = []
+    outages_in_a_row = 0
+    for number, (game_pk, recs) in enumerate(games.items(), 1):
         try:
             rows = load_game_availability(
                 game_pk,
@@ -143,10 +219,23 @@ def load_availability(
                 timeout=timeout,
             )
             total += len(rows)
-        except Exception as exc:  # noqa: BLE001
+            outages_in_a_row = 0
+            if not rows:
+                failed.append(game_pk)
+        except Exception as exc:  # noqa: BLE001 - one game must not stop the others
             log.warning("SIM-433: ingest failed for game_pk %s: %s", game_pk, exc)
-    log.info("SIM-433: persisted %d availability rows across %d games.", total, len(by_game))
-    return total
+            failed.append(game_pk)
+            outages_in_a_row = outages_in_a_row + 1 if is_transient(exc) else 0
+            if outages_in_a_row == MAX_OUTAGES_IN_A_ROW:
+                log.error(
+                    "The MLB Stats API gave no answer for %d games in a row: the run stops "
+                    "with %d game(s) not tried.",
+                    outages_in_a_row,
+                    len(games) - number,
+                )
+                break
+    log.info("SIM-433: stored %d availability rows; %d game(s) failed.", total, len(failed))
+    return LoadCounts(total, tuple(failed))
 
 
 def _persist(rows: list[AvailabilityRow], pg_dsn: str | None) -> None:
@@ -188,20 +277,29 @@ def _persist(rows: list[AvailabilityRow], pg_dsn: str | None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """The command-line entry point. Returns the exit code."""
-    logging.basicConfig(level=logging.INFO)
-    ap = argparse.ArgumentParser(description="SIM-433 bullpen availability ingest")
-    ap.add_argument("--seasons", nargs="+", type=int, required=True)
+    """The command-line entry point. Returns 1 when a game failed."""
+    set_up_command_log()
+    ap = argparse.ArgumentParser(description="Record which pitchers each team could use.")
+    ap.add_argument("--seasons", nargs="+", type=int, help="with --missing: last season and this")
+    ap.add_argument("--missing", action="store_true", help="load only the games with no rows")
     ap.add_argument("--dsn", default="", help="Postgres DSN (default: BASEBALL_DB_DSN).")
-    ap.add_argument("--duckdb", required=True, help="Path to the DuckDB profile file")
     ap.add_argument("--rest-pitches-3d", type=int, default=REST_PITCHES_3D)
     args = ap.parse_args(argv)
-    args.dsn = args.dsn or require_dsn()
+    if not args.seasons and not args.missing:
+        ap.error("give --seasons, or --missing")
+    dsn = args.dsn or require_dsn()
+    seasons = args.seasons or default_seasons(datetime.now(UTC).date())
 
-    records = _load_workload_records(args.duckdb, args.dsn, args.seasons)
-    load_availability(records, pg_dsn=args.dsn, rest_pitches_3d=args.rest_pitches_3d)
+    stored = _games_with_rows(dsn, seasons) if args.missing else set()
+    records = _load_workload_records(dsn, seasons)
+    counts = load_availability(
+        records, pg_dsn=dsn, rest_pitches_3d=args.rest_pitches_3d, stored_games=stored
+    )
+    if counts.failed_games:
+        log.error("%d game(s) failed: %s", len(counts.failed_games), counts.failed_games[:20])
+        return 1
     return 0
 
 
 if __name__ == "__main__":  # pragma: no cover — CLI
-    raise SystemExit(main())
+    sys.exit(main())

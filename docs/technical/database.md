@@ -30,9 +30,9 @@ DuckDB schema **v32** for the analytics file.
    MLB Stats API feed. It writes the reference rows, then `raw.pitches` and
    `raw.play_events`. The box-score parser (`ingest/games/parse_box_score.py`) writes
    `raw.game_player_stats` and `raw.game_bullpen` for the same game.
-2. The Savant loaders (`ingest/savant/load_leaderboards.py`,
-   `ingest/savant/load_pitch_tracking.py`) and the sprint-speed loader write the
-   `raw.savant_*` tables and `raw.sprint_speed`.
+2. The nightly Savant load (`ingest/savant/load_nightly.py`) writes the `raw.savant_*`
+   tables and `raw.sprint_speed`. The nightly bullpen load
+   (`ingest/bullpens/load_bullpen_availability.py`) writes `raw.game_bullpen_availability`.
 3. The live service (`live/`, through the steps of `ingest/` and `betting/`) writes the schedule fields on `raw.games`, the
    posted lineups, the odds rows and `sim.lineup_state`.
 4. The nightly profile computor (`profiles/build_profiles.py`) opens the
@@ -91,7 +91,7 @@ insert.
 
 | Table | Holds | Read by |
 |---|---|---|
-| `raw.savant_bat_tracking`, `raw.savant_swing_path`, `raw.savant_batting_stance` | Bat speed, swing length, the swing path and the stance. A switch hitter's two sides are kept apart by the pitcher's hand (`split`) or by `bat_side`. Each row carries `asof_date`, the date its data runs through. | the batter profile |
+| `raw.savant_bat_tracking`, `raw.savant_swing_path`, `raw.savant_batting_stance` | Bat speed, swing length, the swing path and the stance. A switch hitter's two sides are kept apart by the pitcher's hand (`split`) or by `bat_side`. Each row carries `asof_date`, the date its data runs through. The date is part of the key, so each nightly pull adds rows. | the batter profile |
 | `raw.savant_pitch_tracking` | The same swing measurements per PITCH (keyed by game, at-bat and pitch number), plus the pitcher's arm angle, so a profile can aggregate to any cutoff date. Written by `ingest/savant/load_pitch_tracking.py`. | the batter profile. The arm angle is stored and read by nothing (the arm-angle decision, SIM-533). |
 | `raw.savant_arm_strength` | Fielders' throwing arm strength by position. | the fielder profile |
 | `raw.savant_outs_above_average` | Outs above average, pulled once per position; the key carries the position pulled. | the fielder profile |

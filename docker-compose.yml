@@ -541,8 +541,8 @@ services:
       - baseball_net
 
   # ---------------------------------------------------------------------------
-  # The nightly data jobs' container (SIM-443b). The scheduler EXECS the finals
-  # load, the profile + bundle rebuild and the data backups into this
+  # The nightly data jobs' container (SIM-443b). The scheduler EXECS the finals,
+  # Savant and bullpen loads, the profile + bundle rebuild and the data backups into this
   # container (deploy/ofelia/config.ini, job-exec). Before, each job ran as a
   # fresh container whose DSN, password included, sat in the INI: Ofelia's INI
   # does not expand variables, so a fresh container could get a credential only
@@ -763,13 +763,14 @@ services:
 
   # Nightly data scheduler (Ofelia, docker-native cron). It starts with the
   # stack (SIM-519 D6). Jobs (deploy/ofelia/config.ini): the finals load (every
-  # missing Final game of last season and this one, SIM-659) at 07:00 UTC and the
+  # missing Final game of last season and this one, SIM-659) at 07:00 UTC, the
+  # Savant load and the bullpen load (SIM-702) at 07:30 UTC and the
   # profile + bundle rebuild at 08:00 UTC, each run inside the `jobs` container
   # through operations/jobs/with_retry.sh (SIM-443b); the SIM-546 closing pass
   # inside the app container. SIM-525: the two backup jobs at 10:00 UTC, the
   # Postgres dump in the db container and the DuckDB + bundle copy in the `jobs`
   # container. SIM-568: the off-site copy at 10:30 UTC in the `jobs` container. A
-  # stopped `jobs` container fails its four jobs; Ofelia logs the exec error.
+  # stopped `jobs` container fails its six jobs; Ofelia logs the exec error.
   scheduler:
     image: mcuadros/ofelia:latest
     # SIM-519 Part D (decision D6): no profile gate — the scheduler starts with

@@ -24,6 +24,142 @@ random games of the live database, read-only: about 325,000 rows, 0 games differ
 **After the merge.** Restart `app`, `live` and `jobs`. The images' copies of the two probes that
 import these names (`fatigue_probe.py`, `manager_probe.py`) need an image rebuild before their
 next run inside a container.
+# FIX — the measuring tools follow the pool window through the year turn — SIM-693, 2026-12-16
+
+**Why it matters (Product Manager).** The pool window is the last three completed seasons plus
+the current one. The pools and the bundle already roll it at the year turn. Three measuring tools
+held it as a fixed 2023-2026. After the first game of 2027 the simulator draws on 2024-2027, and
+these tools would grade it against last year's window with no warning.
+
+**What changed (QA / DevOps).** Each tool now asks the one definition of the window,
+`last_n_seasons` in `pools/choose_seasons.py`, which the bundle build uses too.
+
+- **The balanced game set** (`validation/balanced_game_set.py`): the candidate dates, the pool's
+  totals, the players' rates and the park factors all read the window. The constant `SEASONS` is
+  gone.
+- **The pool-window census** (`validation/pool_window_census.py`): `pool_windows` builds the three
+  windows and their labels from the pool. W1 is the pool window, and W2 is W1 without its oldest
+  season. W3, the rolling three years, now ends on the newest game in the pool; it ended on
+  2026-08-19. The short names `--windows W1 W2 W3` are the same.
+- **The fence check** (`validation/fence_check.py`): the order is `--seasons`, then the seasons the
+  geometry was built on, then the pool window. The production geometry names its seasons, so only
+  an older document needs the last step. The per-park read (`--lane`) took its expected rates from
+  the balanced set's frozen seasons. It now takes them from the pool window.
+
+**The window rolls with the first 2027 game, not on 1 January.** From 1 January until a 2027 game
+reaches the pool, the bundle still exports 2023-2026, and the tools read the same seasons. The
+ticket named 2027-01-01. The year-turn record of 2026-11-30 has the same note.
+
+**What still names years, and why (QA / DevOps).**
+
+- `POOL_WINDOW` in `tests/acceptance/bands.py` stays "full seasons 2023-2026". It records the
+  window the band centres were measured on. When the window rolls,
+  `test_the_live_window_is_the_bands_window` fails on purpose. The new ticket for the re-measure of
+  the centres (SIM-703) covers the fix.
+- The 45 certifying games are from 2024, 2025 and 2026, so all stay inside 2024-2027.
+- No other file in `validation/` freezes the window. The filter-cell measurement already reads
+  `last_n_seasons`. The weight-fit tools default to 2024 on purpose, because their game lists are
+  from 2024.
+- `scripts/rebuild_pitch_pool.py` rebuilds 2017 to 2026 by default. In 2027 it refuses to run
+  without the new season, so pass `--seasons`.
+
+**Checks (QA / DevOps).** The 14 new tests came first, and every 2027 case failed on the old code
+(`tests/unit/validation/test_tools_follow_the_pool_window.py`). They hold both sides of the turn: a
+pool with no 2027 game reads 2023-2026, and a pool with one reads 2024-2027. The old and the new
+tools then read the live database, read-only. The balanced set and the fence check print the same
+text. The census prints the same numbers for W1 and W2, and its label check passes on all three
+windows.
+
+The unit lane ran in the app image in twelve pieces: 6,620 passed, 5 skipped, none failed. The known
+random crash of that image (CLAUDE.md §2a) hit eight times: six segfaults and two impossible Python
+errors. Every test passed on a rerun. ruff, the format check and mypy are clean. The regression gate
+passes (33 tests).
+
+**Deploy.** None yet. Compose mounts `validation/`, so the merge needs no image rebuild and no
+migration. No production step imports the folder.
+
+**Tickets (Product Manager).** SIM-693 is fixed, and its backlog row is deleted. One new ticket, on
+the owner's word: re-measure the 16 band centres once 2027 games are in the pool (SIM-703, P2). When
+2023 leaves the window, the doubles centre moves by 2.2% against a band of 3%.
+
+# FEAT — the Savant numbers and the bullpen availability load every night; the missing 2026 rows are in (SIM-702; SIM-668) — 2026-12-16
+
+**Why (Product Manager).** Three Savant loads and the bullpen availability load ran only by
+hand, so their tables went stale during the season. The pitch tracking ended on 2026-08-29. The
+bullpen table held 911 of the 2,429 regular-season games of 2026 and no postseason game. The
+season boards and the sprint speeds came from mid-September, 7 to 12% short of the final counts.
+The batter, baserunner, fielder, catcher and manager profiles read these tables. The owner
+approved two stages: load the missing rows by hand at once, then put the loads on the nightly
+schedule. The second stage is on the branch `claude/zen-wozniak-21498f`. It is not merged and
+not deployed.
+
+**Stage 1: the missing 2026 rows (Data Engineer).** Run in production on 2026-12-16, 11:05 to
+11:38 UTC, with the deployed loaders and a one-off script for the bullpens. No step failed.
+
+- **Pitch tracking:** 114,080 pitches over 29 days. All 184 regular-season days of 2026 are in,
+  and every pitch of `raw.pitches` has its tracking row.
+- **Season boards and sprint speeds:** ten boards (5,112 rows) and 612 sprint speeds, each equal
+  to Savant's final count.
+- **Bullpen availability:** 1,560 games (45,689 rows). All 2,469 finished games of 2026 have
+  rows for both teams, and so do the two missing 2025 postseason games.
+- **Still from September:** the bat-tracking and swing-path boards. The deployed loader cannot
+  write them (below). From 2024 on the batter profile reads the per-pitch data, so no 2026
+  profile waits for them. The first night of the new job loads them.
+
+The nightly rebuild of 2026-12-17 recomputes the 2026 profiles from these rows. No calibration
+refit is needed.
+
+**Stage 2: the two jobs (Data Engineer).**
+
+- **`nightly-savant`** (07:30 UTC, `python -m ingest.savant.load_nightly`) loads the pitch
+  tracking, the twelve boards and the sprint speeds. It loads every day with a game that has
+  fewer tracking rows than pitches, and the last three days again. It pulls a season's boards
+  until two days after the season's last regular-season game. One failed part does not stop the
+  others, and the job then exits 1.
+- **`nightly-bullpen`** (07:30 UTC, `python -m ingest.bullpens.load_bullpen_availability
+  --missing`) loads every finished game of last season and this season with no rows. A game that
+  arrives late also rebuilds the same teams' stored games of the next three days, because their
+  rest values count it.
+- Both run all year inside `with_mark.sh` and `with_retry.sh`. In the offseason they find
+  nothing. The 08:00 rebuild waits for both, at most two hours.
+
+**The defects fixed on the way.**
+
+- **The two swing boards could not be written.** Migration 0021 put `asof_date` in their primary
+  key, and the board registry never got the column, so Postgres refused the upsert. An
+  integration test now compares every Savant upsert with its table's key.
+- **The bullpen load opened the profile database writable** (SIM-668). It now computes the
+  workload on an in-memory DuckDB. The `--duckdb` flag is gone, and `ingest/` no longer imports
+  `profiles/`.
+- **A game whose roster read failed was stored in part and never retried.** Now it writes
+  nothing, and the next night retries it.
+- **The pitch-tracking load asked Savant for postseason days**, which return nothing.
+- **A renamed Savant column stored empty values in silence.** Now the load refuses the board
+  before it writes.
+
+**The proof (QA / DevOps).**
+
+- **The real pages, a scratch database** holding a copy of the 2026 tables. The first Savant run
+  loaded 42 parts with no failure, and the second run found nothing to do. The bullpen job
+  loaded 19 missing games, and its second run loaded none.
+- **The workload** of 21,189 pitcher-games is equal before and after the fix.
+- **The short-day rule:** over 7,288 games of 2024 to 2026, Savant never holds fewer pitches
+  than `raw.pitches`.
+- **Production against the scratch database:** the ten boards and the sprint speeds have the
+  same counts. The one-off script and the new job both loaded the same 19 games: 576 of the 578
+  bullpen rows are equal. The two others differ in the days of rest, which the scratch copy
+  cannot know, because it holds no 2025 pitch.
+- **What the first night will do:** the new find steps, read-only against production after the
+  backfill, name only the two swing boards. The bullpen job finds no missing game.
+- **An independent review** of the branch found five defects, all fixed with tests.
+- **The lanes** in the app image: 6,582 unit tests, 23 slow tests, 33 regression tests and mypy
+  pass. On the host, the 17 migration tests and ruff pass.
+
+**Before the deploy.** Recreate the scheduler in the deploy window, with no `.running` mark. No
+image rebuild, no migration. The first night writes the two swing boards (about 3,900 rows).
+
+**Tickets (Product Manager).** The nightly schedule (SIM-702) and the DuckDB lock of the bullpen
+load (SIM-668) are fixed on the branch; their rows close at the deploy.
 
 # DEPLOY — the code layout by program step is live, parts 1b to 7 (SIM-647; SIM-618, SIM-661, SIM-662, SIM-663 and SIM-692 closed) — 2026-12-16
 

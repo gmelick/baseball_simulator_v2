@@ -20,6 +20,10 @@ its fifteen games; a set's is the mean over its dates. The pick minimises the
 largest relative deviation across the channels, ties broken by park balance
 (the mean regressed run factor near 1.0).
 
+The window is the pool window, read from the live pool
+(``pools.choose_seasons.last_n_seasons``): when the first game of a new season
+reaches the pool, the tool rolls with it.
+
 Output: the game keys in a park-balanced order (extremes paired, as
 ``tests/acceptance/bands.py`` requires), each game's season and regressed park
 run factor, and the expectation table — ready to paste into ``bands.py``.
@@ -43,8 +47,10 @@ import asyncpg
 import duckdb
 import numpy as np
 
+from pools.choose_seasons import last_n_seasons
+from profiles.sql import sql_seasons
+
 DUCKDB_PATH = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")
-SEASONS = (2023, 2024, 2025, 2026)
 CHANNELS = (
     "k_pa",
     "bb_pa",
@@ -66,8 +72,8 @@ def _dsn() -> str:
     return require_dsn()
 
 
-async def _slates(conn: asyncpg.Connection) -> list[dict[str, Any]]:
-    """Every regular-season date in the window with fifteen Final games, every
+async def _slates(conn: asyncpg.Connection, seasons: list[int]) -> list[dict[str, Any]]:
+    """Every regular-season date in ``seasons`` with fifteen Final games, every
     home team distinct, and every game's starting lineups ingested."""
     rows = await conn.fetch(
         """
@@ -84,7 +90,7 @@ async def _slates(conn: asyncpg.Connection) -> list[dict[str, Any]]:
         WHERE EXISTS (SELECT 1 FROM raw.game_lineups l WHERE l.game_pk = g.game_pk AND l.is_starter)
         ORDER BY d.game_date, g.game_pk
         """,
-        list(SEASONS),
+        seasons,
     )
     by_date: dict[Any, list] = defaultdict(list)
     for r in rows:
@@ -142,10 +148,10 @@ async def _lineups(conn: asyncpg.Connection, game_pks: list[int]) -> dict[int, d
 
 class PoolRates:
     """Per actor-season own rates from the pools (recency-weighted) and the
-    pool's own totals for the window."""
+    pool's own totals, over ``seasons``."""
 
-    def __init__(self, con: duckdb.DuckDBPyConnection) -> None:
-        sl = ", ".join(str(s) for s in SEASONS)
+    def __init__(self, con: duckdb.DuckDBPyConnection, seasons: list[int]) -> None:
+        sl = sql_seasons(seasons)
         pa_sql = f"""
             SELECT {{actor}} AS actor, season,
                    SUM(recency_weight) AS pa,
@@ -237,12 +243,14 @@ def _game_expectation(
     return out
 
 
-def _park_factors(con: duckdb.DuckDBPyConnection) -> dict[tuple[int, int], float]:
+def _park_factors(
+    con: duckdb.DuckDBPyConnection, seasons: list[int]
+) -> dict[tuple[int, int], float]:
     return {
         (int(v), int(s)): float(f)
         for v, s, f in con.execute(
             "SELECT venue_id, season, regressed_factor FROM derived.park_factors "
-            "WHERE factor_type = 'R' AND season IN (2023, 2024, 2025, 2026)"
+            f"WHERE factor_type = 'R' AND season IN ({sql_seasons(seasons)})"
         ).fetchall()
     }
 
@@ -270,10 +278,18 @@ def main() -> int:
     ap.add_argument("--max-dev", type=float, default=0.03, help="report sets within this deviation")
     args = ap.parse_args()
 
+    con = duckdb.connect(DUCKDB_PATH, read_only=True)
+    try:
+        seasons = last_n_seasons(con)
+        rates = PoolRates(con, seasons)
+        parks = _park_factors(con, seasons)
+    finally:
+        con.close()
+
     async def _load() -> tuple[list[dict], dict[int, dict[str, list]]]:
         conn = await asyncpg.connect(_dsn())
         try:
-            slates = await _slates(conn)
+            slates = await _slates(conn, seasons)
             pks = [g["game_pk"] for s in slates for g in s["games"]]
             lineups = await _lineups(conn, pks)
         finally:
@@ -283,14 +299,8 @@ def main() -> int:
     slates, lineups = asyncio.run(_load())
     print(
         f"candidate full-day slates with lineups: {len(slates)} "
-        f"({', '.join(f'{s}: {sum(1 for x in slates if x["season"] == s)}' for s in SEASONS)})"
+        f"({', '.join(f'{s}: {sum(1 for x in slates if x["season"] == s)}' for s in seasons)})"
     )
-    con = duckdb.connect(DUCKDB_PATH, read_only=True)
-    try:
-        rates = PoolRates(con)
-        parks = _park_factors(con)
-    finally:
-        con.close()
     print("pool totals:", {k: round(v, 4) for k, v in rates.totals.items()})
 
     scored = []
@@ -316,7 +326,7 @@ def main() -> int:
     per_season = defaultdict(list)
     for s in scored:
         per_season[s["season"]].append(s)
-    seasons_avail = [s for s in SEASONS if per_season[s]]
+    seasons_avail = [s for s in seasons if per_season[s]]
     for combo_seasons in itertools.combinations(
         seasons_avail, min(args.slates, len(seasons_avail))
     ):

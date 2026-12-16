@@ -500,7 +500,7 @@ class TestCommandLog:
         )
 
     def test_no_command_sets_the_format_itself(self) -> None:
-        # The six commands that share the format call the one function.
+        # The eight commands that share the format call the one function.
         import pathlib
 
         root = pathlib.Path(__file__).resolve().parents[3] / "ingest"
@@ -508,7 +508,9 @@ class TestCommandLog:
             "games/load_games.py",
             "games/backfill_box_scores.py",
             "games/reload_seasons.py",
+            "bullpens/load_bullpen_availability.py",
             "savant/load_leaderboards.py",
+            "savant/load_nightly.py",
             "savant/load_pitch_tracking.py",
             "savant/load_sprint_speed.py",
         ):

@@ -8,10 +8,15 @@ Two linked owner rulings of 2026-08-20 frame this census:
 
   1. **The grade**: the sim's frequencies are graded against the play
      pool's OWN totals (the data the sim draws from), not an external season.
-  2. **The window**: for a 2026 game, which pool era? Three options:
-       W1  full seasons 2023-2026   (the window production uses)
-       W2  full seasons 2024-2026
-       W3  a rolling 3 years (game_date 2023-08-20 .. 2026-08-19)
+  2. **The window**: which pool era does a game draw from? Three options:
+       W1  the pool window, the last three completed seasons plus the current
+           one (the window production uses)
+       W2  the same without its oldest season
+       W3  a rolling 3 years, up to the pool's newest game
+
+The census reads the three from the pool (:func:`pool_windows`), so they roll
+when the first game of a new season reaches it. The ruling compared them on
+2023-2026, 2024-2026 and the game dates 2023-08-20 to 2026-08-19.
 
 This script measures, per window:
 
@@ -71,6 +76,7 @@ unreachable); 2 the sim DuckDB cannot be opened read-only.
 from __future__ import annotations
 
 import argparse
+from typing import Any
 
 from db.dsn import attach_pg
 from pools.check_pool_labels import (
@@ -83,18 +89,32 @@ from pools.check_pool_labels import (
     run_label_check,
     solve_chain,
 )
+from pools.choose_seasons import RECENCY_FLOOR_SEASONS, last_n_seasons
+from profiles.sql import sql_seasons
 from simulation.setup.build_game_inputs import open_sim_duckdb  # noqa: E402
 
-#: The three windows as SQL predicates (alias-free; every pool table carries
-#: season + game_date).
-WINDOWS = {
-    "W1 2023-2026": "season BETWEEN 2023 AND 2026",
-    "W2 2024-2026": "season BETWEEN 2024 AND 2026",
-    "W3 rolling 3y": "game_date BETWEEN DATE '2023-08-20' AND DATE '2026-08-19'",
-}
+#: The short names ``--windows`` takes, the keys of :func:`pool_windows`.
+WINDOW_KEYS = ("W1", "W2", "W3")
 
-#: The short names ``--windows`` takes: "W1" -> "W1 2023-2026", and so on.
-_WINDOW_KEYS = {name.split()[0]: name for name in WINDOWS}
+
+def pool_windows(con: Any) -> dict[str, tuple[str, str]]:
+    """Each window's label and SQL predicate, by short name, read from the live pool.
+
+    W1 is the pool window (``pools.choose_seasons.last_n_seasons``). The predicates
+    name no alias: every pool table carries ``season`` and ``game_date``.
+    """
+    w1 = last_n_seasons(con)
+    w2 = last_n_seasons(con, RECENCY_FLOOR_SEASONS - 1)
+    first, last = con.execute(
+        "SELECT CAST(MAX(game_date) - INTERVAL 3 YEAR + INTERVAL 1 DAY AS DATE), "
+        "CAST(MAX(game_date) AS DATE) FROM sim.pitch_pool"
+    ).fetchone()
+    return {
+        "W1": (f"W1 {w1[0]}-{w1[-1]}", f"season IN ({sql_seasons(w1)})"),
+        "W2": (f"W2 {w2[0]}-{w2[-1]}", f"season IN ({sql_seasons(w2)})"),
+        "W3": ("W3 rolling 3y", f"game_date BETWEEN DATE '{first}' AND DATE '{last}'"),
+    }
+
 
 #: The 2026-08-20 diagnosis run's measured sim frequencies (12x150;
 #: docs/audit/2026-08-20-sim429-514-diagnosis-results.md). Terminal-PA rates
@@ -118,7 +138,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument(
         "--windows",
         nargs="+",
-        choices=list(_WINDOW_KEYS),
+        choices=WINDOW_KEYS,
         default=None,
         help="the windows to measure, by short name (default: all three)",
     )
@@ -132,12 +152,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
-    chosen = [_WINDOW_KEYS[key] for key in (args.windows or list(_WINDOW_KEYS))]
 
     con = open_sim_duckdb()
     if con is None:
         print("ERROR: cannot open the sim DuckDB read-only.")
         raise SystemExit(2)
+    windows = pool_windows(con)
 
     # The label check reads real plate appearances from Postgres. An
     # attach failure leaves the rest of the census intact and reports the check
@@ -149,8 +169,8 @@ def main(argv: list[str] | None = None) -> None:
         pg_error = str(exc)
     failed_windows: list[str] = []
 
-    for name in chosen:
-        pred = WINDOWS[name]
+    for key in args.windows or WINDOW_KEYS:
+        name, pred = windows[key]
         print("\n" + "=" * 78)
         print(f" {name}   ({pred})")
         print("=" * 78)

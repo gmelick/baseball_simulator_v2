@@ -260,15 +260,15 @@ label check. It names the steps before and after. Import every name from its own
 
 ### `pools/choose_seasons.py`
 
-[Source](../../pools/choose_seasons.py) · 131 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py), [test_pool_label_check.py](../../tests/acceptance/test_pool_label_check.py)
+[Source](../../pools/choose_seasons.py) · 131 lines · Tests: [test_pool_recency_and_incremental_rebuild.py](../../tests/unit/pools/test_pool_recency_and_incremental_rebuild.py), [test_park_factors.py](../../tests/unit/profiles/test_park_factors.py), [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py), [test_tools_follow_the_pool_window.py](../../tests/unit/validation/test_tools_follow_the_pool_window.py), [test_pool_label_check.py](../../tests/acceptance/test_pool_label_check.py)
 
 Step 1, choose. The seasons a build covers, and the reference season it weighs them
 against.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `RECENCY_FLOOR_SEASONS` | The size of the pool window: 4 seasons. `POOL_WINDOW` in `tests/acceptance/bands.py` must name as many. | `last_n_seasons`; `scripts/pitch_pool_rebuild/preflight.py`, `scripts/steal_pool_rebuild/preflight.py`, `validation/measure_filter_cells.py`; the acceptance label check |
-| `last_n_seasons` | The `n` newest seasons in `sim.pitch_pool`, oldest first. With the default `n`, the pool window. | `bundle/build_bundle.py`, `build_ibb_rates`, `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py`, `validation/measure_filter_cells.py`, the acceptance label check |
+| `RECENCY_FLOOR_SEASONS` | The size of the pool window: 4 seasons. `POOL_WINDOW` in `tests/acceptance/bands.py` must name as many. | `last_n_seasons`; `scripts/pitch_pool_rebuild/preflight.py`, `scripts/steal_pool_rebuild/preflight.py`, `validation/measure_filter_cells.py`, `validation/pool_window_census.py`; the acceptance label check |
+| `last_n_seasons` | The `n` newest seasons in `sim.pitch_pool`, oldest first. With the default `n`, the pool window. | `bundle/build_bundle.py`, `build_ibb_rates`, `scripts/rebuild_pitch_pool.py`, `scripts/rebuild_steal_pool.py`, `validation/balanced_game_set.py`, `validation/pool_window_census.py`, `validation/fence_check.py`, `validation/measure_filter_cells.py`, the acceptance label check |
 | `canonical_ref_season` | The reference season: the newest season asked for, or a newer `recency_ref_season` of any build record. With no build-record table, the newest season asked for. | `seasons_to_build` |
 | `seasons_to_build` | Returns the seasons to write and the reference season, or None when every season is fresh. The reference reads the full season list, before the gate narrows it. The function re-weights the other seasons first (`reweight_to_reference`). `season_expr` is the SQL season the build's weight reads. | the five season builders |
 | `seasons_needing_rebuild` | The incremental gate: the stale seasons of one pool. | `seasons_to_build` |

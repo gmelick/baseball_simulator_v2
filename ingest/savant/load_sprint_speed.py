@@ -1,5 +1,8 @@
 """Run by hand: load Savant's sprint speed leaderboard into ``raw.sprint_speed``.
 
+The nightly load (``load_nightly.py``) calls :func:`load_season` for the season in
+play; this command loads the seasons it is told to.
+
 The table holds one row per player-season. For each season, this file calls the
 steps in order: the fetch (``fetch_savant.py``), the header check and the typed
 rows (``check_savant_rows.py``), and the upsert (``write_savant_rows.py``).

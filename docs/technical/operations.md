@@ -92,15 +92,21 @@ ends. `with_retry.sh` reruns a job after a crash.
 1. **07:00** — `nightly-finals` runs `python -m ingest.games.load_games`: every Final game
    of last season and this season that is not loaded yet, into Postgres. A night with no
    new game loads nothing ([Data ingestion](ingest.md)).
-2. **08:00** — `nightly-rebuild` runs `nightly_rebuild.sh`. It waits for the finals load
+2. **07:30** — two loads at the same time. `nightly-savant` runs
+   `python -m ingest.savant.load_nightly`: the Savant pitch tracking, the season boards and
+   the sprint speeds that Postgres lacks. `nightly-bullpen` runs
+   `python -m ingest.bullpens.load_bullpen_availability --missing`: the pitchers each team
+   could use, for each game with no such rows. Both run all year. In the offseason they
+   find nothing to load.
+3. **08:00** — `nightly-rebuild` runs `nightly_rebuild.sh`. It waits for the three loads
    (`wait_for_ingest.sh`), rebuilds the current season's profiles and pools, then builds
    and publishes a new engine-artifact bundle. The app sees the new bundle and restarts
    itself.
-3. **10:00** — the backups. `nightly-backup-postgres` runs
+4. **10:00** — the backups. `nightly-backup-postgres` runs
    `operations/backup/postgres/pg_backup.sh` in the `db` container. `nightly-backup-data`
    runs `python -m operations.backup.duckdb_bundle_backup` in `jobs`; it waits while the
    rebuild or the finals load runs.
-4. **10:30** — `nightly-backup-offsite` runs `python -m operations.backup.copy_offsite`. It
+5. **10:30** — `nightly-backup-offsite` runs `python -m operations.backup.copy_offsite`. It
    waits for both backups, then copies the newest complete sets into the OneDrive folder.
    `nightly-closing-lines` runs `nightly_closing_lines.sh` in the `app` container.
 
@@ -134,16 +140,17 @@ All of these are POSIX `sh` scripts that run in the Debian app image. Each job s
 once without `BASEBALL_DB_DSN`. [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
 and [test_no_default_password.py](../../tests/unit/test_no_default_password.py) hold that rule.
 
-The finals load has no script of its own. The scheduler runs the loader's command inside
-the two wrappers:
-`with_mark.sh nightly-finals with_retry.sh 6 python -m ingest.games.load_games`. The
-command stops at once without `BASEBALL_DB_DSN` too. [Data ingestion](ingest.md)
-describes it, and [test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py)
-holds the wiring.
+The three loads have no script of their own. The scheduler runs each loader's command
+inside the two wrappers:
+`with_mark.sh nightly-finals with_retry.sh 6 python -m ingest.games.load_games`, and the
+same for `nightly-savant` and `nightly-bullpen`. Each command stops at once without
+`BASEBALL_DB_DSN` too. [Data ingestion](ingest.md) describes them.
+[test_load_games_sweep.py](../../tests/unit/ingest/test_load_games_sweep.py) and
+[test_load_schedule.py](../../tests/unit/operations/test_load_schedule.py) hold the wiring.
 
 ### `operations/jobs/nightly_rebuild.sh`
 
-[Source](../../operations/jobs/nightly_rebuild.sh) · 32 lines · Tests: [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
+[Source](../../operations/jobs/nightly_rebuild.sh) · 33 lines · Tests: [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
 
 Rebuilds the current season's profiles and the engine-artifact bundle, in three steps:
 
@@ -196,12 +203,15 @@ written, the command still runs, unmarked.
 
 ### `operations/jobs/wait_for_ingest.sh`
 
-[Source](../../operations/jobs/wait_for_ingest.sh) · 61 lines · Tests: [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py)
+[Source](../../operations/jobs/wait_for_ingest.sh) · 70 lines · Tests: [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_load_schedule.py](../../tests/unit/operations/test_load_schedule.py)
 
 The rebuild's first step. It makes sure the finals load ran today before the rebuild
 reads Postgres. It waits `INGEST_GRACE_S` (60 s), so a job fired in the same second can
-write its mark. Then it waits while a fresh `nightly-finals` mark exists: at most
-`INGEST_WAIT_S` (2 hours), and a mark older than 6 hours is stale. When
+write its mark. Then it waits while a fresh mark of `nightly-finals`, `nightly-savant` or
+`nightly-bullpen` exists: at most `INGEST_WAIT_S` (2 hours), and a mark older than 6 hours
+is stale. It never starts the Savant or the bullpen load: what they missed waits for the
+next night. After the 2 hours it stops the wait; a finals load that still runs is left
+alone. When
 `nightly-finals.last` shows today, the rebuild goes on. When it does not, the script runs
 the finals load first, with the scheduler's command (`INGEST_FINALS_CMD` overrides it).
 It never fails the rebuild.
@@ -285,7 +295,7 @@ through `report_status.py`.
 
 ### `operations/backup/copy_stores.py`
 
-[Source](../../operations/backup/copy_stores.py) · 209 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py)
+[Source](../../operations/backup/copy_stores.py) · 204 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py)
 
 Step 4 of the data backup. Each set starts as `<set id>.partial` (`start_set`).
 
@@ -362,7 +372,7 @@ library, because the API imports it.
 
 ### `operations/backup/restore_set.py`
 
-[Source](../../operations/backup/restore_set.py) · 83 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py)
+[Source](../../operations/backup/restore_set.py) · 80 lines · Tests: [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py)
 
 Repair: put a set back. Both need `--yes`; a failure exits 1.
 
