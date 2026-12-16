@@ -78,11 +78,11 @@ VERSION_FILE = REPO / "db" / "schemas" / "duckdb_schema_version.txt"
 COMPUTOR = REPO / "profiles" / "build_profiles.py"
 SCHEMA_SQL = REPO / "db" / "schemas" / "02_duckdb_schema.sql"
 
-BASERUNNER_ENGINE = REPO / "similarity" / "engines" / "baserunner_similarity.py"
-BASERUNNER_STEAL_ENGINE = REPO / "similarity" / "engines" / "baserunner_steal_similarity.py"
-PITCHER_STEAL_ENGINE = REPO / "similarity" / "engines" / "pitcher_steal_similarity.py"
-CATCHER_ENGINE = REPO / "similarity" / "engines" / "catcher_similarity.py"
-FIELDER_ENGINE = REPO / "similarity" / "engines" / "fielder_similarity.py"
+BASERUNNER_ENGINE = REPO / "similarity" / "engines" / "baserunner.py"
+BASERUNNER_STEAL_ENGINE = REPO / "similarity" / "engines" / "baserunner_steal.py"
+PITCHER_STEAL_ENGINE = REPO / "similarity" / "engines" / "pitcher_steal.py"
+CATCHER_ENGINE = REPO / "similarity" / "engines" / "catcher.py"
+FIELDER_ENGINE = REPO / "similarity" / "engines" / "fielder.py"
 
 ALL_ENGINES = [
     BASERUNNER_ENGINE,

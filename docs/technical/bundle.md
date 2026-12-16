@@ -33,7 +33,7 @@ by step. Import every name from its own module.
 | 2. Export the catcher receiving document (`receiving`) | [`export_catcher_receiving.py`](#bundleexport_catcher_receivingpy) | Writes each catcher-season's framing and blocking. |
 | 2. Export the reference tables (`reference`) | [`export_reference_tables.py`](#bundleexport_reference_tablespy) | Writes the intentional-walk rates and the venue run factors. |
 | 2. Score the pitchers (`pitcher_sim`) | [`similarity/build_pitcher_scores.py`](#similaritybuild_pitcher_scorespy) | Writes the pitcher score table. |
-| 2. Score the other actors (`actors_sim`) | [`similarity/build_score_tables.py`](#similaritybuild_score_tablespy) | Writes the actor score tables and runs the concentration check. |
+| 2. Score the other actors (`actors_sim`) | [`similarity/build_actor_scores.py`](#similaritybuild_actor_scorespy-and-similaritycheck_concentrationpy) | Writes the actor score tables and runs the concentration check. |
 | Shared by step 2 | [`select_columns.py`](#bundleselect_columnspy), [`write_files.py`](#bundlewrite_filespy) | The column readers; the file writers. |
 | 3. Publish | [`publish_version.py`](#bundlepublish_versionpy) | Writes `.published` into the new folder, then moves the link onto it in one atomic step. |
 | 4. Prune | [`prune_versions.py`](#bundleprune_versionspy) | Deletes the old versions. Keeps the newest three, the current one and every one in use. |
@@ -188,7 +188,7 @@ adds the traps of that file.
 | The steal pool table carries the `pitch_class` and `is_pickoff_row` columns of DuckDB migration 0031. | The steal export raises before it writes a file. The build then discards the staged version. | [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) (`test_a_pre_0031_table_fails_the_export`) |
 | The two files of a pool hold the same rows in the same order. | The steal and change exports sort both reads. The pitch, batted-ball and advancement exports read twice with no ORDER BY. Their rows line up only through DuckDB's stored order. | [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) (`test_the_sit_rows_align_with_the_meta_rows`); `load_steal_pools` refuses two files of different lengths |
 | Never edit a published version in place. | A worker may open it at any time. Build a new version instead. | none |
-| Every `np.load` passes `allow_pickle=False`, and no file holds an object array. | A pickle (numpy's form for an object array) can run code when numpy loads it. Put a text column in a parquet file, never in an `.npy` file. | [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py) parses every module of `bundle/` and `similarity/build_score_tables.py` |
+| Every `np.load` passes `allow_pickle=False`, and no file holds an object array. | A pickle (numpy's form for an object array) can run code when numpy loads it. Put a text column in a parquet file, never in an `.npy` file. | [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py) parses every module of `bundle/` and `similarity/build_actor_scores.py` |
 | A shared array's view key reads `<prefix>.<sub>.<attribute>`, and the attribute sits in its pool's `*_SHAREABLE_ATTRS` tuple. | `extract_shared_arrays` builds each key from the attribute name. A reader that asks for another key finds no view. Every worker then reads its own copy from disk. | [test_engine_artifacts_shared_memory.py](../../tests/unit/bundle/test_engine_artifacts_shared_memory.py) (`test_every_published_array_comes_back_as_the_shared_view`) |
 | The build side and the load side share one definition of each name. | The exports import `ADV_KEYS`, `ACTOR_TABLES`, the park grid and `RECV_PZ_EDGES` from the load modules. The receiving export's SQL repeats `recv_zone_group` and `recv_block_cell` by hand. Keep the two equal. | [test_receiving_ratio.py](../../tests/unit/test_receiving_ratio.py) checks each definition on its own cases; no test compares them |
 | `STEAL_PITCH_CLASSES` equals `simulation.game_state.PITCH_OUTCOMES`. | The copy keeps `bundle/` free of a simulation import. The steal draw maps a pitch's class through it; a class missing from the copy finds no steal rows. | [test_steal_pool_data.py](../../tests/unit/test_steal_pool_data.py) |
@@ -497,11 +497,12 @@ weight by it.
 scores (`sims`) stays in the file for an older loader. A worker never reads it, because it
 costs gigabytes per process.
 
-### `similarity/build_score_tables.py`
+### `similarity/build_actor_scores.py` and `similarity/check_concentration.py`
 
-[Source](../../similarity/build_score_tables.py) · 391 lines · Tests: [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py), [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/test_actor_powers.py)
+[Source](../../similarity/build_actor_scores.py) · 226 lines and [check_concentration.py](../../similarity/check_concentration.py) · 182 lines · Tests: [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py), [test_actor_matrices.py](../../tests/unit/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/test_actor_powers.py)
 
-The actor score tables and the concentration check. The build runs each engine's own query
+The actor score tables (`build_actor_scores.py`) and the concentration check
+(`check_concentration.py`). The build runs each engine's own query
 for every profile of the window. It packs the scores into a dense float32 matrix. The
 diagonal holds 1.0, and a pair the engine did not score holds NaN. The sampler reads a NaN
 as neutral. Production sets every table's power to 1, so a draw uses the raw score. The
@@ -532,9 +533,9 @@ effective sample size, (Σw)² / Σw², over the row count.
 | `build_actor_sim_matrices` | Builds each engine once over the window; the two runner engines also score their thin profiles. Writes one `<name>.npz` per table, then `manifest.json`. Runs the concentration check and writes `concentration.json`. `limit` keeps the first N profiles of each table. `only` rebuilds the named tables, merges their sizes into the manifest and skips the check. | `build_bundle._build` |
 | `_matrix_from_queries` / `_key_of` | Scores every profile against the others with the engine's own query; the index key of one query result. | `build_actor_sim_matrices` |
 | `_write_actor_sim` | Saves one table and its key index through `_savez_plain`. | `build_actor_sim_matrices` |
-| `concentration_report` | Runs the check over the tables on disk. It reads the catcher tables over the pitch pool, and the fielder tables over the batted-ball pool. Per table: the median, p90 and largest own-staff ratio, and the median effective-sample share. | `build_actor_sim_matrices` |
-| `concentration_share` | One live profile's three shares: weighted own-staff, unweighted own-staff and effective-sample. An unscored pair weighs 1.0. | `concentration_report` |
-| `CONCENTRATION_MAX_RATIO` | 3.0, the largest p90 own-staff ratio. Above it, a strict build raises `RuntimeError`; any other build logs a warning. | `build_actor_sim_matrices`; the help text of `--strict-concentration` |
+| `concentration_report` (`check_concentration.py`) | Runs the check over the tables on disk. It reads the catcher tables over the pitch pool, and the fielder tables over the batted-ball pool. Per table: the median, p90 and largest own-staff ratio, and the median effective-sample share. | `build_actor_sim_matrices` |
+| `concentration_share` (`check_concentration.py`) | One live profile's three shares: weighted own-staff, unweighted own-staff and effective-sample. An unscored pair weighs 1.0. | `concentration_report` |
+| `CONCENTRATION_MAX_RATIO` (`check_concentration.py`) | 3.0, the largest p90 own-staff ratio. Above it, a strict build raises `RuntimeError`; any other build logs a warning. | `build_actor_sim_matrices`; the help text of `--strict-concentration` |
 | `_ACTOR_SIM_ENGINES` / `_ACTOR_SIM_SPECS` / `_THIN_PROFILE_ENGINES` / `_ENGINE_LOADER` | Role to engine class; table to engine, score and key columns; the engines that also score thin profiles; the importer a test swaps for a fake engine. | `build_actor_sim_matrices` |
 
 **Watch out:**
@@ -542,8 +543,8 @@ effective sample size, (Σw)² / Σw², over the row count.
 - The check covers only the catcher and fielder tables, whose pool rows carry a pitching
   staff. The manager table leans on the live manager's own rows by design.
 - `--matrix` (the `only` argument) skips the concentration check.
-- The tests patch `_ENGINE_LOADER` and `concentration_report` on this module. Keep both
-  here.
+- The tests patch `_ENGINE_LOADER` and `concentration_report` on `build_actor_scores`.
+  Keep the call to `concentration_report` through that module's imported name.
 - `_key_of` joins a list, not a generator. It is a precaution against the stochastic
   segfault ([CLAUDE.md](../../CLAUDE.md) §2a), not a proven fix.
 
@@ -571,7 +572,7 @@ Shared by step 2: the two writers of the bundle files.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `_savez_plain` | Writes a compressed `.npz` and refuses an object array, naming the file and the member. A JSON string member is safe: numpy stores it as fixed-width text. | `build_actor_embeddings`, `build_pitcher_sim_matrix`, `build_score_tables._write_actor_sim` |
+| `_savez_plain` | Writes a compressed `.npz` and refuses an object array, naming the file and the member. A JSON string member is safe: numpy stores it as fixed-width text. | `build_actor_embeddings`, `build_pitcher_sim_matrix`, `build_actor_scores._write_actor_sim` |
 | `write_json` | Writes a JSON document indented by two spaces. | the pool exports, `build_park_geometry`, `build_receiving_profiles` |
 
 ---

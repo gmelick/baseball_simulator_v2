@@ -14,7 +14,7 @@ behind a versioned link. The files, by step:
   ``export_steal_pool``, ``export_advancement_pool``, ``export_actor_embeddings``,
   ``export_park_geometry``, ``export_pitching_change_pool``, ``export_catcher_receiving``,
   ``export_reference_tables``; then ``similarity.build_pitcher_scores`` and
-  ``similarity.build_score_tables`` write the score matrices. ``select_columns`` (the
+  ``similarity.build_actor_scores`` write the score matrices. ``select_columns`` (the
   shared column readers) and ``write_files`` (the npz and JSON writers) serve them all.
 - Build 3 publish: ``publish_version``: point the link at the new version in one step.
 - Build 4 prune: ``prune_versions``: delete the old versions; keep the newest three and

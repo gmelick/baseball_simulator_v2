@@ -29,8 +29,9 @@ from bundle.publish_version import publish_bundle_version
 from bundle.select_columns import DEFAULT_DUCKDB_PATH
 from bundle.stage_version import discard_bundle_version, stage_bundle_version
 from pools.choose_seasons import last_n_seasons
+from similarity.build_actor_scores import build_actor_sim_matrices
 from similarity.build_pitcher_scores import build_pitcher_sim_matrix
-from similarity.build_score_tables import CONCENTRATION_MAX_RATIO, build_actor_sim_matrices
+from similarity.check_concentration import CONCENTRATION_MAX_RATIO
 
 log = logging.getLogger("engine_artifacts")
 

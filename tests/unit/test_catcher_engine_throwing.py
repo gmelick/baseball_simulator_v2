@@ -1,6 +1,6 @@
 """Tests of the catcher engine's throwing and deterrence sub-scores.
 
-The engine (``similarity/engines/catcher_similarity.py``) scores the arm in two
+The engine (``similarity/engines/catcher.py``) scores the arm in two
 sub-scores:
 
   - Throwing: the throw itself (pop time, caught-stealing rate, arm strength).
@@ -28,7 +28,7 @@ import numpy as np
 def _make_engine_with_profiles(profiles):
     """Build a catcher engine through ``__new__`` over ``profiles``, with no
     DuckDB file. The helper skips the shrinkage: the profiles stay raw."""
-    from similarity.engines.catcher_similarity import (
+    from similarity.engines.catcher import (
         BLOCKING_FEATURES,
         DETERRENCE_FEATURES,
         FRAMING_FEATURES,
@@ -40,8 +40,9 @@ def _make_engine_with_profiles(profiles):
         CatcherPartition,
         CatcherSimilarityEngine,
         FeatureNormalizer,
-        WeightedRBFSimilarity,
+        build_partition,
     )
+    from similarity.engines.kernel import weighted_kernel
 
     engine = CatcherSimilarityEngine.__new__(CatcherSimilarityEngine)
     engine._duckdb_path = ""
@@ -54,20 +55,20 @@ def _make_engine_with_profiles(profiles):
     }
     engine._normalizer = FeatureNormalizer()
     engine._partition = CatcherPartition()
-    engine._framing_rbf = WeightedRBFSimilarity(
+    engine._framing_rbf = weighted_kernel(
         RBF_SIGMA_FRAMING, np.array([w for _, w in FRAMING_FEATURES])
     )
-    engine._blocking_rbf = WeightedRBFSimilarity(
+    engine._blocking_rbf = weighted_kernel(
         RBF_SIGMA_BLOCKING, np.array([w for _, w in BLOCKING_FEATURES])
     )
-    engine._throwing_rbf = WeightedRBFSimilarity(
+    engine._throwing_rbf = weighted_kernel(
         RBF_SIGMA_THROWING, np.array([w for _, w in THROWING_FEATURES])
     )
-    engine._deterrence_rbf = WeightedRBFSimilarity(
+    engine._deterrence_rbf = weighted_kernel(
         RBF_SIGMA_DETERRENCE, np.array([w for _, w in DETERRENCE_FEATURES])
     )
     engine._normalizer.fit(profiles)
-    engine._partition.build(profiles, engine._normalizer)
+    build_partition(engine._partition, profiles, engine._normalizer)
     return engine
 
 
@@ -81,7 +82,7 @@ class TestCatcherDeterrenceSplit(unittest.TestCase):
 
     def test_deterrence_field_present_on_results(self):
         """Every result carries a deterrence score inside [0, 1]."""
-        from similarity.engines.catcher_similarity import (
+        from similarity.engines.catcher import (
             BLOCKING_FEATURES,
             DETERRENCE_FEATURES,
             FRAMING_FEATURES,
@@ -126,7 +127,7 @@ class TestCatcherDeterrenceSplit(unittest.TestCase):
         try him often and succeed. The throwing and the deterrence sub-scores
         must each read low: neither one alone may hide the difference.
         """
-        from similarity.engines.catcher_similarity import CatcherProfile
+        from similarity.engines.catcher import CatcherProfile
 
         rng = np.random.default_rng(72)
 
@@ -233,7 +234,7 @@ class TestCatcherDeterrenceSplit(unittest.TestCase):
         helper loads none), the engine places the catcher at the population
         mean, a z-score of 0.
         """
-        from similarity.engines.catcher_similarity import (
+        from similarity.engines.catcher import (
             BLOCKING_FEATURES,
             DETERRENCE_FEATURES,
             FRAMING_FEATURES,
@@ -272,7 +273,7 @@ class TestCatcherDeterrenceSplit(unittest.TestCase):
 
     def test_defensive_weight_constants(self):
         """The four defensive weights keep the ratio 45 : 20 : 12 : 8 and sum to one."""
-        from similarity.engines.catcher_similarity import (
+        from similarity.engines.catcher import (
             WEIGHT_BLOCKING,
             WEIGHT_DETERRENCE,
             WEIGHT_FRAMING,
@@ -291,7 +292,7 @@ class TestCatcherDeterrenceSplit(unittest.TestCase):
 
         The engine shrinks every sub-score on the catcher's called pitches.
         """
-        from similarity.engines.catcher_similarity import EB_N_PRIOR
+        from similarity.engines.catcher import EB_N_PRIOR
 
         self.assertEqual(EB_N_PRIOR, 15)
 

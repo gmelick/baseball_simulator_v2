@@ -697,6 +697,7 @@ class SituationSimilarityEngine:
 
 
 def sorted_dict(d: dict) -> dict:
+    """The dict with its keys in sorted order."""
     return {k: d[k] for k in sorted(d)}
 
 
@@ -738,35 +739,3 @@ def build_coverage_report(engine: SituationSimilarityEngine) -> str:
             lines.append(f"{inning:<8} {row[0]:>8,} {row[1]:>8,} {row[2]:>8,}")
 
     return "\n".join(lines)
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = SituationSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    print(build_coverage_report(engine))
-
-    # Example query: 7th inning, 1 out, runner on 2nd, tie game
-    query = SituationVector(
-        inning=7,
-        top_or_bottom=0,
-        outs=1,
-        runner_on_1b=0,
-        runner_on_2b=1,
-        runner_on_3b=0,
-        score_differential=0.0,
-        leverage_index=2.1,
-        pitcher_pitch_count=82,
-        batter_pa_count=2,
-        park_factor_runs=1.0,
-    )
-    nearest = engine.query(query, k=20)
-    print("\nTop 20 nearest situations:")
-    for r in nearest[:5]:
-        print(
-            f"  play_id={r.play_id}  game_pk={r.game_pk}  "
-            f"inn={r.inning}  outs={r.outs}  runners={r.runners:03b}  "
-            f"li={r.leverage_index:.2f}  dist={r.distance:.4f}"
-        )

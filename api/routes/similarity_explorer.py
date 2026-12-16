@@ -685,7 +685,7 @@ async def situation_query(request: Request, body: SituationQueryRequest) -> Situ
             detail="the situation engine is not built in this deployment (the full-pool sampler is production)",
         )
     # Lazy import so the module stays importable without the heavy engine deps.
-    from similarity.engines.situation_similarity import SituationVector
+    from similarity.engines.situation import SituationVector
 
     vector = SituationVector(
         inning=body.inning,

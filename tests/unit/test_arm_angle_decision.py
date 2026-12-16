@@ -39,11 +39,11 @@ import re
 import tokenize
 from pathlib import Path
 
-import similarity.engines.pitcher_similarity as pitcher_similarity
+import similarity.engines.pitcher as pitcher_similarity
 from ingest.savant.board_registry import BOARDS
 
 REPO = Path(__file__).resolve().parents[2]
-ENGINE = REPO / "similarity" / "engines" / "pitcher_similarity.py"
+ENGINE = REPO / "similarity" / "engines" / "pitcher.py"
 SIMILARITY_MD = REPO / "docs" / "technical" / "similarity.md"
 CHEAT_SHEET_MD = REPO / "docs" / "technical" / "sim-loop-cheat-sheet.md"
 DUCKDB_SCHEMA = REPO / "db" / "schemas" / "02_duckdb_schema.sql"
@@ -84,12 +84,13 @@ FORBIDDEN_BOARD_URL_FRAGMENTS = ("pitcher-arm-angles", "spin-direction", "active
 UNREADING_MODULES = (
     *sorted((REPO / "profiles").glob("*.py")),
     *sorted((REPO / "pools").glob("*.py")),
-    REPO / "similarity" / "build_score_tables.py",
+    REPO / "similarity" / "build_actor_scores.py",
+    REPO / "similarity" / "check_concentration.py",
     *sorted((REPO / "bundle").glob("*.py")),
     *sorted((REPO / "similarity" / "engines").glob("*.py")),
 )
 ALEMBIC_VERSIONS = REPO / "db" / "migrations" / "versions"
-PITCHER_HEADING = "### `similarity/engines/pitcher_similarity.py`"
+PITCHER_HEADING = "### `similarity/engines/pitcher.py`"
 
 
 # ---------------------------------------------------------------------------

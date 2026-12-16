@@ -434,7 +434,7 @@ class TestThePowers:
         assert {o for _, o in _draws(fp, n=120)} == {"foul"}
 
     def test_the_feature_weights_match_the_pitch_engine(self):
-        eng = pytest.importorskip("similarity.engines.pitch_pitch_similarity")
+        eng = pytest.importorskip("similarity.engines.pitch_pitch")
         assert list(eng.FEATURE_NAMES) == list(GEOM_COLS)
         np.testing.assert_allclose(_PITCH_FEATURE_WEIGHTS, eng.FEATURE_WEIGHTS, rtol=1e-6)
 

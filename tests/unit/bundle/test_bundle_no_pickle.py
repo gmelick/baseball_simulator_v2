@@ -17,13 +17,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import similarity.build_score_tables as ea
+import similarity.build_actor_scores as ea
 from bundle.write_files import _savez_plain
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 #: The bundle loader: ``EngineArtifacts.load`` and the per-artifact loaders it calls.
 LOADER_FILES = (
-    REPO_ROOT / "similarity" / "build_score_tables.py",
+    REPO_ROOT / "similarity" / "build_actor_scores.py",
+    REPO_ROOT / "similarity" / "check_concentration.py",
     *sorted((REPO_ROOT / "bundle").glob("*.py")),
 )
 

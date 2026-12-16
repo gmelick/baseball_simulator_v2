@@ -1,5 +1,5 @@
 """
-The situation engine, similarity/engines/situation_similarity.py.
+The situation engine, similarity/engines/situation.py.
 
 The engine finds the historical game states nearest a query state through a
 KD-tree (a tree that splits the space one feature at a time, for fast
@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from similarity.engines.situation_similarity import (
+from similarity.engines.situation import (
     DEFAULT_K,
     FEATURE_NAMES,
     FEATURE_SCALE,
@@ -99,7 +99,7 @@ def _patch_duckdb_with_rows(rows: list[tuple]):
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchall.return_value = rows
     return patch(
-        "similarity.engines.situation_similarity.duckdb.connect",
+        "similarity.engines.situation.duckdb.connect",
         return_value=mock_conn,
     )
 
@@ -300,7 +300,7 @@ class TestEngineBuild:
         mock_conn = MagicMock()
         mock_conn.execute.return_value.fetchall.return_value = rows
         with patch(
-            "similarity.engines.situation_similarity.duckdb.connect",
+            "similarity.engines.situation.duckdb.connect",
             return_value=mock_conn,
         ):
             eng = SituationSimilarityEngine(duckdb_path="/tmp/whatever.duckdb")
@@ -333,7 +333,7 @@ class TestEngineBuild:
         mock_conn = MagicMock()
         mock_conn.execute.side_effect = ddb_mod.CatalogException("derived.at_bat_situations")
         with patch(
-            "similarity.engines.situation_similarity.duckdb.connect",
+            "similarity.engines.situation.duckdb.connect",
             return_value=mock_conn,
         ):
             eng = SituationSimilarityEngine(duckdb_path="/tmp/whatever.duckdb")

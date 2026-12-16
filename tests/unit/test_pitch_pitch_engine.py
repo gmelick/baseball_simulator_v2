@@ -16,7 +16,7 @@ def _make_engine(profiles_matrix: np.ndarray, meta_rows: list[dict], *, index_ki
     """Build a populated PitchPitchSimilarityEngine without DuckDB."""
     import faiss
 
-    from similarity.engines.pitch_pitch_similarity import (
+    from similarity.engines.pitch_pitch import (
         FEATURE_DIM,
         NearestPitch,
         PitchNormalizer,
@@ -54,7 +54,7 @@ def _make_engine(profiles_matrix: np.ndarray, meta_rows: list[dict], *, index_ki
 def _synthetic_pool(n: int = 500, seed: int = 41):
     """Generate a deterministic synthetic pitch pool covering realistic
     Statcast envelopes for the 10-feature engine."""
-    from similarity.engines.pitch_pitch_similarity import FEATURE_DIM
+    from similarity.engines.pitch_pitch import FEATURE_DIM
 
     rng = np.random.default_rng(seed)
     matrix = np.column_stack(
@@ -93,7 +93,7 @@ class TestPitchPitchEngineBasic(unittest.TestCase):
     def test_query_returns_k_results_sorted_ascending(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         q = PitchVector(
             velo=94.0,
@@ -118,7 +118,7 @@ class TestPitchPitchEngineBasic(unittest.TestCase):
         distance == 0 as its top result on a Flat index."""
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         # Pick row 17 directly from the matrix
         row = m[17]
@@ -130,7 +130,7 @@ class TestPitchPitchEngineBasic(unittest.TestCase):
     def test_k_capped_at_index_size(self):
         m, meta = _synthetic_pool(n=12)
         engine = _make_engine(m, meta)
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         q = PitchVector(*m[0].tolist())
         results = engine.query(q, k=9999)
@@ -139,7 +139,7 @@ class TestPitchPitchEngineBasic(unittest.TestCase):
     def test_distances_are_finite_and_non_negative(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         q = PitchVector(*m[5].tolist())
         for r in engine.query(q, k=20):
@@ -149,7 +149,7 @@ class TestPitchPitchEngineBasic(unittest.TestCase):
     def test_outcome_type_present_on_results(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         q = PitchVector(*m[0].tolist())
         valid = {"ball", "called_strike", "swinging_strike", "foul", "in_play"}
@@ -159,7 +159,7 @@ class TestPitchPitchEngineBasic(unittest.TestCase):
     def test_query_batch_matches_individual_query(self):
         m, meta = _synthetic_pool()
         engine = _make_engine(m, meta)
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         queries = [PitchVector(*m[0].tolist()), PitchVector(*m[1].tolist())]
         batch = engine.query_batch(queries, k=5)
@@ -171,10 +171,7 @@ class TestPitchPitchEngineBasic(unittest.TestCase):
                 self.assertAlmostEqual(r_b.distance, r_i.distance, places=5)
 
     def test_empty_engine_returns_empty(self):
-        from similarity.engines.pitch_pitch_similarity import (
-            PitchPitchSimilarityEngine,
-            PitchVector,
-        )
+        from similarity.engines.pitch_pitch import PitchPitchSimilarityEngine, PitchVector
 
         engine = PitchPitchSimilarityEngine.__new__(PitchPitchSimilarityEngine)
         engine._index = None
@@ -192,7 +189,7 @@ class TestPitchPitchHNSWPath(unittest.TestCase):
     def test_hnsw_returns_sorted_results(self):
         m, meta = _synthetic_pool(n=2000)
         engine = _make_engine(m, meta, index_kind="hnsw")
-        from similarity.engines.pitch_pitch_similarity import PitchVector
+        from similarity.engines.pitch_pitch import PitchVector
 
         q = PitchVector(*m[5].tolist())
         results = engine.query(q, k=20)
@@ -206,10 +203,7 @@ class TestPitchPitchFeatureContract(unittest.TestCase):
     pitch distance, so it must be deliberate."""
 
     def test_feature_dim_is_10(self):
-        from similarity.engines.pitch_pitch_similarity import (
-            FEATURE_DIM,
-            FEATURE_NAMES,
-        )
+        from similarity.engines.pitch_pitch import FEATURE_DIM, FEATURE_NAMES
 
         self.assertEqual(FEATURE_DIM, 10)
         self.assertEqual(
@@ -229,12 +223,12 @@ class TestPitchPitchFeatureContract(unittest.TestCase):
         )
 
     def test_default_k_is_50(self):
-        from similarity.engines.pitch_pitch_similarity import DEFAULT_K
+        from similarity.engines.pitch_pitch import DEFAULT_K
 
         self.assertEqual(DEFAULT_K, 50)
 
     def test_recency_boost_replicates_recent_seasons(self):
-        from similarity.engines.pitch_pitch_similarity import (
+        from similarity.engines.pitch_pitch import (
             FEATURE_DIM,
             RECENCY_BOOST_SEASONS,
             NearestPitch,

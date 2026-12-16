@@ -236,9 +236,9 @@ def test_build_pitcher_engine_uses_arg_over_env(monkeypatch):
     import sys
     import types
 
-    fake_mod = types.ModuleType("similarity.engines.pitcher_similarity")
+    fake_mod = types.ModuleType("similarity.engines.pitcher")
     fake_mod.PitcherSimilarityEngine = _StubEngine
-    monkeypatch.setitem(sys.modules, "similarity.engines.pitcher_similarity", fake_mod)
+    monkeypatch.setitem(sys.modules, "similarity.engines.pitcher", fake_mod)
 
     state_mod.build_pitcher_engine(duckdb_path="/explicit/path.duckdb")
     assert seen["path"] == "/explicit/path.duckdb"
@@ -262,9 +262,9 @@ def test_build_pitcher_engine_falls_back_to_env(monkeypatch):
     import sys
     import types
 
-    fake_mod = types.ModuleType("similarity.engines.pitcher_similarity")
+    fake_mod = types.ModuleType("similarity.engines.pitcher")
     fake_mod.PitcherSimilarityEngine = _StubEngine
-    monkeypatch.setitem(sys.modules, "similarity.engines.pitcher_similarity", fake_mod)
+    monkeypatch.setitem(sys.modules, "similarity.engines.pitcher", fake_mod)
 
     state_mod.build_pitcher_engine()
     assert seen["path"] == "/from/env.duckdb"
@@ -287,9 +287,9 @@ def test_build_pitcher_engine_default_path_when_no_env(monkeypatch):
     import sys
     import types
 
-    fake_mod = types.ModuleType("similarity.engines.pitcher_similarity")
+    fake_mod = types.ModuleType("similarity.engines.pitcher")
     fake_mod.PitcherSimilarityEngine = _StubEngine
-    monkeypatch.setitem(sys.modules, "similarity.engines.pitcher_similarity", fake_mod)
+    monkeypatch.setitem(sys.modules, "similarity.engines.pitcher", fake_mod)
 
     state_mod.build_pitcher_engine()
     assert seen["path"] == state_mod.DEFAULT_DUCKDB_PATH

@@ -46,7 +46,8 @@ import warnings
 import numpy as np
 import pytest
 
-from similarity.engines.pitcher_similarity import (
+from similarity.engines.kernel import mean_kernel
+from similarity.engines.pitcher import (
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
     ArsenalCache,
@@ -56,7 +57,7 @@ from similarity.engines.pitcher_similarity import (
     HandednessPartition,
     PitcherProfile,
     PitcherSimilarityEngine,
-    RBFSimilarity,
+    build_partition,
 )
 
 # ---------------------------------------------------------------------------
@@ -275,7 +276,7 @@ def _build_synthetic_engine(
     engine._profiles = {}
     engine._league_avg_command = {}
     engine._normalizer = FeatureNormalizer()
-    engine._command_rbf = RBFSimilarity(sigma=0.8)
+    engine._command_rbf = mean_kernel(sigma=0.8)
     engine._partition_l = HandednessPartition("L")
     engine._partition_r = HandednessPartition("R")
     engine._arsenal_cache = ArsenalCache()
@@ -296,8 +297,8 @@ def _build_synthetic_engine(
     engine._normalizer.fit(all_profiles)
     profiles_l = [p for p in all_profiles if p.p_throws == "L"]
     profiles_r = [p for p in all_profiles if p.p_throws == "R"]
-    engine._partition_l.build(profiles_l, engine._normalizer)
-    engine._partition_r.build(profiles_r, engine._normalizer)
+    build_partition(engine._partition_l, profiles_l, engine._normalizer)
+    build_partition(engine._partition_r, profiles_r, engine._normalizer)
 
     return engine
 

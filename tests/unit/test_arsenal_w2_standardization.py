@@ -29,12 +29,13 @@ import unittest
 
 import numpy as np
 
-from similarity.engines.pitcher_similarity import (
+from similarity.engines.arsenal_distance import arsenal_distance, bures_wasserstein_sq
+from similarity.engines.pitcher import (
     GMM_FEATURE_DIM,
     GMM_FEATURE_NAMES,
-    ArsenalSimilarity,
     GMMComponent,
     GMMModel,
+    arsenal_score,
     standardize_gmm,
 )
 
@@ -160,7 +161,7 @@ class TestSelfDistanceZero(unittest.TestCase):
     def test_bures_self_distance_zero(self):
         mean = np.array([95.0, 14.0, -7.0, 2300.0, 200.0, -1.5, 6.0, 6.5])
         cov = np.eye(GMM_FEATURE_DIM) * 2.0
-        d2 = ArsenalSimilarity.bures_wasserstein_sq(mean, cov, mean, cov)
+        d2 = bures_wasserstein_sq(mean, cov, mean, cov)
         self.assertAlmostEqual(d2, 0.0, places=6)
 
     def test_gmm_self_distance_zero_after_full_load_and_standardize(self):
@@ -176,9 +177,9 @@ class TestSelfDistanceZero(unittest.TestCase):
         pop_std = np.sqrt(np.diag(gmm.components[0].covariance))
         std_gmm = standardize_gmm(gmm, pop_mean, pop_std)
 
-        d = ArsenalSimilarity.distance(std_gmm, std_gmm)
+        d = arsenal_distance(std_gmm, std_gmm)
         self.assertAlmostEqual(d, 0.0, places=6)
-        self.assertGreater(ArsenalSimilarity.score(std_gmm, std_gmm), 0.999999)
+        self.assertGreater(arsenal_score(std_gmm, std_gmm), 0.999999)
 
 
 # ============================================================================
@@ -196,7 +197,7 @@ class TestAnalyticBuresClosedForm(unittest.TestCase):
             v2 = rng.uniform(0.5, 4.0, GMM_FEATURE_DIM)
             C1 = np.diag(v1)
             C2 = np.diag(v2)
-            d2_engine = ArsenalSimilarity.bures_wasserstein_sq(m1, C1, m2, C2)
+            d2_engine = bures_wasserstein_sq(m1, C1, m2, C2)
             d2_closed = _bures_sq_closed_form_diag(m1, v1, m2, v2)
             self.assertAlmostEqual(d2_engine, d2_closed, places=5)
 
@@ -210,7 +211,7 @@ class TestAnalyticBuresClosedForm(unittest.TestCase):
         gmm_a = _make_gmm([_make_component(0, 1.0, m1, np.diag(v1))])
         gmm_b = _make_gmm([_make_component(0, 1.0, m2, np.diag(v2))])
 
-        w2 = ArsenalSimilarity.distance(gmm_a, gmm_b)  # this is sqrt(W2^2)
+        w2 = arsenal_distance(gmm_a, gmm_b)  # this is sqrt(W2^2)
         expected_w2 = np.sqrt(_bures_sq_closed_form_diag(m1, v1, m2, v2))
         self.assertAlmostEqual(w2, expected_w2, places=5)
 
@@ -237,7 +238,7 @@ class TestNoDoubleStandardization(unittest.TestCase):
     def _full_engine_w2(self, mj_a, mj_b, pop_mean, pop_std):
         ga = standardize_gmm(GMMModel.from_json(mj_a), pop_mean, pop_std)
         gb = standardize_gmm(GMMModel.from_json(mj_b), pop_mean, pop_std)
-        return ArsenalSimilarity.distance(ga, gb)
+        return arsenal_distance(ga, gb)
 
     def test_consistent_with_pure_original_units(self):
         # Two pitchers with their OWN per-pitcher feature_stds (as in prod).
@@ -264,7 +265,7 @@ class TestNoDoubleStandardization(unittest.TestCase):
         ref_b = _make_gmm(
             [_make_component(0, 1.0, (mean_b - pop_mean) / pop_std, d_inv @ cov_b @ d_inv)]
         )
-        ref_w2 = ArsenalSimilarity.distance(ref_a, ref_b)
+        ref_w2 = arsenal_distance(ref_a, ref_b)
 
         got_w2 = self._full_engine_w2(mj_a, mj_b, pop_mean, pop_std)
         self.assertAlmostEqual(got_w2, ref_w2, places=6)
@@ -307,7 +308,7 @@ class TestNoDoubleStandardization(unittest.TestCase):
                 )
             ]
         )
-        buggy_w2 = ArsenalSimilarity.distance(buggy_a, buggy_b)
+        buggy_w2 = arsenal_distance(buggy_a, buggy_b)
 
         # The two must differ materially: the defect changes the answer.
         self.assertGreater(abs(fixed_w2 - buggy_w2), 1e-3)

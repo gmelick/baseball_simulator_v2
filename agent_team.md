@@ -105,7 +105,7 @@ weights, calibration and validation.
 
 - `similarity/`: the engines, the calibration fit and the backtester.
 - The actor score matrices in the bundle (`build_actor_sim_matrices` in
-  `similarity/build_score_tables.py`; `bundle/export_actor_embeddings.py`
+  `similarity/build_actor_scores.py`; `bundle/export_actor_embeddings.py`
   maps the pool rows onto their columns) and the powers that turn a score into a weight
   (`SIM_ACTOR_POWER_*`).
 - The weight functions in `simulation/draws/kernels.py`.

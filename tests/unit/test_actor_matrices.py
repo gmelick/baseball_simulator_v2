@@ -35,10 +35,11 @@ import duckdb
 import numpy as np
 import pytest
 
-import similarity.build_score_tables as ea
+import similarity.build_actor_scores as ea
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import BattedBallPool, HandPool, StealPool
-from similarity.build_score_tables import build_actor_sim_matrices, concentration_share
+from similarity.build_actor_scores import build_actor_sim_matrices
+from similarity.check_concentration import concentration_share
 from simulation.draws.sampler import FullPoolSampler
 from simulation.make_workers import apply_actor_matrix_env
 

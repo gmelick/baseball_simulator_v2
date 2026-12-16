@@ -329,8 +329,12 @@ and the three paths (a simulation request, game day, the nightly builds).
   loop order, one class whole in one file). 3 summarize (`outputs/`): `summarize_runs.py`,
   `prop_distributions.py`, `game_market_prices.py`, `win_probability.py` and the rest.
   `flags.py` registers every `SIM_*` flag; `game_state.py` and `vocabulary.py` are shared.
-- `similarity/` — `engines/` (the 11 engines), `calibration/` and `similarity_calibration.py`
-  (`make calibrate`'s fit), `backtesting/`. `api/state.py`'s `ENGINE_REGISTRY` builds the engines.
+- `similarity/` — `engines/` (the 11 engines, one file each, and their shared pieces:
+  `kernel.py`, `arsenal_distance.py`, `arsenal_cache.py`), `build_actor_scores.py` and
+  `check_concentration.py` (the nightly actor score matrices), `fit_constants/` (`make
+  calibrate`'s fit, `python -m similarity.fit_constants.run_fit`, one file per engine),
+  `check_scores.py` (`python -m similarity.check_scores <engine>`, a check by hand) and
+  `backtesting/`. `api/state.py`'s `ENGINE_REGISTRY` builds the engines.
 - `ingest/` — the loaders of the raw data, as plain functions, one file per step (find,
   fetch, parse, check, write, record): `mlb/` (the MLB Stats API client, the schedule and
   the game feed), `games/` (the finished-game loader, the box score and the repair
@@ -352,7 +356,7 @@ and the three paths (a simulation request, game day, the nightly builds).
   `load_bundle.py` (`EngineArtifacts`, loaded in every worker), `take_shared_views.py`,
   `read_pools.py`, `read_scores.py`, `read_documents.py` and `worker_pools.py`.
   `synthetic_bundle.py` is the no-database bundle. `similarity/build_pitcher_scores.py`
-  builds the pitcher score matrix and `similarity/build_score_tables.py` the actor score
+  builds the pitcher score matrix and `similarity/build_actor_scores.py` the actor score
   tables.
 - `pipeline/` — `live/` (the game-day service) and `bullpen_usage.py`. `live/ingestion/`
   keeps the live odds hooks; they call `betting/load_odds_to_db.py`.

@@ -136,7 +136,7 @@ class TestStealEngineProperties:
 
     def test_identical_profiles_score_near_one(self, steal_engine):
         """Duplicate a profile — query it vs itself should return score ≈ 1.0."""
-        from similarity.engines.baserunner_steal_similarity import BaserunnerStealProfile
+        from similarity.engines.baserunner_steal import BaserunnerStealProfile, build_partition
 
         ids = steal_engine.profile_ids()
         orig_key = ids[0]
@@ -157,7 +157,7 @@ class TestStealEngineProperties:
         # Rebuild partition to include the duplicate
         all_profiles = list(steal_engine._profiles.values())
         steal_engine._normalizer.fit(all_profiles)
-        steal_engine._partition.build(all_profiles, steal_engine._normalizer)
+        build_partition(steal_engine._partition, all_profiles, steal_engine._normalizer)
 
         result = steal_engine.query_pair(orig_key, dup_key)
         assert result is not None
@@ -170,7 +170,7 @@ class TestStealEngineProperties:
         del steal_engine._profiles[dup_key]
         all_profiles = list(steal_engine._profiles.values())
         steal_engine._normalizer.fit(all_profiles)
-        steal_engine._partition.build(all_profiles, steal_engine._normalizer)
+        build_partition(steal_engine._partition, all_profiles, steal_engine._normalizer)
 
 
 # ============================================================================
@@ -315,7 +315,7 @@ class TestManagerEngineProperties:
             assert 0.0 <= val <= 1.0
 
     def test_eb_prior_is_30(self):
-        from similarity.engines.manager_similarity import EB_N_PRIOR
+        from similarity.engines.manager import EB_N_PRIOR
 
         assert EB_N_PRIOR == 30, (
             f"EB_N_PRIOR changed from 30 to {EB_N_PRIOR}. "
@@ -337,7 +337,7 @@ class TestSituationEngineProperties:
     """KDTree-based engine has different properties than RBF engines."""
 
     def _make_query(self):
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         return SituationVector(
             inning=7,
@@ -385,7 +385,7 @@ class TestSituationEngineProperties:
 
     def test_score_diff_clipped(self, situation_engine):
         """Extreme score differentials should not produce infinitely large distances."""
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         extreme_q = SituationVector(
             inning=9,
@@ -412,7 +412,7 @@ class TestSituationEngineProperties:
         assert len(arr) == 11, f"SituationVector.to_array() has {len(arr)} elements, expected 11"
 
     def test_batch_equals_individual(self, situation_engine):
-        from similarity.engines.situation_similarity import SituationVector
+        from similarity.engines.situation import SituationVector
 
         queries = [
             self._make_query(),

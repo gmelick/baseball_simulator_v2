@@ -1,6 +1,6 @@
 """Build ``derived.at_bat_situations``, the game state before each plate appearance.
 
-The situation engine (``similarity/engines/situation_similarity.py``) indexes the table.
+The situation engine (``similarity/engines/situation.py``) indexes the table.
 """
 
 from __future__ import annotations

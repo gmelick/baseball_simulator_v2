@@ -7,9 +7,9 @@ need it, or all at once through ``precompute``, serially or on a process pool.
 It stores the raw distance, not the score, so a new ``ARSENAL_SCALE`` needs no
 recompute.
 
-The arsenal model (``ArsenalSimilarity``, ``GMMModel``) lives in
-``pitcher_similarity``, which imports this module, so the functions here
-import it at call time.
+The distance comes from ``arsenal_distance.py``. The mixture record
+(``GMMModel``) lives in ``pitcher.py``, which imports this module, so
+``_deserialize_gmm`` imports it at call time.
 """
 
 from __future__ import annotations
@@ -24,18 +24,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from similarity.engines.arsenal_distance import arsenal_distance
+
 if TYPE_CHECKING:
-    from similarity.engines.pitcher_similarity import GMMModel, PitcherProfile
+    from similarity.engines.pitcher import GMMModel, PitcherProfile
 
 # The engine's logger: the cache's lines read as the engine's.
 log = logging.getLogger("pitcher_similarity")
-
-
-def _arsenal_distance(gmm_a: GMMModel, gmm_b: GMMModel) -> float:
-    """``ArsenalSimilarity.distance``, looked up at call time (see the module docstring)."""
-    from similarity.engines.pitcher_similarity import ArsenalSimilarity
-
-    return ArsenalSimilarity.distance(gmm_a, gmm_b)
 
 
 def _cache_key(
@@ -205,7 +200,7 @@ class ArsenalCache:
         if gmm_a is None or gmm_b is None:
             dist = float("inf")
         else:
-            dist = _arsenal_distance(gmm_a, gmm_b)
+            dist = arsenal_distance(gmm_a, gmm_b)
 
         self.put(key_a, key_b, dist)
         return dist
@@ -259,7 +254,7 @@ class ArsenalCache:
                 key_a = (pa.pitcher_id, pa.season)
                 key_b = (pb.pitcher_id, pb.season)
                 if pa.gmm is not None and pb.gmm is not None:
-                    dist = _arsenal_distance(pa.gmm, pb.gmm)
+                    dist = arsenal_distance(pa.gmm, pb.gmm)
                 else:
                     dist = float("inf")
                 self.put(key_a, key_b, dist)
@@ -331,8 +326,8 @@ class ArsenalCache:
         turns the fitted gamma of the squared form into its linear
         ARSENAL_SCALE with arsenal_scale_from_gamma():
 
-            from similarity.calibration.fitting import calibrate_arsenal_gamma
-            from similarity.engines.pitcher_similarity import arsenal_scale_from_gamma
+            from similarity.fit_constants.fit_shared import calibrate_arsenal_gamma
+            from similarity.engines.pitcher import arsenal_scale_from_gamma
 
             import numpy as np
 
@@ -389,7 +384,7 @@ def _serialize_gmm(gmm: GMMModel) -> dict:
 def _deserialize_gmm(data: dict) -> GMMModel:
     """Rebuild a minimal GMMModel (the weights, means and covariances only)
     from ``_serialize_gmm``'s dict."""
-    from similarity.engines.pitcher_similarity import (
+    from similarity.engines.pitcher import (
         GMM_FEATURE_DIM,
         GMM_FEATURE_NAMES,
         GMMComponent,
@@ -430,7 +425,7 @@ def _compute_w2_chunk(
         if data_a is not None and data_b is not None:
             gmm_a = _deserialize_gmm(data_a)
             gmm_b = _deserialize_gmm(data_b)
-            dist = _arsenal_distance(gmm_a, gmm_b)
+            dist = arsenal_distance(gmm_a, gmm_b)
         else:
             dist = float("inf")
         results.append(((key_a, key_b), dist))

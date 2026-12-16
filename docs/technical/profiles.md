@@ -701,7 +701,7 @@ from the code sets in [`db/statcast_codes.py`](../../db/statcast_codes.py).
 
 | Function | What it does | Called by |
 |---|---|---|
-| `sql_seasons` | Seasons as the inside of a SQL `IN` list: `2025, 2026`. | every builder in `profiles/` and `pools/`; the `bundle/` exporters; `similarity/build_score_tables.py`; the pool rebuild scripts |
+| `sql_seasons` | Seasons as the inside of a SQL `IN` list: `2025, 2026`. | every builder in `profiles/` and `pools/`; the `bundle/` exporters; `similarity/build_actor_scores.py`; the pool rebuild scripts |
 | `sql_date_cutoff` | The `AND game_date <= DATE '...'` filter of a cutoff build; empty with no cutoff. | every dated builder; `read_sources.py` |
 | `SQL_OUTCOME_TYPE` | The pitch pool's class of one pitch: hit by pitch, ball, called strike, swinging strike, foul or in play. A two-strike foul tip or foul bunt is a swinging strike (strike three). | `pools/build_pitch_pool.py`; `scripts/pitch_pool_rebuild/` |
 | `SQL_WHIFF`, `SQL_SWING`, `SQL_IN_PLAY` | The whiff, swing and in-play row filters. | the pitcher and batter steps; `SQL_IN_PLAY` also `fit_play_models.py` and `score_fielder_plays.py` |
@@ -734,7 +734,7 @@ The sample floors, the priors and the column orders of two positional inserts.
 **Watch out:** the builders write the two tails by hand in their `SELECT`. The tail
 constants only feed the tests, so change both together. The fielder engine keeps its own
 copies of the arm and jump priors
-([`similarity/engines/fielder_similarity.py`](../../similarity/engines/fielder_similarity.py)).
+([`similarity/engines/fielder.py`](../../similarity/engines/fielder.py)).
 [test_outfield_arm_model.py](../../tests/unit/test_outfield_arm_model.py) and
 [test_fielder_oaa_jump_model.py](../../tests/unit/test_fielder_oaa_jump_model.py) hold the
 copies equal.

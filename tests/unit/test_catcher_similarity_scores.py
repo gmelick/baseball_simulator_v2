@@ -14,7 +14,7 @@ class TestCatcherEngine(unittest.TestCase):
     """The catcher engine's query results, sub-scores and prior."""
 
     def _make_engine(self, n_catchers: int = 30, n_seasons: int = 2) -> object:
-        from similarity.engines.catcher_similarity import (
+        from similarity.engines.catcher import (
             BLOCKING_FEATURES,
             DETERRENCE_FEATURES,
             EB_N_PRIOR,
@@ -28,8 +28,9 @@ class TestCatcherEngine(unittest.TestCase):
             CatcherProfile,
             CatcherSimilarityEngine,
             FeatureNormalizer,
-            WeightedRBFSimilarity,
+            build_partition,
         )
+        from similarity.engines.kernel import weighted_kernel
 
         rng = np.random.default_rng(7)
         seasons = list(range(2023, 2023 + n_seasons))
@@ -79,20 +80,20 @@ class TestCatcherEngine(unittest.TestCase):
         }
         engine._normalizer = FeatureNormalizer()
         engine._partition = CatcherPartition()
-        engine._framing_rbf = WeightedRBFSimilarity(
+        engine._framing_rbf = weighted_kernel(
             RBF_SIGMA_FRAMING, np.array([w for _, w in FRAMING_FEATURES])
         )
-        engine._blocking_rbf = WeightedRBFSimilarity(
+        engine._blocking_rbf = weighted_kernel(
             RBF_SIGMA_BLOCKING, np.array([w for _, w in BLOCKING_FEATURES])
         )
-        engine._throwing_rbf = WeightedRBFSimilarity(
+        engine._throwing_rbf = weighted_kernel(
             RBF_SIGMA_THROWING, np.array([w for _, w in THROWING_FEATURES])
         )
-        engine._deterrence_rbf = WeightedRBFSimilarity(
+        engine._deterrence_rbf = weighted_kernel(
             RBF_SIGMA_DETERRENCE, np.array([w for _, w in DETERRENCE_FEATURES])
         )
         engine._normalizer.fit(profiles)
-        engine._partition.build(profiles, engine._normalizer)
+        build_partition(engine._partition, profiles, engine._normalizer)
         return engine
 
     def test_scores_in_range(self):
@@ -129,14 +130,14 @@ class TestCatcherEngine(unittest.TestCase):
 
     def test_eb_n_prior_is_15(self):
         """EB_N_PRIOR must be 15 for catcher/fielder class engines per ML Engineer spec."""
-        from similarity.engines.catcher_similarity import EB_N_PRIOR
+        from similarity.engines.catcher import EB_N_PRIOR
 
         self.assertEqual(EB_N_PRIOR, 15)
 
     def test_high_volume_catcher_has_higher_eb_alpha(self):
         """Catchers with more pitches should have higher confidence (eb_alpha closer to 1.0)."""
         from profiles.shrink_to_league import own_share
-        from similarity.engines.catcher_similarity import EB_N_PRIOR
+        from similarity.engines.catcher import EB_N_PRIOR
 
         low_vol = own_share(300, EB_N_PRIOR)
         high_vol = own_share(5000, EB_N_PRIOR)

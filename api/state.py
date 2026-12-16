@@ -122,7 +122,7 @@ def build_pitcher_engine(duckdb_path: str | None = None):
     """
     # A lazy import, so importing this module needs no numpy or the other heavy
     # similarity dependencies.
-    from similarity.engines.pitcher_similarity import PitcherSimilarityEngine
+    from similarity.engines.pitcher import PitcherSimilarityEngine
 
     path = duckdb_path or os.environ.get("BASEBALL_DUCKDB_PATH") or DEFAULT_DUCKDB_PATH
 
@@ -148,23 +148,23 @@ def build_pitcher_engine(duckdb_path: str | None = None):
 #: batted_ball) take the same ``duckdb_path=``; their ``index_kind`` has a
 #: working default.
 ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
-    "pitcher": ("similarity.engines.pitcher_similarity", "PitcherSimilarityEngine"),
-    "batter": ("similarity.engines.batter_similarity", "BatterSimilarityEngine"),
-    "fielder": ("similarity.engines.fielder_similarity", "FielderSimilarityEngine"),
-    "baserunner": ("similarity.engines.baserunner_similarity", "BaserunnerSimilarityEngine"),
+    "pitcher": ("similarity.engines.pitcher", "PitcherSimilarityEngine"),
+    "batter": ("similarity.engines.batter", "BatterSimilarityEngine"),
+    "fielder": ("similarity.engines.fielder", "FielderSimilarityEngine"),
+    "baserunner": ("similarity.engines.baserunner", "BaserunnerSimilarityEngine"),
     "baserunner_steal": (
-        "similarity.engines.baserunner_steal_similarity",
+        "similarity.engines.baserunner_steal",
         "BaserunnerStealSimilarityEngine",
     ),
-    "catcher": ("similarity.engines.catcher_similarity", "CatcherSimilarityEngine"),
+    "catcher": ("similarity.engines.catcher", "CatcherSimilarityEngine"),
     "pitcher_steal": (
-        "similarity.engines.pitcher_steal_similarity",
+        "similarity.engines.pitcher_steal",
         "PitcherStealSimilarityEngine",
     ),
-    "manager": ("similarity.engines.manager_similarity", "ManagerSimilarityEngine"),
-    "situation": ("similarity.engines.situation_similarity", "SituationSimilarityEngine"),
-    "pitch_pitch": ("similarity.engines.pitch_pitch_similarity", "PitchPitchSimilarityEngine"),
-    "batted_ball": ("similarity.engines.batted_ball_similarity", "BattedBallSimilarityEngine"),
+    "manager": ("similarity.engines.manager", "ManagerSimilarityEngine"),
+    "situation": ("similarity.engines.situation", "SituationSimilarityEngine"),
+    "pitch_pitch": ("similarity.engines.pitch_pitch", "PitchPitchSimilarityEngine"),
+    "batted_ball": ("similarity.engines.batted_ball", "BattedBallSimilarityEngine"),
 }
 
 
@@ -266,7 +266,7 @@ def load_calibration_report(path: str | None = None):
         )
         return None
     try:
-        from similarity.calibration.report import CalibrationReport
+        from similarity.fit_constants.write_report import CalibrationReport
 
         with open(report_path, encoding="utf-8") as fh:
             report = CalibrationReport.from_json(fh.read())

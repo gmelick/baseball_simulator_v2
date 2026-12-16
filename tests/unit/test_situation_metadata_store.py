@@ -25,7 +25,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from similarity.engines.situation_similarity import (
+from similarity.engines.situation import (
     ColumnarSituationMeta,
     NearestSituation,
     SituationSimilarityEngine,
@@ -92,7 +92,7 @@ def _patch_duckdb_with_rows(rows: list[tuple]):
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchall.return_value = rows
     return patch(
-        "similarity.engines.situation_similarity.duckdb.connect",
+        "similarity.engines.situation.duckdb.connect",
         return_value=mock_conn,
     )
 

@@ -293,7 +293,7 @@ it without the app.
 | `build_pitcher_engine(duckdb_path)` | Builds `PitcherSimilarityEngine` from `BASEBALL_DUCKDB_PATH`. A failure is fatal. | `startup.build_engines` |
 | `build_all_engines(duckdb_path, registry, loader)` | Builds every registry engine; an engine that fails is logged and left out. | `startup.build_engines` |
 | `retry_on_duckdb_lock(fn, what)` | Retries a build every 15 seconds while a DuckDB writer holds the file, up to `SIM_BOOT_LOCK_WAIT_S` (default 1,800). Any other error rises at once. | The two engine builders |
-| `load_calibration_report(path)` | Reads `CALIBRATION_REPORT_PATH` into `similarity.calibration.report.CalibrationReport`; None when the file is missing or bad. | `startup.load_calibration` |
+| `load_calibration_report(path)` | Reads `CALIBRATION_REPORT_PATH` into `similarity.fit_constants.write_report.CalibrationReport`; None when the file is missing or bad. | `startup.load_calibration` |
 | `apply_calibration_to_engines(engines, report)` | Calls `apply_calibration(report)` on each engine that has it; returns the names. The three distance engines have none. | `startup.load_calibration` |
 | `make_pg_name_resolver(pool)` | An async closure: player ids → names from `raw.players`, in one query. | `lifespan` |
 | `RedisSimilarityCache`, `make_cache_key`, `CACHE_TTL_SECONDS` | The similarity payload cache: JSON under `simviz:pitcher:...`, 24 hours. A value that does not decode reads as a miss. | `similarity.py` |

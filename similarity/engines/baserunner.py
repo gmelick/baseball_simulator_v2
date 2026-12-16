@@ -32,9 +32,9 @@ profile scores low against everyone.
 The engine compares every runner with every other; it does not split runners
 by speed tier. The kernel already puts a 31 ft/s runner far from a 25 ft/s one.
 
-This engine keeps its own masked kernel (``WeightedRBFSimilarity`` below): a
+This engine keeps its own masked kernel (``Kernel`` below): a
 feature missing on either side drops out of the pair's distance. The shared
-kernel in ``similarity/engines/rbf_kernel.py`` reads a missing difference as
+kernel in ``similarity/engines/kernel.py`` reads a missing difference as
 zero instead.
 
 Usage
@@ -49,7 +49,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import duckdb
@@ -58,10 +58,17 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.similarity_diagnostics import run_baserunner_diagnostics
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore_measured,
+    masked_kernel_score,
+    masked_kernel_scores,
+    weighted_kernel,
+    zscore_keep_nan,
+)
 
 if TYPE_CHECKING:
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -124,7 +131,7 @@ _TOTAL = WEIGHT_SPEED + WEIGHT_AGGRESSION + WEIGHT_SUCCESS
 assert abs(_TOTAL - 1.0) < 1e-9, "Sub-score weights must sum to 1.0"
 
 # The kernel bandwidths σ (gamma = 1 / (2σ²)). ``make calibrate`` fits them for
-# the app's engine (similarity/calibration/). The actor matrix builder does not
+# the app's engine (similarity/fit_constants/). The actor matrix builder does not
 # read the calibration report, so the matrices use these values.
 RBF_SIGMA_SPEED = 0.8171
 RBF_SIGMA_AGGRESSION = 1.0478
@@ -140,10 +147,6 @@ _NAN_WHEN_MISSING = frozenset({"xb_attempt_rate_above_expected"})
 _NAN_WHEN_MISSING_MASK = np.array(
     [f in _NAN_WHEN_MISSING for f, _ in AGGRESSION_FEATURES], dtype=bool
 )
-
-# The computor's minimum of extra-base chances. The engine does not read this
-# constant: the loader filters on the table's below_minimum_sample flag.
-MIN_ADVANCEMENT_OPPS = 20
 
 
 # ============================================================================
@@ -189,62 +192,6 @@ class SimilarityResult:
 
 
 # ============================================================================
-# The masked kernel
-# ============================================================================
-
-
-class WeightedRBFSimilarity:
-    """A Gaussian kernel (RBF) with per-feature reliability weights and a mask.
-
-        K(x, y) = exp(-γ · Σ_i w_i · (x_i − y_i)² / Σ_i w_i),   γ = 1 / (2σ²)
-
-    The sums run over the features both sides have. A feature missing on
-    either side (NaN) drops out of the distance AND of the weight total, so a
-    half-measured pair is not pulled toward similarity, as it would be if a
-    missing feature read as an exact match. The weights sum to 1.0, so the
-    exponent is the weighted AVERAGE squared distance per feature: a
-    sub-score's typical score does not depend on how many features it has.
-
-    A pair with no feature in common scores 1.0 (an empty distance). No
-    sub-score here reaches that case: every group has a feature that is never
-    NaN.
-    """
-
-    def __init__(
-        self,
-        sigma: float,
-        reliability_weights: NDArray[np.float64],
-    ) -> None:
-        self.sigma = sigma
-        self.gamma = 1.0 / (2.0 * sigma**2)
-        total = reliability_weights.sum()
-        if total > 0:
-            self.weights = reliability_weights / total
-        else:
-            self.weights = np.ones_like(reliability_weights) / len(reliability_weights)
-
-    def score(self, x: NDArray, y: NDArray) -> float:
-        diff = x - y
-        present = np.isfinite(diff)
-        d2 = np.where(present, diff * diff, 0.0)
-        wsum = float((self.weights * present).sum())
-        dist_sq = float((self.weights * d2).sum()) / max(wsum, 1e-12)
-        return float(np.exp(-self.gamma * dist_sq))
-
-    def score_batch(
-        self,
-        query: NDArray,
-        candidates: NDArray,
-    ) -> NDArray[np.float64]:
-        diff = candidates - query[np.newaxis, :]
-        present = np.isfinite(diff)
-        d2 = np.where(present, diff * diff, 0.0)
-        wsum = (self.weights[np.newaxis, :] * present).sum(axis=1)
-        dist_sq = (self.weights[np.newaxis, :] * d2).sum(axis=1) / np.maximum(wsum, 1e-12)
-        return np.exp(-self.gamma * dist_sq)
-
-
-# ============================================================================
 # Feature Normalization
 # ============================================================================
 
@@ -264,39 +211,20 @@ class FeatureNormalizer:
         if not profiles:
             return
 
-        def _fit_group(vecs: list[NDArray]) -> tuple[NDArray, NDArray]:
-            mat = np.array(vecs, dtype=np.float64)
-            # A column no profile measured (the Savant feature on a database
-            # without the Savant load) gets mean 0 and standard deviation 1,
-            # so the normalizer never emits a NaN statistic.
-            measured = np.isfinite(mat).any(axis=0)
-            m = np.zeros(mat.shape[1], dtype=np.float64)
-            s = np.ones(mat.shape[1], dtype=np.float64)
-            if measured.any():
-                m[measured] = np.nanmean(mat[:, measured], axis=0)
-                s[measured] = np.nanstd(mat[:, measured], axis=0)
-            s[s == 0] = 1.0
-            return m, s
-
-        self.speed_mean, self.speed_std = _fit_group([p.speed_vec for p in profiles])
-        self.aggression_mean, self.aggression_std = _fit_group([p.aggression_vec for p in profiles])
-        self.success_mean, self.success_std = _fit_group([p.success_vec for p in profiles])
-
-    def _normalize(self, vec: NDArray, mean: NDArray | None, std: NDArray | None) -> NDArray:
-        if mean is None:
-            return vec
-        # A NaN stays NaN: the masked kernel drops a missing feature from the
-        # distance instead of reading it as the mean.
-        return (vec - mean) / std
+        self.speed_mean, self.speed_std = fit_zscore_measured([p.speed_vec for p in profiles])
+        self.aggression_mean, self.aggression_std = fit_zscore_measured(
+            [p.aggression_vec for p in profiles]
+        )
+        self.success_mean, self.success_std = fit_zscore_measured([p.success_vec for p in profiles])
 
     def normalize_speed(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.speed_mean, self.speed_std)
+        return zscore_keep_nan(vec, self.speed_mean, self.speed_std)
 
     def normalize_aggression(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.aggression_mean, self.aggression_std)
+        return zscore_keep_nan(vec, self.aggression_mean, self.aggression_std)
 
     def normalize_success(self, vec: NDArray) -> NDArray:
-        return self._normalize(vec, self.success_mean, self.success_std)
+        return zscore_keep_nan(vec, self.success_mean, self.success_std)
 
 
 # ============================================================================
@@ -304,96 +232,100 @@ class FeatureNormalizer:
 # ============================================================================
 
 
+@dataclass(slots=True)
 class BaserunnerPartition:
     """Every runner profile, with its z-scored feature matrices for scoring a
     query against all of them at once."""
 
-    def __init__(self) -> None:
-        self.profiles: list[BaserunnerProfile] = []
-        self.keys: list[tuple[int, int]] = []
+    profiles: list[BaserunnerProfile] = field(default_factory=list)
+    keys: list[tuple[int, int]] = field(default_factory=list)
 
-        self._speed_matrix: NDArray | None = None
-        self._aggression_matrix: NDArray | None = None
-        self._success_matrix: NDArray | None = None
-        self._eb_alphas: NDArray | None = None
+    speed_matrix: NDArray | None = None
+    aggression_matrix: NDArray | None = None
+    success_matrix: NDArray | None = None
+    eb_alphas: NDArray | None = None
 
-    def build(
-        self,
-        profiles: list[BaserunnerProfile],
-        normalizer: FeatureNormalizer,
-    ) -> None:
-        self.profiles = profiles
-        self.keys = [(p.player_id, p.season) for p in profiles]
 
-        if not profiles:
-            return
+def build_partition(
+    partition: BaserunnerPartition,
+    profiles: list[BaserunnerProfile],
+    normalizer: FeatureNormalizer,
+) -> None:
+    """Fill the record: the z-scored speed, aggression and success rows of every profile, and each α."""
+    partition.profiles = profiles
+    partition.keys = [(p.player_id, p.season) for p in profiles]
 
-        speed_rows, agg_rows, success_rows = [], [], []
-        alphas = []
+    if not profiles:
+        return
 
-        for p in profiles:
-            speed_rows.append(normalizer.normalize_speed(p.speed_vec))
-            agg_rows.append(normalizer.normalize_aggression(p.aggression_vec))
-            success_rows.append(normalizer.normalize_success(p.success_vec))
-            alphas.append(p.eb_alpha)
+    speed_rows, agg_rows, success_rows = [], [], []
+    alphas = []
 
-        self._speed_matrix = np.array(speed_rows, dtype=np.float64)
-        self._aggression_matrix = np.array(agg_rows, dtype=np.float64)
-        self._success_matrix = np.array(success_rows, dtype=np.float64)
-        self._eb_alphas = np.array(alphas, dtype=np.float64)
+    for p in profiles:
+        speed_rows.append(normalizer.normalize_speed(p.speed_vec))
+        agg_rows.append(normalizer.normalize_aggression(p.aggression_vec))
+        success_rows.append(normalizer.normalize_success(p.success_vec))
+        alphas.append(p.eb_alpha)
 
-    def score_all(
-        self,
-        query: BaserunnerProfile,
-        normalizer: FeatureNormalizer,
-        speed_rbf: WeightedRBFSimilarity,
-        agg_rbf: WeightedRBFSimilarity,
-        success_rbf: WeightedRBFSimilarity,
-    ) -> list[SimilarityResult]:
-        n = len(self.profiles)
-        if n == 0:
-            return []
+    partition.speed_matrix = np.array(speed_rows, dtype=np.float64)
+    partition.aggression_matrix = np.array(agg_rows, dtype=np.float64)
+    partition.success_matrix = np.array(success_rows, dtype=np.float64)
+    partition.eb_alphas = np.array(alphas, dtype=np.float64)
 
-        query_key = (query.player_id, query.season)
 
-        q_speed = normalizer.normalize_speed(query.speed_vec)
-        q_agg = normalizer.normalize_aggression(query.aggression_vec)
-        q_success = normalizer.normalize_success(query.success_vec)
+def score_partition(
+    partition: BaserunnerPartition,
+    query: BaserunnerProfile,
+    normalizer: FeatureNormalizer,
+    speed_rbf: Kernel,
+    agg_rbf: Kernel,
+    success_rbf: Kernel,
+) -> list[SimilarityResult]:
+    """Score ``query`` against every profile but its own, with the masked kernel."""
+    n = len(partition.profiles)
+    if n == 0:
+        return []
 
-        speed_scores = speed_rbf.score_batch(q_speed, self._speed_matrix)
-        agg_scores = agg_rbf.score_batch(q_agg, self._aggression_matrix)
-        success_scores = success_rbf.score_batch(q_success, self._success_matrix)
+    query_key = (query.player_id, query.season)
 
-        composite = (
-            WEIGHT_SPEED * speed_scores
-            + WEIGHT_AGGRESSION * agg_scores
-            + WEIGHT_SUCCESS * success_scores
+    q_speed = normalizer.normalize_speed(query.speed_vec)
+    q_agg = normalizer.normalize_aggression(query.aggression_vec)
+    q_success = normalizer.normalize_success(query.success_vec)
+
+    speed_scores = masked_kernel_scores(speed_rbf, q_speed, partition.speed_matrix)
+    agg_scores = masked_kernel_scores(agg_rbf, q_agg, partition.aggression_matrix)
+    success_scores = masked_kernel_scores(success_rbf, q_success, partition.success_matrix)
+
+    composite = (
+        WEIGHT_SPEED * speed_scores
+        + WEIGHT_AGGRESSION * agg_scores
+        + WEIGHT_SUCCESS * success_scores
+    )
+
+    # The confidence discount: the square root of the pair's lower α.
+    pair_confidence = np.minimum(query.eb_alpha, partition.eb_alphas)
+    composite *= np.sqrt(pair_confidence)
+    composite = np.clip(composite, 0.0, 1.0)
+
+    # Every profile but the query's own.
+    results = []
+    for i in range(n):
+        if partition.keys[i] == query_key:
+            continue
+        cand = partition.profiles[i]
+        results.append(
+            SimilarityResult(
+                player_id=cand.player_id,
+                season=cand.season,
+                score=float(composite[i]),
+                speed_score=float(speed_scores[i]),
+                aggression_score=float(agg_scores[i]),
+                success_score=float(success_scores[i]),
+                sample_advancement_opps=cand.sample_advancement_opps,
+            )
         )
 
-        # The confidence discount: the square root of the pair's lower α.
-        pair_confidence = np.minimum(query.eb_alpha, self._eb_alphas)
-        composite *= np.sqrt(pair_confidence)
-        composite = np.clip(composite, 0.0, 1.0)
-
-        # Every profile but the query's own.
-        results = []
-        for i in range(n):
-            if self.keys[i] == query_key:
-                continue
-            cand = self.profiles[i]
-            results.append(
-                SimilarityResult(
-                    player_id=cand.player_id,
-                    season=cand.season,
-                    score=float(composite[i]),
-                    speed_score=float(speed_scores[i]),
-                    aggression_score=float(agg_scores[i]),
-                    success_score=float(success_scores[i]),
-                    sample_advancement_opps=cand.sample_advancement_opps,
-                )
-            )
-
-        return results
+    return results
 
 
 # ============================================================================
@@ -427,15 +359,15 @@ class BaserunnerSimilarityEngine:
         # table has no asof_date column or every row's value is NULL.
         self._asof_date = None
 
-        self._speed_rbf = WeightedRBFSimilarity(
+        self._speed_rbf = weighted_kernel(
             sigma=RBF_SIGMA_SPEED,
             reliability_weights=np.array([w for _, w in SPEED_FEATURES]),
         )
-        self._agg_rbf = WeightedRBFSimilarity(
+        self._agg_rbf = weighted_kernel(
             sigma=RBF_SIGMA_AGGRESSION,
             reliability_weights=np.array([w for _, w in AGGRESSION_FEATURES]),
         )
-        self._success_rbf = WeightedRBFSimilarity(
+        self._success_rbf = weighted_kernel(
             sigma=RBF_SIGMA_SUCCESS,
             reliability_weights=np.array([w for _, w in SUCCESS_FEATURES]),
         )
@@ -476,19 +408,19 @@ class BaserunnerSimilarityEngine:
                 return np.array(default)
             return arr
 
-        self._speed_rbf = WeightedRBFSimilarity(
+        self._speed_rbf = weighted_kernel(
             sigma=_sig("sigma_baserunner_speed", self._speed_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_baserunner_speed", [w for _, w in SPEED_FEATURES]
             ),
         )
-        self._agg_rbf = WeightedRBFSimilarity(
+        self._agg_rbf = weighted_kernel(
             sigma=_sig("sigma_baserunner_aggression", self._agg_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_baserunner_aggression", [w for _, w in AGGRESSION_FEATURES]
             ),
         )
-        self._success_rbf = WeightedRBFSimilarity(
+        self._success_rbf = weighted_kernel(
             sigma=_sig("sigma_baserunner_success", self._success_rbf.sigma),
             reliability_weights=_wts(
                 "reliability_weights_baserunner_success", [w for _, w in SUCCESS_FEATURES]
@@ -527,7 +459,7 @@ class BaserunnerSimilarityEngine:
 
         all_profiles = list(self._profiles.values())
         self._normalizer.fit(all_profiles)
-        self._partition.build(all_profiles, self._normalizer)
+        build_partition(self._partition, all_profiles, self._normalizer)
 
         elapsed = time.time() - t0
         log.info(
@@ -776,7 +708,8 @@ class BaserunnerSimilarityEngine:
             )
             return []
 
-        results = self._partition.score_all(
+        results = score_partition(
+            self._partition,
             query=query_profile,
             normalizer=self._normalizer,
             speed_rbf=self._speed_rbf,
@@ -817,15 +750,15 @@ class BaserunnerSimilarityEngine:
         """The composite and the three sub-scores of one pair."""
         speed_q = self._normalizer.normalize_speed(query.speed_vec)
         speed_c = self._normalizer.normalize_speed(candidate.speed_vec)
-        speed_s = self._speed_rbf.score(speed_q, speed_c)
+        speed_s = masked_kernel_score(self._speed_rbf, speed_q, speed_c)
 
         agg_q = self._normalizer.normalize_aggression(query.aggression_vec)
         agg_c = self._normalizer.normalize_aggression(candidate.aggression_vec)
-        agg_s = self._agg_rbf.score(agg_q, agg_c)
+        agg_s = masked_kernel_score(self._agg_rbf, agg_q, agg_c)
 
         suc_q = self._normalizer.normalize_success(query.success_vec)
         suc_c = self._normalizer.normalize_success(candidate.success_vec)
-        suc_s = self._success_rbf.score(suc_q, suc_c)
+        suc_s = masked_kernel_score(self._success_rbf, suc_q, suc_c)
 
         composite = WEIGHT_SPEED * speed_s + WEIGHT_AGGRESSION * agg_s + WEIGHT_SUCCESS * suc_s
 
@@ -857,13 +790,3 @@ class BaserunnerSimilarityEngine:
 
     def profile_ids(self) -> list[tuple[int, int]]:
         return list(self._profiles.keys())
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = BaserunnerSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    report = run_baserunner_diagnostics(engine, n_query_samples=50)
-    print(report)

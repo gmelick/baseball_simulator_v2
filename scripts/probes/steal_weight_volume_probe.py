@@ -346,12 +346,12 @@ def received_by_group(
 #: sub-score carries no confidence multiplier (only the composite does).
 _CONF_ENGINES: dict[str, tuple[str, str, bool]] = {
     "runner_steal": (
-        "similarity.engines.baserunner_steal_similarity",
+        "similarity.engines.baserunner_steal",
         "BaserunnerStealSimilarityEngine",
         True,
     ),
     "pitcher_steal": (
-        "similarity.engines.pitcher_steal_similarity",
+        "similarity.engines.pitcher_steal",
         "PitcherStealSimilarityEngine",
         False,
     ),

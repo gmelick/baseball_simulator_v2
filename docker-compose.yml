@@ -406,7 +406,7 @@ services:
       REPLAY_DUCKDB_PATH: /data/replay.duckdb
       # SIM-406: the fitted CalibrationReport the lifespan loads to calibrate every
       # similarity engine + the win-prob map. Produced by `make calibrate` /
-      # scripts/fit_calibration.py (and the nightly chain) into the /data volume.
+      # python -m similarity.fit_constants.run_fit (and the nightly chain) into the /data volume.
       # Missing file -> engines keep locked defaults + identity win-prob (no boot
       # failure), so this is safe before the first fit has run.
       CALIBRATION_REPORT_PATH: /data/calibration.json

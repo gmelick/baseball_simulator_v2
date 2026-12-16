@@ -33,7 +33,7 @@ class TestPitcherEngineContract:
 
     def test_score_pair_returns_three_elements(self) -> None:
         """A 3-tuple, not a 5-tuple: the docstring advertises the shape."""
-        src = _read(_ROOT / "similarity" / "engines" / "pitcher_similarity.py")
+        src = _read(_ROOT / "similarity" / "engines" / "pitcher.py")
         # 3-tuple guard: _score_pair's docstring advertises a 3-element return.
         assert "(composite, arsenal, command)" in src, (
             "SIM-148: _score_pair docstring must advertise a 3-tuple return."
@@ -42,7 +42,7 @@ class TestPitcherEngineContract:
     def test_no_release_score_in_source(self) -> None:
         """Source-level guard: release_score must not appear as a dataclass
         field annotation.  Catches the regression even when scipy is missing."""
-        src = _read(_ROOT / "similarity" / "engines" / "pitcher_similarity.py")
+        src = _read(_ROOT / "similarity" / "engines" / "pitcher.py")
         # Allow `release_score` to appear in comments; reject it as a
         # field annotation like ``release_score: float`` inside the
         # SimilarityResult class.
@@ -59,14 +59,14 @@ class TestPitcherEngineContract:
     def test_no_release_score_field_on_similarity_result(self) -> None:
         from dataclasses import fields
 
-        from similarity.engines.pitcher_similarity import SimilarityResult
+        from similarity.engines.pitcher import SimilarityResult
 
         names = {f.name for f in fields(SimilarityResult)}
         assert "release_score" not in names
 
     @pytest.mark.skipif(not _SCIPY_AVAILABLE, reason="scipy not installed")
     def test_finite_distances_docstring_uses_real_calibration_api(self) -> None:
-        from similarity.engines.pitcher_similarity import ArsenalCache
+        from similarity.engines.pitcher import ArsenalCache
 
         doc = ArsenalCache.finite_distances.__doc__ or ""
         # The docstring must reference the REAL calibration API:

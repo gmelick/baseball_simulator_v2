@@ -1,6 +1,6 @@
 """The batter-to-batter similarity engine.
 
-The subject is ``similarity/engines/batter_similarity.py``: its weighted RBF
+The subject is ``similarity/engines/batter.py``: its weighted RBF
 kernel (a Gaussian kernel, score = exp(-distance² / 2σ²)), the bats penalty,
 the EB (empirical-Bayes) shrinkage, the normalizer, and the queries over a
 small synthetic population. No DuckDB is needed.
@@ -16,7 +16,7 @@ import unittest
 import numpy as np
 
 from profiles.shrink_to_league import own_share
-from similarity.engines.batter_similarity import (
+from similarity.engines.batter import (
     BATS_PENALTY_OPPOSITE,
     BATS_PENALTY_SAME,
     BATS_PENALTY_SWITCH,
@@ -29,10 +29,11 @@ from similarity.engines.batter_similarity import (
     BatterProfile,
     BatterSimilarityEngine,
     FeatureNormalizer,
-    WeightedRBFSimilarity,
     bats_penalty,
     bats_penalty_vector,
+    build_partition,
 )
+from similarity.engines.kernel import kernel_score, kernel_scores, weighted_kernel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -92,24 +93,24 @@ def _build_synthetic_engine():
     engine._normalizer = FeatureNormalizer()
     engine._partition = BatterPartition()
 
-    engine._disc_rbf = WeightedRBFSimilarity(
+    engine._disc_rbf = weighted_kernel(
         sigma=0.9,
         reliability_weights=np.array([w for _, w in DISCIPLINE_FEATURES]),
     )
-    engine._bb_rbf = WeightedRBFSimilarity(
+    engine._bb_rbf = weighted_kernel(
         sigma=1.0,
         reliability_weights=np.array([w for _, w in BATTED_BALL_FEATURES]),
     )
-    engine._platoon_rbf = WeightedRBFSimilarity(
+    engine._platoon_rbf = weighted_kernel(
         sigma=1.0,
         reliability_weights=np.array([w for _, w in PLATOON_FEATURES]),
     )
-    engine._power_rbf = WeightedRBFSimilarity(
+    engine._power_rbf = weighted_kernel(
         sigma=1.1,
         reliability_weights=np.array([w for _, w in POWER_FEATURES]),
     )
     # The physical swing and stance group.
-    engine._physical_rbf = WeightedRBFSimilarity(
+    engine._physical_rbf = weighted_kernel(
         sigma=1.0,
         reliability_weights=np.array([w for _, w in PHYSICAL_FEATURES]),
     )
@@ -185,7 +186,7 @@ def _build_synthetic_engine():
         engine._profiles[(p.batter_id, p.season)] = p
 
     engine._normalizer.fit(all_profiles)
-    engine._partition.build(all_profiles, engine._normalizer)
+    build_partition(engine._partition, all_profiles, engine._normalizer)
 
     return engine
 
@@ -198,37 +199,37 @@ def _build_synthetic_engine():
 class TestWeightedRBF(unittest.TestCase):
     def test_identical_vectors_perfect_score(self):
         weights = np.array([1.0, 1.0, 1.0])
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=weights)
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=weights)
         v = np.array([0.5, 0.3, 0.2])
-        self.assertAlmostEqual(rbf.score(v, v), 1.0)
+        self.assertAlmostEqual(kernel_score(rbf, v, v), 1.0)
 
     def test_high_weight_feature_matters_more(self):
         """A feature with higher reliability weight should have more impact."""
         weights = np.array([5.0, 0.1, 0.1])  # first feature dominates
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=weights)
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=weights)
         v1 = np.array([0.0, 0.0, 0.0])
         # Differ on the high-weight feature
         v2a = np.array([1.0, 0.0, 0.0])
         # Differ on a low-weight feature
         v2b = np.array([0.0, 1.0, 0.0])
         # v2a should have lower similarity (more penalized)
-        self.assertLess(rbf.score(v1, v2a), rbf.score(v1, v2b))
+        self.assertLess(kernel_score(rbf, v1, v2a), kernel_score(rbf, v1, v2b))
 
     def test_nan_handling(self):
         weights = np.array([1.0, 1.0])
-        rbf = WeightedRBFSimilarity(sigma=1.0, reliability_weights=weights)
+        rbf = weighted_kernel(sigma=1.0, reliability_weights=weights)
         a = np.array([0.5, np.nan])
         b = np.array([0.5, 0.8])
-        self.assertAlmostEqual(rbf.score(a, b), 1.0)
+        self.assertAlmostEqual(kernel_score(rbf, a, b), 1.0)
 
     def test_batch_matches_individual(self):
         weights = np.array([1.2, 0.8, 1.0])
-        rbf = WeightedRBFSimilarity(sigma=0.9, reliability_weights=weights)
+        rbf = weighted_kernel(sigma=0.9, reliability_weights=weights)
         query = np.array([0.3, 0.2, 0.5])
         candidates = np.array([[0.3, 0.2, 0.5], [0.0, 0.0, 0.0], [0.6, 0.4, 0.7]])
-        batch = rbf.score_batch(query, candidates)
+        batch = kernel_scores(rbf, query, candidates)
         for i in range(3):
-            self.assertAlmostEqual(batch[i], rbf.score(query, candidates[i]), places=10)
+            self.assertAlmostEqual(batch[i], kernel_score(rbf, query, candidates[i]), places=10)
 
 
 # ============================================================================
@@ -423,14 +424,14 @@ class TestPlatoonAwareQuery(unittest.TestCase):
         vec_avg = np.array([0.30, 0.66, 0.22, 0.09, 0.20, 0.42, 0.07])  # average
 
         # Direct RBF comparison (no normalization — raw scale)
-        rbf = WeightedRBFSimilarity(
+        rbf = weighted_kernel(
             sigma=1.0,
             reliability_weights=np.array([w for _, w in PLATOON_FEATURES]),
         )
 
         # (avg vs good) should have higher similarity than (avg vs bad)
-        score_good = rbf.score(vec_avg, vec_good)
-        score_bad = rbf.score(vec_avg, vec_bad)
+        score_good = kernel_score(rbf, vec_avg, vec_good)
+        score_bad = kernel_score(rbf, vec_avg, vec_bad)
         self.assertGreater(
             score_good, score_bad, "Similar platoon profile should score higher than dissimilar"
         )

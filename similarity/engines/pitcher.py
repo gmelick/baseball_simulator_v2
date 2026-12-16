@@ -50,9 +50,9 @@ command rates and the GMM JSON) and ``derived.league_averages`` (the
 shrinkage targets).
 
 ``ARSENAL_SCALE`` is a module global on purpose. ``apply_calibration``
-rewrites it, and ``ArsenalSimilarity.score``, ``HandednessPartition.score_all``
-and ``PitcherSimilarityEngine._score_pair`` read it at call time, so the four
-stay in this file.
+rewrites it, and ``arsenal_score``, ``score_partition`` and
+``PitcherSimilarityEngine._score_pair`` read it at call time, so the four
+stay in this file. The distance itself is in ``arsenal_distance.py``.
 
 Usage::
 
@@ -67,35 +67,30 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import duckdb
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import sqrtm
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
 from similarity.engines.arsenal_cache import ArsenalCache
+from similarity.engines.arsenal_distance import arsenal_distance
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore,
+    mean_kernel,
+    mean_kernel_score,
+    mean_kernel_scores,
+    zscore,
+)
 
 if TYPE_CHECKING:
     # For annotations only: the engine does not load the calibration package
     # when it imports.
-    from similarity.calibration.report import CalibrationReport
-
-# POT (Python Optimal Transport) solves the transport behind the W₂ distance.
-# requirements.txt installs it, but the import stays optional, so the module
-# imports on a host without POT (the engine-build smoke tests mock DuckDB and
-# never reach W₂). Without POT, ArsenalSimilarity.distance uses a greedy
-# transport instead.
-try:  # pragma: no cover
-    import ot
-
-    _POT_AVAILABLE = True
-except ImportError:  # pragma: no cover
-    ot = None  # type: ignore[assignment]
-    _POT_AVAILABLE = False
+    from similarity.fit_constants.write_report import CalibrationReport
 
 
 # ---------------------------------------------------------------------------
@@ -181,13 +176,12 @@ RBF_SIGMA_COMMAND = 1.0453
 # arsenal_scale_from_gamma converts that gamma into this scale, and
 # PitcherSimilarityEngine.apply_calibration rewrites this global with it.
 #
-# To refit from real data (the calibrator fits the arsenal only when it gets
-# the distances):
-#   from similarity.similarity_calibration import SimilarityCalibrator
+# To refit from real data (the fit reads the arsenal only when it gets the
+# distances):
+#   from similarity.fit_constants.run_fit import fit_all_engines
 #   engine.precompute_arsenal_cache()
 #   dists = engine._arsenal_cache.finite_distances()
-#   report = SimilarityCalibrator(duckdb_path).calibrate_from_population(
-#       seasons, arsenal_w2_distances=dists)
+#   report = fit_all_engines(duckdb_path, seasons, arsenal_w2_distances=dists)
 #   engine.apply_calibration(report)
 ARSENAL_SCALE = 4.10
 
@@ -203,10 +197,6 @@ EB_N_PRIOR = 5
 # component, measured in the fit's own standard deviations
 # (enforce_min_cluster_size).
 MIN_CLUSTER_SIZE = 30
-
-# The minimum sample of a profile, as in profiles/constants.py. The engine
-# loads only the profiles that the computor marks at or above it.
-MIN_PITCHER_PITCHES = 200
 
 
 def arsenal_scale_from_gamma(gamma: float, median_w2: float) -> float:
@@ -369,193 +359,20 @@ class SimilarityResult:
 
 
 # ============================================================================
-# The arsenal sub-score: the W₂ distance by optimal transport
+# The arsenal score: the W₂ distance as a score
 # ============================================================================
 
 
-class ArsenalSimilarity:
-    """The arsenal sub-score: the W₂ distance between two pitchers' GMMs.
+def arsenal_score(gmm_a: GMMModel, gmm_b: GMMModel) -> float:
+    """The arsenal score in [0, 1]: exp(-W₂ / ARSENAL_SCALE).
 
-    The W₂ distance solves an optimal transport between the components of the
-    two mixtures. The cost to move component i onto component j is their
-    squared Bures-Wasserstein distance (the closed-form W₂² between two
-    Gaussians), which reads the full covariance.
-
-    Without the POT library, ``distance`` uses a greedy transport, which
-    matches the cheapest component pairs first.
+    A distance of 0 scores 1.0; an infinite distance scores 0.0. The function reads
+    the module global ``ARSENAL_SCALE`` at call time.
     """
-
-    @staticmethod
-    def bures_wasserstein_sq(
-        m1: NDArray,
-        C1: NDArray,
-        m2: NDArray,
-        C2: NDArray,
-    ) -> float:
-        """The squared Bures-Wasserstein distance between N(m1, C1) and N(m2, C2)::
-
-            W₂² = ||m1 - m2||² + Tr(C1 + C2 - 2 (C1^½ C2 C1^½)^½)
-
-        This is the closed-form W₂² between two multivariate Gaussians, with
-        the matrix square root of ``scipy.linalg.sqrtm``. Rounding can give
-        ``sqrtm`` a tiny imaginary part: the method keeps the real part, and
-        clamps the result at 0.
-        """
-        mean_diff_sq = np.sum((m1 - m2) ** 2)
-
-        C1_sqrt = sqrtm(C1)
-        if np.iscomplexobj(C1_sqrt):
-            C1_sqrt = C1_sqrt.real
-
-        inner = C1_sqrt @ C2 @ C1_sqrt
-
-        inner_sqrt = sqrtm(inner)
-        if np.iscomplexobj(inner_sqrt):
-            inner_sqrt = inner_sqrt.real
-
-        trace_term = np.trace(C1) + np.trace(C2) - 2.0 * np.trace(inner_sqrt)
-
-        # Rounding can push a near-zero distance below 0.
-        return float(max(mean_diff_sq + trace_term, 0.0))
-
-    @classmethod
-    def _build_cost_matrix(
-        cls,
-        gmm_a: GMMModel,
-        gmm_b: GMMModel,
-    ) -> NDArray[np.float64]:
-        """The |K_a| × |K_b| cost matrix: entry (i, j) is the squared
-        Bures-Wasserstein distance between component i of gmm_a and
-        component j of gmm_b."""
-        n_a = len(gmm_a.components)
-        n_b = len(gmm_b.components)
-        cost = np.zeros((n_a, n_b), dtype=np.float64)
-
-        for i, ca in enumerate(gmm_a.components):
-            for j, cb in enumerate(gmm_b.components):
-                cost[i, j] = cls.bures_wasserstein_sq(
-                    ca.mean,
-                    ca.covariance,
-                    cb.mean,
-                    cb.covariance,
-                )
-        return cost
-
-    @classmethod
-    def distance(cls, gmm_a: GMMModel, gmm_b: GMMModel) -> float:
-        """The W₂ distance between two GMMs.
-
-        The method solves the optimal transport problem::
-
-            min_T Σ_ij T_ij · C_ij   subject to   T · 1 = weights_a,   Tᵀ · 1 = weights_b
-
-        where C_ij is the squared Bures-Wasserstein distance between the
-        components. It returns the square root of the least cost (W₂, not
-        W₂²), or inf when either GMM has no component.
-        """
-        if not gmm_a.components or not gmm_b.components:
-            return float("inf")
-
-        cost = cls._build_cost_matrix(gmm_a, gmm_b)
-        weights_a = np.array([c.weight for c in gmm_a.components], dtype=np.float64)
-        weights_b = np.array([c.weight for c in gmm_b.components], dtype=np.float64)
-
-        # The weights should sum to 1 already; normalize them to be safe.
-        weights_a /= weights_a.sum()
-        weights_b /= weights_b.sum()
-
-        if ot is not None:
-            # The exact transport: POT's linear-program solver.
-            transport_cost = ot.emd2(weights_a, weights_b, cost)
-        else:
-            transport_cost = cls._greedy_transport(weights_a, weights_b, cost)
-
-        return float(np.sqrt(max(transport_cost, 0.0)))
-
-    @staticmethod
-    def _greedy_transport(
-        wa: NDArray,
-        wb: NDArray,
-        cost: NDArray,
-    ) -> float:
-        """A greedy transport, for a host without POT.
-
-        The method takes the (i, j) pairs from the cheapest up, and moves as
-        much mass as both sides still hold. The result is not optimal, but it
-        is close for a few components.
-        """
-        wa = wa.copy()
-        wb = wb.copy()
-        total_cost = 0.0
-
-        n_a, n_b = cost.shape
-        entries = []
-        for i in range(n_a):
-            for j in range(n_b):
-                entries.append((cost[i, j], i, j))
-        entries.sort()
-
-        for c, i, j in entries:
-            if wa[i] <= 0 or wb[j] <= 0:
-                continue
-            transfer = min(wa[i], wb[j])
-            total_cost += transfer * c
-            wa[i] -= transfer
-            wb[j] -= transfer
-
-        return total_cost
-
-    @classmethod
-    def score(cls, gmm_a: GMMModel, gmm_b: GMMModel) -> float:
-        """The arsenal score in [0, 1]: exp(-W₂ / ARSENAL_SCALE).
-
-        A distance of 0 scores 1.0; an infinite distance scores 0.0. The
-        method reads the module global ``ARSENAL_SCALE`` at call time.
-        """
-        d = cls.distance(gmm_a, gmm_b)
-        if not np.isfinite(d):
-            return 0.0
-        return float(np.exp(-d / ARSENAL_SCALE))
-
-
-# ============================================================================
-# The command sub-score: the RBF kernel
-# ============================================================================
-
-
-class RBFSimilarity:
-    """The RBF kernel (a Gaussian kernel) of the command sub-score.
-
-    K(x, y) = exp(-γ · mean_i (x_i - y_i)²), with γ = 1 / (2σ²).
-
-    The mean, not the sum, of the squared gaps keeps the score on one scale
-    for any number of features. A NaN gap counts as 0. The caller z-scores the
-    vectors first (``FeatureNormalizer``), so each feature counts about equally.
-    """
-
-    def __init__(self, sigma: float = 1.0) -> None:
-        self.sigma = sigma
-        self.gamma = 1.0 / (2.0 * sigma**2)
-
-    def score(self, x: NDArray, y: NDArray) -> float:
-        """The kernel score of two vectors, in [0, 1]."""
-        diff = x - y
-        diff = np.nan_to_num(diff, nan=0.0)
-        mean_dist_sq = np.dot(diff, diff) / len(diff)
-        return float(np.exp(-self.gamma * mean_dist_sq))
-
-    def score_batch(
-        self,
-        query: NDArray,
-        candidates: NDArray,
-    ) -> NDArray[np.float64]:
-        """The kernel scores of one query vector against each candidate row,
-        shape (n_candidates,)."""
-        diff = candidates - query[np.newaxis, :]
-        diff = np.nan_to_num(diff, nan=0.0)
-        n_features = diff.shape[1]
-        mean_dist_sq = np.sum(diff**2, axis=1) / n_features
-        return np.exp(-self.gamma * mean_dist_sq)
+    d = arsenal_distance(gmm_a, gmm_b)
+    if not np.isfinite(d):
+        return 0.0
+    return float(np.exp(-d / ARSENAL_SCALE))
 
 
 # ============================================================================
@@ -748,18 +565,11 @@ class FeatureNormalizer:
         if not profiles:
             return
 
-        cmd = np.array([p.command_vec for p in profiles], dtype=np.float64)
-
-        self.command_mean = np.nanmean(cmd, axis=0)
-        self.command_std = np.nanstd(cmd, axis=0)
-        self.command_std[self.command_std == 0] = 1.0
+        self.command_mean, self.command_std = fit_zscore([p.command_vec for p in profiles])
 
     def normalize_command(self, vec: NDArray) -> NDArray:
         """The z-scores of one command vector; the raw vector before ``fit``."""
-        if self.command_mean is None:
-            return vec
-        normed = (vec - self.command_mean) / self.command_std
-        return np.nan_to_num(normed, nan=0.0)
+        return zscore(vec, self.command_mean, self.command_std)
 
 
 # ============================================================================
@@ -767,6 +577,7 @@ class FeatureNormalizer:
 # ============================================================================
 
 
+@dataclass(slots=True)
 class HandednessPartition:
     """Every profile of one throwing hand (L or R), with the z-scored command
     matrix built once.
@@ -777,127 +588,129 @@ class HandednessPartition:
       3. The composite: the weighted sum, times the confidence discount.
     """
 
-    def __init__(self, hand: str) -> None:
-        self.hand = hand
-        self.profiles: list[PitcherProfile] = []
-        self.keys: list[tuple[int, int]] = []  # (pitcher_id, season), parallel to profiles
+    hand: str
+    profiles: list[PitcherProfile] = field(default_factory=list)
+    # (pitcher_id, season), parallel to profiles.
+    keys: list[tuple[int, int]] = field(default_factory=list)
 
-        # The z-scored command vectors, shape (N, len(COMMAND_FEATURES)).
-        self._cmd_matrix: NDArray | None = None
+    # The z-scored command vectors, shape (N, len(COMMAND_FEATURES)).
+    cmd_matrix: NDArray | None = None
 
-        # The EB weight α of each profile, shape (N,).
-        self._eb_alphas: NDArray | None = None
+    # The EB weight α of each profile, shape (N,).
+    eb_alphas: NDArray | None = None
 
-    def build(
-        self,
-        profiles: list[PitcherProfile],
-        normalizer: FeatureNormalizer,
-    ) -> None:
-        """Fill the partition and build the command matrix and the α array."""
-        self.profiles = profiles
-        self.keys = [(p.pitcher_id, p.season) for p in profiles]
 
-        if not profiles:
-            return
+def build_partition(
+    partition: HandednessPartition,
+    profiles: list[PitcherProfile],
+    normalizer: FeatureNormalizer,
+) -> None:
+    """Fill the partition and build the command matrix and the α array."""
+    partition.profiles = profiles
+    partition.keys = [(p.pitcher_id, p.season) for p in profiles]
 
-        cmd_rows = []
-        alphas = []
+    if not profiles:
+        return
 
-        for p in profiles:
-            cmd_rows.append(normalizer.normalize_command(p.command_vec))
-            alphas.append(p.eb_alpha)
+    cmd_rows = []
+    alphas = []
 
-        self._cmd_matrix = np.array(cmd_rows, dtype=np.float64)
-        self._eb_alphas = np.array(alphas, dtype=np.float64)
+    for p in profiles:
+        cmd_rows.append(normalizer.normalize_command(p.command_vec))
+        alphas.append(p.eb_alpha)
 
-    def score_all(
-        self,
-        query_profile: PitcherProfile,
-        normalizer: FeatureNormalizer,
-        arsenal_cache: ArsenalCache,
-        command_rbf: RBFSimilarity,
-    ) -> list[SimilarityResult]:
-        """Score the query profile against EVERY profile in this partition.
+    partition.cmd_matrix = np.array(cmd_rows, dtype=np.float64)
+    partition.eb_alphas = np.array(alphas, dtype=np.float64)
 
-        The result holds one SimilarityResult for each profile EXCEPT the
-        query's own (pitcher_id, season). The query pitcher's other seasons
-        ARE in it.
 
-        The command scores come from one vectorized pass. The arsenal
-        distances come from the cache, which computes a missing one.
-        """
-        if not self.profiles:
-            return []
+def score_partition(
+    partition: HandednessPartition,
+    query_profile: PitcherProfile,
+    normalizer: FeatureNormalizer,
+    arsenal_cache: ArsenalCache,
+    command_rbf: Kernel,
+) -> list[SimilarityResult]:
+    """Score the query profile against EVERY profile in this partition.
 
-        n = len(self.profiles)
-        query_key = (query_profile.pitcher_id, query_profile.season)
+    The result holds one SimilarityResult for each profile EXCEPT the
+    query's own (pitcher_id, season). The query pitcher's other seasons
+    ARE in it.
 
-        # The command scores, in one pass.
-        cmd_q = normalizer.normalize_command(query_profile.command_vec)
+    The command scores come from one vectorized pass. The arsenal
+    distances come from the cache, which computes a missing one.
+    """
+    if not partition.profiles:
+        return []
 
-        command_scores = command_rbf.score_batch(cmd_q, self._cmd_matrix)
+    n = len(partition.profiles)
+    query_key = (query_profile.pitcher_id, query_profile.season)
 
-        # The arsenal scores. ``row_distances`` returns the query's whole row of
-        # raw W₂ distances (0.0 for the query itself, inf for a pair without
-        # both GMMs), and NumPy turns the finite ones into scores.
-        query_has_gmm = query_profile.gmm is not None
+    # The command scores, in one pass.
+    cmd_q = normalizer.normalize_command(query_profile.command_vec)
 
-        w2_row = arsenal_cache.row_distances(query_profile, self.profiles)
-        finite_mask = np.isfinite(w2_row)
-        arsenal_scores = np.zeros(n, dtype=np.float64)
-        arsenal_scores[finite_mask] = np.exp(-w2_row[finite_mask] / ARSENAL_SCALE)
-        # The query's own row leaves the results below; its arsenal score is 0.0.
-        self_mask = np.array([k == query_key for k in self.keys], dtype=bool)
-        arsenal_scores[self_mask] = 0.0
+    command_scores = mean_kernel_scores(command_rbf, cmd_q, partition.cmd_matrix)
 
-        # The composite scores.
-        has_arsenal = np.array(
-            [query_has_gmm and p.gmm is not None for p in self.profiles],
-            dtype=bool,
-        )
+    # The arsenal scores. ``row_distances`` returns the query's whole row of
+    # raw W₂ distances (0.0 for the query itself, inf for a pair without
+    # both GMMs), and NumPy turns the finite ones into scores.
+    query_has_gmm = query_profile.gmm is not None
 
-        composite = np.zeros(n, dtype=np.float64)
+    w2_row = arsenal_cache.row_distances(query_profile, partition.profiles)
+    finite_mask = np.isfinite(w2_row)
+    arsenal_scores = np.zeros(n, dtype=np.float64)
+    arsenal_scores[finite_mask] = np.exp(-w2_row[finite_mask] / ARSENAL_SCALE)
+    # The query's own row leaves the results below; its arsenal score is 0.0.
+    self_mask = np.array([k == query_key for k in partition.keys], dtype=bool)
+    arsenal_scores[self_mask] = 0.0
 
-        # Both GMMs present: the full weighted sum.
-        mask_full = has_arsenal
-        composite[mask_full] = (
-            WEIGHT_ARSENAL * arsenal_scores[mask_full] + WEIGHT_COMMAND * command_scores[mask_full]
-        )
+    # The composite scores.
+    has_arsenal = np.array(
+        [query_has_gmm and p.gmm is not None for p in partition.profiles],
+        dtype=bool,
+    )
 
-        # A GMM missing: the arsenal weight moves onto the command score, so the
-        # weights still sum to 1. The command score is multiplied by
-        # _TOTAL_WEIGHT / WEIGHT_COMMAND (1 / 0.35, about 2.86), and the composite
-        # stays on the same [0, 1] scale as a full pair. Without the move, a
-        # pair without a GMM tops out at 0.35 and never outranks a weak full match.
-        mask_no_arsenal = ~has_arsenal
-        command_redistrib = _TOTAL_WEIGHT / WEIGHT_COMMAND
-        composite[mask_no_arsenal] = command_redistrib * command_scores[mask_no_arsenal]
+    composite = np.zeros(n, dtype=np.float64)
 
-        # The confidence discount: √min(α_query, α_candidate).
-        query_alpha = query_profile.eb_alpha
-        pair_confidence = np.minimum(query_alpha, self._eb_alphas)
-        composite *= np.sqrt(pair_confidence)
-        composite = np.clip(composite, 0.0, 1.0)
+    # Both GMMs present: the full weighted sum.
+    mask_full = has_arsenal
+    composite[mask_full] = (
+        WEIGHT_ARSENAL * arsenal_scores[mask_full] + WEIGHT_COMMAND * command_scores[mask_full]
+    )
 
-        # The results: every profile but the query's own.
-        results = []
-        for i in range(n):
-            if self.keys[i] == query_key:
-                continue
-            cand = self.profiles[i]
-            results.append(
-                SimilarityResult(
-                    pitcher_id=cand.pitcher_id,
-                    season=cand.season,
-                    p_throws=cand.p_throws,
-                    score=float(composite[i]),
-                    arsenal_score=float(arsenal_scores[i]),
-                    command_score=float(command_scores[i]),
-                    sample_pitches=cand.sample_pitches,
-                )
+    # A GMM missing: the arsenal weight moves onto the command score, so the
+    # weights still sum to 1. The command score is multiplied by
+    # _TOTAL_WEIGHT / WEIGHT_COMMAND (1 / 0.35, about 2.86), and the composite
+    # stays on the same [0, 1] scale as a full pair. Without the move, a
+    # pair without a GMM tops out at 0.35 and never outranks a weak full match.
+    mask_no_arsenal = ~has_arsenal
+    command_redistrib = _TOTAL_WEIGHT / WEIGHT_COMMAND
+    composite[mask_no_arsenal] = command_redistrib * command_scores[mask_no_arsenal]
+
+    # The confidence discount: √min(α_query, α_candidate).
+    query_alpha = query_profile.eb_alpha
+    pair_confidence = np.minimum(query_alpha, partition.eb_alphas)
+    composite *= np.sqrt(pair_confidence)
+    composite = np.clip(composite, 0.0, 1.0)
+
+    # The results: every profile but the query's own.
+    results = []
+    for i in range(n):
+        if partition.keys[i] == query_key:
+            continue
+        cand = partition.profiles[i]
+        results.append(
+            SimilarityResult(
+                pitcher_id=cand.pitcher_id,
+                season=cand.season,
+                p_throws=cand.p_throws,
+                score=float(composite[i]),
+                arsenal_score=float(arsenal_scores[i]),
+                command_score=float(command_scores[i]),
+                sample_pitches=cand.sample_pitches,
             )
+        )
 
-        return results
+    return results
 
 
 # ============================================================================
@@ -928,7 +741,7 @@ class PitcherSimilarityEngine:
         self._league_avg_command: dict[int, NDArray] = {}
 
         self._normalizer = FeatureNormalizer()
-        self._command_rbf = RBFSimilarity(sigma=RBF_SIGMA_COMMAND)
+        self._command_rbf = mean_kernel(sigma=RBF_SIGMA_COMMAND)
 
         # One partition per throwing hand.
         self._partition_l = HandednessPartition("L")
@@ -957,12 +770,12 @@ class PitcherSimilarityEngine:
     ) -> float:
         """Apply a ``CalibrationReport`` to the arsenal score.
 
-        The ``SimilarityCalibrator`` fits ``report.arsenal_gamma`` (the
-        coefficient of the squared form exp(-gamma · W₂²)) and records the
-        median W₂ of its anchor. This method converts the two into the linear
-        ``ARSENAL_SCALE`` (``arsenal_scale_from_gamma``) and rewrites the
-        module global, so ``ArsenalSimilarity.score``,
-        ``HandednessPartition.score_all`` and ``_score_pair`` read the new
+        The calibration fit (``fit_arsenal_constants``) fits
+        ``report.arsenal_gamma`` (the coefficient of the squared form
+        exp(-gamma · W₂²)) and records the median W₂ of its anchor. This method
+        converts the two into the linear ``ARSENAL_SCALE``
+        (``arsenal_scale_from_gamma``) and rewrites the module global, so
+        ``arsenal_score``, ``score_partition`` and ``_score_pair`` read the new
         scale. The global is shared: the scale reaches every engine in the
         process. A report with no usable gamma sets ``DEFAULT_ARSENAL_SCALE``.
 
@@ -1075,8 +888,8 @@ class PitcherSimilarityEngine:
         # Build one partition per throwing hand.
         profiles_l = [p for p in all_profiles if p.p_throws == "L"]
         profiles_r = [p for p in all_profiles if p.p_throws == "R"]
-        self._partition_l.build(profiles_l, self._normalizer)
-        self._partition_r.build(profiles_r, self._normalizer)
+        build_partition(self._partition_l, profiles_l, self._normalizer)
+        build_partition(self._partition_r, profiles_r, self._normalizer)
 
         if arsenal_cache_path:
             self._arsenal_cache.load(arsenal_cache_path)
@@ -1377,7 +1190,8 @@ class PitcherSimilarityEngine:
 
         partition = self._partition_l if query_profile.p_throws == "L" else self._partition_r
 
-        results = partition.score_all(
+        results = score_partition(
+            partition,
             query_profile=query_profile,
             normalizer=self._normalizer,
             arsenal_cache=self._arsenal_cache,
@@ -1433,7 +1247,7 @@ class PitcherSimilarityEngine:
         """The two sub-scores and the composite of one pair, for ``query_pair``.
 
         For two different pitcher-seasons, the arithmetic matches
-        ``HandednessPartition.score_all``.
+        ``score_partition``.
 
         Returns
         -------
@@ -1455,7 +1269,7 @@ class PitcherSimilarityEngine:
 
         cmd_q = self._normalizer.normalize_command(query.command_vec)
         cmd_c = self._normalizer.normalize_command(candidate.command_vec)
-        command_s = self._command_rbf.score(cmd_q, cmd_c)
+        command_s = mean_kernel_score(self._command_rbf, cmd_q, cmd_c)
 
         has_arsenal = query.gmm is not None and candidate.gmm is not None
         if has_arsenal:
@@ -1501,11 +1315,3 @@ class PitcherSimilarityEngine:
     def arsenal_cache_size(self) -> int:
         """The number of cached W₂ distances."""
         return self._arsenal_cache.size
-
-
-# ============================================================================
-# A manual build run
-# ============================================================================
-if __name__ == "__main__":
-    engine = PitcherSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])

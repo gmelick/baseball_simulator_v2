@@ -31,7 +31,7 @@ one. Framing leads because it is the largest and best-measured skill. The
 catcher's own batting is not a feature: it does not belong in a defensive
 score.
 
-Each sub-score is a Gaussian kernel (RBF, ``similarity/engines/rbf_kernel.py``):
+Each sub-score is a Gaussian kernel (RBF, ``similarity/engines/kernel.py``):
 score = exp(-d² / 2σ²) over the group's z-scored features (a z-score is the
 value minus the population mean, over the population standard deviation).
 The reliability weights follow how fast each measure stabilizes: framing by
@@ -59,7 +59,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import duckdb
@@ -68,11 +68,17 @@ from numpy.typing import NDArray
 
 from db.introspect import duck_columns
 from profiles.shrink_to_league import own_share, shrink_to_league
-from similarity.engines.rbf_kernel import WeightedRBFSimilarity
-from similarity.similarity_diagnostics import run_generic_diagnostics
+from similarity.engines.kernel import (
+    Kernel,
+    fit_zscore,
+    kernel_score,
+    kernel_scores,
+    weighted_kernel,
+    zscore,
+)
 
 if TYPE_CHECKING:
-    from similarity.calibration.report import CalibrationReport
+    from similarity.fit_constants.write_report import CalibrationReport
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -146,11 +152,6 @@ RBF_SIGMA_DETERRENCE = 1.0000  # one standard deviation in z-score units
 # already 0.95 at 300.
 EB_N_PRIOR = 15
 
-# The engine does not read this constant. The loader keeps the rows the table
-# does not flag below_minimum_sample; the computor flags a catcher who faced
-# fewer than 10 steal attempts.
-MIN_PITCHES_RECEIVED = 300
-
 
 # ============================================================================
 # Data structures
@@ -221,39 +222,27 @@ class FeatureNormalizer:
         if not profiles:
             return
 
-        def _fit(vecs):
-            mat = np.array(vecs, dtype=np.float64)
-            m = np.nanmean(mat, axis=0)
-            s = np.nanstd(mat, axis=0)
-            s[s == 0] = 1.0
-            return m, s
-
-        self.framing_mean, self.framing_std = _fit([p.framing_vec for p in profiles])
-        self.blocking_mean, self.blocking_std = _fit([p.blocking_vec for p in profiles])
-        self.throwing_mean, self.throwing_std = _fit([p.throwing_vec for p in profiles])
+        self.framing_mean, self.framing_std = fit_zscore([p.framing_vec for p in profiles])
+        self.blocking_mean, self.blocking_std = fit_zscore([p.blocking_vec for p in profiles])
+        self.throwing_mean, self.throwing_std = fit_zscore([p.throwing_vec for p in profiles])
 
         # A deterrence vector can be None (see ``_apply_shrinkage``). The fit
         # uses the profiles that carry one, and runs only when one does.
         det_vecs = [p.deterrence_vec for p in profiles if p.deterrence_vec is not None]
         if det_vecs:
-            self.deterrence_mean, self.deterrence_std = _fit(det_vecs)
-
-    def _norm(self, v, m, s):
-        if m is None:
-            return v
-        return np.nan_to_num((v - m) / s, nan=0.0)
+            self.deterrence_mean, self.deterrence_std = fit_zscore(det_vecs)
 
     def normalize_framing(self, v):
-        return self._norm(v, self.framing_mean, self.framing_std)
+        return zscore(v, self.framing_mean, self.framing_std)
 
     def normalize_blocking(self, v):
-        return self._norm(v, self.blocking_mean, self.blocking_std)
+        return zscore(v, self.blocking_mean, self.blocking_std)
 
     def normalize_throwing(self, v):
-        return self._norm(v, self.throwing_mean, self.throwing_std)
+        return zscore(v, self.throwing_mean, self.throwing_std)
 
     def normalize_deterrence(self, v):
-        return self._norm(v, self.deterrence_mean, self.deterrence_std)
+        return zscore(v, self.deterrence_mean, self.deterrence_std)
 
 
 # ============================================================================
@@ -261,100 +250,107 @@ class FeatureNormalizer:
 # ============================================================================
 
 
+@dataclass(slots=True)
 class CatcherPartition:
     """Every catcher profile, with its z-scored feature matrices for scoring a
     query against all of them at once."""
 
-    def __init__(self) -> None:
-        self.profiles: list[CatcherProfile] = []
-        self.keys: list[tuple[int, int]] = []
-        self._framing_mat: NDArray | None = None
-        self._blocking_mat: NDArray | None = None
-        self._throwing_mat: NDArray | None = None
-        self._deterrence_mat: NDArray | None = None
-        self._eb_alphas: NDArray | None = None
+    profiles: list[CatcherProfile] = field(default_factory=list)
+    keys: list[tuple[int, int]] = field(default_factory=list)
+    framing_mat: NDArray | None = None
+    blocking_mat: NDArray | None = None
+    throwing_mat: NDArray | None = None
+    deterrence_mat: NDArray | None = None
+    eb_alphas: NDArray | None = None
 
-    @staticmethod
-    def _zero_vec(dim: int) -> NDArray[np.float64]:
-        return np.zeros(dim, dtype=np.float64)
 
-    def build(self, profiles: list[CatcherProfile], norm: FeatureNormalizer) -> None:
-        self.profiles = profiles
-        self.keys = [(p.catcher_id, p.season) for p in profiles]
-        if not profiles:
-            return
-        self._framing_mat = np.array([norm.normalize_framing(p.framing_vec) for p in profiles])
-        self._blocking_mat = np.array([norm.normalize_blocking(p.blocking_vec) for p in profiles])
-        self._throwing_mat = np.array([norm.normalize_throwing(p.throwing_vec) for p in profiles])
-        # A profile with no deterrence vector sits at 0 in z-score units: the
-        # population mean.
-        det_dim = len(DETERRENCE_FEATURES)
-        self._deterrence_mat = np.array(
-            [
-                norm.normalize_deterrence(p.deterrence_vec)
-                if p.deterrence_vec is not None
-                else self._zero_vec(det_dim)
-                for p in profiles
-            ]
-        )
-        self._eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
+def _zero_vec(dim: int) -> NDArray[np.float64]:
+    """A vector of zeros: a missing deterrence group at the population mean."""
+    return np.zeros(dim, dtype=np.float64)
 
-    def score_all(
-        self,
-        query: CatcherProfile,
-        norm: FeatureNormalizer,
-        framing_rbf: WeightedRBFSimilarity,
-        blocking_rbf: WeightedRBFSimilarity,
-        throwing_rbf: WeightedRBFSimilarity,
-        deterrence_rbf: WeightedRBFSimilarity,
-    ) -> list[SimilarityResult]:
-        if not self.profiles:
-            return []
 
-        query_key = (query.catcher_id, query.season)
-
-        det_dim = len(DETERRENCE_FEATURES)
-        q_det = (
-            norm.normalize_deterrence(query.deterrence_vec)
-            if query.deterrence_vec is not None
-            else self._zero_vec(det_dim)
-        )
-
-        fr_scores = framing_rbf.score_batch(
-            norm.normalize_framing(query.framing_vec), self._framing_mat
-        )
-        bl_scores = blocking_rbf.score_batch(
-            norm.normalize_blocking(query.blocking_vec), self._blocking_mat
-        )
-        th_scores = throwing_rbf.score_batch(
-            norm.normalize_throwing(query.throwing_vec), self._throwing_mat
-        )
-        det_scores = deterrence_rbf.score_batch(q_det, self._deterrence_mat)
-
-        composite = (
-            WEIGHT_FRAMING * fr_scores
-            + WEIGHT_BLOCKING * bl_scores
-            + WEIGHT_THROWING * th_scores
-            + WEIGHT_DETERRENCE * det_scores
-        )
-
-        pair_conf = np.minimum(query.eb_alpha, self._eb_alphas)
-        composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
-
-        return [
-            SimilarityResult(
-                catcher_id=self.profiles[i].catcher_id,
-                season=self.profiles[i].season,
-                score=float(composite[i]),
-                framing_score=float(fr_scores[i]),
-                blocking_score=float(bl_scores[i]),
-                throwing_score=float(th_scores[i]),
-                deterrence_score=float(det_scores[i]),
-                sample_pitches_received=self.profiles[i].sample_pitches_received,
-            )
-            for i in range(len(self.profiles))
-            if self.keys[i] != query_key
+def build_partition(
+    partition: CatcherPartition, profiles: list[CatcherProfile], norm: FeatureNormalizer
+) -> None:
+    """Fill the record: the z-scored rows of every profile's four groups, and each α."""
+    partition.profiles = profiles
+    partition.keys = [(p.catcher_id, p.season) for p in profiles]
+    if not profiles:
+        return
+    partition.framing_mat = np.array([norm.normalize_framing(p.framing_vec) for p in profiles])
+    partition.blocking_mat = np.array([norm.normalize_blocking(p.blocking_vec) for p in profiles])
+    partition.throwing_mat = np.array([norm.normalize_throwing(p.throwing_vec) for p in profiles])
+    # A profile with no deterrence vector sits at 0 in z-score units: the
+    # population mean.
+    det_dim = len(DETERRENCE_FEATURES)
+    partition.deterrence_mat = np.array(
+        [
+            norm.normalize_deterrence(p.deterrence_vec)
+            if p.deterrence_vec is not None
+            else _zero_vec(det_dim)
+            for p in profiles
         ]
+    )
+    partition.eb_alphas = np.array([p.eb_alpha for p in profiles], dtype=np.float64)
+
+
+def score_partition(
+    partition: CatcherPartition,
+    query: CatcherProfile,
+    norm: FeatureNormalizer,
+    framing_rbf: Kernel,
+    blocking_rbf: Kernel,
+    throwing_rbf: Kernel,
+    deterrence_rbf: Kernel,
+) -> list[SimilarityResult]:
+    """Score ``query`` against every profile but its own."""
+    if not partition.profiles:
+        return []
+
+    query_key = (query.catcher_id, query.season)
+
+    det_dim = len(DETERRENCE_FEATURES)
+    q_det = (
+        norm.normalize_deterrence(query.deterrence_vec)
+        if query.deterrence_vec is not None
+        else _zero_vec(det_dim)
+    )
+
+    fr_scores = kernel_scores(
+        framing_rbf, norm.normalize_framing(query.framing_vec), partition.framing_mat
+    )
+    bl_scores = kernel_scores(
+        blocking_rbf, norm.normalize_blocking(query.blocking_vec), partition.blocking_mat
+    )
+    th_scores = kernel_scores(
+        throwing_rbf, norm.normalize_throwing(query.throwing_vec), partition.throwing_mat
+    )
+    det_scores = kernel_scores(deterrence_rbf, q_det, partition.deterrence_mat)
+
+    composite = (
+        WEIGHT_FRAMING * fr_scores
+        + WEIGHT_BLOCKING * bl_scores
+        + WEIGHT_THROWING * th_scores
+        + WEIGHT_DETERRENCE * det_scores
+    )
+
+    pair_conf = np.minimum(query.eb_alpha, partition.eb_alphas)
+    composite = np.clip(composite * np.sqrt(pair_conf), 0.0, 1.0)
+
+    return [
+        SimilarityResult(
+            catcher_id=partition.profiles[i].catcher_id,
+            season=partition.profiles[i].season,
+            score=float(composite[i]),
+            framing_score=float(fr_scores[i]),
+            blocking_score=float(bl_scores[i]),
+            throwing_score=float(th_scores[i]),
+            deterrence_score=float(det_scores[i]),
+            sample_pitches_received=partition.profiles[i].sample_pitches_received,
+        )
+        for i in range(len(partition.profiles))
+        if partition.keys[i] != query_key
+    ]
 
 
 # ============================================================================
@@ -390,16 +386,16 @@ class CatcherSimilarityEngine:
         # table has no asof_date column or every row's value is NULL.
         self._asof_date = None
 
-        self._framing_rbf = WeightedRBFSimilarity(
+        self._framing_rbf = weighted_kernel(
             RBF_SIGMA_FRAMING, np.array([w for _, w in FRAMING_FEATURES])
         )
-        self._blocking_rbf = WeightedRBFSimilarity(
+        self._blocking_rbf = weighted_kernel(
             RBF_SIGMA_BLOCKING, np.array([w for _, w in BLOCKING_FEATURES])
         )
-        self._throwing_rbf = WeightedRBFSimilarity(
+        self._throwing_rbf = weighted_kernel(
             RBF_SIGMA_THROWING, np.array([w for _, w in THROWING_FEATURES])
         )
-        self._deterrence_rbf = WeightedRBFSimilarity(
+        self._deterrence_rbf = weighted_kernel(
             RBF_SIGMA_DETERRENCE, np.array([w for _, w in DETERRENCE_FEATURES])
         )
 
@@ -415,19 +411,19 @@ class CatcherSimilarityEngine:
             v = float(getattr(report, field, 0.0) or 0.0)
             return v if v > 0.0 else current
 
-        self._framing_rbf = WeightedRBFSimilarity(
+        self._framing_rbf = weighted_kernel(
             _sig("sigma_catcher_framing", self._framing_rbf.sigma),
             np.array([w for _, w in FRAMING_FEATURES]),
         )
-        self._blocking_rbf = WeightedRBFSimilarity(
+        self._blocking_rbf = weighted_kernel(
             _sig("sigma_catcher_blocking", self._blocking_rbf.sigma),
             np.array([w for _, w in BLOCKING_FEATURES]),
         )
-        self._throwing_rbf = WeightedRBFSimilarity(
+        self._throwing_rbf = weighted_kernel(
             _sig("sigma_catcher_throwing", self._throwing_rbf.sigma),
             np.array([w for _, w in THROWING_FEATURES]),
         )
-        self._deterrence_rbf = WeightedRBFSimilarity(
+        self._deterrence_rbf = weighted_kernel(
             _sig("sigma_catcher_deterrence", self._deterrence_rbf.sigma),
             np.array([w for _, w in DETERRENCE_FEATURES]),
         )
@@ -453,7 +449,7 @@ class CatcherSimilarityEngine:
         self._apply_shrinkage()
         all_profiles = list(self._profiles.values())
         self._normalizer.fit(all_profiles)
-        self._partition.build(all_profiles, self._normalizer)
+        build_partition(self._partition, all_profiles, self._normalizer)
 
         log.info(
             "CatcherSimilarityEngine built: %d profiles in %.2fs.",
@@ -634,7 +630,8 @@ class CatcherSimilarityEngine:
             log.warning("Catcher %d season %d not found.", catcher_id, season)
             return []
 
-        results = self._partition.score_all(
+        results = score_partition(
+            self._partition,
             profile,
             self._normalizer,
             self._framing_rbf,
@@ -657,14 +654,20 @@ class CatcherSimilarityEngine:
             return None
 
         norm = self._normalizer
-        fr = self._framing_rbf.score(
-            norm.normalize_framing(pa.framing_vec), norm.normalize_framing(pb.framing_vec)
+        fr = kernel_score(
+            self._framing_rbf,
+            norm.normalize_framing(pa.framing_vec),
+            norm.normalize_framing(pb.framing_vec),
         )
-        bl = self._blocking_rbf.score(
-            norm.normalize_blocking(pa.blocking_vec), norm.normalize_blocking(pb.blocking_vec)
+        bl = kernel_score(
+            self._blocking_rbf,
+            norm.normalize_blocking(pa.blocking_vec),
+            norm.normalize_blocking(pb.blocking_vec),
         )
-        th = self._throwing_rbf.score(
-            norm.normalize_throwing(pa.throwing_vec), norm.normalize_throwing(pb.throwing_vec)
+        th = kernel_score(
+            self._throwing_rbf,
+            norm.normalize_throwing(pa.throwing_vec),
+            norm.normalize_throwing(pb.throwing_vec),
         )
 
         # A profile with no deterrence vector sits at 0 in z-score units: the
@@ -680,7 +683,7 @@ class CatcherSimilarityEngine:
             if pb.deterrence_vec is not None
             else np.zeros(det_dim)
         )
-        det = self._deterrence_rbf.score(a_det, b_det)
+        det = kernel_score(self._deterrence_rbf, a_det, b_det)
 
         composite = (
             WEIGHT_FRAMING * fr
@@ -715,23 +718,3 @@ class CatcherSimilarityEngine:
 
     def profile_ids(self) -> list[tuple[int, int]]:
         return list(self._profiles.keys())
-
-
-# ============================================================================
-# CLI
-# ============================================================================
-if __name__ == "__main__":
-    engine = CatcherSimilarityEngine(duckdb_path="../../db/schemas/baseball_simulator.duckdb")
-    engine.build(seasons=[2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017])
-    report = run_generic_diagnostics(
-        engine,
-        sub_score_names=[
-            "framing_score",
-            "blocking_score",
-            "throwing_score",
-            "deterrence_score",
-        ],
-        n_query_samples=50,
-        engine_name="Catcher",
-    )
-    print(report)

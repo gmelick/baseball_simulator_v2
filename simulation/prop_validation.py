@@ -658,7 +658,7 @@ class PropValidationReport:
 
     JSON round-trippable (``to_json`` / ``from_json``) like ``CalibrationReport``.
     The ``winprob_reliability_curve`` is the artifact the ``CalibrationReport``
-    (``similarity/similarity_calibration.py``) consumes; see
+    (``similarity/fit_constants/run_fit.py``) consumes; see
     :func:`reliability_curve_for_calibration_report`.
     """
 
@@ -806,7 +806,7 @@ def write_reliability_curve_to_calibration_report(
     if not os.path.exists(calibration_path):
         return False
     try:
-        from similarity.calibration.report import CalibrationReport
+        from similarity.fit_constants.write_report import CalibrationReport
 
         with open(calibration_path, encoding="utf-8") as fh:
             calib = CalibrationReport.from_json(fh.read())
