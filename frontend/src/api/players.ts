@@ -1,6 +1,6 @@
 /**
  * players.ts — the name typeahead and the player identity client
- * (api/routes/players.py). The universal PlayerSearchInput and the Player
+ * (api/routes/data_lab/players.py). The universal PlayerSearchInput and the Player
  * Detail hub use it.
  */
 import { getJson } from '@/api/http'

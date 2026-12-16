@@ -162,7 +162,7 @@ def test_unmark_removes_the_marker(link):
 
 def test_the_app_pin_converts_the_legacy_folder_first(link, monkeypatch):
     """The pin must name a version folder, never the link itself."""
-    from api import bundle_watch
+    from api.app import bundle_watch
 
     monkeypatch.delenv(bundle_watch.PINNED_ENV, raising=False)
     version, marker = bundle_watch.pin_bundle_version(link)

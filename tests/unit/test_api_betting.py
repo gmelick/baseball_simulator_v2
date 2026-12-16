@@ -6,7 +6,7 @@ api/routes/betting.py.
 ISOLATION STRATEGY (as in test_api_games.py)
 --------------------------------------------
 These tests build a small FastAPI app with only the betting router, not
-``api.main.create_app()``. So the similarity-engine lifespan and the live ingestion
+``api.app.main.create_app()``. So the similarity-engine lifespan and the live ingestion
 pipeline never start. The router reads ``app.state.pg_pool`` and the games
 router's simulation seam (``sim_factory_ref``). The tests attach both directly:
 

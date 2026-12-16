@@ -50,9 +50,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import profiles.sql as profile_sql
-from api.auth import require_auth
-from api.routes import analytics
-from api.routes.ai_assistant import _SYSTEM_PROMPT
+from api.app.auth import require_auth
+from api.routes.data_lab import analytics
+from api.routes.data_lab.ai_assistant import _SYSTEM_PROMPT
 from db import statcast_codes as statcast_events
 from db.statcast_codes import (
     BALL_TYPES,
@@ -72,7 +72,7 @@ from db.statcast_codes import (
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
-_ANALYTICS = _ROOT / "api" / "routes" / "analytics.py"
+_ANALYTICS = _ROOT / "api" / "routes" / "data_lab" / "analytics.py"
 _STARTER_FILE = _ROOT / "frontend" / "src" / "components" / "lab" / "starterQueries.ts"
 
 # ---------------------------------------------------------------------------
@@ -383,7 +383,7 @@ def test_the_api_loads_the_vocabulary_without_the_computor() -> None:
     """
     probe = (
         "import json, sys\n"
-        "import api.routes.analytics\n"
+        "import api.routes.data_lab.analytics\n"
         "names = ('db.statcast_codes', 'profiles.build_profiles',"
         " 'duckdb', 'sklearn')\n"
         "print(json.dumps({name: name in sys.modules for name in names}))\n"

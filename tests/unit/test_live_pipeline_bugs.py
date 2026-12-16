@@ -6,7 +6,7 @@ Permanent regression suite for the three P0 bugs fixed in this sprint.
 SIM-099 — Redis key mismatch: _cache_to_redis() wrote 'game_state:{pk}'
           but _fetch_feed() read 'game_feed:{pk}' — fallback always returned None.
 
-SIM-100 — GameStateBuilder roster parsing:
+SIM-100 — the live-state parse's roster parsing (parse_roster, batch_days_rest):
           N+1 days_rest queries, wrong availability logic,
           dead used_pitcher_ids code, wrong date anchor for replay.
 
@@ -34,8 +34,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from pipeline.live.ingestion.game_state_builder import GameStateBuilder  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline  # noqa: E402
+from ingest.games.parse_live_state import batch_days_rest  # noqa: E402
+from live.follow_games import LiveIngestionPipeline  # noqa: E402
 
 # ===========================================================================
 # Helpers
@@ -206,7 +206,7 @@ class TestRedisKeyMismatch:
         """
         The value stored under 'game_feed:{pk}' must be the raw feed dict,
         not the built game_state — _fetch_feed() passes it through the full
-        GameStateBuilder.build() pipeline again on fallback.
+        build_live_state() parse again on fallback.
         """
         mock_redis = AsyncMock()
         pipeline = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
@@ -254,25 +254,20 @@ class TestRosterParsing:
         mock_db = AsyncMock()
         mock_db.fetch.return_value = []  # no prior appearances
 
-        builder = GameStateBuilder.__new__(GameStateBuilder)
-        builder._db = mock_db
-
         pitcher_ids = list(range(100001, 100013))  # 12 pitchers
-        await builder._batch_days_rest(pitcher_ids, game_pk=745000)
+        await batch_days_rest(mock_db, pitcher_ids, game_pk=745000)
 
         assert mock_db.fetch.await_count == 1, (
             f"Expected 1 DB query, got {mock_db.fetch.await_count}. "
-            "N+1 query regression: _batch_days_rest() is issuing one query per pitcher."
+            "N+1 query regression: batch_days_rest() is issuing one query per pitcher."
         )
 
     @pytest.mark.asyncio
     async def test_batch_days_rest_returns_empty_dict_for_no_pitchers(self) -> None:
         """Empty pitcher list must return {} without hitting the DB."""
         mock_db = AsyncMock()
-        builder = GameStateBuilder.__new__(GameStateBuilder)
-        builder._db = mock_db
 
-        result = await builder._batch_days_rest([], game_pk=745000)
+        result = await batch_days_rest(mock_db, [], game_pk=745000)
 
         assert result == {}
         mock_db.fetch.assert_not_awaited()
@@ -293,10 +288,7 @@ class TestRosterParsing:
             {"pitcher": 100001, "last_date": last_pitch},
         ]
 
-        builder = GameStateBuilder.__new__(GameStateBuilder)
-        builder._db = mock_db
-
-        result = await builder._batch_days_rest([100001], game_pk=745000, as_of_date=anchor)
+        result = await batch_days_rest(mock_db, [100001], game_pk=745000, as_of_date=anchor)
 
         assert result[100001] == 3, (
             f"Expected 3 days rest, got {result.get(100001)}. "
@@ -309,10 +301,7 @@ class TestRosterParsing:
         mock_db = AsyncMock()
         mock_db.fetch.return_value = []  # DB returned nothing
 
-        builder = GameStateBuilder.__new__(GameStateBuilder)
-        builder._db = mock_db
-
-        result = await builder._batch_days_rest([100001], game_pk=745000)
+        result = await batch_days_rest(mock_db, [100001], game_pk=745000)
 
         assert result.get(100001) is None
 
@@ -325,7 +314,7 @@ class TestRosterParsing:
         pitch_count_today: int,
         days_rest: int | None,
     ) -> dict:
-        """Build a minimal bullpen entry matching what _parse_roster() produces."""
+        """Build a minimal bullpen entry matching what parse_roster() produces."""
         available = pitch_count_today == 0 or (
             days_rest is not None and days_rest >= 1 and pitch_count_today < 30
         )

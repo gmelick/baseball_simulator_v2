@@ -1,4 +1,4 @@
-"""The pagination of GET /api/games/{game_pk}/plays (``api/routes/games.py``).
+"""The pagination of GET /api/games/{game_pk}/plays (``api/routes/game.py``).
 
 The route reads ``app.state.replay_duckdb`` through a cursor. The route finds the
 newest complete run (``sim_store.load_game_card``) and loads the run's play stream
@@ -12,8 +12,8 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
-from api.routes.games import router as games_router
+import api.routes.game as games_mod
+from api.routes.game import router as games_router
 
 
 def _canned_rows(n: int) -> list[dict]:

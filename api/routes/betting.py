@@ -18,7 +18,7 @@ THE SIMULATION BEHIND THE EDGES
 -------------------------------
 /edges and /signals price the markets off a ``GameSimSummary``: the run-line
 cover reads the per-iteration score margin, the total reads the totals. The
-summary comes from the game routes' seam (``api.routes.games``): the game's
+summary comes from the game routes' seam (``api.routes.game``): the game's
 state, a ``GameSpec`` under the request's factory ref, and the
 ``BatchRunner``. The runner's cache memoizes the summary by (spec, seed, N),
 so a /edges call after a /simulate at the same seed and N reads the cached
@@ -42,7 +42,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 from api.routes import betting_card
 from api.routes._common import _get_pool
 from api.routes.betting_pricing import (
@@ -56,7 +56,7 @@ from api.routes.betting_pricing import (
     _report_label,
     _side_value,
 )
-from api.routes.games import (
+from api.routes.game import (
     _build_runner,
     _resolve_state_or_error,
     _resolved_sim_kwargs,
@@ -307,7 +307,7 @@ async def _actual_result(request: Request, game_pk: int) -> tuple[Any, dict[str,
                 }
                 return SegmentRuns.from_official_grid(dict(grid)), final
     try:
-        from api.routes.games_feed import _league_game_payload
+        from api.routes.game_feed import _league_game_payload
         from ingest.mlb.game_feed import parse_game_feed
 
         payload, _source, _err = await _league_game_payload(request, int(game_pk))

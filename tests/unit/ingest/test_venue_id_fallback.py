@@ -65,7 +65,7 @@ class TestVenueIdFallback:
     def test_upsert_game_record_emits_none_when_venue_missing(self) -> None:
         """A game with no venue binds None: a 0 breaks the foreign key on
         ``raw.venues``."""
-        from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+        from live.follow_games import LiveIngestionPipeline
 
         # Build a minimal pipeline instance without invoking __init__
         pipeline = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
@@ -101,7 +101,7 @@ class TestVenueIdFallback:
 
     def test_upsert_game_record_emits_real_venue_when_present(self) -> None:
         """A game with a venue binds the venue's id."""
-        from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+        from live.follow_games import LiveIngestionPipeline
 
         pipeline = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
         pipeline._db = MagicMock()

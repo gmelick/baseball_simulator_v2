@@ -8,7 +8,8 @@ Statcast site. The nightly builds read the tables next ([Player profiles](profil
 
 Two other parts also write `raw.*` tables. Both read the league through this folder's
 client. The odds code lives in `betting/` ([Betting](betting.md)). The game-day service
-lives in `pipeline/live/` ([Live service](live.md)).
+in `live/` is a trigger ([Live service](live.md)): for each game's status it calls the
+steps below, the live game state, the live game row and the posted lineups.
 
 ## The six steps, and the file of each
 
@@ -16,15 +17,15 @@ Every loader runs the same six steps. Inside a folder, each file is one step, an
 name starts with a verb. Each folder's `__init__.py` lists its files by step. A name in
 parentheses is the function of the step, where one file holds several steps.
 
-| Step | Games: [`ingest/games/`](../../ingest/games/) | Bullpens: [`ingest/bullpens/`](../../ingest/bullpens/) | Savant: [`ingest/savant/`](../../ingest/savant/) | Parks: [`ingest/parks/`](../../ingest/parks/) |
-|---|---|---|---|---|
-| The run: the order of the steps, and the command | [`load_games.py`](#ingestgamesload_gamespy) | [`load_bullpen_availability.py`](#ingestbullpensload_bullpen_availabilitypy) | [`load_leaderboards.py`](#ingestsavantload_leaderboardspy), [`load_pitch_tracking.py`](#ingestsavantload_pitch_trackingpy), [`load_sprint_speed.py`](#ingestsavantload_sprint_speedpy) | [`load_fence_distances.py`](#ingestparksload_fence_distancespy), [`fill_missing_venues.py`](#ingestparksfill_missing_venuespy): each file is one whole load |
-| 1. Find: what to load | [`find_missing_games.py`](#ingestgamesfind_missing_gamespy) | `load_bullpen_availability.py` (`_group_by_game`) | [`board_registry.py`](#ingestsavantboard_registrypy); `load_pitch_tracking.py` (`season_days`, `loaded_days`) | `fill_missing_venues.py` (`_find_null_venue_games`) |
-| 2. Fetch: a GET with retries | [`fetch_game.py`](#ingestgamesfetch_gamepy) | [`fetch_rosters.py`](#ingestbullpensfetch_rosterspy) | [`fetch_savant.py`](#ingestsavantfetch_savantpy) | `load_fence_distances.py` (`fetch_venue_dimensions`); `fill_missing_venues.py` (`_fetch_venue_id`) |
-| 3. Parse: the payload to records | [`parse_pitches.py`](#ingestgamesparse_pitchespy), [`parse_play_events.py`](#ingestgamesparse_play_eventspy), [`parse_game_details.py`](#ingestgamesparse_game_detailspy), [`parse_box_score.py`](#ingestgamesparse_box_scorepy) | [`compute_workload.py`](#ingestbullpenscompute_workloadpy); `fetch_rosters.py` (`parse_roster`) | `fetch_savant.py` (`parse_rows`, `open_csv`) | `load_fence_distances.py` (`_venue_record`); `fill_missing_venues.py` (`_fetch_venue_id`) |
-| 4. Check: typed, valid records; a decision about each record | [`check_pitch_rows.py`](#ingestgamescheck_pitch_rowspy) | [`decide_availability.py`](#ingestbullpensdecide_availabilitypy) | [`check_savant_rows.py`](#ingestsavantcheck_savant_rowspy) | `load_fence_distances.py` (`_as_feet`); `fill_missing_venues.py` (`_update_venue`) |
-| 5. Write: store the records | [`write_parent_rows.py`](#ingestgameswrite_parent_rowspy), [`write_box_score.py`](#ingestgameswrite_box_scorepy), [`write_game_rows.py`](#ingestgameswrite_game_rowspy) | `load_bullpen_availability.py` (`_persist`) | [`write_savant_rows.py`](#ingestsavantwrite_savant_rowspy) | `load_fence_distances.py` (`write_venue_dimensions`); `fill_missing_venues.py` (`_update_venue`) |
-| 6. Record: the ledger, the counts, the exit code | [`record_outcome.py`](#ingestgamesrecord_outcomepy) | `load_bullpen_availability.py` (the log line of `load_availability`) | the log lines of each run file | `load_fence_distances.py` (the `fetched` map of its file); `fill_missing_venues.py` (`_start_log_row`, `_finish_log_row`) |
+| Step | Games: [`ingest/games/`](../../ingest/games/) | Posted lineups: [`ingest/lineups/`](../../ingest/lineups/) | Bullpens: [`ingest/bullpens/`](../../ingest/bullpens/) | Savant: [`ingest/savant/`](../../ingest/savant/) | Parks: [`ingest/parks/`](../../ingest/parks/) |
+|---|---|---|---|---|---|
+| The run: the order of the steps, and the command | [`load_games.py`](#ingestgamesload_gamespy); the live service runs the live parse and writes ([Live service](live.md)) | the live service, each poll (no command) | [`load_bullpen_availability.py`](#ingestbullpensload_bullpen_availabilitypy) | [`load_leaderboards.py`](#ingestsavantload_leaderboardspy), [`load_pitch_tracking.py`](#ingestsavantload_pitch_trackingpy), [`load_sprint_speed.py`](#ingestsavantload_sprint_speedpy) | [`load_fence_distances.py`](#ingestparksload_fence_distancespy), [`fill_missing_venues.py`](#ingestparksfill_missing_venuespy): each file is one whole load |
+| 1. Find: what to load | [`find_missing_games.py`](#ingestgamesfind_missing_gamespy) | [`load_posted_lineups.py`](#ingestlineupsload_posted_lineupspy) (`lineup_signature`, the memory) | `load_bullpen_availability.py` (`_group_by_game`) | [`board_registry.py`](#ingestsavantboard_registrypy); `load_pitch_tracking.py` (`season_days`, `loaded_days`) | `fill_missing_venues.py` (`_find_null_venue_games`) |
+| 2. Fetch: a GET with retries | [`fetch_game.py`](#ingestgamesfetch_gamepy) | the caller's `get_json` (the follower's `LeagueFeed`, no retry) | [`fetch_rosters.py`](#ingestbullpensfetch_rosterspy) | [`fetch_savant.py`](#ingestsavantfetch_savantpy) | `load_fence_distances.py` (`fetch_venue_dimensions`); `fill_missing_venues.py` (`_fetch_venue_id`) |
+| 3. Parse: the payload to records | [`parse_pitches.py`](#ingestgamesparse_pitchespy), [`parse_play_events.py`](#ingestgamesparse_play_eventspy), [`parse_game_details.py`](#ingestgamesparse_game_detailspy), [`parse_box_score.py`](#ingestgamesparse_box_scorepy), [`parse_live_state.py`](#ingestgamesparse_live_statepy) | `load_posted_lineups.py` (`build_starting_lineup_rows`, `_rows_from_schedule`, `_projected_rows`) | [`compute_workload.py`](#ingestbullpenscompute_workloadpy); `fetch_rosters.py` (`parse_roster`) | `fetch_savant.py` (`parse_rows`, `open_csv`) | `load_fence_distances.py` (`_venue_record`); `fill_missing_venues.py` (`_fetch_venue_id`) |
+| 4. Check: typed, valid records; a decision about each record | [`check_pitch_rows.py`](#ingestgamescheck_pitch_rowspy) | `load_posted_lineups.py` (a started game's box must be complete) | [`decide_availability.py`](#ingestbullpensdecide_availabilitypy) | [`check_savant_rows.py`](#ingestsavantcheck_savant_rowspy) | `load_fence_distances.py` (`_as_feet`); `fill_missing_venues.py` (`_update_venue`) |
+| 5. Write: store the records | [`write_parent_rows.py`](#ingestgameswrite_parent_rowspy), [`write_box_score.py`](#ingestgameswrite_box_scorepy), [`write_game_rows.py`](#ingestgameswrite_game_rowspy), [`write_live_state.py`](#ingestgameswrite_live_statepy) | `load_posted_lineups.py` (`_write_rows`, `_ensure_players`) | `load_bullpen_availability.py` (`_persist`) | [`write_savant_rows.py`](#ingestsavantwrite_savant_rowspy) | `load_fence_distances.py` (`write_venue_dimensions`); `fill_missing_venues.py` (`_update_venue`) |
+| 6. Record: the ledger, the counts, the exit code | [`record_outcome.py`](#ingestgamesrecord_outcomepy) | `LineupMemory` (what was written); the `lineup_published` message (the follower) | `load_bullpen_availability.py` (the log line of `load_availability`) | the log lines of each run file | `load_fence_distances.py` (the `fetched` map of its file); `fill_missing_venues.py` (`_start_log_row`, `_finish_log_row`) |
 
 Some files are not one step of one load. [`ingest/mlb/`](../../ingest/mlb/) holds the one
 MLB client, the schedule parser and the game-feed parser. Two files serve every loader:
@@ -166,6 +167,8 @@ containers without an image rebuild. A scheduled job runs the mounted copy at it
 | `python -m ingest.savant.load_leaderboards` | a person | the twelve `raw.savant_*` board tables |
 | `python -m ingest.savant.load_pitch_tracking` | a person | `raw.savant_pitch_tracking` |
 | `python -m ingest.savant.load_sprint_speed` | a person | `raw.sprint_speed` |
+| `build_live_state`, `write_live_state`, `write_live_game_row`, `write_schedule_fields`, `record_first_pitch` (no command) | the live service ([Live service](live.md)) | `sim.lineup_state`; `raw.games` |
+| `load_preview_lineup`, `load_live_lineup` (no command) | the live service | `raw.game_lineups`, `raw.players` |
 
 The first data load of a new stack runs three of these commands by hand
 ([WORKFLOW.md](../../WORKFLOW.md)). Every loader that writes Postgres reads its address
@@ -226,7 +229,7 @@ folder that holds something alive: an HTTP session.
 | `RetryPolicy`, `DEFAULT_POLICY` | How a read retries: `retries` after the first attempt, `first_wait_s` and `cap_s`. The wait before retry *n* is `first_wait_s × 2^(n−1)`. A numeric `Retry-After` on a 429 or a 503 sets a floor. `cap_s` (60 seconds by default) sets a ceiling. `DEFAULT_POLICY` is three retries, the first after one second. | each caller (the policy table above); `DEFAULT_POLICY`: `fetch_rosters._mlb_get` |
 | `is_transient`, `retry_after_s` | For an HTTP error: true for 408, 425, 429 and every 5xx. For any other error: true for an `OSError` or an `http.client.HTTPException`. `retry_after_s` gives the numeric `Retry-After` of a 429 or a 503. | `get`; `RetryPolicy.wait_s` |
 | `get`, `get_json` | One sync GET on `urllib`, with the retry rule. `get` returns a `Response`; `get_json` returns the parsed body. Each retry logs one INFO line, without the query string. After the last retry, the original error reaches the caller unchanged. A list value repeats its key in the query. `describe` cleans an error text: the odds reads take their key out. | `get`: `fetch_game._http_get`, `fetch_savant.fetch_csv`. `get_json`: `backfill_box_scores._mlb_get`, `fetch_rosters._mlb_get`, `load_fence_distances.fetch_venue_dimensions`, `match_games.TransportMixin._http_get_json` |
-| `LeagueFeed` | The async reader over one `aiohttp` session, opened on the first read. `get_json` reads any address. `schedule_payload` reads the schedule. `game_feed_payload` reads one feed with `hydrate=alignment`. A status of 400 or above raises `aiohttp.ClientResponseError`. With no time-out from the caller, it reads `SLATE_FEED_TIMEOUT_S` (default 5 seconds). | `api/main.py` (`app.state.league_feed`, for the slate and the game page), `LiveIngestionPipeline.start`, `fill_missing_venues` |
+| `LeagueFeed` | The async reader over one `aiohttp` session, opened on the first read. `get_json` reads any address. `schedule_payload` reads the schedule. `game_feed_payload` reads one feed with `hydrate=alignment`. A status of 400 or above raises `aiohttp.ClientResponseError`. With no time-out from the caller, it reads `SLATE_FEED_TIMEOUT_S` (default 5 seconds). | `api/app/main.py` (`app.state.league_feed`, for the slate and the game page), `LiveIngestionPipeline.start`, `fill_missing_venues` |
 | `Response`, `log_target`, `_decode_body` | A successful answer; a URL's host and path for a log line; a body decoded with its declared charset. | `get`; `log_target` also `betting/bettingpros/match_games.py` |
 
 **Watch out:** `get` with no `policy` makes ONE attempt: `RetryPolicy()` has zero
@@ -248,11 +251,11 @@ pure: it reads no network and no database. The tests run it on recorded answers 
 
 | Function | What it does | Called by |
 |---|---|---|
-| `ScheduleGame`, `ScheduleTeam`, `SchedulePlayer` | The records of one game as the slate needs it. They hold the teams, their records and scores, the probable pitchers and the posted lineups. They also hold the start, the state, the venue and a live game's inning. `lineups_posted` is true when both batting orders are in. | the slate route, `pipeline/live/lineup_writer.py`, the live service |
-| `parse_schedule`, `parse_game` | One schedule answer to `ScheduleGame` records. `parse_schedule` logs and skips a malformed entry, so one bad entry never fails the day. | `parse_schedule`: `api/routes/games_slate.py`. `parse_game`: `parse_schedule`, `lineup_writer.py`, `LiveIngestionPipeline._upsert_schedule_fields` |
-| `card_state_of`, `card_state`, `card_state_from_raw` | The four card states the slate draws: `scheduled`, `live`, `final`, `postponed`. `card_state_from_raw` maps a stored `raw.games.status` when the schedule read fails. | `card_state_of`: `card_state`, `game_feed.feed_state`. `card_state`: `games_slate.py`, `lineup_writer.py`. `card_state_from_raw`: `games_slate.py` |
+| `ScheduleGame`, `ScheduleTeam`, `SchedulePlayer` | The records of one game as the slate needs it. They hold the teams, their records and scores, the probable pitchers and the posted lineups. They also hold the start, the state, the venue and a live game's inning. `lineups_posted` is true when both batting orders are in. | the slate route, `ingest/lineups/load_posted_lineups.py`, the live service |
+| `parse_schedule`, `parse_game` | One schedule answer to `ScheduleGame` records. `parse_schedule` logs and skips a malformed entry, so one bad entry never fails the day. | `parse_schedule`: `api/routes/slate.py`. `parse_game`: `parse_schedule`, `load_posted_lineups.py`, `write_parent_rows.write_schedule_fields` |
+| `card_state_of`, `card_state`, `card_state_from_raw` | The four card states the slate draws: `scheduled`, `live`, `final`, `postponed`. `card_state_from_raw` maps a stored `raw.games.status` when the schedule read fails. | `card_state_of`: `card_state`, `game_feed.feed_state`. `card_state`: `games_slate.py`, `load_posted_lineups.py`. `card_state_from_raw`: `games_slate.py` |
 | `schedule_params` | The query of one schedule request: every type in `GAME_TYPES`, the date window and the hydrate (`DEFAULT_HYDRATE`). | `LeagueFeed.schedule_payload`, `LiveIngestionPipeline._sync_live_games` |
-| `is_postponed`, `was_moved` | `is_postponed`: the detailed state starts with "Postponed", or the coded state is `D`. `was_moved`: a moved entry. The entry the game moved TO does not match. | `is_postponed`: `played_index`, `match_games.py`, `pipeline/live/ingestion/odds_cycle.py`. `was_moved`: `find_missing_games.final_games`, `LiveIngestionPipeline._sync_live_games`, `odds_cycle.py` |
+| `is_postponed`, `was_moved` | `is_postponed`: the detailed state starts with "Postponed", or the coded state is `D`. `was_moved`: a moved entry. The entry the game moved TO does not match. | `is_postponed`: `played_index`, `match_games.py`, `betting/load_current_odds.py`. `was_moved`: `find_missing_games.final_games`, `LiveIngestionPipeline._sync_live_games`, `load_current_odds.py` |
 | `schedule_entries`, `played_index` | Every `(date, game)` entry of one answer; the index of the PLAYED entry of a game the schedule lists twice. The played entry is the first that is not postponed. | `match_games.py`; `fetch_rosters._resolve_game_meta` |
 | `_date`, `_datetime`, `_player`, `_team` | The small parsers of one entry. | `parse_game` |
 
@@ -272,10 +275,10 @@ field the feed lacks reads None, and the page hides it.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `parse_game_feed`, `feed_state` | The slate card's detail: the linescore, both box scores, the posted lineups and the probable pitchers. A live game adds the count, the runners, the fielders, the pitch count and the last play. `feed_state` gives a feed's card state. | `api/routes/games_feed.py` (`/feed`), `api/routes/games_runs.py`, `api/routes/betting.py` |
+| `parse_game_feed`, `feed_state` | The slate card's detail: the linescore, both box scores, the posted lineups and the probable pitchers. A live game adds the count, the runners, the fielders, the pitch count and the last play. `feed_state` gives a feed's card state. | `api/routes/game_feed.py` (`/feed`), `api/routes/game_runs.py`, `api/routes/betting.py` |
 | `starting_position` | The position a player held when he entered: the first entry of `allPositions`. The box's `position` is his LAST position. A two-way starter who pitches and bats as the designated hitter reads `P`. | `parse_game_details.build_starting_lineup_rows`; this file's box, lineup and roster rows |
-| `parse_plays`, `finished_flags`, `batter_finished` | The real game's plate appearances in order, with a name map. `finished_flags` keeps a batter's turn open when his half ends on an out on the bases. | `parse_plays`: `api/routes/games_feed.py` (`/feed/plays`). `finished_flags`: `parse_plays`, `state_at_pa` |
-| `state_at_pa`, `PlateAppearanceNotFound` | The game as it stood at the start of one plate appearance. It holds the lineups, the defense, the runners, the score, the pitch counts, the bench and the pen. The "what if" runs start here; `simulation/setup/start_from_play.py` reads the result. The error means a lineup or a starter is not posted, or the plate appearance does not exist. | `api/routes/games_feed.py` (`_start_state`), `api/routes/games_runs.py` |
+| `parse_plays`, `finished_flags`, `batter_finished` | The real game's plate appearances in order, with a name map. `finished_flags` keeps a batter's turn open when his half ends on an out on the bases. | `parse_plays`: `api/routes/game_feed.py` (`/feed/plays`). `finished_flags`: `parse_plays`, `state_at_pa` |
+| `state_at_pa`, `PlateAppearanceNotFound` | The game as it stood at the start of one plate appearance. It holds the lineups, the defense, the runners, the score, the pitch counts, the bench and the pen. The "what if" runs start here; `simulation/setup/start_from_play.py` reads the result. The error means a lineup or a starter is not posted, or the plate appearance does not exist. | `api/routes/game_feed.py` (`_start_state`), `api/routes/game_runs.py` |
 | `_linescore`, `_batter_row`, `_pitcher_row`, `_box_side`, `_lineup_side`, `_last_play`, `_live`, `_person`, `_roster`, `_hands`, `_defense_of`, `_names`, `_pid`, `_side_of` | The parts of the card and of the start state. | the four parsers above |
 
 **Watch out:** `state_at_pa` needs the feed read with `hydrate=alignment`. Only then does
@@ -407,9 +410,9 @@ Step 3, parse. The small values of a game's feed.
 | Function | What it does | Called by |
 |---|---|---|
 | `_manager_from_coaches` | A team's manager from its coaches: the acting manager, then the manager, then the bench coach. With none of them it returns `("", "")`. | `parse_pitches` |
-| `parse_height` | A height string (`6' 2"` or `6-2`) in inches, or None. | `write_parent_rows.ensure_players`; `pipeline/live/lineup_writer.py` |
+| `parse_height` | A height string (`6' 2"` or `6-2`) in inches, or None. | `write_parent_rows.ensure_players`; `ingest/lineups/load_posted_lineups.py` |
 | `_parse_wind`, `_map_game_status` | The feed's wind string (`"8 mph, L To R"`) as `(speed, direction)`; `"Calm"` reads `(0, "Calm")`. The feed's state as a `raw.games.status` value; the coded states `D`, `T` and `C` win over the abstract state. | `write_parent_rows.ensure_game` |
-| `build_starting_lineup_rows` | Both starting lineups from the feed's box, as `raw.game_lineups` tuples. Each starter sits at the position he held at first pitch (`starting_position`). The starting pitcher joins with a NULL batting order when he does not bat. | `write_parent_rows.ensure_game_lineups`; `pipeline/live/lineup_writer.py`; `api/routes/games_feed.py` |
+| `build_starting_lineup_rows` | Both starting lineups from the feed's box, as `raw.game_lineups` tuples. Each starter sits at the position he held at first pitch (`starting_position`). The starting pitcher joins with a NULL batting order when he does not bat. | `write_parent_rows.ensure_game_lineups`; `ingest/lineups/load_posted_lineups.py`; `api/routes/game_feed.py` |
 | `_resolve_venue`, `_resolve_venue_id`, `MissingVenueError` | The `(id, name)` of the venue where the game was PLAYED: from `gameData.venue`, else from `_VENUE_OVERRIDES`. Else the error, with the steps to fix it. | `_resolve_venue`: `parse_pitches`. `_resolve_venue_id`: `write_parent_rows.ensure_prerequisites`, `ensure_game` |
 | `_first_nonblank` | The first candidate that is a non-blank string. | `write_parent_rows.ensure_venue` |
 
@@ -436,6 +439,27 @@ Step 3, parse. The box is the truth a sportsbook grades a player prop on (owner 
 
 **Watch out:** `position_code` here is the box's `position`: the player's LAST position
 in the game. A side with no team id in the box and none from the caller gets no rows.
+
+### `ingest/games/parse_live_state.py`
+
+[Source](../../ingest/games/parse_live_state.py) · 469 lines · Tests: [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/test_live_pipeline_bugs.py), [test_live_game_state_builder.py](../../tests/unit/test_live_game_state_builder.py)
+
+Step 3, parse, for the live service. One live game's feed into the `game_state` dict that
+`sim.lineup_state` stores and the browsers receive. The follower keeps one `PlayHistory`
+per game, so each refresh parses only the plays that are new.
+
+| Function | What it does | Called by |
+|---|---|---|
+| `build_live_state` | The whole state: the inning, the count, the outs, the runners, the score, the batter and the pitcher, both lineups, bullpens and benches, the play history and the line score. The pitcher comes from the current play's matchup, else the line score's defense, else the last play. | `LiveIngestionPipeline._refresh_game_state`; the live app's resimulate route |
+| `PlayHistory` | The record the follower keeps per game: the history so far, the highest at-bat index parsed, the game's date. | `build_live_state`, `parse_play_history` |
+| `parse_roster` | One team's lineup (the box's batting order), bullpen and bench. A pitcher is available when he has not thrown today, or when he has a day of rest and fewer than 30 pitches today. | `build_live_state` |
+| `batch_days_rest` | Each bullpen pitcher's days of rest, from one query of `raw.pitches` per team, counted to the game's date. A failed query returns an empty dict. | `parse_roster` |
+| `infer_role` | `SP` (4 innings or more), `Opener` (fewer, with 9 batters or more), `MRP` (an inning or more), else `RP`. | `parse_roster` |
+| `parse_play_history`, `history_entry` | The plays after the last index parsed join the history; the play in progress is replaced each time. One play's entry: the at-bat, the batter, the pitcher, the event and each pitch. | `build_live_state` |
+| `parse_linescore` | The runs of each inning, and the runs, hits and errors of each side. | `build_live_state` |
+
+**Watch out:** `PlayHistory.game_date` is set on the first refresh and read by nothing.
+The days of rest count to the date of each feed.
 
 ### `ingest/games/check_pitch_rows.py`
 
@@ -466,6 +490,7 @@ migration and an edit of `db/schemas/01_postgres_schema.sql`.
 [Source](../../ingest/games/write_parent_rows.py) · 773 lines · Tests: [test_etl_ensure_rows.py](../../tests/unit/ingest/test_etl_ensure_rows.py), [test_venue_resolution.py](../../tests/unit/ingest/test_venue_resolution.py), [test_boxscore_ingest.py](../../tests/unit/ingest/test_boxscore_ingest.py), [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py)
 
 Step 5, write. The rows a game's pitches point at, then the starting lineups and the box.
+The live service's writes of the game row sit at the end of the file (the second table).
 
 | Function | What it does | Called by |
 |---|---|---|
@@ -477,6 +502,14 @@ Step 5, write. The rows a game's pitches point at, then the starting lineups and
 | `ensure_game` | Upserts the `raw.games` row: the venue, the teams, the type, the status and the weather. A Final game adds the final score, the inning scores and the winning, losing and save pitchers. On a conflict it overwrites the season, the date, the type and the status. Every other column keeps its stored value when the new value is NULL. | `ensure_prerequisites` |
 | `ensure_game_lineups` | Inserts both starting lineups. It first deletes the game's rows that are not from the box (`source <> 'box'`). The final box then replaces a published or projected lineup. | `ensure_prerequisites` |
 | `ensure_game_player_stats` | Upserts the box and the pen listing from the feed in hand, in one transaction. A savepoint, a rollback mark inside the transaction, guards the pen listing. A bad listing never costs the box rows their commit. A failure logs a warning and never fails the game load. | `ensure_prerequisites` |
+
+The live service's game row, through asyncpg:
+
+| Function | What it does | Called by |
+|---|---|---|
+| `write_live_game_row` | Upserts the `raw.games` row from a schedule entry: the official date, the season (else the date's year), the type, the status from the abstract state, the venue (NULL when absent) and the teams. On a conflict it updates the status only. Then it calls `write_schedule_fields`. | `LiveIngestionPipeline._upsert_game_record` |
+| `write_schedule_fields`, `ScheduleColumns` | The schedule's fields (Alembic 0029): the start, the double-header fields, the detailed state and the probable pitchers. It probes once for the columns and keeps the answer in the record. A failure logs at debug level and never costs the game row. | `write_live_game_row` |
+| `record_first_pitch` | `raw.games.first_pitch_at`, the first time the live service sees the game Live. The first write wins. | `LiveIngestionPipeline._sync_live_games` |
 
 **Watch out:** `ensure_managers` writes only a manager with no row for the season. A
 manager who has a row gets no write, so a closed stint stays closed when he returns. The
@@ -514,6 +547,14 @@ Step 5, write. A game's pitch rows, its play events and the error ledger.
 game marked `empty` or `failed`. The usual cause of a `ReloadShrinkError` is a feed that
 answers HTTP 200 with no pitch. `write_play_events` skips its write when
 `raw.play_events` is absent; the game still loads.
+
+### `ingest/games/write_live_state.py`
+
+[Source](../../ingest/games/write_live_state.py) · 30 lines · Tests: [test_live_pipeline_upsert.py](../../tests/integration/test_live_pipeline_upsert.py), [test_live_pipeline.py](../../tests/unit/test_live_pipeline.py)
+
+Step 5, write, for the live service. `write_live_state` upserts the game's live row of
+`sim.lineup_state` with the built state. The row lives 24 hours after its last write. The
+caller is `LiveIngestionPipeline._refresh_game_state`.
 
 ### `ingest/games/record_outcome.py`
 
@@ -638,6 +679,35 @@ about six hours (CLAUDE.md §2b).
 **Watch out:** the child records a game only when the run's loaded count rises.
 `_dispatch_game` contains a failure, so its return does not prove that the game loaded.
 The child reads the address through `_load_env`, so the `.env` trap above applies.
+
+## The posted lineups: `ingest/lineups/`
+
+A game that has not started must be simulable, or the slate shows games the platform
+cannot price. The simulator resolves a game from `raw.game_lineups`, and the game loader
+writes that table only from a Final game's box. The live service calls this folder for
+each game before first pitch, and once after it.
+
+### `ingest/lineups/load_posted_lineups.py`
+
+[Source](../../ingest/lineups/load_posted_lineups.py) · 380 lines · Tests: [test_published_lineup_writer.py](../../tests/unit/test_published_lineup_writer.py)
+
+| Function | What it does | Called by |
+|---|---|---|
+| `load_preview_lineup` | When both lineups are posted, reads the feed once and writes the starting rows with `source = 'published'`. The schedule's lineups stand in when the box has none. Each side's probable pitcher becomes its `P` row. It writes again only when the lineups or the probables change (`lineup_signature`). It never raises. | `LiveIngestionPipeline._write_preview_lineup` |
+| `load_live_lineup` | A started game with no lineup row gets its starting rows from the feed's box. It writes once, when both sides are complete: nine batting slots and a pitcher. It never raises. | `LiveIngestionPipeline._write_live_lineup` |
+| `LineupMemory` | What the load keeps between polls: the signature per game, the started games done, and `LIVE_PROJECTED_LINEUPS`. | the two loads |
+| `_projected_rows` | With `LIVE_PROJECTED_LINEUPS=1` and both probables known: each team's last final lineup, against a starter of the same hand when one of the last ten games had one. Today's probable is `P`, and the rows carry `source = 'projected'`. | `_load_preview_lineup` |
+| `_write_rows` | Replaces the game's published and projected rows in one transaction. | the two loads |
+| `_ensure_players` | Adds a player the database does not know, from the people endpoint (the foreign key). A player with no known hand raises: the load never guesses a hand. | `_write_rows` |
+| `lineup_signature`, `with_probable_pitchers`, `projected_lineups_enabled` | The ids of both lineups and both probables; a side's probable as its `P` row; the flag. | the two loads |
+
+**Flags:** `LIVE_PROJECTED_LINEUPS` (default 0; production 0).
+
+**Watch out:** the final box is the authority. The load never touches a game that has box
+rows, and the game loader deletes the published and projected rows before its own insert.
+`_ensure_players` sends the people endpoint's birth and debut dates as text, and asyncpg
+refuses text for a date column: the load cannot add a new player, so a lineup with a
+player the database does not know is not written.
 
 ## The bullpens: `ingest/bullpens/`
 

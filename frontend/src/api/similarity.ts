@@ -1,6 +1,6 @@
 /**
  * similarity.ts — the client for the Similarity Explorer
- * (api/routes/similarity_explorer.py). It serves the 8 score engines (comps
+ * (api/routes/similarity/similarity_explorer.py). It serves the 8 score engines (comps
  * and component sub-scores) and the situation (distance) engine. A 503 means
  * the engine is warming. A 404 means the subject is not found, or a distance
  * engine was asked on a score path.

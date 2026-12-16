@@ -1,4 +1,4 @@
-"""The /plays and /state replay routes of api/routes/games.py, and the replay store.
+"""The /plays and /state replay routes of api/routes/game.py, and the replay store.
 
 WHAT'S COVERED
 --------------
@@ -33,7 +33,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import simulation.simulate_matchup as matchup_mod
-from api.routes.games import router as games_router
+from api.routes.game import router as games_router
 from db import sim_store
 from simulation.game_state import GameState
 
@@ -136,7 +136,7 @@ def _sample_snapshots() -> list[dict]:
     """A small ordered per-pitch StateAtPitch stream, built through the real contracts.
 
     Each item has the jsonable dict shape that the route hands store_state_snapshots."""
-    from api.serialization import to_jsonable
+    from api.app.serialization import to_jsonable
     from simulation.outputs.field_snapshots import StateAtPitch
 
     snaps = []

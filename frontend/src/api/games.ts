@@ -6,7 +6,7 @@
  * error.
  *
  * The types here mirror the API's response models by hand: the game models
- * live in api/routes/games_models.py and api/schemas/. Keep the two in step
+ * live in api/routes/game_models.py and api/schemas/. Keep the two in step
  * when a model changes. src/api/typed.ts names the generated types; no
  * client imports them yet.
  */

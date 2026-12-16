@@ -37,7 +37,7 @@ GAME_TYPES: tuple[str, ...] = ("R", "F", "D", "L", "W", "C", "P")
 #: game, the probable pitchers and the posted lineups.
 DEFAULT_HYDRATE = "team,linescore,probablePitcher,lineups"
 
-#: The four card states. The strings equal ``api.routes.games.GameStatus``.
+#: The four card states. The strings equal ``api.routes.game.GameStatus``.
 SCHEDULED = "scheduled"
 LIVE = "live"
 FINAL = "final"

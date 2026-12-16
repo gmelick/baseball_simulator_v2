@@ -7,9 +7,10 @@ the one load path of SIM-645 (``betting/load_odds_to_db.py``):
   * the historical loader (``betting/historical_loader.py``): ``--book`` restricts a run
     to one book; the resume query counts only the one-row-per-book rows; the
     done-file; the run's guard summary and its rows by book;
-  * the live cycle (``pipeline/live/live_ingestion_pipeline.py``) persists
-    every book's row of every game market and of every prop offer, one batch
-    per offer, with the guard in front; the per-pitch row is not stored;
+  * the live cycle (``live/follow_games.py``, loading through
+    ``betting/load_current_odds.py``) persists every book's row of every game
+    market and of every prop offer, one batch per offer, with the guard in
+    front; the per-pitch row is not stored;
   * ``book_line_at`` reaches both INSERTs with ``odds_hash`` still the LAST
     argument, and the stamp stays out of the hash;
   * an odds row with datetimes survives ``json.dumps`` on its way to a browser;
@@ -46,6 +47,12 @@ from tests.bp_recorded import (
 
 import betting.historical_loader as loader
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
+from betting.load_current_odds import (
+    forget_odds_game,
+    jsonable_odds,
+    odds_facts_may_be_stale,
+    prop_roles_from_schedule,
+)
 from betting.load_odds_to_db import (
     _GAME_ODDS_INSERT_SQL,
     _PROP_ODDS_INSERT_SQL,
@@ -62,19 +69,10 @@ from betting.markets import (
     PROP_ROLE_PITCHER,
 )
 from betting.validate_odds import RefusalTally
-from pipeline.live import live_ingestion_pipeline as live
-from pipeline.live.ingestion.constants import (
-    PREGAME_ODDS_CADENCE_S,
-    PROP_FETCH_CADENCE_S,
-    SCHEDULE_HYDRATE,
-)
-from pipeline.live.ingestion.mlb_websocket import ConnectionManager
-from pipeline.live.ingestion.odds_cycle import (
-    _json_default,
-    _jsonable_odds,
-    _odds_facts_may_be_stale,
-)
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+from live import follow_games as live
+from live.broadcast import ConnectionManager, _json_default
+from live.follow_games import LiveIngestionPipeline
+from live.settings import PREGAME_ODDS_CADENCE_S, PROP_FETCH_CADENCE_S, SCHEDULE_HYDRATE
 
 #: A vendor stamp, for the stamp parser.
 _T_AT = datetime(2025, 9, 3, 20, 11, 43, tzinfo=UTC)
@@ -140,7 +138,7 @@ def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
     p._refresh_locks = {}
     p._last_resim_at_bat = {}
     p._completed_games = set()
-    p._builders = {}
+    p._play_histories = {}
     p._last_prop_fetch = {}
     p._last_seen_column = False
     for key, value in attrs.items():
@@ -607,7 +605,7 @@ class TestPregameCycle:
                 "awayPlayers": [{"id": 4, "primaryPosition": {"abbreviation": "SS"}}, {"id": None}],
             },
         }
-        roles = LiveIngestionPipeline._pregame_prop_player_roles(game)
+        roles = prop_roles_from_schedule(game)
         assert roles == {
             682243: PROP_ROLE_BOTH,
             605400: PROP_ROLE_PITCHER,
@@ -620,9 +618,9 @@ class TestPregameCycle:
 
     def test_before_the_lineups_post_only_the_probable_pitchers_are_asked(self) -> None:
         game = {"teams": {"home": {"probablePitcher": {"id": 7}}, "away": {}}}
-        assert LiveIngestionPipeline._pregame_prop_player_roles(game) == {7: PROP_ROLE_PITCHER}
-        assert LiveIngestionPipeline._pregame_prop_player_roles({}) == {}
-        assert LiveIngestionPipeline._pregame_prop_player_roles({"lineups": None}) == {}
+        assert prop_roles_from_schedule(game) == {7: PROP_ROLE_PITCHER}
+        assert prop_roles_from_schedule({}) == {}
+        assert prop_roles_from_schedule({"lineups": None}) == {}
 
     @pytest.mark.asyncio
     async def test_the_pregame_cycle_stores_every_book_before_first_pitch(self) -> None:
@@ -721,7 +719,7 @@ class TestPregameCycle:
     async def test_a_failure_is_logged_not_raised(self, caplog) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
         p._persist_game_odds_cycle = AsyncMock(side_effect=RuntimeError("vendor down"))
-        caplog.set_level(logging.WARNING, logger="live_ingestion")
+        caplog.set_level(logging.WARNING, logger="live.follow_games")
         game = {"teams": {"home": {"probablePitcher": {"id": BRYCE_MILLER}}}}
         assert await p._persist_pregame_odds(1, game) == 0
         assert "pre-game odds cycle failed for game 1: vendor down" in caplog.text
@@ -762,7 +760,7 @@ class TestPregameCycle:
     async def test_a_failed_game_row_upsert_does_not_stop_the_odds(self, caplog) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
         p._upsert_game_record = AsyncMock(side_effect=RuntimeError("db hiccup"))
-        caplog.set_level(logging.WARNING, logger="live_ingestion")
+        caplog.set_level(logging.WARNING, logger="live.follow_games")
         game = {"gamePk": GAME_92857, "gameDate": _GAME_DATE}
         assert await p._persist_pregame_odds(GAME_92857, game) == _GAME_ROWS
         assert f"pre-game game-row upsert failed for game {GAME_92857}: db hiccup" in caplog.text
@@ -913,9 +911,9 @@ class TestPregameCycle:
 
     def test_a_provider_without_forget_game_is_skipped(self) -> None:
         p = _bare_pipeline(_odds=object())  # a provider object with no forget_game
-        p._forget_odds_game(21)  # no call, no error
-        p._forget_odds_game(None)
-        assert not _odds_facts_may_be_stale({"gamePk": 1, "status": {}})
+        forget_odds_game(p._odds_provider(), 21)  # no call, no error
+        forget_odds_game(p._odds_provider(), None)
+        assert not odds_facts_may_be_stale({"gamePk": 1, "status": {}})
 
 
 class TestRefreshLoop:
@@ -1006,13 +1004,13 @@ class TestJsonSafety:
         assert isinstance(row["scheduled_start"], datetime)
         with pytest.raises(TypeError):
             json.dumps(row)
-        safe = _jsonable_odds(row)
+        safe = jsonable_odds(row)
         decoded = json.loads(json.dumps(safe))
         assert decoded["book_line_at"] == row["book_line_at"].isoformat()
         assert "scheduled_start" not in decoded and "game_date" not in decoded
         assert "postponed_start" in row and "postponed_start" not in decoded  # SIM-555
         assert decoded["home_ml"] == row["home_ml"]
-        assert _jsonable_odds(None) == {}
+        assert jsonable_odds(None) == {}
 
     @pytest.mark.asyncio
     async def test_the_broadcast_survives_a_datetime_in_the_payload(self) -> None:

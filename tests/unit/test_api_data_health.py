@@ -1,4 +1,4 @@
-"""The data-freshness route (``api/routes/data_health.py``).
+"""The data-freshness route (``api/routes/data_lab/data_health.py``).
 
 The tests build a small app with only the data_health router. A fake asyncpg pool
 returns canned aggregate and per-season rows, so no live database runs.
@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.routes._common import RO_POOL_UNAVAILABLE_DETAIL
-from api.routes.data_health import router as data_health_router
+from api.routes.data_lab.data_health import router as data_health_router
 
 
 class _FakePool:

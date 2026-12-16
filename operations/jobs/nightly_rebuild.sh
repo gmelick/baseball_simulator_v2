@@ -5,7 +5,7 @@
 # The profile step writes DuckDB and needs its write lock; the bundle step reads
 # it and publishes a new bundle version. The app holds no handle on the file, so
 # the scheduler runs this job beside the app at 08:00 UTC. The app restarts
-# itself on the new bundle (api/bundle_watch.py). By hand:
+# itself on the new bundle (api/app/bundle_watch.py). By hand:
 #   docker compose run --rm app sh /app/operations/jobs/nightly_rebuild.sh
 # =============================================================================
 set -eu

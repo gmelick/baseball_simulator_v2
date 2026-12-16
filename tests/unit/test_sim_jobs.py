@@ -1,7 +1,7 @@
 """The simulation run jobs: the runner's chunked job, the registry and the routes.
 
 The runner's chunked job (progress, cancel) runs real games on the synthetic
-bundle. The registry (``api/sim_jobs.py``) runs against an in-memory stand-in for
+bundle. The registry (``api/app/sim_jobs.py``) runs against an in-memory stand-in for
 ``sim.sim_runs`` that answers the module's own SQL constants.
 """
 
@@ -18,10 +18,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
-import api.sim_jobs as sj
+import api.app.sim_jobs as sj
+import api.routes.game as games_mod
 import simulation.simulate_matchup as matchup_mod
-from api.auth import require_auth
+from api.app.auth import require_auth
 from simulation.game_state import GameState
 from simulation.outputs.prop_distributions import PropDistributionSet
 from simulation.run_batch import BatchRunner, GameSpec, NullCache

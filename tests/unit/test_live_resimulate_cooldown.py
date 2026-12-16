@@ -17,14 +17,14 @@ class TestResimulateCooldown:
     """The cooldown constant exists and the endpoint gates on the Redis key."""
 
     def test_constant_present(self) -> None:
-        from pipeline.live import live_ingestion_pipeline as lip
+        from live import app as lip
 
         assert hasattr(lip, "RESIM_COOLDOWN_S")
         assert lip.RESIM_COOLDOWN_S >= 5  # at least a few seconds
 
     def test_endpoint_source_uses_redis_cooldown(self) -> None:
         """Source-level grep regression: the endpoint must use Redis to gate."""
-        src = _read(_ROOT / "pipeline" / "live" / "live_ingestion_pipeline.py")
+        src = _read(_ROOT / "live" / "app.py")
         # Endpoint must read TTL and set cooldown key.
         assert "resim_cooldown:" in src, (
             "SIM-104: cooldown Redis key prefix `resim_cooldown:` missing — "

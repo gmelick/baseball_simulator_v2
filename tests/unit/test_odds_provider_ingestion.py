@@ -56,10 +56,14 @@ from tests.bp_recorded import (  # noqa: E402
 )
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
+from betting.load_current_odds import (  # noqa: E402
+    mark_closing_prop_lines,
+    prop_roles_from_game_state,
+)
 from betting.load_odds_to_db import _prop_odds_hash, game_offers, prop_offers  # noqa: E402
 from betting.markets import BATTER_PROP_STATS, PITCHER_PROP_STATS  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline  # noqa: E402
+from live.follow_games import LiveIngestionPipeline  # noqa: E402
 
 # ===========================================================================
 # Helpers
@@ -98,7 +102,7 @@ def _make_game_state() -> dict:
 
 def _expected_offers() -> list:
     """The prop offers the recorded game gives for :func:`_make_game_state`."""
-    roles = LiveIngestionPipeline._collect_prop_player_roles(_make_game_state())
+    roles = prop_roles_from_game_state(_make_game_state())
     return prop_offers(Recorded92857(), GAME_92857, roles)
 
 
@@ -304,7 +308,7 @@ class TestMarkClosingPropLines:
         pipeline._db.execute.return_value = "UPDATE 2"
         first_pitch = datetime(2024, 8, 15, 19, 5, tzinfo=UTC)
 
-        updated = await pipeline.mark_closing_prop_lines(745000, first_pitch)
+        updated = await mark_closing_prop_lines(pipeline._db, 745000, first_pitch)
 
         assert updated == 2
         read_sql = pipeline._db.fetch.await_args_list[0].args[0]
@@ -323,7 +327,9 @@ class TestMarkClosingPropLines:
     async def test_closing_returns_zero_when_no_rows(self) -> None:
         pipeline = _make_pipeline()
         pipeline._db.fetch.return_value = []
-        updated = await pipeline.mark_closing_prop_lines(745000, datetime(2024, 8, 15, tzinfo=UTC))
+        updated = await mark_closing_prop_lines(
+            pipeline._db, 745000, datetime(2024, 8, 15, tzinfo=UTC)
+        )
         assert updated == 0
         pipeline._db.execute.assert_not_awaited()
 
@@ -331,7 +337,9 @@ class TestMarkClosingPropLines:
     async def test_second_call_promotes_nothing(self) -> None:
         pipeline = _make_pipeline()
         pipeline._db.fetch.return_value = [_current_prop_row(1, 100, line_type="closing")]
-        updated = await pipeline.mark_closing_prop_lines(745000, datetime(2024, 8, 15, tzinfo=UTC))
+        updated = await mark_closing_prop_lines(
+            pipeline._db, 745000, datetime(2024, 8, 15, tzinfo=UTC)
+        )
         assert updated == 0
         pipeline._db.execute.assert_not_awaited()
 
@@ -341,7 +349,7 @@ class TestMarkClosingPropLines:
         pipeline._db.fetch.side_effect = [[_current_prop_row(1, 100)], []]
         pipeline._db.execute.return_value = "UPDATE 1"
         first_pitch = datetime(2024, 8, 15, 19, 5, tzinfo=UTC)
-        await pipeline.mark_closing_prop_lines(777, first_pitch)
+        await mark_closing_prop_lines(pipeline._db, 777, first_pitch)
         args = pipeline._db.fetch.await_args_list[0].args
         assert 777 in args
         assert first_pitch in args

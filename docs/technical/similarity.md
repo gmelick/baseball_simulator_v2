@@ -67,13 +67,13 @@ disk:
 6. The build applies no calibration report. The matrices use each engine's module constants,
    so a refitted value reaches the simulator only when someone copies it into the constant.
    The app applies `/data/calibration.json` to its own engines at boot (`load_calibration`
-   in [startup.py](../../api/startup.py) calls `apply_calibration_to_engines` in
-   [state.py](../../api/state.py)). Which fitted values the draws should use is an open owner
+   in [startup.py](../../api/app/startup.py) calls `apply_calibration_to_engines` in
+   [state.py](../../api/app/state.py)). Which fitted values the draws should use is an open owner
    decision (SIM-587).
 
 The app path: the lifespan builds the pitcher engine as `app.state.pitcher_engine` for the
 pitcher distribution route, and all eleven engines as `app.state.engines` (`build_all_engines`
-and `ENGINE_REGISTRY` in [state.py](../../api/state.py)). An engine that fails to build is
+and `ENGINE_REGISTRY` in [state.py](../../api/app/state.py)). An engine that fails to build is
 logged and left out.
 
 The calibration path: `make calibrate` runs `python -m similarity.fit_constants.run_fit`, which
@@ -208,9 +208,9 @@ Data: `derived.pitcher_season_metrics` and `derived.league_averages`.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `PitcherSimilarityEngine.build(seasons=None)` | Loads the league averages and the profiles, shrinks the command rates, merges each GMM component under 30 pitches into the component nearest in the fit's own standard deviations (`enforce_min_cluster_size`), moves every GMM into z-scores (`standardize_gmm`) and fills the two hand tables. | `api.state.build_pitcher_engine`, `api.state.build_all_engines`, `build_pitcher_sim_matrix`, `run_fit.sample_arsenal_distances` |
-| `PitcherSimilarityEngine.query(pitcher_id, season, n=None)` | Scores one pitcher-season against every same-hand profile, highest first. | `api/routes/similarity.py`, `api/routes/similarity_explorer.py`, `build_pitcher_sim_matrix` |
-| `PitcherSimilarityEngine.apply_calibration` | Converts the report's `arsenal_gamma` and median W₂ into the linear scale (`arsenal_scale_from_gamma`: scale = 1 / (γ · median)) and rewrites the module global `ARSENAL_SCALE`. It reads only the arsenal fields. | `api.state.apply_calibration_to_engines` |
+| `PitcherSimilarityEngine.build(seasons=None)` | Loads the league averages and the profiles, shrinks the command rates, merges each GMM component under 30 pitches into the component nearest in the fit's own standard deviations (`enforce_min_cluster_size`), moves every GMM into z-scores (`standardize_gmm`) and fills the two hand tables. | `api.app.state.build_pitcher_engine`, `api.app.state.build_all_engines`, `build_pitcher_sim_matrix`, `run_fit.sample_arsenal_distances` |
+| `PitcherSimilarityEngine.query(pitcher_id, season, n=None)` | Scores one pitcher-season against every same-hand profile, highest first. | `api/routes/similarity/similarity.py`, `api/routes/similarity/similarity_explorer.py`, `build_pitcher_sim_matrix` |
+| `PitcherSimilarityEngine.apply_calibration` | Converts the report's `arsenal_gamma` and median W₂ into the linear scale (`arsenal_scale_from_gamma`: scale = 1 / (γ · median)) and rewrites the module global `ARSENAL_SCALE`. It reads only the arsenal fields. | `api.app.state.apply_calibration_to_engines` |
 | `HandednessPartition`, `build_partition`, `score_partition` | One hand's group table; the command scores in one step, the arsenal scores from one row of the cache. | `build`, `query` |
 | `arsenal_score(gmm_a, gmm_b)` | exp(−W₂ / `ARSENAL_SCALE`); 0.0 for an infinite distance. | tests; the engine scores through the cache |
 
@@ -258,9 +258,9 @@ same side. One table holds every batter. The shrinkage prior is 5 plate appearan
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `BatterSimilarityEngine.build` | Loads, shrinks, fits the normalizer and fills one table. | `api.state.build_all_engines`, `build_actor_sim_matrices` |
-| `BatterSimilarityEngine.query(batter_id, season, n=None, vs_hand=None)` | Scores one batter-season against every other. | `build_actor_sim_matrices` (the `batter` matrix), `api/routes/similarity_explorer.py` |
-| `BatterSimilarityEngine.apply_calibration` | Rebuilds the five kernels from the report's sigmas and reliability weights. | `api.state.apply_calibration_to_engines` |
+| `BatterSimilarityEngine.build` | Loads, shrinks, fits the normalizer and fills one table. | `api.app.state.build_all_engines`, `build_actor_sim_matrices` |
+| `BatterSimilarityEngine.query(batter_id, season, n=None, vs_hand=None)` | Scores one batter-season against every other. | `build_actor_sim_matrices` (the `batter` matrix), `api/routes/similarity/similarity_explorer.py` |
+| `BatterSimilarityEngine.apply_calibration` | Rebuilds the five kernels from the report's sigmas and reliability weights. | `api.app.state.apply_calibration_to_engines` |
 | `BatterPartition`, `build_partition`, `score_partition` | The table and its vector scoring. | `build`, `query` |
 | `bats_penalty` / `bats_penalty_vector` | The handedness multiplier. | `score_partition`, `_score_pair` |
 
@@ -293,9 +293,9 @@ rows come from `derived.league_averages`.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `FielderSimilarityEngine.build` | Loads the positional averages and the profiles, shrinks them and fills one table per position. | `api.state.build_all_engines`, `build_actor_sim_matrices` |
-| `FielderSimilarityEngine.query(player_id, position, season, n=None)` | Scores one fielder-season against the same position. An unknown position or profile returns an empty list. | `build_actor_sim_matrices` (one `fielder_<POS>` matrix per position), `api/routes/similarity_explorer.py` |
-| `FielderSimilarityEngine.apply_calibration` | Rebuilds the eight position-group kernels from the report. | `api.state.apply_calibration_to_engines` |
+| `FielderSimilarityEngine.build` | Loads the positional averages and the profiles, shrinks them and fills one table per position. | `api.app.state.build_all_engines`, `build_actor_sim_matrices` |
+| `FielderSimilarityEngine.query(player_id, position, season, n=None)` | Scores one fielder-season against the same position. An unknown position or profile returns an empty list. | `build_actor_sim_matrices` (one `fielder_<POS>` matrix per position), `api/routes/similarity/similarity_explorer.py` |
+| `FielderSimilarityEngine.apply_calibration` | Rebuilds the eight position-group kernels from the report. | `api.app.state.apply_calibration_to_engines` |
 | `PositionPartition`, `build_partition`, `score_partition` | One position's table and its vector scoring. | `build`, `query` |
 
 **Watch out:** never widen a table across positions. Savant's outs above average and the
@@ -316,8 +316,8 @@ masked kernel, and its normalizer keeps a NaN. The prior is 15 extra-base chance
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `BaserunnerSimilarityEngine.build(seasons=None, *, include_below_minimum=False)` | Loads the profiles; the flag also loads the thin ones. | `api.state.build_all_engines`, `build_actor_sim_matrices` (as `runner_adv`, thin profiles in) |
-| `BaserunnerSimilarityEngine.apply_calibration` | Rebuilds the three kernels; refuses a reliability vector of the wrong length with a warning. | `api.state.apply_calibration_to_engines` |
+| `BaserunnerSimilarityEngine.build(seasons=None, *, include_below_minimum=False)` | Loads the profiles; the flag also loads the thin ones. | `api.app.state.build_all_engines`, `build_actor_sim_matrices` (as `runner_adv`, thin profiles in) |
+| `BaserunnerSimilarityEngine.apply_calibration` | Rebuilds the three kernels; refuses a reliability vector of the wrong length with a warning. | `api.app.state.apply_calibration_to_engines` |
 | `BaserunnerPartition`, `build_partition`, `score_partition` | The table and its masked vector scoring. | `build`, `query` |
 
 **Watch out:** Savant's attempt rate above expectation loads NULL as NaN, because 0.0 is a
@@ -338,9 +338,9 @@ The pair confidence uses chances (prior 50), and the success group shrinks on at
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `BaserunnerStealSimilarityEngine.build(seasons=None, *, include_below_minimum=False)` | Loads the profiles; the flag also loads the thin ones. | `api.state.build_all_engines`, `build_actor_sim_matrices` (as `runner_steal`, thin profiles in) |
+| `BaserunnerStealSimilarityEngine.build(seasons=None, *, include_below_minimum=False)` | Loads the profiles; the flag also loads the thin ones. | `api.app.state.build_all_engines`, `build_actor_sim_matrices` (as `runner_steal`, thin profiles in) |
 | `StealPartition`, `build_partition`, `score_partition` | The table; three groups when both sides carry a lead, otherwise two. | `build`, `query` |
-| `BaserunnerStealSimilarityEngine.apply_calibration` | Rebuilds the three kernels. | `api.state.apply_calibration_to_engines` |
+| `BaserunnerStealSimilarityEngine.apply_calibration` | Rebuilds the three kernels. | `api.app.state.apply_calibration_to_engines` |
 
 **Watch out:** `RBF_SIGMA_LEAD` (0.9836) is the value `make calibrate` fitted. The bundle
 build reads no report, so a refit is copied in by hand.
@@ -360,9 +360,9 @@ Data: `derived.catcher_season_metrics`.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `CatcherSimilarityEngine.build` | Loads and shrinks the profiles. | `api.state.build_all_engines`, `build_actor_sim_matrices` |
-| `CatcherSimilarityEngine.query` / `query_pair` | Scores one catcher-season against every other. | `build_actor_sim_matrices` (`catcher` and `catcher_throwing`), `api/routes/similarity_explorer.py` |
-| `CatcherSimilarityEngine.apply_calibration` | Rebuilds the four kernels from the report's sigmas. | `api.state.apply_calibration_to_engines` |
+| `CatcherSimilarityEngine.build` | Loads and shrinks the profiles. | `api.app.state.build_all_engines`, `build_actor_sim_matrices` |
+| `CatcherSimilarityEngine.query` / `query_pair` | Scores one catcher-season against every other. | `build_actor_sim_matrices` (`catcher` and `catcher_throwing`), `api/routes/similarity/similarity_explorer.py` |
+| `CatcherSimilarityEngine.apply_calibration` | Rebuilds the four kernels from the report's sigmas. | `api.app.state.apply_calibration_to_engines` |
 | `CatcherPartition`, `build_partition`, `score_partition` | The table and its vector scoring. | `build`, `query` |
 
 **Watch out:** the catcher receiving ratio (`SIM_CATCHER_RECEIVING`, production 0; its enable
@@ -382,9 +382,9 @@ own, so this engine is apart from the pitcher engine. Data: `derived.pitcher_ste
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `PitcherStealSimilarityEngine.build` | Loads and shrinks the profiles. | `api.state.build_all_engines`, `build_actor_sim_matrices` |
+| `PitcherStealSimilarityEngine.build` | Loads and shrinks the profiles. | `api.app.state.build_all_engines`, `build_actor_sim_matrices` |
 | `PitcherStealPartition`, `build_partition`, `score_partition` | The table; two groups when both sides carry a hold. | `build`, `query` |
-| `PitcherStealSimilarityEngine.apply_calibration` | Rebuilds the kernels from the report's sigmas. | `api.state.apply_calibration_to_engines` |
+| `PitcherStealSimilarityEngine.apply_calibration` | Rebuilds the kernels from the report's sigmas. | `api.app.state.apply_calibration_to_engines` |
 
 ### `similarity/engines/manager.py`
 
@@ -398,9 +398,9 @@ platoon and matchups 0.25. The prior is 30 games managed. Data:
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `ManagerSimilarityEngine.build` | Loads and shrinks the profiles. | `api.state.build_all_engines`, `build_actor_sim_matrices` |
-| `ManagerSimilarityEngine.query` / `query_pair` | Scores one manager-season against every other. The result carries `usage_score`, which has no pair confidence. | `build_actor_sim_matrices` (`manager_usage`), `api/routes/similarity_explorer.py` |
-| `ManagerSimilarityEngine.apply_calibration` | Rebuilds the three kernels from the report. | `api.state.apply_calibration_to_engines` |
+| `ManagerSimilarityEngine.build` | Loads and shrinks the profiles. | `api.app.state.build_all_engines`, `build_actor_sim_matrices` |
+| `ManagerSimilarityEngine.query` / `query_pair` | Scores one manager-season against every other. The result carries `usage_score`, which has no pair confidence. | `build_actor_sim_matrices` (`manager_usage`), `api/routes/similarity/similarity_explorer.py` |
+| `ManagerSimilarityEngine.apply_calibration` | Rebuilds the three kernels from the report. | `api.app.state.apply_calibration_to_engines` |
 | `ManagerPartition`, `build_partition`, `score_partition` | The table and its vector scoring. | `build`, `query` |
 
 **Watch out:** the hit-and-run rate and the double-switch rate read 0.0 for every manager
@@ -421,8 +421,8 @@ score difference is clipped to ±5. Data: `derived.at_bat_situations`.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `SituationSimilarityEngine.build(seasons=None)` | Loads the situations, z-scores them and builds the tree. Refuses an empty load; warns under 1,000 rows. | `api.state.build_all_engines` |
-| `query(vector, k=50)` / `query_batch` | The K-nearest lookup; raises `RuntimeError` before `build`. | `api/routes/similarity_explorer.py` (`POST /api/similarity/situation/query`) |
+| `SituationSimilarityEngine.build(seasons=None)` | Loads the situations, z-scores them and builds the tree. Refuses an empty load; warns under 1,000 rows. | `api.app.state.build_all_engines` |
+| `query(vector, k=50)` / `query_batch` | The K-nearest lookup; raises `RuntimeError` before `build`. | `api/routes/similarity/similarity_explorer.py` (`POST /api/similarity/situation/query`) |
 | `ColumnarSituationMeta` | Each row's metadata as parallel NumPy columns. | `query` |
 | `build_coverage_report(engine)` | The count of situations by outs and inning, as text. | tests |
 
@@ -436,7 +436,7 @@ approximate graph index). The weights (`FEATURE_WEIGHTS`) are hand-set.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `PitchPitchSimilarityEngine.build(seasons=None, recency_boost=False)` | Loads the pool, z-scores and weights the features, builds the index. The boost adds a second copy of the last two seasons' pitches. | `api.state.build_all_engines` |
+| `PitchPitchSimilarityEngine.build(seasons=None, recency_boost=False)` | Loads the pool, z-scores and weights the features, builds the index. The boost adds a second copy of the last two seasons' pitches. | `api.app.state.build_all_engines` |
 | `query` / `query_batch` | The K-nearest pitch lookup. | no route calls it |
 
 **Watch out:** the sampler keeps a copy of `FEATURE_WEIGHTS` so it never imports FAISS.
@@ -452,7 +452,7 @@ run).
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `BattedBallSimilarityEngine.build(seasons=None, recency_boost=False)` | Picks `pull_relative_spray_angle` when the table has it (else `spray_angle`, with a log line) and builds the index. | `api.state.build_all_engines` |
+| `BattedBallSimilarityEngine.build(seasons=None, recency_boost=False)` | Picks `pull_relative_spray_angle` when the table has it (else `spray_angle`, with a log line) and builds the index. | `api.app.state.build_all_engines` |
 | `query` / `query_batch` / `outcome_distribution` | The K-nearest lookup, and the share of each outcome among the K nearest. | no route calls them |
 
 ## Step 5: the score matrices
@@ -558,9 +558,9 @@ reliability curve, which the prop validation writes.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.outputs.win_probability`, `simulation.prop_validation` |
+| `CalibrationReport` | The sigmas, priors, reliability weights, arsenal anchor (`arsenal_gamma`, `arsenal_median_w2`), the reliability curve and the fit's metadata. A field at 0.0 or None means "keep the default". | `api.app.state.load_calibration_report`, every engine's `apply_calibration`, `simulation.outputs.win_probability`, `simulation.prop_validation` |
 | `summary()` | The report as text, with the reliability blocks of `_RELIABILITY_BLOCKS`. | `run_fit.main` |
-| `to_json` / `from_json` / `equals` | A lossless JSON form; numpy arrays are tagged. An unknown key is ignored and a missing key takes its default. | `run_fit.main`, `api.state.load_calibration_report` |
+| `to_json` / `from_json` / `equals` | A lossless JSON form; numpy arrays are tagged. An unknown key is ignored and a missing key takes its default. | `run_fit.main`, `api.app.state.load_calibration_report` |
 
 ## Checks by hand
 

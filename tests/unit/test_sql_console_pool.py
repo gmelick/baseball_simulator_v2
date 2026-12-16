@@ -24,11 +24,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.auth import require_auth
-from api.routes.ai_assistant import router as assistant_router
-from api.routes.sql_runner import router as sql_router
-from api.routes.sql_safety import RO_POOL_UNAVAILABLE_DETAIL
-from api.state import redact_dsn
+from api.app.auth import require_auth
+from api.app.state import redact_dsn
+from api.routes.data_lab.ai_assistant import router as assistant_router
+from api.routes.data_lab.sql_runner import router as sql_router
+from api.routes.data_lab.sql_safety import RO_POOL_UNAVAILABLE_DETAIL
 
 # ---------------------------------------------------------------------------
 # Stand-ins
@@ -202,7 +202,7 @@ def test_assistant_status_works_without_the_read_only_pool() -> None:
 
 
 def test_assistant_system_prompt_names_the_raw_only_rule() -> None:
-    from api.routes.ai_assistant import _SYSTEM_PROMPT
+    from api.routes.data_lab.ai_assistant import _SYSTEM_PROMPT
 
     assert "always write `raw.<table>`" in _SYSTEM_PROMPT
     assert "unqualified table name is rejected" in _SYSTEM_PROMPT

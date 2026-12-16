@@ -15,7 +15,7 @@ These tests cover:
      three distance engines (situation, pitch-to-pitch, batted ball) have no
      sigma and no seam.
 
-  3. **apply_calibration_to_engines (api.state)** applies the report to every
+  3. **apply_calibration_to_engines (api.app.state)** applies the report to every
      engine with the seam, skips an engine without it, survives an engine that
      raises, and does nothing with a None report.
 
@@ -333,7 +333,7 @@ class TestSeamPresence:
 
 
 # ===========================================================================
-# 6. api.state.apply_calibration_to_engines
+# 6. api.app.state.apply_calibration_to_engines
 # ===========================================================================
 
 
@@ -356,7 +356,7 @@ class _Explodes:
 
 class TestApplyCalibrationToEngines:
     def test_applies_skips_and_is_resilient(self):
-        from api.state import apply_calibration_to_engines
+        from api.app.state import apply_calibration_to_engines
 
         report = object()
         supports, noseam, explodes = _Supports(), _NoSeam(), _Explodes()
@@ -367,12 +367,12 @@ class TestApplyCalibrationToEngines:
         assert supports.applied is report
 
     def test_none_report_is_noop(self):
-        from api.state import apply_calibration_to_engines
+        from api.app.state import apply_calibration_to_engines
 
         assert apply_calibration_to_engines({"a": _Supports()}, None) == []
 
     def test_empty_engines_dict(self):
-        from api.state import apply_calibration_to_engines
+        from api.app.state import apply_calibration_to_engines
 
         assert apply_calibration_to_engines({}, object()) == []
         assert apply_calibration_to_engines(None, object()) == []

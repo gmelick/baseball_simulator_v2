@@ -2,7 +2,7 @@
 
 The bundle link (``$BASEBALL_PLAY_POOL_DIR/engine_artifacts``) points at one folder of
 ``engine_artifacts.versions/``. The build steps and the app's boot read this module. At
-boot the app marks the version it pins as in use (``api/bundle_watch.py``), so build
+boot the app marks the version it pins as in use (``api/app/bundle_watch.py``), so build
 step 4 keeps it.
 """
 

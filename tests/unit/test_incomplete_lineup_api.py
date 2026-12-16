@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 import simulation.setup.resolve_lineup as lr
 import simulation.simulate_matchup as matchup_mod
-from api.routes.games import router as games_router
+from api.routes.game import router as games_router
 from simulation.game_state import Half
 from simulation.setup.resolve_lineup import (
     LineupIncompleteError,

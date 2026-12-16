@@ -1,4 +1,4 @@
-<!-- file-index-key: c7ee4aefd15e82bd -->
+<!-- file-index-key: 5a9e1141834685e0 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -17,16 +17,16 @@ Every source and config file in the repository, in the order of the [code review
 | [4. The sampler's data: the bundle](#stage-4) | 27 | 4,659 |
 | [5. The similarity scores](#stage-5) | 30 | 14,246 |
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
-| [7. Getting data in: the raw tables](#stage-7) | 78 | 15,338 |
+| [7. Getting data in: the raw tables](#stage-7) | 82 | 16,365 |
 | [8. Running many games and reading the results](#stage-8) | 22 | 10,175 |
-| [9. Odds and betting](#stage-9) | 8 | 4,858 |
-| [10. The API](#stage-10) | 41 | 13,631 |
-| [11. Game day: the live service](#stage-11) | 11 | 2,942 |
+| [9. Odds and betting](#stage-9) | 9 | 5,200 |
+| [10. The API](#stage-10) | 44 | 13,631 |
+| [11. Game day: the live service](#stage-11) | 6 | 1,548 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,877 |
 | [14. Measurement and maintenance tools](#stage-14) | 51 | 24,203 |
-| [15. Tests and CI](#stage-15) | 319 | 123,299 |
-| **All** | **806** | **268,678** |
+| [15. Tests and CI](#stage-15) | 319 | 123,293 |
+| **All** | **809** | **268,647** |
 
 <a id="stage-1"></a>
 
@@ -248,16 +248,19 @@ The loaders that pull MLB, Statcast and Savant data into the Postgres raw tables
 | [`ingest/games/parse_play_events.py`](../../ingest/games/parse_play_events.py) | 365 | Parse step: the non-pitch play events that `raw.pitches` cannot hold. | 1: `test_play_events.py` |
 | [`ingest/games/parse_game_details.py`](../../ingest/games/parse_game_details.py) | 240 | Parse step: the small values of a game's feed. | 5: `test_etl_hardening.py`, `test_venue_resolution.py`, `test_starting_position.py` +2 |
 | [`ingest/games/parse_box_score.py`](../../ingest/games/parse_box_score.py) | 291 | Parse step: the official box score into one row per player, and the pen listing. | 4: `test_boxscore_ingest.py`, `test_boxscore_reader.py`, `test_game_bullpen_listing.py` +1 |
+| [`ingest/games/parse_live_state.py`](../../ingest/games/parse_live_state.py) | 469 | Parse step: one live game's feed into the state the simulator starts from. | 3: `test_live_pipeline.py`, `test_live_pipeline_bugs.py`, `test_live_game_state_builder.py` |
 | [`ingest/convert_values.py`](../../ingest/convert_values.py) | 69 | Check step: turn a feed value into a typed value, with a missing value as `None`. | 3: `test_game_loader_steps.py`, `test_bullpen_availability.py`, `test_etl_historical_loader.py` |
 | [`ingest/games/check_pitch_rows.py`](../../ingest/games/check_pitch_rows.py) | 451 | Check step: build and validate each `raw.pitches` row. | 5: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_game_loader_steps.py` +2 |
-| [`ingest/games/write_parent_rows.py`](../../ingest/games/write_parent_rows.py) | 773 | Write step: the rows a game's pitches point at. | 6: `test_etl_hardening.py`, `test_boxscore_ingest.py`, `test_etl_ensure_rows.py` +3 |
+| [`ingest/games/write_parent_rows.py`](../../ingest/games/write_parent_rows.py) | 915 | Write step: the rows a game's pitches point at. | 6: `test_etl_hardening.py`, `test_boxscore_ingest.py`, `test_etl_ensure_rows.py` +3 |
 | [`ingest/games/write_box_score.py`](../../ingest/games/write_box_score.py) | 105 | Write step: upsert the box-score rows and the pen listing. | 2: `test_boxscore_ingest.py`, `test_game_bullpen_listing.py` |
 | [`ingest/games/write_game_rows.py`](../../ingest/games/write_game_rows.py) | 392 | Write step: a game's pitch rows, its play events and the error ledger. | 4: `test_etl_hardening.py`, `test_etl_reload_game.py`, `test_etl_error_ledger.py` +1 |
+| [`ingest/games/write_live_state.py`](../../ingest/games/write_live_state.py) | 30 | Write step: a live game's state into `sim.lineup_state`. | 1: `test_live_pipeline_upsert.py` |
 | [`ingest/games/record_outcome.py`](../../ingest/games/record_outcome.py) | 209 | Record step: what happened to each game and to the run. | 6: `test_etl_flow.py`, `test_etl_hardening.py`, `test_etl_reload_game.py` +3 |
 | [`ingest/command_log.py`](../../ingest/command_log.py) | 14 | Record step: the log format that the load commands share. | 1: `test_game_loader_steps.py` |
 | [`ingest/games/backfill_box_scores.py`](../../ingest/games/backfill_box_scores.py) | 355 | Run by hand: load the official box score of games already in `raw.games`. | 3: `test_mlb_client.py`, `test_boxscore_ingest.py`, `test_game_bullpen_listing.py` |
 | [`ingest/games/repair_games.py`](../../ingest/games/repair_games.py) | 381 | Reload specific games, or every gap the script finds in the loaded games. | 1: `test_load_games_sweep.py` |
 | [`ingest/games/reload_seasons.py`](../../ingest/games/reload_seasons.py) | 256 | Run the corrective reload sweep to its end, and restart it after an interpreter crash. | 1: `test_sweep_streaming.py` |
+| [`ingest/lineups/load_posted_lineups.py`](../../ingest/lineups/load_posted_lineups.py) | 380 | Parse and write the posted lineups of a game that has not ended (the live slate, SIM-519). | 1: `test_published_lineup_writer.py` |
 | [`ingest/savant/board_registry.py`](../../ingest/savant/board_registry.py) | 519 | Find step: the registry of the Baseball Savant leaderboards to load, with each board's traps. | 5: `test_savant_loader.py`, `test_lead_distance.py`, `test_arm_angle_decision.py` +2 |
 | [`ingest/savant/fetch_savant.py`](../../ingest/savant/fetch_savant.py) | 254 | Fetch step: read a Baseball Savant CSV, or the JSON a Savant page embeds. | 6: `test_etl_hardening.py`, `test_savant_loader.py`, `test_lead_distance.py` +3 |
 | [`ingest/savant/check_savant_rows.py`](../../ingest/savant/check_savant_rows.py) | 240 | Check step: a Savant row has typed values, the season or day asked for, and a known player. | 4: `test_savant_loader.py`, `test_lead_distance.py`, `test_point_in_time_batter.py` +1 |
@@ -274,6 +277,7 @@ The loaders that pull MLB, Statcast and Savant data into the Postgres raw tables
 | [`ingest/__init__.py`](../../ingest/__init__.py) | 16 | Get the real data into the Postgres `raw.*` tables: the first step of the program. | — |
 | [`ingest/bullpens/__init__.py`](../../ingest/bullpens/__init__.py) | 13 | Record which pitchers each team can use in each game. | 2: `test_mlb_client.py`, `test_bullpen_availability.py` |
 | [`ingest/games/__init__.py`](../../ingest/games/__init__.py) | 23 | Load each finished game into the Postgres `raw.*` tables. | 9: `test_mlb_client.py`, `test_etl_hardening.py`, `test_boxscore_ingest.py` +6 |
+| [`ingest/lineups/__init__.py`](../../ingest/lineups/__init__.py) | 6 | Load the posted starting lineups of the games that have not ended. | — |
 | [`ingest/mlb/__init__.py`](../../ingest/mlb/__init__.py) | 10 | The MLB Stats API: the one client, the schedule and one game's feed. | 5: `test_mlb_client.py`, `test_savant_loader.py`, `test_schedule_client.py` +2 |
 | [`ingest/parks/__init__.py`](../../ingest/parks/__init__.py) | 7 | The parks. | 1: `test_park_geometry_builder.py` |
 | [`ingest/savant/__init__.py`](../../ingest/savant/__init__.py) | 13 | Load the Baseball Savant numbers that no pitch row holds. | 3: `test_savant_loader.py`, `test_point_in_time_batter.py`, `test_savant_oaa_jump_boards.py` |
@@ -358,6 +362,7 @@ Where the bookmakers' prices come from, and how the model's numbers become edges
 | [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,091 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
 | [`betting/validate_odds.py`](../../betting/validate_odds.py) | 426 | The load guard: it refuses an odds row that cannot be one bet. | 10: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +7 |
 | [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) | 796 | Load the odds into the database. | 15: `test_odds_hash.py`, `test_betting_load.py`, `test_odds_writers.py` +12 |
+| [`betting/load_current_odds.py`](../../betting/load_current_odds.py) | 342 | One game's current lines, every book: the live service's odds load. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
 | [`betting/historical_loader.py`](../../betting/historical_loader.py) | 810 | Load the odds of finished games: the nightly pass and the backfills. | 7: `test_betting_load.py`, `test_odds_writers.py`, `test_odds_vocabulary.py` +4 |
 | [`betting/pricing.py`](../../betting/pricing.py) | 611 | The betting layer: compare the simulator's probabilities with the market's prices. | 11: `test_bet_signal_pricing.py`, `test_bet_signal.py`, `test_api_schemas.py` +8 |
 | [`betting/__init__.py`](../../betting/__init__.py) | 10 | The betting layer: the odds from BettingPros, their checks and load, and the pricing. | 2: `test_odds_vocabulary.py`, `test_odds_book_vocabulary.py` |
@@ -370,23 +375,23 @@ The FastAPI app: its boot, the login, the routes the frontend calls and the run 
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`api/main.py`](../../api/main.py) | 483 | The FastAPI app of the MLB Baseball Simulation Platform: the app factory and its lifespan. | 6: `test_api_main_wiring.py`, `test_sim_kwargs.py`, `test_api_auth_session.py` +3 |
-| [`api/startup.py`](../../api/startup.py) | 459 | The startup and shutdown steps of the app's lifespan (`api/main.py`) that no test patches. | — |
-| [`api/env_check.py`](../../api/env_check.py) | 68 | The environment check the app runs first at startup. | 1: `test_route_auth_coverage.py` |
-| [`api/middleware.py`](../../api/middleware.py) | 49 | The app's own response middleware. | — |
-| [`api/state.py`](../../api/state.py) | 471 | The builders of the resources the lifespan (`api/main.py`) attaches to `app.state`: | 6: `test_api_state.py`, `test_sql_console_pool.py`, `test_similarity_endpoint.py` +3 |
-| [`api/auth.py`](../../api/auth.py) | 655 | The API's security primitives: the login check, the rate limit, the latency window and the CORS allowlist. | 12: `test_api_auth.py`, `test_api_auth_session.py`, `test_route_auth_coverage.py` +9 |
-| [`api/errors.py`](../../api/errors.py) | 59 | The app's exception handling: a structured error envelope for a 500. | 1: `test_api_error_envelope.py` |
-| [`api/serialization.py`](../../api/serialization.py) | 140 | The array-safe JSON helper of the API's response models. | 6: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +3 |
-| [`api/sim_jobs.py`](../../api/sim_jobs.py) | 365 | One simulation run per game: the job registry. | 2: `test_sim_jobs.py`, `test_game_page_whatif.py` |
-| [`api/bundle_watch.py`](../../api/bundle_watch.py) | 143 | The app picks up a nightly rebuild by restarting itself. | 2: `test_bundle_versions.py`, `test_bundle_worker_and_boot.py` |
-| [`api/routes/__init__.py`](../../api/routes/__init__.py) | 12 | The API's routers. | 8: `test_segment_edges.py`, `test_backup_age_gauge.py`, `test_game_type_filter.py` +5 |
+| [`api/app/main.py`](../../api/app/main.py) | 485 | The FastAPI app of the MLB Baseball Simulation Platform: the app factory and its lifespan. | 6: `test_api_main_wiring.py`, `test_sim_kwargs.py`, `test_api_auth_session.py` +3 |
+| [`api/app/startup.py`](../../api/app/startup.py) | 458 | The startup and shutdown steps of the app's lifespan (`api/app/main.py`) that no test patches. | — |
+| [`api/app/env_check.py`](../../api/app/env_check.py) | 68 | The environment check the app runs first at startup. | 1: `test_route_auth_coverage.py` |
+| [`api/app/middleware.py`](../../api/app/middleware.py) | 49 | The app's own response middleware. | — |
+| [`api/app/state.py`](../../api/app/state.py) | 471 | The builders of the resources the lifespan (`api/app/main.py`) attaches to `app.state`: | 6: `test_api_state.py`, `test_sql_console_pool.py`, `test_similarity_endpoint.py` +3 |
+| [`api/app/auth.py`](../../api/app/auth.py) | 655 | The API's security primitives: the login check, the rate limit, the latency window and the CORS allowlist. | 12: `test_api_auth.py`, `test_api_auth_session.py`, `test_route_auth_coverage.py` +9 |
+| [`api/app/errors.py`](../../api/app/errors.py) | 59 | The app's exception handling: a structured error envelope for a 500. | 1: `test_api_error_envelope.py` |
+| [`api/app/serialization.py`](../../api/app/serialization.py) | 140 | The array-safe JSON helper of the API's response models. | 6: `test_api_schemas.py`, `test_cache_codec.py`, `test_inning_grid.py` +3 |
+| [`api/app/sim_jobs.py`](../../api/app/sim_jobs.py) | 365 | One simulation run per game: the job registry. | 2: `test_sim_jobs.py`, `test_game_page_whatif.py` |
+| [`api/app/bundle_watch.py`](../../api/app/bundle_watch.py) | 143 | The app picks up a nightly rebuild by restarting itself. | 2: `test_bundle_versions.py`, `test_bundle_worker_and_boot.py` |
+| [`api/routes/__init__.py`](../../api/routes/__init__.py) | 12 | The API's routers. | 6: `test_segment_edges.py`, `test_backup_age_gauge.py`, `test_metrics_endpoint.py` +3 |
 | [`api/routes/_common.py`](../../api/routes/_common.py) | 112 | The small helpers that several route modules share. | 2: `test_api_data_health.py`, `test_read_only_routes.py` |
-| [`api/routes/games.py`](../../api/routes/games.py) | 1,556 | The game routes (prefix `/api/games`) and the simulation seam they share. | 18: `test_api_games.py`, `test_api_games_plays.py`, `test_sim_jobs.py` +15 |
-| [`api/routes/games_slate.py`](../../api/routes/games_slate.py) | 650 | The day slate and the status card of one game. | 2: `test_api_games.py`, `test_slate_endpoint.py` |
-| [`api/routes/games_feed.py`](../../api/routes/games_feed.py) | 397 | The real game: the league's per-game feed and the live service's stored state. | 2: `test_game_feed.py`, `test_api_games.py` |
-| [`api/routes/games_runs.py`](../../api/routes/games_runs.py) | 172 | The reads of a game's simulation runs (the durable `sim.sim_runs` rows). | — |
-| [`api/routes/games_models.py`](../../api/routes/games_models.py) | 592 | The request and response models of the game routes (`/api/games`). | 4: `test_game_feed.py`, `test_api_games.py`, `test_inning_grid.py` +1 |
+| [`api/routes/game.py`](../../api/routes/game.py) | 1,556 | The game routes (prefix `/api/games`) and the simulation seam they share. | 18: `test_game_feed.py`, `test_api_games.py`, `test_api_game_card.py` +15 |
+| [`api/routes/slate.py`](../../api/routes/slate.py) | 650 | The day slate and the status card of one game. | 2: `test_slate_endpoint.py`, `test_api_games.py` |
+| [`api/routes/game_feed.py`](../../api/routes/game_feed.py) | 397 | The real game: the league's per-game feed and the live service's stored state. | 2: `test_game_feed.py`, `test_api_games.py` |
+| [`api/routes/game_runs.py`](../../api/routes/game_runs.py) | 172 | The reads of a game's simulation runs (the durable `sim.sim_runs` rows). | — |
+| [`api/routes/game_models.py`](../../api/routes/game_models.py) | 592 | The request and response models of the game routes (`/api/games`). | 4: `test_game_feed.py`, `test_api_games.py`, `test_inning_grid.py` +1 |
 | [`api/routes/betting.py`](../../api/routes/betting.py) | 606 | The betting routes (prefix `/api/betting`). | 8: `test_api_betting.py`, `test_segment_edges.py`, `test_api_end_to_end.py` +5 |
 | [`api/routes/betting_pricing.py`](../../api/routes/betting_pricing.py) | 875 | The edge math of /edges and /signals: the prices of each market and the edge report of each side. | 2: `test_segment_edges.py`, `test_odds_live_pages.py` |
 | [`api/routes/betting_stored_odds.py`](../../api/routes/betting_stored_odds.py) | 466 | The stored price source of the betting routes: every book's stored line for a game. | 3: `test_segment_edges.py`, `test_odds_last_seen.py`, `test_odds_live_pages.py` |
@@ -401,16 +406,19 @@ The FastAPI app: its boot, the login, the routes the frontend calls and the run 
 | [`api/schemas/props.py`](../../api/schemas/props.py) | 180 | The per-player prop models: the boxscore card (each player's prop means over a run) and the prop-edge response (one player's prop distribution and edge). | — |
 | [`api/schemas/snapshots.py`](../../api/schemas/snapshots.py) | 267 | The models of `simulation.snapshots`: a player reference, the field at a pitch, the play-by-play and the baseline-versus-override delta. | — |
 | [`api/schemas/summary.py`](../../api/schemas/summary.py) | 171 | The models of `simulation.results`: the confidence interval and the game summary. | — |
-| [`api/routes/similarity.py`](../../api/routes/similarity.py) | 487 | The pitcher similarity explorer. | 2: `test_similarity_endpoint.py`, `test_route_auth_coverage.py` |
-| [`api/routes/similarity_explorer.py`](../../api/routes/similarity_explorer.py) | 726 | The similarity explorer across all eleven engines. | 2: `test_similarity_explorer_adapters.py`, `test_route_auth_coverage.py` |
-| [`api/routes/ai_assistant.py`](../../api/routes/ai_assistant.py) | 367 | The Data Lab's AI assistant (optional; on only with ANTHROPIC_API_KEY). | 3: `test_sql_console_pool.py`, `test_route_auth_coverage.py`, `test_pitch_result_vocabulary.py` |
-| [`api/routes/analytics.py`](../../api/routes/analytics.py) | 463 | The Data Lab's summary analytics over raw.pitches. | 4: `test_game_type_filter.py`, `test_read_only_routes.py`, `test_route_auth_coverage.py` +1 |
-| [`api/routes/data_health.py`](../../api/routes/data_health.py) | 118 | The data-freshness route of the UI. | 3: `test_api_data_health.py`, `test_read_only_routes.py`, `test_route_auth_coverage.py` |
-| [`api/routes/players.py`](../../api/routes/players.py) | 155 | The player name typeahead and a player's identity, for the Data Lab and the similarity UI. | 2: `test_read_only_routes.py`, `test_route_auth_coverage.py` |
-| [`api/routes/schema_introspect.py`](../../api/routes/schema_introspect.py) | 95 | The read-only schema tree for the Data Lab's schema browser and the AI assistant. | 2: `test_read_only_routes.py`, `test_route_auth_coverage.py` |
-| [`api/routes/sql_runner.py`](../../api/routes/sql_runner.py) | 104 | The Data Lab's SQL console: read-only ad-hoc SQL. | 3: `test_read_only_routes.py`, `test_sql_console_pool.py`, `test_route_auth_coverage.py` |
-| [`api/routes/sql_safety.py`](../../api/routes/sql_safety.py) | 699 | The one read-only SQL path of the Data Lab. | 4: `test_sql_safety.py`, `test_api_main_wiring.py`, `test_read_only_routes.py` +1 |
-| [`api/__init__.py`](../../api/__init__.py) | 0 | Package marker. | 3: `test_trusted_proxy.py`, `test_bundle_versions.py`, `test_bundle_worker_and_boot.py` |
+| [`api/routes/similarity/similarity.py`](../../api/routes/similarity/similarity.py) | 482 | The pitcher similarity explorer. | 2: `test_similarity_endpoint.py`, `test_route_auth_coverage.py` |
+| [`api/routes/similarity/similarity_explorer.py`](../../api/routes/similarity/similarity_explorer.py) | 726 | The similarity explorer across all eleven engines. | 2: `test_similarity_explorer_adapters.py`, `test_route_auth_coverage.py` |
+| [`api/routes/data_lab/__init__.py`](../../api/routes/data_lab/__init__.py) | 1 | The Data Lab routes: the statistics, the SQL console and its one read-only path, and the assistant. | 4: `test_game_type_filter.py`, `test_read_only_routes.py`, `test_route_auth_coverage.py` +1 |
+| [`api/routes/data_lab/ai_assistant.py`](../../api/routes/data_lab/ai_assistant.py) | 367 | The Data Lab's AI assistant (optional; on only with ANTHROPIC_API_KEY). | 3: `test_sql_console_pool.py`, `test_route_auth_coverage.py`, `test_pitch_result_vocabulary.py` |
+| [`api/routes/data_lab/analytics.py`](../../api/routes/data_lab/analytics.py) | 463 | The Data Lab's summary analytics over raw.pitches. | 4: `test_game_type_filter.py`, `test_read_only_routes.py`, `test_route_auth_coverage.py` +1 |
+| [`api/routes/data_lab/data_health.py`](../../api/routes/data_lab/data_health.py) | 118 | The data-freshness route of the UI. | 3: `test_api_data_health.py`, `test_read_only_routes.py`, `test_route_auth_coverage.py` |
+| [`api/routes/data_lab/players.py`](../../api/routes/data_lab/players.py) | 155 | The player name typeahead and a player's identity, for the Data Lab and the similarity UI. | 2: `test_read_only_routes.py`, `test_route_auth_coverage.py` |
+| [`api/routes/data_lab/schema_introspect.py`](../../api/routes/data_lab/schema_introspect.py) | 95 | The read-only schema tree for the Data Lab's schema browser and the AI assistant. | 2: `test_read_only_routes.py`, `test_route_auth_coverage.py` |
+| [`api/routes/data_lab/sql_runner.py`](../../api/routes/data_lab/sql_runner.py) | 104 | The Data Lab's SQL console: read-only ad-hoc SQL. | 3: `test_read_only_routes.py`, `test_sql_console_pool.py`, `test_route_auth_coverage.py` |
+| [`api/routes/data_lab/sql_safety.py`](../../api/routes/data_lab/sql_safety.py) | 700 | The one read-only SQL path of the Data Lab. | 4: `test_sql_safety.py`, `test_api_main_wiring.py`, `test_read_only_routes.py` +1 |
+| [`api/routes/similarity/__init__.py`](../../api/routes/similarity/__init__.py) | 1 | The Similarity Explorer routes: the engine query and the explorer panels. | 1: `test_route_auth_coverage.py` |
+| [`api/__init__.py`](../../api/__init__.py) | 0 | Package marker. | — |
+| [`api/app/__init__.py`](../../api/app/__init__.py) | 1 | The app: its boot, its state, the login, the middleware, the error answers and the run jobs. | 3: `test_trusted_proxy.py`, `test_bundle_versions.py`, `test_bundle_worker_and_boot.py` |
 
 <a id="stage-11"></a>
 
@@ -420,17 +428,12 @@ The service that follows today's games, writes the posted lineups and pushes upd
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`pipeline/live/run_live.py`](../../pipeline/live/run_live.py) | 71 | The live service's entry point (the live slate, SIM-519; decision D2). | — |
-| [`pipeline/live/live_ingestion_pipeline.py`](../../pipeline/live/live_ingestion_pipeline.py) | 1,116 | The live ingestion pipeline: the day's games, their live state and their odds. | 20: `test_live_bridge.py`, `test_odds_writers.py`, `test_live_pipeline.py` +17 |
-| [`pipeline/live/ingestion/base.py`](../../pipeline/live/ingestion/base.py) | 100 | The state every part of the live pipeline shares. | — |
-| [`pipeline/live/ingestion/constants.py`](../../pipeline/live/ingestion/constants.py) | 61 | The live pipeline's settings: the MLB socket address, the poll and reconnect intervals, the cache lifetimes, the re-simulation cooldown and the odds cadences. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
-| [`pipeline/live/ingestion/mlb_websocket.py`](../../pipeline/live/ingestion/mlb_websocket.py) | 166 | The WebSocket parts: the client of MLB's live game socket and the manager of the app's own subscribers. | 2: `test_odds_writers.py`, `test_live_pipeline.py` |
-| [`pipeline/live/ingestion/game_state_builder.py`](../../pipeline/live/ingestion/game_state_builder.py) | 499 | The game-state builder: one live game's feed turned into the state the simulator starts from. | 2: `test_live_pipeline.py`, `test_live_pipeline_bugs.py` |
-| [`pipeline/live/ingestion/game_odds.py`](../../pipeline/live/ingestion/game_odds.py) | 100 | The live cycle's game odds: the broadcast row, the cadence of the load, and the closing-line stamp at first pitch. | — |
-| [`pipeline/live/ingestion/odds_cycle.py`](../../pipeline/live/ingestion/odds_cycle.py) | 101 | The live odds cycle's timing and broadcast form: the cadence, the staleness test and the JSON form of an offer. | 1: `test_odds_writers.py` |
-| [`pipeline/live/ingestion/prop_odds.py`](../../pipeline/live/ingestion/prop_odds.py) | 206 | The live cycle's player props: the players each game needs, the cadence of the load, and the closing-line stamp at first pitch. | — |
-| [`pipeline/live/lineup_writer.py`](../../pipeline/live/lineup_writer.py) | 362 | The published-lineup writer (the live slate, SIM-519). | 1: `test_published_lineup_writer.py` |
-| [`pipeline/live/broadcast.py`](../../pipeline/live/broadcast.py) | 160 | The bridge between the live service and the browsers (the live slate, SIM-519). | 1: `test_live_bridge.py` |
+| [`live/run_live.py`](../../live/run_live.py) | 71 | The live service's entry point (the live slate, SIM-519; decision D2). | — |
+| [`live/follow_games.py`](../../live/follow_games.py) | 880 | The game follower: every 30 seconds, act on each game's status. | 15: `test_live_bridge.py`, `test_odds_writers.py`, `test_live_pipeline.py` +12 |
+| [`live/app.py`](../../live/app.py) | 178 | The live service's own small web app, and the browser socket route. | 6: `test_live_bridge.py`, `test_live_pipeline.py`, `test_api_end_to_end.py` +3 |
+| [`live/settings.py`](../../live/settings.py) | 72 | The live service's settings: the MLB socket address, the poll and reconnect intervals, the cache lifetimes, the re-simulation cooldown and the odds cadences. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
+| [`live/mlb_socket.py`](../../live/mlb_socket.py) | 86 | The league's change signal: the client of MLB's push socket for one live game. | — |
+| [`live/broadcast.py`](../../live/broadcast.py) | 261 | The bridge between the live service and the browsers (the live slate, SIM-519). | 5: `test_live_bridge.py`, `test_odds_writers.py`, `test_live_pipeline.py` +2 |
 
 <a id="stage-12"></a>
 
@@ -446,14 +449,14 @@ The React app: the day slate, the game page, the Data Lab and the similarity exp
 | [`frontend/src/contexts/AuthContext.tsx`](../../frontend/src/contexts/AuthContext.tsx) | 126 | AuthContext.tsx — the auth state (authenticated, loading) and the auth actions (login, logout) for the whole component tree. | — |
 | [`frontend/src/api/http.ts`](../../frontend/src/api/http.ts) | 75 | http.ts — the JSON request helpers every API client uses, and the error they throw. | — |
 | [`frontend/src/api/typed.ts`](../../frontend/src/api/typed.ts) | 37 | typed.ts — the typed API surface, read from the generated OpenAPI schema. | — |
-| [`frontend/src/api/assistant.ts`](../../frontend/src/api/assistant.ts) | 96 | assistant.ts — the streaming client (server-sent events) for the AI assistant (api/routes/ai_assistant.py). | — |
+| [`frontend/src/api/assistant.ts`](../../frontend/src/api/assistant.ts) | 96 | assistant.ts — the streaming client (server-sent events) for the AI assistant (api/routes/data_lab/ai_assistant.py). | — |
 | [`frontend/src/api/auth.ts`](../../frontend/src/api/auth.ts) | 50 | auth.ts — the browser's auth API client. | — |
 | [`frontend/src/api/betting.ts`](../../frontend/src/api/betting.ts) | 138 | betting.ts — the client of the betting routes (/api/betting): the edges, the signals and the slate card's lines. | — |
 | [`frontend/src/api/games.ts`](../../frontend/src/api/games.ts) | 692 | games.ts — the browser's client of the game routes (/api/games). | — |
 | [`frontend/src/api/lab.ts`](../../frontend/src/api/lab.ts) | 171 | lab.ts — the browser's client for the Data Lab: the summary analytics, the data freshness, the schema tree, the read-only SQL runner and the AI-assistant capability probe. | — |
-| [`frontend/src/api/players.ts`](../../frontend/src/api/players.ts) | 25 | players.ts — the name typeahead and the player identity client (api/routes/players.py). | — |
+| [`frontend/src/api/players.ts`](../../frontend/src/api/players.ts) | 25 | players.ts — the name typeahead and the player identity client (api/routes/data_lab/players.py). | — |
 | [`frontend/src/api/schema.d.ts`](../../frontend/src/api/schema.d.ts) | 4,986 | The TypeScript types of every API route and response (generated from openapi.json by `npm run gen:api`). | — |
-| [`frontend/src/api/similarity.ts`](../../frontend/src/api/similarity.ts) | 153 | similarity.ts — the client for the Similarity Explorer (api/routes/similarity_explorer.py). | — |
+| [`frontend/src/api/similarity.ts`](../../frontend/src/api/similarity.ts) | 153 | similarity.ts — the client for the Similarity Explorer (api/routes/similarity/similarity_explorer.py). | — |
 | [`frontend/src/api/unauthorized.ts`](../../frontend/src/api/unauthorized.ts) | 22 | unauthorized.ts — the one signal that a data request came back 401 (no valid credential). | — |
 | [`frontend/src/pages/DaySummaryPage.tsx`](../../frontend/src/pages/DaySummaryPage.tsx) *+ css* | 196 | DaySummaryPage.tsx — the Daily Diamond day slate. | — |
 | [`frontend/src/components/slate/CardDetail.tsx`](../../frontend/src/components/slate/CardDetail.tsx) *+ css* | 514 | CardDetail.tsx — the open Daily Diamond card. | — |
@@ -744,19 +747,19 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_accuracy_minimum_sample.py`](../../tests/unit/test_accuracy_minimum_sample.py) | 547 | Unit tests for the stated MINIMUM SAMPLE SIZE of the accuracy reports that need one (`scripts/accuracy/confidence.py`): the sim-vs-closing-line accuracy comparison and the hypothetical dollar return. | — |
 | [`tests/unit/test_actor_matrices.py`](../../tests/unit/test_actor_matrices.py) | 624 | The nightly ACTOR SCORE MATRICES and the sampler factors that read them (the play-picker redesign plan: docs/audit/2026-09-08-sim523-play-picker-redesign-plan.md). | — |
 | [`tests/unit/test_actor_powers.py`](../../tests/unit/test_actor_powers.py) | 446 | SIM-523 part F — the FIT's knobs (plan: docs/audit/2026-09-08-sim523-play-picker- redesign-plan.md, part F). | — |
-| [`tests/unit/test_api_auth.py`](../../tests/unit/test_api_auth.py) | 113 | The CORS allowlist and the latency middleware of `api/auth.py`. | — |
-| [`tests/unit/test_api_auth_session.py`](../../tests/unit/test_api_auth_session.py) | 378 | The browser session login (`api/auth.py` and `api/routes/auth.py`). | — |
+| [`tests/unit/test_api_auth.py`](../../tests/unit/test_api_auth.py) | 113 | The CORS allowlist and the latency middleware of `api/app/auth.py`. | — |
+| [`tests/unit/test_api_auth_session.py`](../../tests/unit/test_api_auth_session.py) | 378 | The browser session login (`api/app/auth.py` and `api/routes/auth.py`). | — |
 | [`tests/unit/test_api_betting.py`](../../tests/unit/test_api_betting.py) | 410 | The betting routes under `/api/betting`. | — |
-| [`tests/unit/test_api_data_health.py`](../../tests/unit/test_api_data_health.py) | 122 | The data-freshness route (`api/routes/data_health.py`). | — |
-| [`tests/unit/test_api_error_envelope.py`](../../tests/unit/test_api_error_envelope.py) | 72 | The app's exception handler and its structured error envelope (`api/errors.py`). | — |
-| [`tests/unit/test_api_game_card.py`](../../tests/unit/test_api_game_card.py) | 473 | The loop-output routes of api/routes/games.py: the game card, the fielders, the box. | — |
+| [`tests/unit/test_api_data_health.py`](../../tests/unit/test_api_data_health.py) | 122 | The data-freshness route (`api/routes/data_lab/data_health.py`). | — |
+| [`tests/unit/test_api_error_envelope.py`](../../tests/unit/test_api_error_envelope.py) | 72 | The app's exception handler and its structured error envelope (`api/app/errors.py`). | — |
+| [`tests/unit/test_api_game_card.py`](../../tests/unit/test_api_game_card.py) | 473 | The loop-output routes of api/routes/game.py: the game card, the fielders, the box. | — |
 | [`tests/unit/test_api_games.py`](../../tests/unit/test_api_games.py) | 1,416 | The game routes under `/api/games`: the slate, /simulate, the override, the props. | — |
-| [`tests/unit/test_api_games_plays.py`](../../tests/unit/test_api_games_plays.py) | 333 | The /plays and /state replay routes of api/routes/games.py, and the replay store. | — |
-| [`tests/unit/test_api_main_wiring.py`](../../tests/unit/test_api_main_wiring.py) | 574 | The app wiring of api/main.py: the routers, the lifespan, CORS and the rate limit. | — |
-| [`tests/unit/test_api_plays_pagination.py`](../../tests/unit/test_api_plays_pagination.py) | 132 | The pagination of GET /api/games/{game_pk}/plays (`api/routes/games.py`). | — |
+| [`tests/unit/test_api_games_plays.py`](../../tests/unit/test_api_games_plays.py) | 333 | The /plays and /state replay routes of api/routes/game.py, and the replay store. | — |
+| [`tests/unit/test_api_main_wiring.py`](../../tests/unit/test_api_main_wiring.py) | 571 | The app wiring of api/app/main.py: the routers, the lifespan, CORS and the rate limit. | — |
+| [`tests/unit/test_api_plays_pagination.py`](../../tests/unit/test_api_plays_pagination.py) | 132 | The pagination of GET /api/games/{game_pk}/plays (`api/routes/game.py`). | — |
 | [`tests/unit/test_api_realism_wiring.py`](../../tests/unit/test_api_realism_wiring.py) | 109 | The wiring that carries the realism inputs into the `simulate_game` GameSpec. | — |
-| [`tests/unit/test_api_schemas.py`](../../tests/unit/test_api_schemas.py) | 336 | The API's response models (:mod:`api.schemas`) and :mod:`api.serialization`. | — |
-| [`tests/unit/test_api_state.py`](../../tests/unit/test_api_state.py) | 313 | The boot-time builders in api/state.py that the lifespan attaches to `app.state`. | — |
+| [`tests/unit/test_api_schemas.py`](../../tests/unit/test_api_schemas.py) | 336 | The API's response models (:mod:`api.schemas`) and :mod:`api.app.serialization`. | — |
+| [`tests/unit/test_api_state.py`](../../tests/unit/test_api_state.py) | 313 | The boot-time builders in api/app/state.py that the lifespan attaches to `app.state`. | — |
 | [`tests/unit/test_arm_angle_decision.py`](../../tests/unit/test_arm_angle_decision.py) | 238 | The guard for the pitcher arm-angle and spin-shape decision. | — |
 | [`tests/unit/test_arsenal_cache_vectorized.py`](../../tests/unit/test_arsenal_cache_vectorized.py) | 371 | The matrix row lookup of the arsenal distance cache. | — |
 | [`tests/unit/test_arsenal_w2_standardization.py`](../../tests/unit/test_arsenal_w2_standardization.py) | 352 | The arsenal W₂ distance reads a GMM's mean and covariance on one scale. | — |
@@ -781,7 +784,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_cache_codec.py`](../../tests/unit/test_cache_codec.py) | 331 | tests/unit/test_cache_codec.py -- the Redis cache stores JSON, never a pickle. | — |
 | [`tests/unit/test_calibration_fit_and_apply.py`](../../tests/unit/test_calibration_fit_and_apply.py) | 462 | Tests of how a fitted `CalibrationReport` reaches the engines. | — |
 | [`tests/unit/test_calibration_reconciliation.py`](../../tests/unit/test_calibration_reconciliation.py) | 234 | The similarity calibrator and the `validate_props` script against the live DuckDB / Postgres schema. | — |
-| [`tests/unit/test_calibration_report_json.py`](../../tests/unit/test_calibration_report_json.py) | 333 | The calibration report's JSON form, the win-probability map and the engine build. | — |
+| [`tests/unit/test_calibration_report_json.py`](../../tests/unit/test_calibration_report_json.py) | 329 | The calibration report's JSON form, the win-probability map and the engine build. | — |
 | [`tests/unit/test_catcher_engine_throwing.py`](../../tests/unit/test_catcher_engine_throwing.py) | 301 | Tests of the catcher engine's throwing and deterrence sub-scores. | — |
 | [`tests/unit/test_catcher_similarity_scores.py`](../../tests/unit/test_catcher_similarity_scores.py) | 144 | The catcher similarity engine's scores: range, symmetry, self-exclusion, the four defensive sub-scores and the empirical-Bayes prior. | — |
 | [`tests/unit/test_check_file_integrity.py`](../../tests/unit/test_check_file_integrity.py) | 150 | Unit tests for `scripts/check_file_integrity.py`, the file-integrity guard. | — |
@@ -825,11 +828,11 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_lead_distance.py`](../../tests/unit/test_lead_distance.py) | 1,534 | Tests of lead distance in the stolen-base and baserunning models. | — |
 | [`tests/unit/test_linescore.py`](../../tests/unit/test_linescore.py) | 261 | Tests of the per-inning linescore and the team R/H/E in simulation.outputs.linescore. | — |
 | [`tests/unit/test_lineup_resolver.py`](../../tests/unit/test_lineup_resolver.py) | 621 | The runtime lineup / substitution resolver (`simulation/setup/resolve_lineup.py`): it reads the lineup store to BUILD a `GameState`. | — |
-| [`tests/unit/test_live_bridge.py`](../../tests/unit/test_live_bridge.py) | 258 | SIM-519 Part C — the live service: the Redis bridge, the heartbeat, the poll window, the Preview-to-Live hook and the vendor reads off the loop. | — |
+| [`tests/unit/test_live_bridge.py`](../../tests/unit/test_live_bridge.py) | 273 | SIM-519 Part C — the live service: the Redis bridge, the heartbeat, the poll window, the Preview-to-Live hook and the vendor reads off the loop. | — |
 | [`tests/unit/test_live_connection_manager.py`](../../tests/unit/test_live_connection_manager.py) | 51 | The live service's WebSocket connection manager: `broadcast` iterates a snapshot of a game's subscribers, so a client that connects during a send cannot break the loop. | — |
-| [`tests/unit/test_live_game_state_builder.py`](../../tests/unit/test_live_game_state_builder.py) | 136 | The live service's game-state builder: the pitcher role it infers from a box line, and the play history it keeps across refreshes. | — |
-| [`tests/unit/test_live_pipeline.py`](../../tests/unit/test_live_pipeline.py) | 945 | SIM-348 — Live-ingestion-pipeline coverage. | — |
-| [`tests/unit/test_live_pipeline_bugs.py`](../../tests/unit/test_live_pipeline_bugs.py) | 470 | Permanent regression suite for the three P0 bugs fixed in this sprint. | — |
+| [`tests/unit/test_live_game_state_builder.py`](../../tests/unit/test_live_game_state_builder.py) | 129 | The live service's game-state parse: the pitcher role it infers from a box line, and the play history it keeps across refreshes. | — |
+| [`tests/unit/test_live_pipeline.py`](../../tests/unit/test_live_pipeline.py) | 939 | SIM-348 — Live-ingestion-pipeline coverage. | — |
+| [`tests/unit/test_live_pipeline_bugs.py`](../../tests/unit/test_live_pipeline_bugs.py) | 459 | Permanent regression suite for the three P0 bugs fixed in this sprint. | — |
 | [`tests/unit/test_live_pipeline_setup.py`](../../tests/unit/test_live_pipeline_setup.py) | 66 | What the live ingestion pipeline sets up at construction: the set of completed games a poll skips (hydrated from `raw.games` at boot), and a simulation callback that must be an async function. | — |
 | [`tests/unit/test_live_resimulate_cooldown.py`](../../tests/unit/test_live_resimulate_cooldown.py) | 37 | The live service's manual resimulate endpoint is rate limited: a Redis cooldown key per game, and an HTTP 429 envelope with `retry_after_seconds` while the key lives. | — |
 | [`tests/unit/test_live_run_lines.py`](../../tests/unit/test_live_run_lines.py) | 175 | The live betting pages price a run line by its shape. | — |
@@ -848,7 +851,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_no_default_password.py`](../../tests/unit/test_no_default_password.py) | 268 | Text guards on the deployment configuration. | — |
 | [`tests/unit/test_no_pitch_readers.py`](../../tests/unit/test_no_pitch_readers.py) | 574 | Every reader of a per-pitch result handles the no-pitch result. | — |
 | [`tests/unit/test_odds_book_vocabulary.py`](../../tests/unit/test_odds_book_vocabulary.py) | 184 | The odds book vocabulary: the stored book labels, the kinds, the bettable books and the graded-book order. | — |
-| [`tests/unit/test_odds_closing_rows.py`](../../tests/unit/test_odds_closing_rows.py) | 979 | Every live game's closing rows (the segment-market work, SIM-546). | — |
+| [`tests/unit/test_odds_closing_rows.py`](../../tests/unit/test_odds_closing_rows.py) | 989 | Every live game's closing rows (the segment-market work, SIM-546). | — |
 | [`tests/unit/test_odds_game_markets.py`](../../tests/unit/test_odds_game_markets.py) | 457 | Every game market the book posts (the prop-market work, SIM-421, owner ruling 2026-09-12). | — |
 | [`tests/unit/test_odds_hash.py`](../../tests/unit/test_odds_hash.py) | 87 | Unit tests for the odds hash and its migration (SIM-157). | — |
 | [`tests/unit/test_odds_hash_dedup.py`](../../tests/unit/test_odds_hash_dedup.py) | 200 | The live pipeline stores a game-odds quote once: `raw.game_odds` carries an `odds_hash` (SHA-256 of the quote) and a partial unique index on (game_pk, source, odds_hash), and `betting.load_odds_to_db.insert_game_odds_... | — |
@@ -857,12 +860,12 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_odds_loader_retry.py`](../../tests/unit/test_odds_loader_retry.py) | 605 | SIM-555 (2026-10-01) — the loader's retry option and its incomplete games. | — |
 | [`tests/unit/test_odds_matcher.py`](../../tests/unit/test_odds_matcher.py) | 1,236 | SIM-555 (2026-10-01) — the matcher reads the PLAYED schedule entry of a game. | — |
 | [`tests/unit/test_odds_one_book_per_row.py`](../../tests/unit/test_odds_one_book_per_row.py) | 1,869 | SIM-555 (2026-09-28) — every book's prices stored, one book per row, and a load guard. | — |
-| [`tests/unit/test_odds_provider_ingestion.py`](../../tests/unit/test_odds_provider_ingestion.py) | 411 | SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence) | — |
+| [`tests/unit/test_odds_provider_ingestion.py`](../../tests/unit/test_odds_provider_ingestion.py) | 419 | SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence) | — |
 | [`tests/unit/test_odds_provider_pin.py`](../../tests/unit/test_odds_provider_pin.py) | 88 | The test lane holds no vendor key (SIM-567, SIM-645). | — |
 | [`tests/unit/test_odds_provider_retry.py`](../../tests/unit/test_odds_provider_retry.py) | 696 | SIM-555 (2026-10-01) — the BettingPros provider retries a transient read failure and counts every failed read it catches. | — |
 | [`tests/unit/test_odds_readers.py`](../../tests/unit/test_odds_readers.py) | 1,057 | The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555: `docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md` §5.5, §7). | — |
-| [`tests/unit/test_odds_vocabulary.py`](../../tests/unit/test_odds_vocabulary.py) | 801 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
-| [`tests/unit/test_odds_writers.py`](../../tests/unit/test_odds_writers.py) | 1,032 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
+| [`tests/unit/test_odds_vocabulary.py`](../../tests/unit/test_odds_vocabulary.py) | 802 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
+| [`tests/unit/test_odds_writers.py`](../../tests/unit/test_odds_writers.py) | 1,030 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
 | [`tests/unit/test_openapi_snapshot.py`](../../tests/unit/test_openapi_snapshot.py) | 188 | The frontend's API snapshot matches the API (the API snapshot rule, SIM-573). | — |
 | [`tests/unit/test_outfield_arm_model.py`](../../tests/unit/test_outfield_arm_model.py) | 1,052 | Tests of the fielder engine's outfield arm group and its calibration. | — |
 | [`tests/unit/test_outs_identity.py`](../../tests/unit/test_outs_identity.py) | 306 | Every out on a pitcher's line: the identity over whole games. | — |
@@ -889,8 +892,8 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_projections_on_pool.py`](../../tests/unit/test_projections_on_pool.py) | 370 | The game page's projections run on the worker pool and name each player. | — |
 | [`tests/unit/test_prop_distributions.py`](../../tests/unit/test_prop_distributions.py) | 326 | The **prop-distribution aggregator** :mod:`simulation.outputs.prop_distributions`. | — |
 | [`tests/unit/test_prop_wrappers.py`](../../tests/unit/test_prop_wrappers.py) | 382 | The seven prop markets beyond the eight core props in :mod:`simulation.outputs.prop_distributions` (the fifteen prop markets, SIM-421). | — |
-| [`tests/unit/test_published_lineup_writer.py`](../../tests/unit/test_published_lineup_writer.py) | 392 | SIM-519 Part B — the published-lineup writer. | — |
-| [`tests/unit/test_read_only_routes.py`](../../tests/unit/test_read_only_routes.py) | 449 | The Data Lab read routes run only on the read-only pool. | — |
+| [`tests/unit/test_published_lineup_writer.py`](../../tests/unit/test_published_lineup_writer.py) | 403 | SIM-519 Part B — the published-lineup load (`ingest.lineups.load_posted_lineups`). | — |
+| [`tests/unit/test_read_only_routes.py`](../../tests/unit/test_read_only_routes.py) | 450 | The Data Lab read routes run only on the read-only pool. | — |
 | [`tests/unit/test_realism_consumers.py`](../../tests/unit/test_realism_consumers.py) | 316 | The realism CONSUMERS of the batted-ball draw (flag-on mechanism tests). | — |
 | [`tests/unit/test_receiving_kernel_consumers.py`](../../tests/unit/test_receiving_kernel_consumers.py) | 213 | The got-away pitch: the sampler's read of the drawn row and its resolution in the loop. | — |
 | [`tests/unit/test_receiving_ratio.py`](../../tests/unit/test_receiving_ratio.py) | 402 | Tests of the catcher RECEIVING ratio on taken pitches, which ships OFF. | — |
@@ -898,7 +901,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_replay_chi_squared.py`](../../tests/unit/test_replay_chi_squared.py) | 348 | Tests of the historical-replay harness and its chi-squared goodness-of-fit. | — |
 | [`tests/unit/test_replay_store.py`](../../tests/unit/test_replay_store.py) | 571 | The game page's linescore and play-by-play show a simulated game. | — |
 | [`tests/unit/test_rng_streams.py`](../../tests/unit/test_rng_streams.py) | 279 | Tests that the loop rng and the full-pool rng are INDEPENDENT streams. | — |
-| [`tests/unit/test_route_auth_coverage.py`](../../tests/unit/test_route_auth_coverage.py) | 319 | The API requires a login on every data route, in every environment. | — |
+| [`tests/unit/test_route_auth_coverage.py`](../../tests/unit/test_route_auth_coverage.py) | 317 | The API requires a login on every data route, in every environment. | — |
 | [`tests/unit/test_run_ledger.py`](../../tests/unit/test_run_ledger.py) | 716 | The run-value ledger is TOLD its two base-out states. | — |
 | [`tests/unit/test_run_resolution.py`](../../tests/unit/test_run_resolution.py) | 227 | The Statcast events vocabulary and the RE24 run resolution. | — |
 | [`tests/unit/test_runner_run_credit.py`](../../tests/unit/test_runner_run_credit.py) | 383 | The per-runner R credit on a terminal pitch (the prop-market work, SIM-421). | — |
@@ -912,10 +915,10 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_segment_markets.py`](../../tests/unit/test_segment_markets.py) | 606 | The simulator prices every game market the book posts. | — |
 | [`tests/unit/test_shared_memory_attach.py`](../../tests/unit/test_shared_memory_attach.py) | 285 | The **shared-memory zero-copy ATTACH** of the read-only payload (the engine-artifact arrays) into worker processes: :func:`simulation.run_batch.publish_shared_arrays` (parent) + :func:`~simulation.run_batch._worker_in... | — |
 | [`tests/unit/test_sim_jobs.py`](../../tests/unit/test_sim_jobs.py) | 420 | The simulation run jobs: the runner's chunked job, the registry and the routes. | 1: `test_game_page_whatif.py` |
-| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,506 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
+| [`tests/unit/test_sim_kwargs.py`](../../tests/unit/test_sim_kwargs.py) | 1,505 | The shared `simulate_game` kwargs builder + the park-factor resolver. | — |
 | [`tests/unit/test_sim_store.py`](../../tests/unit/test_sim_store.py) | 467 | SIM-356 -- unit tests for db/sim_store.py (durable sim-result + pitch-snapshot persistence) and its two migrations (Alembic 0014 / DuckDB 0008). | — |
-| [`tests/unit/test_similarity_endpoint.py`](../../tests/unit/test_similarity_endpoint.py) | 561 | The pitcher similarity explorer endpoint (api/routes/similarity.py). | — |
-| [`tests/unit/test_similarity_explorer_adapters.py`](../../tests/unit/test_similarity_explorer_adapters.py) | 81 | The Similarity Explorer's engine adapters (`api/routes/similarity_explorer.py`). | — |
+| [`tests/unit/test_similarity_endpoint.py`](../../tests/unit/test_similarity_endpoint.py) | 561 | The pitcher similarity explorer endpoint (api/routes/similarity/similarity.py). | — |
+| [`tests/unit/test_similarity_explorer_adapters.py`](../../tests/unit/test_similarity_explorer_adapters.py) | 81 | The Similarity Explorer's engine adapters (`api/routes/similarity/similarity_explorer.py`). | — |
 | [`tests/unit/test_similarity_kernel.py`](../../tests/unit/test_similarity_kernel.py) | 248 | The kernel functions, the z-score functions and the arsenal distance functions (SIM-647 part 5). | — |
 | [`tests/unit/test_simulate_game_driver.py`](../../tests/unit/test_simulate_game_driver.py) | 353 | The **full-game driver** `simulate_game()` and its game-level loop control (regulation / walk-off / extra innings / ghost runner / deterministic seeding) in `simulation/game/play_game.py`. | — |
 | [`tests/unit/test_simulate_game_requires_lineup.py`](../../tests/unit/test_simulate_game_requires_lineup.py) | 127 | `simulate_game` refuses a game with no batting order BEFORE the first pitch. | — |
@@ -927,10 +930,10 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_situation_similarity.py`](../../tests/unit/test_situation_similarity.py) | 531 | The situation engine, similarity/engines/situation.py. | — |
 | [`tests/unit/test_situational_decisions.py`](../../tests/unit/test_situational_decisions.py) | 135 | Whole games with and without a manager profile complete validly. | — |
 | [`tests/unit/test_slate_card_odds.py`](../../tests/unit/test_slate_card_odds.py) | 189 | The card-odds route (`api/routes/betting_card.py`). | — |
-| [`tests/unit/test_slate_endpoint.py`](../../tests/unit/test_slate_endpoint.py) | 394 | The schedule-driven slate route and the /status card (`api/routes/games_slate.py`). | — |
+| [`tests/unit/test_slate_endpoint.py`](../../tests/unit/test_slate_endpoint.py) | 394 | The schedule-driven slate route and the /status card (`api/routes/slate.py`). | — |
 | [`tests/unit/test_smoke_outs_gate.py`](../../tests/unit/test_smoke_outs_gate.py) | 267 | The outs check in the smoke harness (tests 29 and 30 of the pitcher-outs plan, `docs/audit/2026-10-04-sim557-pitcher-outs-credit-plan.md`). | — |
 | [`tests/unit/test_sql_console_pool.py`](../../tests/unit/test_sql_console_pool.py) | 239 | The SQL console and the assistant run only on the read-only pool. | — |
-| [`tests/unit/test_sql_safety.py`](../../tests/unit/test_sql_safety.py) | 575 | The read-only SQL guard of `api/routes/sql_safety.py`. | — |
+| [`tests/unit/test_sql_safety.py`](../../tests/unit/test_sql_safety.py) | 575 | The read-only SQL guard of `api/routes/data_lab/sql_safety.py`. | — |
 | [`tests/unit/test_starter_resolution.py`](../../tests/unit/test_starter_resolution.py) | 438 | Tests that each side's starting pitcher comes from the official box, and that a game with a missing starter is refused (the real starter on both sides, SIM-558). | — |
 | [`tests/unit/test_state_machine.py`](../../tests/unit/test_state_machine.py) | 310 | The GameState-driven plate-appearance / half-inning **state machine** (:class:`simulation.game.play_game.StateMachine`). | — |
 | [`tests/unit/test_steal_draw.py`](../../tests/unit/test_steal_draw.py) | 765 | The steal opportunity pool and the steal draw. | — |
@@ -951,11 +954,11 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_worker_prewarm.py`](../../tests/unit/test_worker_prewarm.py) | 293 | The worker contracts the cold-worker `/simulate` speed rests on. | — |
 | [`tests/integration/__init__.py`](../../tests/integration/__init__.py) | 7 | Package marker. | — |
 | [`tests/integration/conftest.py`](../../tests/integration/conftest.py) | 274 | Provides session-scoped testcontainers fixtures for PostgreSQL 15 and Redis 7. | 2: `test_etl_flow.py`, `test_schema_migrations.py` |
-| [`tests/integration/test_api_end_to_end.py`](../../tests/integration/test_api_end_to_end.py) | 629 | The API + WebSocket + historical-replay END-TO-END test suite. | — |
+| [`tests/integration/test_api_end_to_end.py`](../../tests/integration/test_api_end_to_end.py) | 627 | The API + WebSocket + historical-replay END-TO-END test suite. | — |
 | [`tests/integration/test_batch_runner_stress.py`](../../tests/integration/test_batch_runner_stress.py) | 460 | The stress / concurrency / leak suite for the persistent BatchRunner and the /simulate request path. | — |
 | [`tests/integration/test_etl_flow.py`](../../tests/integration/test_etl_flow.py) | 425 | Verifies the end-to-end write path for the ETL freshness tracking system against the *canonical* schema created by Alembic migration 0003: | — |
-| [`tests/integration/test_live_game_upsert.py`](../../tests/integration/test_live_game_upsert.py) | 232 | Drives the real `LiveIngestionPipeline._upsert_game_record()` (pipeline/live/live_ingestion_pipeline.py) against the migrated schema. | — |
-| [`tests/integration/test_live_pipeline_upsert.py`](../../tests/integration/test_live_pipeline_upsert.py) | 265 | Drives the real `LiveIngestionPipeline._upsert_lineup_state()` (pipeline/live/live_ingestion_pipeline.py) against the migrated schema: | — |
+| [`tests/integration/test_live_game_upsert.py`](../../tests/integration/test_live_game_upsert.py) | 233 | Drives the real `LiveIngestionPipeline._upsert_game_record()` (live/follow_games.py), which writes the row through `write_live_game_row()` (ingest/games/write_parent_rows.py), against the migrated schema. | — |
+| [`tests/integration/test_live_pipeline_upsert.py`](../../tests/integration/test_live_pipeline_upsert.py) | 250 | Drives the real `write_live_state()` (ingest/games/write_live_state.py), the write the live service runs on each refresh, against the migrated schema: | — |
 | [`tests/integration/test_schema_migrations.py`](../../tests/integration/test_schema_migrations.py) | 520 | Verifies that `alembic upgrade head` produces the complete production schema in a fresh PostgreSQL 15 database. | — |
 | [`tests/performance/__init__.py`](../../tests/performance/__init__.py) | 1 | Performance benchmark suite. | — |
 | [`tests/performance/bench_api_simulate.py`](../../tests/performance/bench_api_simulate.py) | 343 | The end-to-end `GET /api/games/{game_pk}/simulate` latency perf gate. | — |

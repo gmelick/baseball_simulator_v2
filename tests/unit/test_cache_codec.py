@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from api.serialization import to_jsonable
+from api.app.serialization import to_jsonable
 from simulation.game.box_score import GameSimResult
 from simulation.outputs import cache_codec
 from simulation.outputs.prop_distributions import PropDistributionSet

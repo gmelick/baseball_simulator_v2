@@ -154,7 +154,7 @@ Rebuilds the current season's profiles and the engine-artifact bundle, in three 
 The profile step writes DuckDB and needs its write lock; the bundle step opens it
 read-only. The app holds no handle on that file, so the job runs beside the app. The
 bundle step publishes a new bundle version, and the app restarts itself on the new
-version (`api/bundle_watch.py`).
+version (`api/app/bundle_watch.py`).
 
 Run: the scheduler at 08:00 UTC, through `with_mark.sh nightly-rebuild` and `with_retry.sh 3`. By hand: `docker compose run --rm app sh /app/operations/jobs/nightly_rebuild.sh`.
 

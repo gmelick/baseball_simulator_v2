@@ -63,7 +63,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
-from api.auth import require_auth
+from api.app.auth import require_auth
 
 # ---------------------------------------------------------------------------
 # prometheus_client when it imports, else the hand-rolled writer
@@ -254,7 +254,7 @@ async def _refresh_live_heartbeat(app_state: Any) -> None:
     if redis is None:
         return
     try:
-        from pipeline.live.broadcast import HEARTBEAT_KEY
+        from live.broadcast import HEARTBEAT_KEY
 
         raw = await redis.get(HEARTBEAT_KEY)
         app_state.live_heartbeat_ts = float(raw) if raw is not None else None

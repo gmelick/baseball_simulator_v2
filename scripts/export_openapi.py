@@ -29,7 +29,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from api.main import app  # noqa: E402 — import after the sys.path shim above
+from api.app.main import app  # noqa: E402
 
 OUT = _ROOT / "frontend" / "openapi.json"
 

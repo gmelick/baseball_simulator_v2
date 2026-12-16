@@ -25,9 +25,9 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from api.routes.games_models import _sim_summary_lite_from_stored, _with_half_width
+from api.app.serialization import to_jsonable
+from api.routes.game_models import _sim_summary_lite_from_stored, _with_half_width
 from api.schemas import GameSimSummaryLite
-from api.serialization import to_jsonable
 from simulation.game.box_score import GameSimResult
 from simulation.outputs.game_market_prices import SegmentRuns, segment_runs_from_summary
 from simulation.outputs.linescore import linescore_from_plays

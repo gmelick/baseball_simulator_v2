@@ -42,8 +42,8 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from api.auth import require_auth
-from api.routes import analytics
+from api.app.auth import require_auth
+from api.routes.data_lab import analytics
 
 # ---------------------------------------------------------------------------
 # Shared helpers

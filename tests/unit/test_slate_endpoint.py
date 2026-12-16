@@ -1,4 +1,4 @@
-"""The schedule-driven slate route and the /status card (``api/routes/games_slate.py``).
+"""The schedule-driven slate route and the /status card (``api/routes/slate.py``).
 
 The tests build a small app with only the games router, as ``test_api_games.py``
 does. The league feed is a fake on ``app.state.league_feed`` that serves a recorded
@@ -15,9 +15,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games_slate as games_slate
-from api.routes.games import router as games_router
-from api.routes.games_models import GamesOnDateResponse
+import api.routes.slate as games_slate
+from api.routes.game import router as games_router
+from api.routes.game_models import GamesOnDateResponse
 from simulation.run_batch import InMemoryCache
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "mlb_schedule"

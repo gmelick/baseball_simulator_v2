@@ -166,8 +166,8 @@ def mock_db_pool() -> AsyncMock:
     """An AsyncMock standing in for an asyncpg connection pool.
 
     ``execute`` / ``fetch`` / ``fetchrow`` / ``fetchval`` are awaitable mocks.
-    ``fetch`` defaults to returning an empty list so a builder that issues a
-    batch query (e.g. ``_batch_days_rest``) gets a benign empty result rather
+    ``fetch`` defaults to returning an empty list so a parse that issues a
+    batch query (e.g. ``batch_days_rest``) gets a benign empty result rather
     than a coroutine it can't iterate.
     """
     pool = AsyncMock()
@@ -220,7 +220,7 @@ def mock_http_session() -> MagicMock:
 def sample_feed(sample_game_pk: int) -> dict[str, Any]:
     """A minimal but structurally-complete MLB feed/live payload.
 
-    Sufficient to drive ``GameStateBuilder.build()`` and
+    Sufficient to drive ``build_live_state()`` and
     ``LiveIngestionPipeline._should_resimulate()`` without a network call.
     A single completed plate appearance is present so play-history parsing and
     the re-sim trigger both have something to chew on.
@@ -312,7 +312,7 @@ def sample_feed(sample_game_pk: int) -> dict[str, Any]:
 
 @pytest.fixture()
 def sample_game_state(sample_game_pk: int) -> dict[str, Any]:
-    """A built game_state dict (the shape GameStateBuilder.build() returns).
+    """A built game_state dict (the shape build_live_state() returns).
 
     Used by tests that exercise consumers of game_state (prop collection,
     broadcast payloads, resim signalling) without re-running the builder.

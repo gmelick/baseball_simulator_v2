@@ -65,12 +65,12 @@ calls yet. The deep review does that.
    `startSimRun` in [frontend/src/api/games.ts](../../frontend/src/api/games.ts) sends
    `POST /api/games/{game_pk}/simulate`.
 2. **The route.** `start_simulation_run` in
-   [api/routes/games.py](../../api/routes/games.py) checks the login. It sets up the
+   [api/routes/game.py](../../api/routes/game.py) checks the login. It sets up the
    matchup through the steps of
    [simulation/simulate_matchup.py](../../simulation/simulate_matchup.py), the one way
    in. Then it hands the run to the run-job registry.
 3. **The run job.** `SimJobRegistry.submit` and `SimJobRegistry._play` in
-   [api/sim_jobs.py](../../api/sim_jobs.py) record a durable row in `sim.sim_runs`,
+   [api/app/sim_jobs.py](../../api/app/sim_jobs.py) record a durable row in `sim.sim_runs`,
    queue the job, and run it on a thread so the API stays responsive.
 4. **The runner.** `BatchRunner.run_job` in
    [simulation/run_batch.py](../../simulation/run_batch.py) splits the 100 games
@@ -488,12 +488,12 @@ worker pool and serves the routes the frontend calls. Every route requires a log
 
 **Read in this order.**
 
-1. [api/main.py](../../api/main.py) and [api/startup.py](../../api/startup.py): the boot
+1. [api/app/main.py](../../api/app/main.py) and [api/app/startup.py](../../api/app/startup.py): the boot
    order.
-2. [api/auth.py](../../api/auth.py): the login.
-3. [api/state.py](../../api/state.py), [api/sim_jobs.py](../../api/sim_jobs.py) and
-   [api/bundle_watch.py](../../api/bundle_watch.py): what the app holds while it runs.
-4. [api/routes/games.py](../../api/routes/games.py) and its siblings `games_*.py`, then
+2. [api/app/auth.py](../../api/app/auth.py): the login.
+3. [api/app/state.py](../../api/app/state.py), [api/app/sim_jobs.py](../../api/app/sim_jobs.py) and
+   [api/app/bundle_watch.py](../../api/app/bundle_watch.py): what the app holds while it runs.
+4. [api/routes/game.py](../../api/routes/game.py) and its siblings `games_*.py`, then
    [api/routes/betting.py](../../api/routes/betting.py) and its siblings `betting_*.py`.
 5. [api/schemas/](../../api/schemas/): the response shapes.
 6. The Data Lab routes (`sql_*`, `analytics`, `players`, `similarity*`).
@@ -524,13 +524,16 @@ through Redis.
 1. [ingest/mlb/schedule.py](../../ingest/mlb/schedule.py),
    [ingest/mlb/game_feed.py](../../ingest/mlb/game_feed.py) and
    [ingest/mlb/client.py](../../ingest/mlb/client.py): the schedule and the game feed.
-2. [pipeline/live/run_live.py](../../pipeline/live/run_live.py) and
-   [pipeline/live/live_ingestion_pipeline.py](../../pipeline/live/live_ingestion_pipeline.py):
-   the service and its loop.
-3. [pipeline/live/ingestion/](../../pipeline/live/ingestion/): the WebSocket, the game
-   state builder and the odds hooks, which call `betting/load_odds_to_db.py`.
-4. [pipeline/live/lineup_writer.py](../../pipeline/live/lineup_writer.py) and
-   [pipeline/live/broadcast.py](../../pipeline/live/broadcast.py).
+2. [live/run_live.py](../../live/run_live.py), [live/follow_games.py](../../live/follow_games.py)
+   and [live/app.py](../../live/app.py): the service, its loop and its app. The follower
+   decides when; the steps below do the work.
+3. [live/mlb_socket.py](../../live/mlb_socket.py), [live/settings.py](../../live/settings.py)
+   and [live/broadcast.py](../../live/broadcast.py): the league's change signal, the
+   cadences, and the Redis road to the browsers.
+4. The steps it calls: [ingest/games/parse_live_state.py](../../ingest/games/parse_live_state.py),
+   [ingest/games/write_live_state.py](../../ingest/games/write_live_state.py),
+   [ingest/lineups/load_posted_lineups.py](../../ingest/lineups/load_posted_lineups.py) and
+   [betting/load_current_odds.py](../../betting/load_current_odds.py).
 
 **Check.**
 

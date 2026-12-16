@@ -39,7 +39,7 @@ and attaches the app.state contract the routes read:
   * ``sim_cache``        -- a shared in-memory cache so the same persisted run is
     reused across the flow's endpoints (the summary memoization path).
 
-``resolve_game_state`` (as imported into api.routes.games -- the module the
+``resolve_game_state`` (as imported into api.routes.game -- the module the
 betting router ALSO reuses) is monkeypatched to a fixed small GameState, so the
 sim runs with no live Postgres/DuckDB.
 
@@ -78,11 +78,9 @@ from fastapi.testclient import TestClient
 
 import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
-from api.routes.games import router as games_router
-from pipeline.live.live_ingestion_pipeline import (
-    connection_manager,
-    ws_router,
-)
+from api.routes.game import router as games_router
+from live.app import ws_router
+from live.broadcast import connection_manager
 from simulation.game_state import GameState
 from simulation.run_batch import InMemoryCache
 
@@ -261,7 +259,7 @@ def _build_e2e_app(*, pool, duck, cache=None) -> FastAPI:
     """Build the END-TO-END app: the REAL games + betting + ws routers mounted on
     a tiny app, with the app.state contract the routes read attached directly.
 
-    This is deliberately NOT ``api.main.create_app()`` -- that would start the
+    This is deliberately NOT ``api.app.main.create_app()`` -- that would start the
     heavy similarity-engine lifespan + the live ingestion background pipeline.
     Mounting the real routers + the mock seams gives a true multi-endpoint app
     while staying sandbox-runnable.

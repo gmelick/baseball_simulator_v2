@@ -37,7 +37,7 @@ _CHANGE_SIT_COLS = ["pitch_count", "batters_faced", "inning", "outs", "runners_s
 def _default_game_context(seasons: list[int]) -> tuple[dict, dict, dict] | None:
     """Read each game's two managers and every appearance's rest from Postgres.
 
-    This is the export's one Postgres read (``pipeline.bullpen_usage``). Returns the
+    This is the export's one Postgres read (``simulation.setup.resolve_pen``). Returns the
     ``(managers, usage, throws)`` triple, or None when no DSN is set or the read fails.
     The pool then holds -1 in the manager and rest columns, and the log says so.
     """
@@ -75,7 +75,7 @@ def build_pitching_change_pool(
     FIELDING side's manager (``manager_id``; in the top of an inning the home side
     fields). It also carries the incoming arm's rest as of the game: ``in_days_rest``
     (capped at five), ``in_pitched_2d`` and ``in_pitches_3d``, as
-    ``pipeline.bullpen_usage`` defines them. ``game_context`` picks their source:
+    ``simulation.setup.resolve_pen`` defines them. ``game_context`` picks their source:
     ``True`` reads Postgres, a ``(managers, usage, throws)`` triple is used as given (the
     test seam), and ``None`` or ``False`` leaves every row unknown.
     """

@@ -32,16 +32,17 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from api.auth import require_auth
-from api.routes import _common, players, sql_safety
+from api.app.auth import require_auth
+from api.routes import _common
 from api.routes._common import RO_POOL_UNAVAILABLE_DETAIL, _get_ro_pool
-from api.routes.analytics import router as analytics_router
-from api.routes.data_health import router as data_health_router
-from api.routes.players import router as players_router
-from api.routes.schema_introspect import router as schema_router
-from api.routes.sql_runner import router as sql_router
+from api.routes.data_lab import players, sql_safety
+from api.routes.data_lab.analytics import router as analytics_router
+from api.routes.data_lab.data_health import router as data_health_router
+from api.routes.data_lab.players import router as players_router
+from api.routes.data_lab.schema_introspect import router as schema_router
+from api.routes.data_lab.sql_runner import router as sql_router
 
-_ROUTES_DIR = Path(__file__).resolve().parents[2] / "api" / "routes"
+_ROUTES_DIR = Path(__file__).resolve().parents[2] / "api" / "routes" / "data_lab"
 
 # ---------------------------------------------------------------------------
 # Stand-ins

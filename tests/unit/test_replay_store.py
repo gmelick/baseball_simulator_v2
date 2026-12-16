@@ -24,9 +24,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import api.routes.games as games_mod
+import api.routes.game as games_mod
 import simulation.simulate_matchup as matchup_mod
-from api.routes.games import router as games_router
+from api.routes.game import router as games_router
 from db import sim_store
 from simulation.game_state import GameState
 from simulation.make_workers import (
@@ -547,8 +547,8 @@ class TestTheProjectionsStoreTheirFirstGame:
 
 
 def test_the_lifespan_attaches_the_replay_store_not_the_analytics_handle():
-    """api/main.py may set app.state.replay_duckdb; it must never set sim_duckdb."""
-    tree = ast.parse((REPO_ROOT / "api" / "main.py").read_text(encoding="utf-8"))
+    """api/app/main.py may set app.state.replay_duckdb; it must never set sim_duckdb."""
+    tree = ast.parse((REPO_ROOT / "api" / "app" / "main.py").read_text(encoding="utf-8"))
     targets = [
         ast.unparse(t)
         for node in ast.walk(tree)

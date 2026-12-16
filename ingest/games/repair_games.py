@@ -296,7 +296,7 @@ def main() -> int:
 def _refresh_venues(dsn: str, *, dry_run: bool) -> int:
     """Re-fetch every ``raw.venues`` row whose ``venue_name`` is blank.
 
-    The front end shows ``venue_name`` (``api/routes/games.py``), so a blank name
+    The front end shows ``venue_name`` (``api/routes/game.py``), so a blank name
     is visible to users. A venue row cannot be deleted and reloaded, because
     ``raw.pitches`` references it, so ``ensure_venue(..., force=True)`` re-fetches
     it in place. Returns 1 while any name stays blank.

@@ -54,7 +54,7 @@ Create the passwords with `python operations/gen_secrets.py --append .env`.
 ## How the app checks the read-only role
 
 At boot the app opens the read-only pool from `BASEBALL_DB_RO_DSN` with the
-search path `raw` ([`api/startup.py`](../../api/startup.py)). It refuses the
+search path `raw` ([`api/app/startup.py`](../../api/app/startup.py)). It refuses the
 pool when the role is a superuser or can write. Then the read-only routes answer
 503, and `/health` shows `"sql_console": {"ro_pool": false, ...}`. The app
 never falls back to its main pool for those routes.

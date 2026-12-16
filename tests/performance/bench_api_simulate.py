@@ -81,7 +81,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import simulation.simulate_matchup as matchup_mod
-from api.routes.games import router as games_router
+from api.routes.game import router as games_router
 from simulation.game_state import GameState
 
 # ---------------------------------------------------------------------------

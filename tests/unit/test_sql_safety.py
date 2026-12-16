@@ -1,4 +1,4 @@
-"""The read-only SQL guard of ``api/routes/sql_safety.py``.
+"""The read-only SQL guard of ``api/routes/data_lab/sql_safety.py``.
 
 The SQL console and the AI assistant share this guard, so the tests press it hard.
 The validator accepts real SELECT and WITH queries. It rejects every write, every
@@ -17,7 +17,7 @@ import pytest
 import sqlglot
 from sqlglot import exp
 
-from api.routes.sql_safety import (
+from api.routes.data_lab.sql_safety import (
     SqlValidationError,
     check_read_only_role,
     run_read_only_sql,
@@ -357,7 +357,7 @@ class TestRelationAllowlist:
             validate_read_only_sql("SELECT FROM WHERE ((")
 
     def test_two_statements_rejected_by_the_parser(self) -> None:
-        from api.routes.sql_safety import validate_relation_allowlist
+        from api.routes.data_lab.sql_safety import validate_relation_allowlist
 
         # The ';' scan in validate_read_only_sql catches this first; the
         # parser check must hold on its own as well.
@@ -365,7 +365,7 @@ class TestRelationAllowlist:
             validate_relation_allowlist("SELECT 1; SELECT 2")
 
     def test_non_query_statement_rejected_by_the_parser(self) -> None:
-        from api.routes.sql_safety import validate_relation_allowlist
+        from api.routes.data_lab.sql_safety import validate_relation_allowlist
 
         with pytest.raises(SqlValidationError):
             validate_relation_allowlist("SHOW search_path")

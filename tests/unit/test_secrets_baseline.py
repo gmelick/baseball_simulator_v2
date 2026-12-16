@@ -40,7 +40,7 @@ class TestSecretsBaseline:
         assert "python-dotenv" in text, "SIM-153: python-dotenv must be in requirements.txt"
 
     def test_validate_environment_function_exists(self) -> None:
-        from api.main import validate_environment
+        from api.app.main import validate_environment
 
         # Save current state, force-clear, call, expect RuntimeError.
         saved = {k: os.environ.pop(k, None) for k in ("BASEBALL_DB_DSN", "REDIS_URL")}

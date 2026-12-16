@@ -7,12 +7,14 @@ starting lineups and the official box score. The order follows the foreign keys.
 from __future__ import annotations
 
 import logging
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 import psycopg2
 import psycopg2.extras
 
+from db.introspect import pg_column_exists_async
 from ingest.games import fetch_game
 from ingest.games.connection import Connections, exists_once, get_conn
 from ingest.games.parse_box_score import parse_boxscore, parse_bullpen_listing
@@ -771,3 +773,143 @@ def ensure_game_player_stats(
         )
     except Exception as exc:  # noqa: BLE001 — never fail the game load on the box
         log.warning("SIM-545: box-score rows not written for game %s: %s", game_pk, exc)
+
+
+# ------------------------------------------------------------------
+# The live service's game row: from a schedule entry, through asyncpg
+# ------------------------------------------------------------------
+
+
+@dataclass
+class ScheduleColumns:
+    """Whether ``raw.games`` has the schedule's columns (Alembic 0029).
+
+    ``exist`` is ``None`` until the first write probes the table; the live service
+    keeps one record for its run.
+    """
+
+    exist: bool | None = None
+
+
+async def record_first_pitch(db: Any, game_pk: int, first_pitch_at: datetime) -> None:
+    """Record ``raw.games.first_pitch_at`` the first time the live service sees a game Live.
+
+    The first write wins (Alembic 0029), so a restart mid-game keeps the true
+    instant. With no pool it does nothing; a failed write logs at debug level.
+    """
+    if db is None:
+        return
+    try:
+        await db.execute(
+            "UPDATE raw.games SET first_pitch_at = COALESCE(first_pitch_at, $2) WHERE game_pk = $1",
+            int(game_pk),
+            first_pitch_at,
+        )
+    except Exception as exc:  # noqa: BLE001 -- before 0029 the column is absent
+        log.debug("first_pitch_at not recorded for game %s: %s", game_pk, exc)
+
+
+async def write_live_game_row(db: Any, game: dict, columns: ScheduleColumns) -> None:
+    """
+    Upserts a row in raw.games for the given game dict from the schedule API.
+    Handles Preview → Live → Final transitions.
+    """
+    gd = game
+    status_map = {
+        "Preview": "Preview",
+        "Live": "Live",
+        "Final": "Final",
+        "Postponed": "Postponed",
+        "Cancelled": "Cancelled",
+        "Suspended": "Suspended",
+    }
+    status = status_map.get(gd.get("status", {}).get("abstractGameState", "Preview"), "Preview")
+
+    # The slate keys games on the league's official date (the local
+    # calendar day). gameDate is the UTC start: a West Coast night game's
+    # gameDate falls on the next UTC day.
+    game_date = date.fromisoformat((gd.get("officialDate") or gd["gameDate"])[:10])
+
+    # Supply season.  raw.games.season is INTEGER NOT NULL and is
+    # half of all three composite FKs — (venue_id, season) -> raw.venues and
+    # (home/away_team_id, season) -> raw.teams — but it was never included in
+    # the INSERT, so EVERY game this pipeline had not seen before failed with
+    # NotNullViolationError.  The failure was silent because the call site is
+    # fire-and-forget (asyncio.create_task), and the ON CONFLICT DO UPDATE
+    # path kept working for games the ETL had already loaded — so status
+    # transitions looked healthy while no new game was ever created.
+    #
+    # The schedule API returns season as a STRING ("2024"), hence the int().
+    # Fall back to the game-date year when the key is absent/unparseable so a
+    # thin payload can never re-break the insert on a NOT NULL column.
+    try:
+        season = int(gd["season"])
+    except (KeyError, TypeError, ValueError):
+        season = game_date.year
+
+    await db.execute(
+        """
+        INSERT INTO raw.games (
+            game_pk, season, game_date, game_type, status,
+            venue_id, home_team_id, away_team_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ON CONFLICT (game_pk) DO UPDATE SET
+            status     = EXCLUDED.status,
+            updated_at = NOW()
+        """,
+        gd["gamePk"],
+        season,
+        game_date,
+        gd.get("gameType", "R"),
+        status,
+        # Fall back to None (not 0) when the schedule API omits the
+        # venue.  raw.games.venue_id is now nullable; ingest/parks/fill_missing_venues.py
+        # fills these once the MLB API publishes the venue assignment.
+        gd.get("venue", {}).get("id") or None,
+        gd.get("teams", {}).get("home", {}).get("team", {}).get("id", 0),
+        gd.get("teams", {}).get("away", {}).get("team", {}).get("id", 0),
+    )
+    await write_schedule_fields(db, gd, columns)
+
+
+async def write_schedule_fields(db: Any, entry: dict, columns: ScheduleColumns) -> None:
+    """The schedule's fields on the game row (Alembic 0029).
+
+    Start time, doubleheader code and number, the detailed state and both
+    probable pitchers. Best effort and separate from the INSERT, so a
+    database without the 0029 columns keeps every game row it gets today.
+    """
+    exists = columns.exist
+    try:
+        if exists is None:
+            exists = await pg_column_exists_async(db, "raw", "games", "schedule_seen_at")
+            columns.exist = exists
+        if not exists:
+            return
+        from ingest.mlb.schedule import parse_game
+
+        g = parse_game(entry)
+        await db.execute(
+            """
+            UPDATE raw.games SET
+                start_utc                = $2,
+                start_time_tbd           = $3,
+                double_header            = $4,
+                game_number              = $5,
+                detailed_state           = $6,
+                home_probable_pitcher_id = $7,
+                away_probable_pitcher_id = $8,
+                schedule_seen_at         = NOW()
+             WHERE game_pk = $1
+            """,
+            g.game_pk,
+            g.start_utc,
+            g.start_time_tbd,
+            g.double_header[:1] or None,
+            g.game_number,
+            (g.detailed_state or None) and g.detailed_state[:40],
+            g.home.probable_pitcher.player_id if g.home.probable_pitcher else None,
+            g.away.probable_pitcher.player_id if g.away.probable_pitcher else None,
+        )
+    except Exception as exc:  # noqa: BLE001 -- never cost the game row its upsert
+        log.debug("schedule fields not written for game %s: %s", entry.get("gamePk"), exc)

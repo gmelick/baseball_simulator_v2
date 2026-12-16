@@ -28,9 +28,9 @@ return a distance and are not keyed by a player; only the situation engine has a
 
 | Part | Code |
 |---|---|
-| The pitcher distribution route | [api/routes/similarity.py](../api/routes/similarity.py) |
-| The explorer routes for every engine | [api/routes/similarity_explorer.py](../api/routes/similarity_explorer.py) |
-| The engine builds, the payload cache, the name resolver | [api/state.py](../api/state.py), called from `build_engines` in [api/startup.py](../api/startup.py) |
+| The pitcher distribution route | [api/routes/similarity/similarity.py](../api/routes/similarity/similarity.py) |
+| The explorer routes for every engine | [api/routes/similarity/similarity_explorer.py](../api/routes/similarity/similarity_explorer.py) |
+| The engine builds, the payload cache, the name resolver | [api/app/state.py](../api/app/state.py), called from `build_engines` in [api/app/startup.py](../api/app/startup.py) |
 | The browser client | [frontend/src/api/similarity.ts](../frontend/src/api/similarity.ts) |
 | The pages | [EngineIndexPage.tsx](../frontend/src/pages/EngineIndexPage.tsx), [EngineExplorerPage.tsx](../frontend/src/pages/EngineExplorerPage.tsx), [SituationFinderPage.tsx](../frontend/src/pages/SituationFinderPage.tsx), [PlayerDetailPage.tsx](../frontend/src/pages/PlayerDetailPage.tsx) |
 | The components | [CompTable.tsx](../frontend/src/components/similarity/CompTable.tsx), [ComponentScoreBars.tsx](../frontend/src/components/similarity/ComponentScoreBars.tsx), [PlayerSearchInput.tsx](../frontend/src/components/similarity/PlayerSearchInput.tsx) |
@@ -95,7 +95,7 @@ command_score, sample_pitches}`.
 
 `median_target` is the project-wide target, 0.50; `median_observed` is the comps' median.
 The thresholds are the constants `NO_SPREAD_STD_THRESHOLD`, `COLLAPSED_MAX_BIN_FRACTION`
-and `DIAGNOSTIC_MEDIAN_TARGET` in `api/routes/similarity.py`.
+and `DIAGNOSTIC_MEDIAN_TARGET` in `api/routes/similarity/similarity.py`.
 
 **Errors.**
 
@@ -105,7 +105,7 @@ and `DIAGNOSTIC_MEDIAN_TARGET` in `api/routes/similarity.py`.
 **Caching.** The route caches the whole payload in Redis:
 
 - The key is `simviz:pitcher:{pitcher_id}:{season}:bins={bins}:top_n={top_n}`
-  (`make_cache_key` in `api/state.py`).
+  (`make_cache_key` in `api/app/state.py`).
 - The time to live is 24 hours (`CACHE_TTL_SECONDS`). A pitcher-season's scores change only
   when the nightly rebuild changes the profiles and the app rebuilds its engines. Redis
   outlives an app restart, so a cached payload can lag that rebuild by up to 24 hours (§6).

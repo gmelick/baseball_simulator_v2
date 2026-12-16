@@ -26,7 +26,7 @@ log = logging.getLogger("engine_artifacts")
 
 
 #: The engine class of each role, as (module, class). The table lives here, not in
-#: api.state's registry, so this build never imports the API layer.
+#: api.app.state's registry, so this build never imports the API layer.
 _ACTOR_SIM_ENGINES: dict[str, tuple[str, str]] = {
     "batter": ("similarity.engines.batter", "BatterSimilarityEngine"),
     "catcher": ("similarity.engines.catcher", "CatcherSimilarityEngine"),

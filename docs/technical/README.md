@@ -28,7 +28,7 @@ codebase.
 | [Play pools](pools.md) | The pools of real plays in DuckDB `sim.*`, their recency weights and the label check. |
 | [The bundle](bundle.md) | The engine-artifact bundle the sampler reads, its nightly build, its versioned link and its loader. |
 | [Data ingestion](ingest.md) | The `ingest/` folder, one file per step of each load: the MLB Stats API client, the game loader with the box score, the bullpen availability, the parks and the Savant loaders. |
-| [Live service](live.md) | The game-day service in `pipeline/live/`: the schedule poll, the game state, the published lineups, the odds hooks and the Redis bridge. |
+| [Live service](live.md) | The game-day service in `live/`: the schedule poll, the game state, the published lineups, the odds hooks and the Redis bridge. |
 | [Database](database.md) | Every Postgres and DuckDB table, the migrations, the database roles and the database address reader. |
 | [Betting](betting.md) | The `betting/` folder: the BettingPros odds, the load guard, the odds load and the nightly pass, and the pricing math (implied probability, margin removal, edge, expected value, the bet signal). |
 | [API](api.md) | The FastAPI app: its boot, the login, every route, the run jobs. |

@@ -1,4 +1,4 @@
-"""The Similarity Explorer's engine adapters (``api/routes/similarity_explorer.py``).
+"""The Similarity Explorer's engine adapters (``api/routes/similarity/similarity_explorer.py``).
 
 The explorer adapts eight engines, and each engine returns a different
 ``SimilarityResult`` dataclass. A wrong field name in an adapter gives a runtime 500
@@ -13,7 +13,7 @@ import dataclasses
 
 import pytest
 
-from api.routes.similarity_explorer import (
+from api.routes.similarity.similarity_explorer import (
     SCORE_ADAPTERS,
     EngineAdapter,
     _subscores_meta,

@@ -4,7 +4,7 @@
  * AI-assistant capability probe.
  *
  * The requests go through the shared helpers in http.ts. The response types mirror the FastAPI models in
- * api/routes/{analytics,data_health,schema_introspect,sql_runner,ai_assistant}.py
+ * api/routes/data_lab/{analytics,data_health,schema_introspect,sql_runner,ai_assistant}.py
  * by hand. Keep them in sync.
  */
 import { getJson, postJson } from '@/api/http'

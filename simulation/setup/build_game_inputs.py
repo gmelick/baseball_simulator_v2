@@ -49,7 +49,7 @@ open it reads three things into memory: the run factors
 (``derived.park_factors``), each manager's season profile
 (``derived.manager_season_metrics``) and the season's manager league means
 (the ``'manager'`` rows of ``derived.league_averages``). Then it CLOSES the
-file. ``api/main.py`` calls the prime in the lifespan.
+file. ``api/app/main.py`` calls the prime in the lifespan.
 
 Every API route passes ``con=None``. :func:`resolve_park_run_factor` then reads
 the run factors from the snapshot, and :func:`resolve_manager_profiles_onto_state`
@@ -392,7 +392,7 @@ async def resolve_park_run_factor(pool: Any, con: Any, game_pk: int, season: int
     venue from ``pool``, then its regressed run factor (``factor_type='R'``) for the
     season from ``con`` (a DuckDB connection).
 
-    ``con=None`` falls back to the park-factor snapshot when ``api/main.py`` primed
+    ``con=None`` falls back to the park-factor snapshot when ``api/app/main.py`` primed
     one. That is how the API reads the park factors: the app sets no
     ``app.state.sim_duckdb``, so every route passes ``con=None``. The snapshot is
     a dict in memory; no file stays open. On that path this call also runs the
@@ -873,7 +873,7 @@ def open_sim_duckdb(path: str | None = None) -> Any:
 
 @dataclass(frozen=True)
 class ParkFactorSource:
-    """What :func:`prime_park_factor_source` found. ``api/main.py`` logs this."""
+    """What :func:`prime_park_factor_source` found. ``api/app/main.py`` logs this."""
 
     available: bool
     path: str
@@ -1022,10 +1022,10 @@ def _read_park_factor_snapshot(
 def prime_park_factor_source(path: str | None = None) -> ParkFactorSource:
     """Read the park factors and the manager profiles for this process into memory.
 
-    ``api/main.py`` calls this in the lifespan, whether or not replay persistence
+    ``api/app/main.py`` calls this in the lifespan, whether or not replay persistence
     is on, because reading reference data is not replay persistence. After it
     runs, every caller that passes ``con=None`` reads the snapshots, and every
-    ``api/routes/games.py`` route does. :func:`resolve_park_run_factor` reads the
+    ``api/routes/game.py`` route does. :func:`resolve_park_run_factor` reads the
     run factors. :func:`resolve_manager_profiles_onto_state` reads each manager's
     season profile and the season's manager league means.
 

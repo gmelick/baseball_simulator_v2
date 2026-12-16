@@ -194,7 +194,7 @@ async def _score_one_game(
     when the game scored no props. The only randomness is the per-iteration seed,
     so the records are the same wherever this runs.
     """
-    from api.routes.games import _resolve_state_or_error
+    from api.routes.game import _resolve_state_or_error
     from simulation.outputs.prop_distributions import PropDistributionSet
     from simulation.outputs.summarize_runs import GameSimSummary
     from simulation.outputs.win_probability import win_probability
@@ -413,7 +413,7 @@ def _worker_lazy_init(
         ``--allow-neutral-parks``, the escape hatch :func:`run` honours;
       * ``(d)`` the worker's own win-probability calibration map, best-effort: a
         missing or corrupt report falls back to :data:`IDENTITY_CALIBRATION`, as
-        ``api/main.py`` does at boot.
+        ``api/app/main.py`` does at boot.
 
     The setup is ATOMIC. It builds the loop, the pool and the DuckDB connection
     into locals and publishes them to the module globals only when all three
@@ -464,7 +464,7 @@ def _worker_lazy_init(
 
         # (d) this worker's own calibration map (best-effort, never fatal).
         try:
-            from api.state import load_calibration_report
+            from api.app.state import load_calibration_report
 
             report = load_calibration_report(calibration_path)
             calib_map = (

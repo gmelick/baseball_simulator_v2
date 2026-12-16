@@ -78,7 +78,7 @@ HOW IT REUSES THE PLATFORM'S SEAMS
   sim kwargs carry as ``_asof_ymd``, so a replay never draws a pool row or a profile
   dated after its own game.
 * The calibration: the win probability is scored through the fitted reliability
-  curve the live API applies (``api.state.load_calibration_report`` and
+  curve the live API applies (``api.app.state.load_calibration_report`` and
   ``CalibrationMap.from_report``; the identity map without a report), so the
   moneyline scores the probability production serves.
 
@@ -219,7 +219,7 @@ def _open_parent_duckdb(args: argparse.Namespace) -> Any:
 async def run(args: argparse.Namespace) -> int:
     """Run the comparison, print its tables, write the JSON report and return the
     exit code."""
-    from api.state import load_calibration_report
+    from api.app.state import load_calibration_report
     from simulation.setup.build_game_inputs import (
         UnresolvedParkFactorError as _UnresolvedParkFactorError,
     )

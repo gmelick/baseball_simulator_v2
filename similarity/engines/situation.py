@@ -3,7 +3,7 @@
 The profile engines compare players; this one compares GAME STATES. A query
 returns the K plate appearances whose state before the first pitch is
 nearest the query's. The Similarity Explorer's Situation Finder calls it
-(``api/routes/similarity_explorer.py``). The simulator does not: it draws
+(``api/routes/similarity/similarity_explorer.py``). The simulator does not: it draws
 from the full-pool sampler.
 
 A state is an 11-feature vector:
@@ -403,7 +403,7 @@ class SituationSimilarityEngine:
             # A zero-row index is useless. The z-score of an empty matrix is
             # NaN (numpy warns "Mean of empty slice"), so the engine would
             # return NaN distances, which is worse than no engine. Raise, so
-            # ``api.state.build_all_engines`` skips this engine and marks it
+            # ``api.app.state.build_all_engines`` skips this engine and marks it
             # failed, as it does for any engine whose source table is missing.
             # The trigger is a missing or empty ``derived.at_bat_situations``.
             raise RuntimeError(

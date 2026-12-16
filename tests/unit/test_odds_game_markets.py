@@ -33,7 +33,7 @@ from betting.markets import (
     GAME_ODDS_FIELDS,
 )
 from betting.validate_odds import RefusalTally
-from pipeline.live.live_ingestion_pipeline import LiveIngestionPipeline
+from live.follow_games import LiveIngestionPipeline
 
 _FIX = Path(__file__).resolve().parent.parent / "fixtures" / "bettingpros"
 _MIGRATION = (
