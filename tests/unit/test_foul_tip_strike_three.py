@@ -40,8 +40,8 @@ from db.statcast_codes import (
     STRIKE_THREE_FOUL_TYPES,
     WHIFF_TYPES,
 )
-from pools.pool_metadata import POOL_BUILDER_VERSION
-from profiles.build_profiles import PlayerProfileComputor
+from pools.build_pitch_pool import build_pitch_pool
+from pools.record_builds import POOL_BUILDER_VERSION
 from profiles.sql import SQL_OUTCOME_TYPE
 from simulation.game_state import PITCH_OUTCOMES
 from simulation.loop.values import EVENT_IN_PROGRESS, EVENT_STRIKEOUT, advance_count
@@ -187,7 +187,7 @@ class TestAnUnknownCodeFailsLoudly:
 
 class TestThePoolBuildUsesTheConstant:
     def test_the_select_renders_the_constant_and_spells_no_code_inline(self):
-        src = inspect.getsource(PlayerProfileComputor._build_pitch_pool)
+        src = inspect.getsource(build_pitch_pool)
         assert "{SQL_OUTCOME_TYPE}" in src
         assert "WHEN TRIM(type)" not in src
 
@@ -230,7 +230,7 @@ class TestTheCodeSets:
 
 
 # ---------------------------------------------------------------------------
-# End to end: the real _build_pitch_pool over a stub pg.raw.pitches, into the
+# End to end: the real build_pitch_pool over a stub pg.raw.pitches, into the
 # real sim.pitch_pool DDL (outcome_type VARCHAR(20) NOT NULL).
 # ---------------------------------------------------------------------------
 
@@ -278,9 +278,7 @@ def _build(pitches: list[tuple[int, int, int, str, str | None]]) -> dict[int, st
             "0, 0, 'Top', ?, ?, FALSE)",
             pitches,
         )
-        comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-        comp._conn = con
-        comp._build_pitch_pool([2025])
+        build_pitch_pool(con, [2025])
         got = con.execute("SELECT pitch_number, outcome_type FROM sim.pitch_pool").fetchall()
     finally:
         con.close()

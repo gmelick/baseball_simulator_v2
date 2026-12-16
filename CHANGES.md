@@ -1,3 +1,48 @@
+# REFACTOR — `profiles/`, `pools/` and `bundle/` laid out by step, as plain functions; one transaction per pool (SIM-647 part 3b; SIM-661) — 2026-12-08
+
+**Why (Product Manager).** The nightly build was one class of 15 mixins whose only shared state
+was the DuckDB connection, and the bundle mixed its build and its load in each export file. The
+owner asked for plain functions called in order (layout version 2). This is part 3b of the code
+layout (plan section 10.5 item 5). The work is on the branch `sim647-part3b-build-by-step`,
+stacked on part 1b. It is not merged and not deployed.
+
+**What changed (Data Engineer, ML / Modeling Engineer).**
+
+- **profiles/**: one verb-first file per step or per profile table (`build_*_profiles`,
+  `fit_arsenals`, `build_run_expectancy`, `fit_play_models`, `score_catcher_pitches`,
+  `score_fielder_plays`, `aggregate_*_seasons`, `fill_late_columns`, `check_leakage`,
+  `compute_league_averages`, and the shared steps `keep_one_cutoff`, `clear_seasons`,
+  `read_sources`, `write_temp_tables`, `connection`). Each is plain functions that take the
+  connection. `build_profiles.py` keeps the recipe. The at-bat situations moved here from
+  `pools/`.
+- **pools/**: `choose_seasons` (the pool window, from `bundle/common.py`), `weight_by_recency`,
+  `label_game_state`, `record_builds`, one file per pool (the steal pool split into the
+  stolen-base pool and the steal-opportunity pool), and `replace_pool_rows`.
+- **bundle/**: the build (`find_version`, `stage_version`, `select_columns`, `write_files`, one
+  `export_*` per artifact, `publish_version`, `prune_versions`) and the load
+  (`take_shared_views`, `read_pools`, `read_scores`, `read_documents`, `worker_pools`). The
+  pitcher score build moved to `similarity/build_pitcher_scores.py`.
+- **One copy of four steps:** the cutoff text of each query, the leakage checks (into
+  `check_leakage.py`), the temp-table writer, the league-average blocks (one table-driven loop
+  that writes the same SQL), the pools' season delete, the bundle's shared-view readers.
+- **One transaction per pool (SIM-661).** A pool's delete and insert commit together, so a
+  failed insert or the random crash leaves the old rows.
+
+**The proof (QA / DevOps).** `docs/audit/records/2026-12-08-sim647-part3b-build-by-step-proof.md`.
+525 of 527 pieces identical after the move; 49 of 50 methods identical to their functions (the
+50th drops one unread line); the recipe calls the same steps in the same order; the league
+averages write the same rows on four fixture databases; the behaviour fingerprint is equal
+(300 game hashes). **The build comparison on the frozen database did not run** (Docker down);
+its command is in the record.
+
+**Checks.** ruff, the format check and mypy pass. Host: 3,296 tests passed in the files that
+name these folders; four fail on the host's DuckDB 1.1.3 only and pass on 1.4.4.
+
+**Tickets filed (Product Manager).** SIM-674 to SIM-678: raise the DuckDB requirement to 1.2;
+the pitch-pool rebuild script expects an old builder version; false comments inside SQL
+strings; the high-leverage window (two runs against one); the reference-table fallback with
+one file present.
+
 # REFACTOR — `operations/` laid out by processing step; the backup readers hold one rule each (SIM-647 part 1b; SIM-662, SIM-663) — 2026-12-08
 
 **Why (Product Manager).** The two backup jobs run the same eight steps, but each job kept

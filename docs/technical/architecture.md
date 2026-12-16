@@ -137,7 +137,7 @@ build opens the file read-only.
 
 **The bundle is a link to a version.** `engine_artifacts` is a symbolic link to one folder
 under `engine_artifacts.versions/<build id>/`
-([`bundle/versions.py`](../../bundle/versions.py)). A build
+([`bundle/find_version.py`](../../bundle/find_version.py), [`bundle/publish_version.py`](../../bundle/publish_version.py)). A build
 copies the current version, builds into the copy and then moves the link in one atomic
 step. A reader sees the old version or the new one, never a mix. A failed build moves
 nothing. Pruning keeps the newest three versions plus every version a running app marks

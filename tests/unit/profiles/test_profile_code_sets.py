@@ -49,14 +49,14 @@ from db.statcast_codes import (
     WHIFF_TYPES,
     sql_list,
 )
-from profiles.build_profiles import PlayerProfileComputor
+from profiles.build_batter_profiles import compute_batter_profiles
 from profiles.sql import SQL_OUTCOME_TYPE, SQL_SWING, SQL_WHIFF
 
 _SOURCE = Path(__file__).resolve().parents[3] / "profiles" / "build_profiles.py"
 
 
 def _computor_source() -> str:
-    """The computor's whole source: the main module and its ``profiles`` package."""
+    """The whole source of the build: every module of ``profiles/`` and ``pools/``."""
     paths = [
         *sorted(_SOURCE.parent.glob("*.py")),
         *sorted((_SOURCE.parent.parent / "pools").glob("*.py")),
@@ -66,10 +66,9 @@ def _computor_source() -> str:
 
 def _batter_sql() -> str:
     """The batter profile's INSERT as it reaches DuckDB, rendered on a stub connection."""
-    c = PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-    c._conn = MagicMock()
-    c._compute_batter_profiles([2024], asof=date(2024, 6, 1))
-    sqls = [call.args[0] for call in c._conn.execute.call_args_list]
+    conn = MagicMock()
+    compute_batter_profiles(conn, [2024], asof=date(2024, 6, 1))
+    sqls = [call.args[0] for call in conn.execute.call_args_list]
     return next(s for s in sqls if "INSERT OR REPLACE INTO derived.batter_season_metrics" in s)
 
 

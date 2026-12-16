@@ -431,7 +431,7 @@ its own outcome, never a hit. An import-time check makes every alias target a ca
 |---|---|---|
 | `resolve_event_to_canonical` | A Statcast event or canonical key to its canonical key; None for an unknown token. | `run_resolution.resolve_runs`, `CreditMixin._accumulate_pa` |
 | `FIELD_POSITION_NAMES` | Scorebook number (1-9) to position name. | `loop/in_play.py`, `sampler/fielding.py`, `sampler/advancement.py` |
-| `DEFENSIVE_RUN_VALUES` | Runs saved per out above average (0.75 infield, 0.90 outfield), per block (0.25) and per framing strike (0.125). | `profiles/defense.py` |
+| `DEFENSIVE_RUN_VALUES` | Runs saved per out above average (0.75 infield, 0.90 outfield), per block (0.25) and per framing strike (0.125). | `profiles/field_geometry.py` |
 
 ### `simulation/flags.py`
 

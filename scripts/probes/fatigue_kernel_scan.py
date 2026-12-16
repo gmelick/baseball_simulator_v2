@@ -50,7 +50,7 @@ if str(_ROOT) not in sys.path:
 
 import numpy as np  # noqa: E402
 
-from bundle.versions import bundle_link  # noqa: E402
+from bundle.find_version import bundle_link  # noqa: E402
 from simulation.filter_cells import (  # noqa: E402
     N_BAND,
     N_COUNT,

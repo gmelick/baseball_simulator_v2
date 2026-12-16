@@ -7,11 +7,8 @@ import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
-from bundle.versions import (
-    bundle_link,
-    publish_bundle_version,
-    versions_root,
-)
+from bundle.find_version import bundle_link, versions_root
+from bundle.publish_version import publish_bundle_version
 from operations.backup.common import (
     DUCKDB_COPY,
     SET_ID_FORMAT,

@@ -45,7 +45,7 @@ tables (``tests/unit/test_foul_tip_strike_three.py``) guard those.
 THE WINDOW
 ==========
 The test reads its window from the live pool: the seasons the engine-artifact
-bundle exports (``bundle.common.last_n_seasons``, the latest
+bundle exports (``pools.choose_seasons.last_n_seasons``, the latest
 ``RECENCY_FLOOR_SEASONS`` seasons of ``sim.pitch_pool``). When a new season's
 rows arrive, the check grades the new window at once, so a coding change that
 reaches only the new season's rows is graded too.
@@ -103,9 +103,9 @@ from typing import Any, NoReturn
 
 import pytest
 
-from bundle.common import RECENCY_FLOOR_SEASONS, last_n_seasons
 from db.dsn import attach_pg
 from pools import check_pool_labels as pool_chain
+from pools.choose_seasons import RECENCY_FLOOR_SEASONS, last_n_seasons
 from tests.acceptance import bands
 from tests.acceptance.conftest import opted_in
 

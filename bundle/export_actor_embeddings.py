@@ -1,7 +1,8 @@
-"""Export the actor embeddings (each player-season's metrics vector), and load them back.
+"""Build step 2: export the actor embeddings, each player-season's metrics vector.
 
-The export writes one ``{actor}_emb.npz`` per actor: the keys and the feature names as
-JSON strings, the vectors, and each feature's mean and standard deviation.
+The export writes one ``{actor}_emb.npz`` per actor of ``bundle.read_scores.ACTOR_TABLES``:
+the keys and the feature names as JSON strings, the vectors, and each feature's mean and
+standard deviation. ``bundle.read_scores.load_actor_embeddings`` reads the files.
 """
 
 from __future__ import annotations
@@ -13,28 +14,16 @@ import os
 import duckdb
 import numpy as np
 
-from bundle.common import _savez_plain
+from bundle.read_scores import ACTOR_TABLES
+from bundle.write_files import _savez_plain
 
 log = logging.getLogger("engine_artifacts")
 
 
-#: The actor engines whose (id, season) metrics vector the export writes as an
-#: embedding. The worker standardizes it (a z-score) for the actor factors.
-_ACTOR_TABLES = {
-    "batter": "batter_season_metrics",
-    "catcher": "catcher_season_metrics",
-    "fielder": "fielder_season_metrics",
-    "baserunner": "baserunner_season_metrics",
-    "manager": "manager_season_metrics",
-    # The pitcher's outcomes against the run (sb_against_per_9, cs_rate_forced,
-    # steal_attempt_rate_allowed) weight the steal draw. The id column resolves to
-    # pitcher_id through the `endswith("_id")` rule below.
-    "pitcher_steal": "pitcher_steal_metrics",
-}
 _NUMERIC_TYPES = {"DOUBLE", "FLOAT", "REAL", "INTEGER", "BIGINT", "SMALLINT", "DECIMAL"}
 
 
-#: The catcher's got-away columns never enter a similarity score. As a similarity
+#: The catcher's got-away columns stay out of the catcher's embedding. As a similarity
 #: feature, a catcher's got-away rate measures his staff's wildness, not his blocking.
 #: The receiving ratio reads the got-aways from the pool instead, as a draw WEIGHT on
 #: the got-away row.
@@ -59,13 +48,14 @@ def build_actor_embeddings(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict
     """Write one embedding file per actor engine. Returns the row count per actor.
 
     Each file holds every (id, season) vector, the feature means and standard
-    deviations, and the feature names. The worker standardizes two vectors with them and
-    scores the two players' similarity at draw time. The features leave out the
-    ``sample_*`` columns and the columns of ``_EMBEDDING_EXCLUDE``.
+    deviations, and the feature names. At draw time the sampler uses the file's keys to
+    find each pool row's actor in the actor score matrices; the score comes from the
+    matrix. The features leave out the ``sample_*`` columns and the columns of
+    ``_EMBEDDING_EXCLUDE``.
     """
     os.makedirs(out_dir, exist_ok=True)
     counts: dict[str, int] = {}
-    for actor, table in _ACTOR_TABLES.items():
+    for actor, table in ACTOR_TABLES.items():
         schema = con.execute(
             "SELECT column_name, data_type FROM information_schema.columns "
             f"WHERE table_schema='derived' AND table_name='{table}' ORDER BY ordinal_position"
@@ -113,29 +103,3 @@ def build_actor_embeddings(con: duckdb.DuckDBPyConnection, out_dir: str) -> dict
         counts[actor] = len(keys)
         log.info("%s_emb: %d (id,season) rows × %d features", actor, len(keys), len(feats))
     return counts
-
-
-def load_actor_embeddings(art_dir: str, views: dict[str, np.ndarray]) -> dict[str, dict]:
-    """Load each actor's embedding; an actor without a file is absent."""
-    actor_emb: dict[str, dict] = {}
-    for actor in _ACTOR_TABLES:
-        p = os.path.join(art_dir, f"{actor}_emb.npz")
-        if os.path.exists(p):
-            # With all three arrays in views, the loader reads only the small JSON
-            # members from the npz: np.load reads a member only on access.
-            shared = [views.get(f"actor_emb.{actor}.{a}") for a in ("vecs", "mean", "std")]
-            use_views = all(isinstance(v, np.ndarray) for v in shared)
-            z = np.load(p, allow_pickle=False)
-            keys = json.loads(str(z["keys"]))
-            if use_views:
-                vecs, mean, std = shared
-            else:
-                vecs, mean, std = z["vecs"], z["mean"], z["std"]
-            actor_emb[actor] = {
-                "key_index": {k: i for i, k in enumerate(keys)},
-                "vecs": vecs,
-                "mean": mean,
-                "std": std,
-                "features": json.loads(str(z["features"])),
-            }
-    return actor_emb

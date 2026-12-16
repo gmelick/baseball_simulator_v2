@@ -296,7 +296,7 @@ async def build_sim_runner(app: FastAPI) -> None:
     # the environment), so a worker that respawns after a rebuild reads the
     # same version as the shared arrays. The shutdown undoes the pin.
     from api.bundle_watch import PINNED_ENV, pin_bundle_version
-    from bundle.versions import bundle_link
+    from bundle.find_version import bundle_link
 
     app.state.bundle_pin_prev_env = os.environ.get(PINNED_ENV)
     app.state.bundle_version = None
@@ -351,7 +351,7 @@ def start_bundle_watch(app: FastAPI) -> None:
     the bundle link (``api.bundle_watch.watch_for_new_bundle``).
     """
     from api.bundle_watch import restart_enabled, watch_for_new_bundle
-    from bundle.versions import bundle_link
+    from bundle.find_version import bundle_link
 
     app.state.bundle_watch_task = None
     if restart_enabled() and app.state.bundle_version:
@@ -381,7 +381,7 @@ async def close_resources(app: FastAPI) -> None:
         except (asyncio.CancelledError, Exception):  # noqa: BLE001
             pass
     from api.bundle_watch import PINNED_ENV as _PINNED_ENV
-    from bundle.versions import unmark_in_use
+    from bundle.find_version import unmark_in_use
 
     unmark_in_use(getattr(app.state, "bundle_in_use_marker", None))
     if getattr(app.state, "bundle_version", None):

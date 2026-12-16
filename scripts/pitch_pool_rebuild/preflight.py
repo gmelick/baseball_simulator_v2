@@ -11,9 +11,10 @@ from typing import Any
 import duckdb
 import numpy as np
 
-from bundle.common import _GEOM_COLS, _SIT_COLS, RECENCY_FLOOR_SEASONS
 from bundle.export_batted_ball_pool import pitch_join_rows
-from pools.pool_metadata import POOL_BUILDER_VERSION, pool_builder_versions
+from bundle.select_columns import GEOM_COLS, SIT_COLS
+from pools.choose_seasons import RECENCY_FLOOR_SEASONS
+from pools.record_builds import POOL_BUILDER_VERSION, pool_builder_versions
 from profiles.sql import SQL_OUTCOME_TYPE, sql_seasons
 
 from .common import (
@@ -313,16 +314,16 @@ def _rollback_point_problems(con: Any, source: str, window: list[int]) -> list[s
     except (OSError, ValueError) as exc:
         return problems + [f"{source}'s pitch pool manifest does not read ({exc})"]
     cols_ok = (
-        list(manifest.get("geom_cols", _GEOM_COLS)) == _GEOM_COLS
-        and list(manifest.get("sit_cols", _SIT_COLS)) == _SIT_COLS
+        list(manifest.get("geom_cols", GEOM_COLS)) == GEOM_COLS
+        and list(manifest.get("sit_cols", SIT_COLS)) == SIT_COLS
     )
     if not cols_ok:
         problems.append(
             f"{source}'s pitch pool holds the columns {manifest.get('geom_cols')} / "
-            f"{manifest.get('sit_cols')}, but the export writes {_GEOM_COLS} / {_SIT_COLS}"
+            f"{manifest.get('sit_cols')}, but the export writes {GEOM_COLS} / {SIT_COLS}"
         )
         return problems
-    cols = _GEOM_COLS + _SIT_COLS
+    cols = GEOM_COLS + SIT_COLS
     for hand in HANDS:
         if not ids_ok[hand]:
             continue  # the rows cannot be aligned; the id stop above names it
@@ -334,7 +335,7 @@ def _rollback_point_problems(con: Any, source: str, window: list[int]) -> list[s
             f"AND p.stand = '{hand}' ORDER BY m.file_row_number"
         ).fetchnumpy()
         bad: dict[str, int] = {}
-        for part, part_cols in (("geom", _GEOM_COLS), ("sit", _SIT_COLS)):
+        for part, part_cols in (("geom", GEOM_COLS), ("sit", SIT_COLS)):
             # The export's own conversion (engine_artifacts.build_pitch_pool_artifact).
             want = np.nan_to_num(
                 np.stack([np.ma.filled(d[c], np.nan).astype(np.float32) for c in part_cols], axis=1)

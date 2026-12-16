@@ -48,7 +48,7 @@ from typing import Any
 
 import numpy as np
 
-from bundle.versions import bundle_link
+from bundle.find_version import bundle_link
 from simulation.batch_runner import GameSpec
 from simulation.flags import FLAGS, actor_power_overrides, read_bool, read_float, read_int
 from simulation.sim_loop import StateMachine
@@ -341,7 +341,7 @@ def _load_ibb_rates() -> dict[tuple[int, int, bool, bool], float] | None:
         return _CACHED_IBB_RATES  # type: ignore[return-value]
     out: dict[tuple[int, int, bool, bool], float] | None
     try:
-        from bundle.reference_tables import ibb_rates_from_rows
+        from bundle.read_documents import ibb_rates_from_rows
         from simulation.sim_kwargs import open_sim_duckdb
 
         con = open_sim_duckdb()
@@ -382,7 +382,7 @@ def _load_venue_run_factors() -> dict[tuple[int, int], float] | None:
             ).fetchall()
         finally:
             con.close()
-        from bundle.reference_tables import venue_run_factors_from_rows
+        from bundle.read_documents import venue_run_factors_from_rows
 
         return venue_run_factors_from_rows(rows)
     except Exception:

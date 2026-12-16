@@ -161,7 +161,7 @@ containers without an image rebuild. A scheduled job runs the mounted copy at it
 | `python ingest/games/repair_games.py` | a person, on the host | the game loader's tables, through `reload_game`; `raw.venues` with `--refresh-venues` |
 | `python ingest/games/reload_seasons.py` | a person, on the host | the game loader's tables, through `refresh_seasons`; `.sweep_progress/<season>.txt` |
 | `python -m ingest.bullpens.load_bullpen_availability` | a person | `raw.game_bullpen_availability` |
-| `write_venue_dimensions` (no command) | the bundle build (`build_park_geometry` in [`bundle/park_geometry.py`](../../bundle/park_geometry.py)) | `venue_dimensions.json` in the bundle folder; no table |
+| `write_venue_dimensions` (no command) | the bundle build (`build_park_geometry` in [`bundle/export_park_geometry.py`](../../bundle/export_park_geometry.py)) | `venue_dimensions.json` in the bundle folder; no table |
 | `python -m ingest.parks.fill_missing_venues` | a person | `raw.games.venue_id`, `raw.pipeline_run_log` |
 | `python -m ingest.savant.load_leaderboards` | a person | the twelve `raw.savant_*` board tables |
 | `python -m ingest.savant.load_pitch_tracking` | a person | `raw.savant_pitch_tracking` |
@@ -643,7 +643,7 @@ The child reads the address through `_load_env`, so the `.env` trap above applie
 
 The folder writes `raw.game_bullpen_availability`: one row per pitcher on each team's
 roster, used or not. Each row says whether he could pitch, and why. The manager usage
-profile (`profiles/manager.py`) reads it: a reliever the manager held back differs from
+profile (`profiles/build_manager_profiles.py`) reads it: a reliever the manager held back differs from
 one who could not pitch. `ingest/bullpens/__init__.py` lists the files by step.
 
 ### `ingest/bullpens/load_bullpen_availability.py`
@@ -729,7 +729,7 @@ own balls are too few. The bundle keeps the last answer in `venue_dimensions.jso
 
 | Function | What it does | Called by |
 |---|---|---|
-| `write_venue_dimensions` | Fetches every season of the window and merges the answers over the stored copy. A venue's latest season wins. A failed season keeps the last copy. | `bundle/park_geometry.py` (`build_park_geometry`) |
+| `write_venue_dimensions` | Fetches every season of the window and merges the answers over the stored copy. A venue's latest season wins. A failed season keeps the last copy. | `bundle/export_park_geometry.py` (`build_park_geometry`) |
 | `fetch_venue_dimensions` | One season's venues with their five published distances (`PUBLISHED_DISTANCES`), the off-alley points, the roof and the turf. | `write_venue_dimensions` |
 | `read_venue_dimensions` | The stored copy (`VENUE_DIMENSIONS_FILE`), or `{}`. | `write_venue_dimensions` |
 | `_venue_record`, `_as_feet` | One venue's record; a distance in feet, or None when it is absent or not positive. | `fetch_venue_dimensions` |

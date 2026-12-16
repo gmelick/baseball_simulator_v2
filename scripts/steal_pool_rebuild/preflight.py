@@ -7,9 +7,9 @@ import os
 import shutil
 from typing import Any
 
-import pools.pool_metadata as pool_meta
-from bundle.common import RECENCY_FLOOR_SEASONS
-from pools.pool_metadata import pool_builder_versions, read_pool_builds
+import pools.record_builds as pool_meta
+from pools.choose_seasons import RECENCY_FLOOR_SEASONS
+from pools.record_builds import pool_builder_versions, read_pool_builds
 from profiles.sql import sql_seasons
 
 from .bundle import _export_replaces, _strays, backup_plan, steal_pool_problem
@@ -75,7 +75,7 @@ def watermark_problems(con: Any, seasons: list[int]) -> list[str]:
     )
     problems: list[str] = []
     for s in seasons:
-        src_max, src_n = pool_meta._source_state(con, s)
+        src_max, src_n = pool_meta.source_state(con, s)
         prev = meta.get(s)
         good = prev is not None and prev[0] == src_max and prev[1] == src_n
         _log(

@@ -13,7 +13,7 @@ from pools.check_pool_labels import (
     format_pa_count,
     run_label_check,
 )
-from pools.pool_metadata import POOL_BUILDER_VERSION, pool_builder_versions, read_pool_builds
+from pools.record_builds import POOL_BUILDER_VERSION, pool_builder_versions, read_pool_builds
 from profiles.sql import sql_seasons
 from simulation.game_state import PITCH_OUTCOMES
 

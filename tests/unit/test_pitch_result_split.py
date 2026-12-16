@@ -33,10 +33,10 @@ import duckdb
 import numpy as np
 import pytest
 
-from bundle.common import _GEOM_COLS, join_rows
 from bundle.export_batted_ball_pool import build_battedball_pool_artifact
 from bundle.export_pitch_pool import build_pitch_pool_artifact
 from bundle.load_bundle import EngineArtifacts
+from bundle.select_columns import GEOM_COLS, join_rows
 from bundle.worker_pools import BattedBallPool, HandPool
 from simulation.full_pool_sampler import FullPoolSampler
 from simulation.game_state import GameState, Half, Team
@@ -435,7 +435,7 @@ class TestThePowers:
 
     def test_the_feature_weights_match_the_pitch_engine(self):
         eng = pytest.importorskip("similarity.engines.pitch_pitch_similarity")
-        assert list(eng.FEATURE_NAMES) == list(_GEOM_COLS)
+        assert list(eng.FEATURE_NAMES) == list(GEOM_COLS)
         np.testing.assert_allclose(_PITCH_FEATURE_WEIGHTS, eng.FEATURE_WEIGHTS, rtol=1e-6)
 
 

@@ -1,13 +1,15 @@
-"""The profile build's sample floors, shrinkage priors and positional-insert column orders.
+"""The profile build's sample floors, its shrinkage priors and the column orders of its inserts.
 
-Shrinkage pulls a small sample toward the league average; a prior sets how hard.
+Shrinkage pulls a small sample toward the league average; a prior sets how hard. A
+positional insert (an INSERT with no column list) matches the SELECT to the table by
+position, so its last columns must come in a fixed order.
 """
 
 from __future__ import annotations
 
 # derived.baserunner_season_metrics takes a POSITIONAL insert (no column
 # list), so Savant's baserunning columns go LAST, in this order, after
-# ``asof_date``. The builder's SELECT appends them in ``XB_COLUMN_ORDER``, and a
+# ``asof_date``. The runner builder's SELECT appends them in ``XB_COLUMN_ORDER``, and a
 # unit test holds the live table's tail to ``BASERUNNER_TAIL_COLUMNS``.
 XB_COLUMN_ORDER: tuple[str, ...] = (
     "xb_opportunities",
@@ -39,7 +41,7 @@ ARM_ALPHA_PRIOR_CHANCES = 50
 
 # derived.fielder_season_metrics takes a POSITIONAL insert (no column list),
 # so Savant's outs above average and the outfield jump go LAST, in this order,
-# after ``asof_date``. The aggregator's SELECT appends them in
+# after ``asof_date``. The fielder aggregate's SELECT appends them in
 # ``OAA_JUMP_COLUMN_ORDER``, and a unit test holds the live table's tail to
 # ``FIELDER_TAIL_COLUMNS``.
 OAA_JUMP_COLUMN_ORDER: tuple[str, ...] = (

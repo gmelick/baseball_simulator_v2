@@ -10,12 +10,7 @@ from typing import Any
 
 import duckdb
 
-from bundle.versions import (
-    IN_USE_PREFIX,
-    PUBLISHED_MARKER,
-    bundle_link,
-    resolve_bundle_dir,
-)
+from bundle.find_version import IN_USE_PREFIX, PUBLISHED_MARKER, bundle_link, resolve_bundle_dir
 from operations.backup.common import (
     DATA_DEFAULTS,
     DUCKDB_COPY,

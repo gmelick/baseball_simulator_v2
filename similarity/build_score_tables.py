@@ -19,9 +19,7 @@ from typing import Any
 import duckdb
 import numpy as np
 
-from bundle.common import (
-    _savez_plain,
-)
+from bundle.write_files import _savez_plain
 from profiles.sql import sql_seasons
 from simulation.constants import FIELD_POSITION_NAMES
 

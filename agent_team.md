@@ -109,7 +109,7 @@ weights, calibration and validation.
   maps the pool rows onto their columns) and the powers that turn a score into a weight
   (`SIM_ACTOR_POWER_*`).
 - The weight functions in `simulation/sampler/kernels.py`.
-- The arsenal model (`profiles/arsenal_fit.py`).
+- The arsenal model (`profiles/fit_arsenals.py`).
 - Calibration: `make calibrate`, `make validate-props`, `/data/calibration.json`.
 - The designed experiment (`scripts/designed_experiment.py`): the one fit of every
   weight together.

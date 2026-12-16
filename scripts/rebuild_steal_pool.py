@@ -177,10 +177,10 @@ from steal_pool_rebuild.pickoffs import (  # noqa: E402
 )
 from steal_pool_rebuild.preflight import _steal_counts, preflight  # noqa: E402
 
-import profiles.build_profiles as ppc  # noqa: E402
-from bundle.common import last_n_seasons
 from db.dsn import attach_pg  # noqa: E402
-from pools.pool_metadata import pool_builder_versions  # noqa: E402
+from pools.build_steal_opportunity_pool import build_steal_opportunity_pool  # noqa: E402
+from pools.choose_seasons import last_n_seasons
+from pools.record_builds import pool_builder_versions  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # The two modes
@@ -308,9 +308,8 @@ def _rebuild(args: argparse.Namespace, t0: float) -> int:
                 )
                 if still:
                     raise RuntimeError(f"{MIGRATION.name} did not add the columns {still}")
-            comp = ppc.PlayerProfileComputor.__new__(ppc.PlayerProfileComputor)
-            comp._conn = con
-            comp._build_steal_opportunity_pool(seasons, incremental=False)
+            # The script holds the transaction, so the builder opens none (SIM-661).
+            build_steal_opportunity_pool(con, seasons, incremental=False, own_transaction=False)
             _log(f"  rebuilt in {time.time() - t:.0f} s")
             _log("=== 3. checks ===")
             results = {

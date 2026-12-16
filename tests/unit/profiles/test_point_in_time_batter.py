@@ -20,16 +20,17 @@ import datetime as dt
 import inspect
 import re
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from ingest.savant import check_savant_rows, fetch_savant, write_savant_rows
 from ingest.savant.board_registry import BOARDS
-from profiles.build_profiles import PlayerProfileComputor
+from profiles.build_batter_profiles import compute_batter_profiles
+from profiles.check_leakage import assert_batter_profiles_have_no_leakage
 from profiles.sql import (
-    _sql_pitch_swing_agg,
-    _sql_swing_select,
+    sql_pitch_swing_agg,
+    sql_swing_select,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -38,15 +39,8 @@ VERSION_FILE = REPO / "db" / "schemas" / "duckdb_schema_version.txt"
 COMPUTOR = REPO / "profiles" / "build_profiles.py"
 
 
-def _method_source(name: str) -> str:
-    """One computor method's source, from its ``def`` line (the method may live
-    in a mixin of ``profiles/``)."""
-    src = inspect.getsource(getattr(PlayerProfileComputor, name))
-    return src[src.index(f"def {name}") :]
-
-
 def _computor_source() -> str:
-    """The computor's whole source: the main module and its ``profiles`` package."""
+    """The whole source of the build: every module of ``profiles/`` and ``pools/``."""
     paths = [
         *sorted(COMPUTOR.parent.glob("*.py")),
         *sorted((COMPUTOR.parent.parent / "pools").glob("*.py")),
@@ -70,7 +64,7 @@ _DATED_SOURCES = (
 
 
 def test_every_dated_source_is_filtered_by_the_cutoff() -> None:
-    body = _method_source("_compute_batter_profiles")
+    body = inspect.getsource(compute_batter_profiles)
     for table in _DATED_SOURCES:
         assert f"pg.{table}" in body, f"{table} is no longer read — update this test"
     # The pitch sources are cut by game_date, the leaderboards by asof_date.
@@ -80,26 +74,22 @@ def test_every_dated_source_is_filtered_by_the_cutoff() -> None:
     )
 
 
-def _computor() -> PlayerProfileComputor:
-    """A computor on a stub connection: every query runs and returns a mock."""
-    c = PlayerProfileComputor(pg_dsn="postgresql://x", duckdb_path="/tmp/y.duckdb")
-    c._conn = MagicMock()
-    return c
-
-
 def _batter_deletes(asof: dt.date | None) -> list[str]:
-    """The DELETE statements one batter build sends for the 2024 season."""
-    c = _computor()
-    c._compute_batter_profiles([2024], asof=asof)
-    sqls = [call.args[0] for call in c._conn.execute.call_args_list]
+    """The DELETE statements one batter build sends for the 2024 season.
+
+    The build runs on a stub connection: every query runs and returns a mock.
+    """
+    conn = MagicMock()
+    compute_batter_profiles(conn, [2024], asof=asof)
+    sqls = [call.args[0] for call in conn.execute.call_args_list]
     return [s for s in sqls if s.startswith("DELETE FROM derived.batter_season_metrics")]
 
 
 def test_the_leakage_assertion_covers_every_dated_source() -> None:
-    c = _computor()
-    c._check_leakage = MagicMock()
-    c._assert_batter_profiles_have_no_leakage([2024], dt.date(2024, 4, 15))
-    checked = [call.args[0] for call in c._check_leakage.call_args_list]
+    with patch("profiles.check_leakage.check_leakage") as check:
+        assert_batter_profiles_have_no_leakage(MagicMock(), [2024], dt.date(2024, 4, 15))
+    # check_leakage(conn, source, sql, asof): the source is the second argument.
+    checked = [call.args[1] for call in check.call_args_list]
     for table in _DATED_SOURCES:
         assert table in checked, f"{table} is not checked by the leakage assertion"
 
@@ -122,11 +112,11 @@ def test_every_profile_ends_up_stamped() -> None:
     """SIM-551: the stamp covers the WHOLE table, through the shared helper.
     The old step stamped only the rows with no stamp yet, which is how the
     batter table reached two cutoffs on 2026-09-11."""
-    body = _method_source("_compute_batter_profiles")
+    body = inspect.getsource(compute_batter_profiles)
     assert (
-        'self._refuse_a_mixed_cutoff("derived.batter_season_metrics", seasons, asof_date)' in body
+        'refuse_a_mixed_cutoff(conn, "derived.batter_season_metrics", seasons, asof_date)' in body
     )
-    assert 'self._stamp_one_cutoff("derived.batter_season_metrics", asof_sql)' in body
+    assert 'stamp_one_cutoff(conn, "derived.batter_season_metrics", asof_sql)' in body
     assert "WHERE asof_date IS NULL" not in _computor_source()
 
 
@@ -141,14 +131,14 @@ def test_the_per_pitch_source_wins_once_it_is_substantially_complete() -> None:
     replace a 600-swing average with a 50-swing one. An exact count comparison
     over-corrected — it split the population between two sources — so the
     point-in-time source wins at 80% of the board's swings."""
-    sql = _sql_swing_select()
+    sql = sql_swing_select()
     assert "0.8 * COALESCE(sw.competitive_swings_all, 0)" in sql
     for line in sql.splitlines():
         assert line.strip().startswith("COALESCE(CASE WHEN"), line
 
 
 def test_the_per_pitch_aggregate_splits_on_the_pitcher_hand() -> None:
-    sql = _sql_pitch_swing_agg()
+    sql = sql_pitch_swing_agg()
     assert "p.p_throws = 'L'" in sql
     assert "p.p_throws = 'R'" in sql
     # one average per (feature, split) plus one count per split

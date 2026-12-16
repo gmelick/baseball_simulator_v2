@@ -28,9 +28,9 @@ import json
 import duckdb
 import numpy as np
 
-from bundle.common import _savez_plain
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import BattedBallPool, HandPool
+from bundle.write_files import _savez_plain
 from simulation.full_pool_sampler import FullPoolSampler
 
 # 3 same-hand pitchers in the similarity index; the pool is drawn from them.

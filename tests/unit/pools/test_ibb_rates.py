@@ -2,7 +2,7 @@
 
 Three layers under test, mirroring the seams:
 
-  * the computor build (``_build_ibb_rates``) runs against the REAL DDL text
+  * the pool build (``build_ibb_rates``) runs against the REAL DDL text
     from ``db/schemas/02_duckdb_schema.sql`` over stub ``pg.raw`` tables — the
     numerator (play_events intent_walk rows, which carry the pre-play cell),
     the denominator (pitched PAs by their FIRST pitch's state, plus no-pitch
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import duckdb
 
-from profiles.build_profiles import PlayerProfileComputor
+from pools.build_ibb_rates import build_ibb_rates
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_SQL = (REPO_ROOT / "db" / "schemas" / "02_duckdb_schema.sql").read_text(encoding="utf-8")
@@ -78,9 +78,7 @@ def _ibb(c, pk, ab, *, rs=2, outs=0, inning=9, bat=3, fld=3, season=2025):
 
 
 def _build(c) -> None:
-    comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    comp._conn = c
-    comp._build_ibb_rates()
+    build_ibb_rates(c)
 
 
 def _rows(c):
@@ -187,29 +185,23 @@ class TestTheWindow:
         import profiles.build_profiles as bp
 
         calls: list[str] = []
-        for name in dir(PlayerProfileComputor):
-            if name.startswith(("_compute_", "_build_", "_aggregate_", "_fill_")) or name in (
-                "_connect",
-                "_close",
-                "_refuse_a_mixed_cutoff",
-            ):
-                monkeypatch.setattr(
-                    PlayerProfileComputor,
-                    name,
-                    lambda self, *a, _n=name, **k: calls.append(_n),
-                )
+        # The recipe calls each step by the name it imports, so patch every step there.
+        for name in dir(bp):
+            if (
+                name.startswith(("compute_", "build_", "aggregate_", "fill_"))
+                or name in ("delete_seasons", "refuse_a_mixed_cutoff")
+            ) and name != "build_all":
+                monkeypatch.setattr(bp, name, lambda *a, _n=name, **k: calls.append(_n))
         monkeypatch.setattr(bp, "build_run_expectancy_matrix", lambda *a, **k: {})
-        comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-        comp._conn = None
-        comp.run(seasons=[2027])
-        assert calls.index("_build_pitch_pool") < calls.index("_build_ibb_rates")
+        bp.build_all(None, [2027])
+        assert calls.index("build_pitch_pool") < calls.index("build_ibb_rates")
 
     def test_the_build_takes_no_season_list(self):
         # The window comes from the pool, so the run's seasons have no say.
         import inspect
 
-        params = inspect.signature(PlayerProfileComputor._build_ibb_rates).parameters
-        assert list(params) == ["self"]
+        params = inspect.signature(build_ibb_rates).parameters
+        assert list(params) == ["conn", "own_transaction"]
 
 
 class TestTheLoader:

@@ -1,51 +1,55 @@
-"""Build the intentional-walk rates, ``sim.ibb_rates``."""
+"""Build the intentional-walk rates, ``sim.ibb_rates``, over the pool window."""
 
 from __future__ import annotations
 
 import logging
 
-from bundle.common import last_n_seasons
-from pools.pool_metadata import sql_runners_state
-from profiles.base import ComputorBase
+import duckdb
+
+from pools.choose_seasons import last_n_seasons
+from pools.label_game_state import sql_runners_state
+from pools.replace_pool_rows import replace_pool_rows
 from profiles.sql import sql_seasons
 
 log = logging.getLogger("player_profile_computor")
 
 
-class IbbRatesMixin(ComputorBase):
-    """Build the intentional-walk rates."""
+def build_ibb_rates(conn: duckdb.DuckDBPyConnection, *, own_transaction: bool = True) -> None:
+    """Rebuild ``sim.ibb_rates`` over the pool window: the intentional-walk rate of each cell.
 
-    def _build_ibb_rates(self) -> None:
-        """Rebuild ``sim.ibb_rates`` over the pool window: the intentional-walk rate of each cell.
+    A cell is the state a plate appearance enters: the base state, the outs,
+    a late inning (the 7th or later) and a close score (a margin of 1 run or
+    less). The loop draws once per plate appearance, at ``issued /
+    opportunities`` for the cell it enters.
 
-        A cell is the state a plate appearance enters: the base state, the outs,
-        a late inning (the 7th or later) and a close score (a margin of 1 run or
-        less). The loop draws once per plate appearance, at ``issued /
-        opportunities`` for the cell it enters.
+    The numerator counts the ``intent_walk`` rows of ``raw.play_events``,
+    which carry the cell before the play. The denominator counts every plate
+    appearance that entered the cell: the pitched ones (the state at the
+    first pitch) and the intentional walks with no pitch, which have no
+    ``raw.pitches`` row. A steal during the plate appearance can put a walk
+    and its opportunity in different cells, so ``GREATEST`` keeps each rate
+    at 1 or less.
 
-        The numerator counts the ``intent_walk`` rows of ``raw.play_events``,
-        which carry the cell before the play. The denominator counts every plate
-        appearance that entered the cell: the pitched ones (the state at the
-        first pitch) and the intentional walks with no pitch, which have no
-        ``raw.pitches`` row. A steal during the plate appearance can put a walk
-        and its opportunity in different cells, so ``GREATEST`` keeps each rate
-        at 1 or less.
-
-        The rates cover the pool window: the four newest seasons of
-        ``sim.pitch_pool``, the ones the bundle exports (``last_n_seasons``),
-        whatever seasons the run builds. A new year with no game keeps the
-        window of the year before. The table has no season column and at most
-        96 cells, so each run deletes it whole and rebuilds it. With no season
-        in the pitch pool, the table keeps its rows.
-        """
-        window = last_n_seasons(self._conn)
-        if not window:
-            log.warning("sim.ibb_rates keeps its rows: sim.pitch_pool holds no season.")
-            return
-        season_list = sql_seasons(window)
-        log.info("Building sim.ibb_rates … (the pool window %s)", window)
-        self._conn.execute("DELETE FROM sim.ibb_rates")
-        self._conn.execute(f"""
+    The rates cover the pool window: the four newest seasons of
+    ``sim.pitch_pool``, the ones the bundle exports (``last_n_seasons``),
+    whatever seasons the run builds. A new year with no game keeps the
+    window of the year before. The table has no season column and at most
+    96 cells, so each run deletes it whole and rebuilds it, with no
+    incremental gate and no build record. The delete and the insert run in
+    one transaction (:func:`replace_pool_rows`); a caller that keeps its own
+    undo passes ``own_transaction=False``. With no season in the pitch pool,
+    the table keeps its rows.
+    """
+    window = last_n_seasons(conn)
+    if not window:
+        log.warning("sim.ibb_rates keeps its rows: sim.pitch_pool holds no season.")
+        return
+    season_list = sql_seasons(window)
+    log.info("Building sim.ibb_rates … (the pool window %s)", window)
+    replace_pool_rows(
+        conn,
+        "ibb_rates",
+        f"""
             INSERT INTO sim.ibb_rates
             WITH first_pitch AS (
                 SELECT game_pk, at_bat_number,
@@ -100,7 +104,10 @@ class IbbRatesMixin(ComputorBase):
             FROM opp_agg o
             FULL OUTER JOIN ibb_agg i
               USING (runners_state, outs, is_late, is_close)
-        """)
-        row = self._conn.execute("SELECT COUNT(*), SUM(issued) FROM sim.ibb_rates").fetchone()
-        n, issued = (row[0], row[1]) if row and len(row) >= 2 else (0, 0)
-        log.info("  sim.ibb_rates done: %s cells, %s IBB events.", n, issued)
+        """,
+        None,
+        own_transaction=own_transaction,
+    )
+    row = conn.execute("SELECT COUNT(*), SUM(issued) FROM sim.ibb_rates").fetchone()
+    n, issued = (row[0], row[1]) if row and len(row) >= 2 else (0, 0)
+    log.info("  sim.ibb_rates done: %s cells, %s IBB events.", n, issued)

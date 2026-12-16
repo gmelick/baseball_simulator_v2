@@ -37,12 +37,8 @@ import socket
 import time
 from collections.abc import Awaitable, Callable
 
-from bundle.versions import (
-    bundle_link,
-    convert_legacy_bundle,
-    mark_in_use,
-    resolve_bundle_dir,
-)
+from bundle.find_version import bundle_link, mark_in_use, resolve_bundle_dir
+from bundle.publish_version import convert_legacy_bundle
 from simulation.flags import read_bool
 
 log = logging.getLogger(__name__)

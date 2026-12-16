@@ -12,7 +12,18 @@ from datetime import UTC, datetime
 
 import pytest
 
-from bundle import versions as bv
+from bundle.find_version import (
+    IN_USE_PREFIX,
+    LEGACY_PREFIX,
+    PUBLISHED_MARKER,
+    mark_in_use,
+    resolve_bundle_dir,
+    unmark_in_use,
+    versions_root,
+)
+from bundle.prune_versions import prune_bundle_versions
+from bundle.publish_version import publish_bundle_version
+from bundle.stage_version import discard_bundle_version, stage_bundle_version
 
 
 @pytest.fixture
@@ -52,86 +63,86 @@ def _at(minute: int) -> datetime:
 
 
 def test_a_staged_build_changes_nothing_until_it_publishes(link):
-    staged = bv.stage_bundle_version(link, now=_at(0))
+    staged = stage_bundle_version(link, now=_at(0))
     _write(staged, "new")
 
     assert _read(link) == "legacy"  # the readers still see the old bundle
     # The copy carried the hand-written file.
     assert os.path.exists(os.path.join(staged, "park_geometry_overrides.json"))
 
-    bv.publish_bundle_version(link, staged)
+    publish_bundle_version(link, staged)
     assert os.path.islink(link)
     assert _read(link) == "new"
-    assert bv.resolve_bundle_dir(link) == os.path.realpath(staged)
+    assert resolve_bundle_dir(link) == os.path.realpath(staged)
 
 
 def test_the_legacy_folder_becomes_a_version_with_the_same_files(link):
-    staged = bv.stage_bundle_version(link, now=_at(0))
-    bv.publish_bundle_version(link, staged)
+    staged = stage_bundle_version(link, now=_at(0))
+    publish_bundle_version(link, staged)
 
-    root = bv.versions_root(link)
-    legacy = [n for n in os.listdir(root) if n.startswith(bv.LEGACY_PREFIX)]
+    root = versions_root(link)
+    legacy = [n for n in os.listdir(root) if n.startswith(LEGACY_PREFIX)]
     assert len(legacy) == 1
     with open(os.path.join(root, legacy[0], "pitch_pool", "manifest.json"), encoding="utf-8") as fh:
         assert json.load(fh)["v"] == "legacy"
 
 
 def test_the_link_is_relative_so_it_survives_another_mount_point(link):
-    staged = bv.stage_bundle_version(link, now=_at(0))
-    bv.publish_bundle_version(link, staged)
+    staged = stage_bundle_version(link, now=_at(0))
+    publish_bundle_version(link, staged)
     assert not os.path.isabs(os.readlink(link))
 
 
 def test_a_failed_build_leaves_the_published_bundle_alone(link):
-    first = bv.stage_bundle_version(link, now=_at(0))
+    first = stage_bundle_version(link, now=_at(0))
     _write(first, "v1")
-    bv.publish_bundle_version(link, first)
+    publish_bundle_version(link, first)
 
-    second = bv.stage_bundle_version(link, now=_at(1))
+    second = stage_bundle_version(link, now=_at(1))
     _write(second, "half")
-    bv.discard_bundle_version(second)
+    discard_bundle_version(second)
 
     assert not os.path.exists(second)
     assert _read(link) == "v1"
 
 
 def test_the_new_version_is_seeded_from_the_CURRENT_one(link):
-    first = bv.stage_bundle_version(link, now=_at(0))
+    first = stage_bundle_version(link, now=_at(0))
     _write(first, "v1")
-    bv.publish_bundle_version(link, first)
-    second = bv.stage_bundle_version(link, now=_at(1))
+    publish_bundle_version(link, first)
+    second = stage_bundle_version(link, now=_at(1))
     with open(os.path.join(second, "pitch_pool", "manifest.json"), encoding="utf-8") as fh:
         assert json.load(fh)["v"] == "v1"
 
 
 def test_a_marker_is_not_copied_into_the_next_version(link):
-    first = bv.stage_bundle_version(link, now=_at(0))
-    bv.publish_bundle_version(link, first)
-    bv.mark_in_use(first, "app-1")
-    second = bv.stage_bundle_version(link, now=_at(1))
-    assert not any(n.startswith(bv.IN_USE_PREFIX) for n in os.listdir(second))
+    first = stage_bundle_version(link, now=_at(0))
+    publish_bundle_version(link, first)
+    mark_in_use(first, "app-1")
+    second = stage_bundle_version(link, now=_at(1))
+    assert not any(n.startswith(IN_USE_PREFIX) for n in os.listdir(second))
 
 
 def test_two_builds_in_one_second_get_two_folders(link):
-    a = bv.stage_bundle_version(link, now=_at(0))
-    b = bv.stage_bundle_version(link, now=_at(0))
+    a = stage_bundle_version(link, now=_at(0))
+    b = stage_bundle_version(link, now=_at(0))
     assert a != b
 
 
 def test_prune_keeps_the_newest_the_current_and_the_marked(link):
     versions = []
     for m in range(6):
-        d = bv.stage_bundle_version(link, now=_at(m))
-        bv.publish_bundle_version(link, d)
+        d = stage_bundle_version(link, now=_at(m))
+        publish_bundle_version(link, d)
         versions.append(d)
     marked = versions[1]
-    bv.mark_in_use(marked, "app-1")
+    mark_in_use(marked, "app-1")
     rollback = os.path.join(os.path.dirname(link), "engine_artifacts.pre_sim553")
     os.makedirs(rollback)
 
-    removed = bv.prune_bundle_versions(link, keep=3)
+    removed = prune_bundle_versions(link, keep=3)
 
-    kept = set(os.listdir(bv.versions_root(link)))
+    kept = set(os.listdir(versions_root(link)))
     assert {os.path.basename(v) for v in versions[-3:]} <= kept
     assert os.path.basename(marked) in kept
     assert os.path.exists(rollback)  # never touched
@@ -141,12 +152,12 @@ def test_prune_keeps_the_newest_the_current_and_the_marked(link):
 
 
 def test_unmark_removes_the_marker(link):
-    d = bv.stage_bundle_version(link, now=_at(0))
-    marker = bv.mark_in_use(d, "app-1")
+    d = stage_bundle_version(link, now=_at(0))
+    marker = mark_in_use(d, "app-1")
     assert marker and os.path.exists(marker)
-    bv.unmark_in_use(marker)
+    unmark_in_use(marker)
     assert not os.path.exists(marker)
-    bv.unmark_in_use(marker)  # a second call is harmless
+    unmark_in_use(marker)  # a second call is harmless
 
 
 def test_the_app_pin_converts_the_legacy_folder_first(link, monkeypatch):
@@ -158,7 +169,7 @@ def test_the_app_pin_converts_the_legacy_folder_first(link, monkeypatch):
     try:
         assert os.path.islink(link)
         assert version != os.path.abspath(link)
-        assert version.startswith(bv.versions_root(link))
+        assert version.startswith(versions_root(link))
         assert marker and os.path.dirname(marker) == version
         assert _read(link) == "legacy"
     finally:
@@ -170,21 +181,21 @@ def test_a_dead_build_is_pruned_and_a_build_in_progress_is_kept(link):
 
     Found in the 2026-10-10 live run: two attempts crashed and left their folders.
     """
-    dead = bv.stage_bundle_version(link, now=_at(0))  # never published
-    good = bv.stage_bundle_version(link, now=_at(1))
-    bv.publish_bundle_version(link, good)
-    running = bv.stage_bundle_version(link, now=_at(2))  # newer, not published yet
+    dead = stage_bundle_version(link, now=_at(0))  # never published
+    good = stage_bundle_version(link, now=_at(1))
+    publish_bundle_version(link, good)
+    running = stage_bundle_version(link, now=_at(2))  # newer, not published yet
 
-    removed = bv.prune_bundle_versions(link, keep=3)
+    removed = prune_bundle_versions(link, keep=3)
 
     assert dead in removed
     assert os.path.exists(good)
     assert os.path.exists(running)
-    assert os.path.exists(os.path.join(good, bv.PUBLISHED_MARKER))
+    assert os.path.exists(os.path.join(good, PUBLISHED_MARKER))
 
 
 def test_the_published_marker_is_not_copied(link):
-    first = bv.stage_bundle_version(link, now=_at(0))
-    bv.publish_bundle_version(link, first)
-    second = bv.stage_bundle_version(link, now=_at(1))
-    assert not os.path.exists(os.path.join(second, bv.PUBLISHED_MARKER))
+    first = stage_bundle_version(link, now=_at(0))
+    publish_bundle_version(link, first)
+    second = stage_bundle_version(link, now=_at(1))
+    assert not os.path.exists(os.path.join(second, PUBLISHED_MARKER))

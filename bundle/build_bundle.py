@@ -1,9 +1,10 @@
-"""Build a bundle version and publish it: the nightly entry point.
+"""Run the bundle build, steps 1 to 4: the nightly entry point.
 
 Run ``python -m bundle.build_bundle --what all``; ``--what`` picks one part instead. With
-no ``--out-dir``, the build copies the current version into a new folder, writes into it,
-and points the bundle link at it only when every step succeeds. A failed build deletes the
-new folder. ``--out-dir`` writes in place instead.
+no ``--out-dir``, step 1 copies the current version into a new folder and step 2 writes
+the artifacts into it. Step 3 points the bundle link at the folder only when step 2
+succeeds, and step 4 prunes the old versions. A failed build deletes the new folder.
+``--out-dir`` writes in place instead, with no new version, no publish and no prune.
 """
 
 from __future__ import annotations
@@ -13,33 +14,22 @@ import logging
 
 import duckdb
 
-from bundle.catcher_receiving import build_receiving_profiles
-from bundle.common import (
-    DEFAULT_DUCKDB_PATH,
-    last_n_seasons,
-)
 from bundle.export_actor_embeddings import build_actor_embeddings
-from bundle.export_advancement_pool import (
-    build_advancement_pool_artifact,
-)
-from bundle.export_batted_ball_pool import (
-    build_battedball_pool_artifact,
-)
+from bundle.export_advancement_pool import build_advancement_pool_artifact
+from bundle.export_batted_ball_pool import build_battedball_pool_artifact
+from bundle.export_catcher_receiving import build_receiving_profiles
+from bundle.export_park_geometry import build_park_geometry
 from bundle.export_pitch_pool import build_pitch_pool_artifact
-from bundle.export_pitcher_scores import build_pitcher_sim_matrix
 from bundle.export_pitching_change_pool import build_pitching_change_pool
+from bundle.export_reference_tables import build_reference_tables
 from bundle.export_steal_pool import build_steal_pool_artifact
-from bundle.park_geometry import build_park_geometry
-from bundle.reference_tables import (
-    build_reference_tables,
-)
-from bundle.versions import (
-    bundle_link,
-    discard_bundle_version,
-    prune_bundle_versions,
-    publish_bundle_version,
-    stage_bundle_version,
-)
+from bundle.find_version import bundle_link
+from bundle.prune_versions import prune_bundle_versions
+from bundle.publish_version import publish_bundle_version
+from bundle.select_columns import DEFAULT_DUCKDB_PATH
+from bundle.stage_version import discard_bundle_version, stage_bundle_version
+from pools.choose_seasons import last_n_seasons
+from similarity.build_pitcher_scores import build_pitcher_sim_matrix
 from similarity.build_score_tables import CONCENTRATION_MAX_RATIO, build_actor_sim_matrices
 
 log = logging.getLogger("engine_artifacts")
@@ -123,7 +113,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _build(args: argparse.Namespace) -> None:
-    """Write the parts ``args.what`` names into ``args.out_dir``."""
+    """Build step 2: write the parts ``args.what`` names into ``args.out_dir``.
+
+    The pitch pool goes before the batted-ball pool: the batted-ball export joins each
+    pitch to its ball through the pitch pool's parquet.
+    """
     con = duckdb.connect(args.duckdb_path, read_only=True)
     try:
         seasons = args.seasons or last_n_seasons(con)

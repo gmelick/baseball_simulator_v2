@@ -23,12 +23,10 @@ import unittest
 
 import duckdb
 
-import profiles.build_profiles as ppc
-from pools.pool_metadata import (  # noqa: E402
-    _canonical_ref_season,
-    _record_pool_build,
-    _seasons_needing_rebuild,
-)
+from pools.build_pitch_pool import build_pitch_pool
+from pools.choose_seasons import canonical_ref_season, seasons_needing_rebuild
+from pools.record_builds import record_pool_build
+from profiles.build_park_factors import compute_park_factors
 
 MIGRATION_0007 = os.path.join(
     os.path.dirname(__file__),
@@ -113,10 +111,8 @@ def _seed_park_pas(c):
 
 
 def _run_park_factors(c, seasons):
-    """Invoke the real _compute_park_factors against the in-memory conn."""
-    obj = ppc.PlayerProfileComputor.__new__(ppc.PlayerProfileComputor)
-    obj._conn = c
-    ppc.PlayerProfileComputor._compute_park_factors(obj, seasons)
+    """Invoke the real compute_park_factors against the in-memory conn."""
+    compute_park_factors(c, seasons)
 
 
 # ---------------------------------------------------------------------------
@@ -254,32 +250,32 @@ class TestWatermarkRowCountGuard(unittest.TestCase):
             [[2024, dt.date(2024, 9, 15)], [2024, dt.date(2024, 9, 15)]],
         )
         c.executemany("INSERT INTO sim.pitch_pool VALUES (?, 2024, 2.0)", [[1], [2]])
-        _record_pool_build(c, "pitch_pool", [2024], ref_season=2024)
+        record_pool_build(c, "pitch_pool", [2024], ref_season=2024)
 
         # Nothing changed → fresh, skipped.
-        self.assertEqual(_seasons_needing_rebuild(c, "pitch_pool", [2024]), [])
+        self.assertEqual(seasons_needing_rebuild(c, "pitch_pool", [2024]), [])
 
         # A LATE doubleheader row lands on the SAME game_date (watermark does
         # NOT advance). The strict `>` watermark would have skipped this; the
         # row-count guard must catch it.
         c.execute("INSERT INTO pg.raw.pitches VALUES (2024, DATE '2024-09-15', FALSE)")
-        self.assertEqual(_seasons_needing_rebuild(c, "pitch_pool", [2024]), [2024])
+        self.assertEqual(seasons_needing_rebuild(c, "pitch_pool", [2024]), [2024])
 
     def test_unchanged_season_stays_fresh(self):
         c = _wm_conn()
         c.execute("INSERT INTO pg.raw.pitches VALUES (2024, DATE '2024-09-15', FALSE)")
         c.execute("INSERT INTO sim.pitch_pool VALUES (1, 2024, 2.0)")
-        _record_pool_build(c, "pitch_pool", [2024], 2024)
+        record_pool_build(c, "pitch_pool", [2024], 2024)
         # No source change at all → must NOT rebuild (guard does not over-trigger).
-        self.assertEqual(_seasons_needing_rebuild(c, "pitch_pool", [2024]), [])
+        self.assertEqual(seasons_needing_rebuild(c, "pitch_pool", [2024]), [])
 
     def test_advancing_date_triggers_rebuild(self):
         c = _wm_conn()
         c.execute("INSERT INTO pg.raw.pitches VALUES (2024, DATE '2024-09-15', FALSE)")
         c.execute("INSERT INTO sim.pitch_pool VALUES (1, 2024, 2.0)")
-        _record_pool_build(c, "pitch_pool", [2024], 2024)
+        record_pool_build(c, "pitch_pool", [2024], 2024)
         c.execute("INSERT INTO pg.raw.pitches VALUES (2024, DATE '2024-09-20', FALSE)")
-        self.assertEqual(_seasons_needing_rebuild(c, "pitch_pool", [2024]), [2024])
+        self.assertEqual(seasons_needing_rebuild(c, "pitch_pool", [2024]), [2024])
 
     def test_record_pool_build_stores_source_row_count(self):
         c = _wm_conn()
@@ -292,7 +288,7 @@ class TestWatermarkRowCountGuard(unittest.TestCase):
             ],
         )
         c.execute("INSERT INTO sim.pitch_pool VALUES (1, 2024, 2.0)")
-        _record_pool_build(c, "pitch_pool", [2024], 2024)
+        record_pool_build(c, "pitch_pool", [2024], 2024)
         row = c.execute(
             "SELECT source_max_game_date, source_row_count FROM "
             "sim.pool_build_metadata WHERE pool_name='pitch_pool' AND season=2024"
@@ -309,7 +305,7 @@ class TestWatermarkRowCountGuard(unittest.TestCase):
 class TestCanonicalRefSeason(unittest.TestCase):
     def test_max_of_requested_when_no_metadata(self):
         c = _wm_conn()
-        self.assertEqual(_canonical_ref_season(c, [2022, 2023, 2024]), 2024)
+        self.assertEqual(canonical_ref_season(c, [2022, 2023, 2024]), 2024)
 
     def test_adopts_newest_recorded_ref_across_pools(self):
         c = _wm_conn()
@@ -321,11 +317,11 @@ class TestCanonicalRefSeason(unittest.TestCase):
             "VALUES ('outcome_pool', 2025, 1, DATE '2025-09-01', 1, 2025, 'x')"
         )
         # A later pool built with only [2024] must still adopt 2025 → consistent.
-        self.assertEqual(_canonical_ref_season(c, [2024]), 2025)
+        self.assertEqual(canonical_ref_season(c, [2024]), 2025)
 
     def test_no_metadata_table_falls_back_to_max(self):
         c = duckdb.connect(":memory:")  # no sim.pool_build_metadata
-        self.assertEqual(_canonical_ref_season(c, [2023, 2024]), 2024)
+        self.assertEqual(canonical_ref_season(c, [2023, 2024]), 2024)
 
 
 # ---------------------------------------------------------------------------
@@ -357,14 +353,12 @@ class TestStandBatHandContract(unittest.TestCase):
     def test_pool_stand_is_raw_pitches_stand(self):
         """`sim.pitch_pool.stand` must be raw.pitches.stand, read directly.
 
-        `_build_pitch_pool` is where the pool's handedness key is produced;
-        `_build_outcome_pool` then carries it forward as `pp.stand`.
+        `build_pitch_pool` is where the pool's handedness key is produced;
+        `build_outcome_pool` then carries it forward as `pp.stand`.
         """
         import inspect
 
-        from profiles.build_profiles import PlayerProfileComputor
-
-        src = inspect.getsource(PlayerProfileComputor._build_pitch_pool)
+        src = inspect.getsource(build_pitch_pool)
         code = "\n".join(ln for ln in src.splitlines() if not ln.strip().startswith("--"))
 
         self.assertNotIn(
@@ -382,7 +376,7 @@ class TestStandBatHandContract(unittest.TestCase):
         self.assertRegex(
             code,
             r"(?m)^\s+stand,\s*$",
-            "expected a bare `stand,` projection in _build_pitch_pool",
+            "expected a bare `stand,` projection in build_pitch_pool",
         )
 
     def test_pool_stand_is_never_S_in_practice(self):

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from db.introspect import duck_columns
-from pools.build_steal_pool import STEAL_POOL_0031_COLUMNS
+from pools.build_steal_opportunity_pool import STEAL_POOL_0031_COLUMNS
 
 from .common import MIGRATION
 

@@ -234,7 +234,7 @@ of the old `BACKLOG.md` is frozen at `docs/archive/BACKLOG-history.md`.
   line value is not a metric the model is judged by (owner ruling 2026-09-28):** it describes
   the market. Section 1 states the framing.
 - **Every market the book posts is stored and priced (owner ruling 2026-09-12):** fifteen
-  player-prop markets and fifteen game markets (`pipeline/odds_provider.py`), one row per book.
+  player-prop markets and fifteen game markets (`betting/markets.py`), one row per book.
 - **Sample hundreds of games when validating ETL work, never dozens.** Two adversarial review
   rounds found four defects each, all from real payloads at scale, none from reading code. A
   70-game sample reported "100%" on a metric that 950 games disproved.
@@ -334,17 +334,23 @@ and the three paths (a simulation request, game day, the nightly builds).
   tools), `bullpens/`, `parks/`, `savant/` and `convert_values.py` (the value converters).
   Each folder's `__init__.py` lists its files by step.
 - `profiles/` — the nightly profile build (`build_profiles.py`, `python -m
-  profiles.build_profiles`): one mixin per player profile on `base.py`'s `ComputorBase`,
-  writing DuckDB `derived.*`. `shrink_to_league.py` holds the one copy of the thin-sample
-  rule (the pull of a player-season with few plays toward the league average); the
-  engines and the bundle import it.
-- `pools/` — the play pools in DuckDB `sim.*`, one mixin per pool, mixed into the profile
-  build; `pool_metadata.py` (the recency weights, the incremental gate) and
-  `check_pool_labels.py` (the pool's label check).
-- `bundle/` — the engine-artifact bundle: `build_bundle.py` (the nightly build, `python -m
-  bundle.build_bundle`), one `export_*.py` per artifact, `versions.py` (the versioned link),
-  `load_bundle.py` (`EngineArtifacts`, loaded in every worker) and `synthetic_bundle.py` (the
-  no-database bundle). `similarity/build_score_tables.py` builds the actor score tables.
+  profiles.build_profiles`): plain functions that take the DuckDB connection
+  (`connection.py`), one verb-first file per step or per profile table, writing DuckDB
+  `derived.*`; `build_profiles.py` calls them in order. `shrink_to_league.py` holds the one
+  copy of the thin-sample rule (the pull of a player-season with few plays toward the
+  league average); the engines and the bundle import it.
+- `pools/` — the play pools in DuckDB `sim.*`, one file per pool, called by the profile
+  build: `choose_seasons.py` (the pool window), `weight_by_recency.py`, `record_builds.py`
+  (the incremental gate's records and the builder version), `replace_pool_rows.py` (a pool's
+  delete and insert in one transaction) and `check_pool_labels.py` (the pool's label check).
+- `bundle/` — the engine-artifact bundle, in two halves. The build: `build_bundle.py` (the
+  nightly build, `python -m bundle.build_bundle`), `find_version.py`, `stage_version.py`,
+  one `export_*.py` per artifact, `publish_version.py` and `prune_versions.py`. The load:
+  `load_bundle.py` (`EngineArtifacts`, loaded in every worker), `take_shared_views.py`,
+  `read_pools.py`, `read_scores.py`, `read_documents.py` and `worker_pools.py`.
+  `synthetic_bundle.py` is the no-database bundle. `similarity/build_pitcher_scores.py`
+  builds the pitcher score matrix and `similarity/build_score_tables.py` the actor score
+  tables.
 - `pipeline/` — `live/` (the game-day service) and `bullpen_usage.py`. `live/ingestion/`
   keeps the live odds hooks; they call `betting/load_odds_to_db.py`.
 - `betting/` — the odds and the pricing, one file per step: `markets.py` (our market names

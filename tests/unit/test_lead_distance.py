@@ -35,6 +35,7 @@ tests. What they hold:
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from datetime import date
@@ -51,16 +52,6 @@ ALEMBIC_0026 = REPO / "db" / "migrations" / "versions" / "0026_sim531_savant_run
 VERSION_FILE = REPO / "db" / "schemas" / "duckdb_schema_version.txt"
 SCHEMA_SQL = REPO / "db" / "schemas" / "02_duckdb_schema.sql"
 PG_SCHEMA_SQL = REPO / "db" / "schemas" / "01_postgres_schema.sql"
-COMPUTOR = REPO / "profiles" / "build_profiles.py"
-
-
-def _computor_source() -> str:
-    """The computor's whole source: the main module and its ``profiles`` package."""
-    paths = [
-        *sorted(COMPUTOR.parent.glob("*.py")),
-        *sorted((COMPUTOR.parent.parent / "pools").glob("*.py")),
-    ]
-    return "\n".join(p.read_text(encoding="utf-8") for p in paths)
 
 
 STEAL_COLUMNS = (
@@ -387,19 +378,13 @@ def _seed(con: duckdb.DuckDBPyConnection, *, savant_season: int = 2024) -> None:
     con.execute("INSERT INTO pg.raw.sprint_speed VALUES (11, ?, 28.5)", [savant_season])
 
 
-def _computor(con: duckdb.DuckDBPyConnection):
-    from profiles.build_profiles import PlayerProfileComputor
-
-    c = PlayerProfileComputor(pg_dsn="", duckdb_path=":memory:")
-    c._conn = con
-    return c
-
-
 class TestBuildersExecuted:
     def test_the_steal_driver_covers_every_runner_with_a_chance(self) -> None:
+        from profiles.build_running_game_profiles import build_baserunner_steal_metrics
+
         con = _fake_catalog()
         _seed(con)
-        _computor(con)._build_baserunner_steal_metrics([2024], asof=None)
+        build_baserunner_steal_metrics(con, [2024], asof=None)
         rows = {
             r[0]: r
             for r in con.execute(
@@ -431,9 +416,11 @@ class TestBuildersExecuted:
         assert r12[6] is None and r12[9] is None, "no Savant row: NULL, never 0.0 ft"
 
     def test_the_pitcher_builder_lands_the_lead_allowed(self) -> None:
+        from profiles.build_running_game_profiles import build_pitcher_steal_metrics
+
         con = _fake_catalog()
         _seed(con)
-        _computor(con)._build_pitcher_steal_metrics([2024], asof=None)
+        build_pitcher_steal_metrics(con, [2024], asof=None)
         rows = {
             r[0]: r
             for r in con.execute(
@@ -445,9 +432,11 @@ class TestBuildersExecuted:
         assert rows[501][1:] == (None, None, None, None)
 
     def test_the_positional_insert_lands_the_four_tail_columns(self) -> None:
+        from profiles.build_running_game_profiles import compute_baserunner_profiles
+
         con = _fake_catalog()
         _seed(con)
-        _computor(con)._compute_baserunner_profiles([2024], asof=None)
+        compute_baserunner_profiles(con, [2024], asof=None)
         row = con.execute(
             "SELECT sprint_speed, extra_base_attempt_rate, asof_date, "
             + ", ".join(XB_COLUMNS)
@@ -465,14 +454,19 @@ class TestBuildersExecuted:
         """The season that holds the cutoff joins the PRIOR season's Savant row
         (the point-in-time rule, SIM-537). A row filed under the cutoff season
         is not read; a row filed under the prior season is."""
+        from profiles.build_running_game_profiles import (
+            build_baserunner_steal_metrics,
+            build_pitcher_steal_metrics,
+            compute_baserunner_profiles,
+        )
+
         for savant_season, expect_lead in ((2024, False), (2023, True)):
             con = _fake_catalog()
             _seed(con, savant_season=savant_season)
-            c = _computor(con)
             asof = date(2024, 6, 1)
-            c._build_baserunner_steal_metrics([2024], asof=asof)
-            c._build_pitcher_steal_metrics([2024], asof=asof)
-            c._compute_baserunner_profiles([2024], asof=asof)
+            build_baserunner_steal_metrics(con, [2024], asof=asof)
+            build_pitcher_steal_metrics(con, [2024], asof=asof)
+            compute_baserunner_profiles(con, [2024], asof=asof)
             lead = con.execute(
                 "SELECT lead_primary_ft FROM derived.baserunner_steal_metrics WHERE player_id = 11"
             ).fetchone()[0]
@@ -489,7 +483,7 @@ class TestBuildersExecuted:
             assert (xb is not None) is expect_lead, (savant_season, xb)
 
     def test_the_league_average_writer_emits_the_two_steal_rows(self, tmp_path: Path) -> None:
-        from profiles.league_averages import LeagueAverageProfiles
+        from profiles.compute_league_averages import compute_league_averages
 
         path = str(tmp_path / "sim531.duckdb")
         con = duckdb.connect(path)
@@ -519,7 +513,9 @@ class TestBuildersExecuted:
             "(2, 2024, 27.0, 0.3, 0.8, 0.7, FALSE, NULL)"
         )
         con.close()
-        LeagueAverageProfiles(path).compute([2024])
+        con = duckdb.connect(path)
+        compute_league_averages(con, [2024])
+        con.close()
         con = duckdb.connect(path, read_only=True)
         rows = {
             e: json.loads(pj) if isinstance(pj, str) else pj
@@ -543,7 +539,7 @@ class TestBuildersExecuted:
         tables, still gets its league averages: the writer probes, never
         assumes. The fixture of ``test_league_average_profiles.py`` builds
         only a few narrow tables."""
-        from profiles.league_averages import LeagueAverageProfiles
+        from profiles.compute_league_averages import compute_league_averages
 
         path = str(tmp_path / "old.duckdb")
         con = duckdb.connect(path)
@@ -608,7 +604,9 @@ class TestBuildersExecuted:
             "FALSE, 10)"
         )
         con.close()
-        LeagueAverageProfiles(path).compute([2024])
+        con = duckdb.connect(path)
+        compute_league_averages(con, [2024])
+        con.close()
         con = duckdb.connect(path, read_only=True)
         rows = {
             e: json.loads(pj) if isinstance(pj, str) else pj
@@ -626,16 +624,8 @@ class TestBuilderSource:
     database."""
 
     @staticmethod
-    def _body(name: str, next_marker: str) -> str:
-        src = _computor_source()
-        start = src.index(f"def {name}")
-        return src[start : src.index(next_marker, start)]
-
-    @staticmethod
-    def _rendered_insert(name: str, asof: date | None) -> str:
+    def _rendered_insert(builder, asof: date | None) -> str:
         """The builder's INSERT as it runs, recorded off a stub connection."""
-        from profiles.build_profiles import PlayerProfileComputor
-
         statements: list[str] = []
 
         class _Stub:
@@ -649,20 +639,17 @@ class TestBuilderSource:
             def fetchall(self):
                 return []
 
-        comp = PlayerProfileComputor.__new__(PlayerProfileComputor)
-        comp._conn = _Stub()
-        getattr(comp, name)([2024], asof=asof)
+        builder(_Stub(), [2024], asof=asof)
         return next(sql for sql in statements if "INSERT OR REPLACE INTO" in sql)
 
     def test_the_steal_builder_shifts_the_savant_season_under_a_cutoff(self) -> None:
-        cut = self._rendered_insert("_build_baserunner_steal_metrics", date(2024, 6, 15))
+        from profiles.build_running_game_profiles import build_baserunner_steal_metrics
+
+        cut = self._rendered_insert(build_baserunner_steal_metrics, date(2024, 6, 15))
         assert "sv.season = (CASE WHEN r.season = 2024 THEN r.season - 1 ELSE r.season END)" in cut
-        live = self._rendered_insert("_build_baserunner_steal_metrics", None)
+        live = self._rendered_insert(build_baserunner_steal_metrics, None)
         assert re.search(r"sv\.season = r\.season\s", live)
-        body = self._body(
-            "_build_baserunner_steal_metrics",
-            "def _assert_baserunner_steal_profiles_have_no_leakage",
-        )
+        body = inspect.getsource(build_baserunner_steal_metrics)
         assert "FROM pg.raw.savant_basestealing" in body
         assert re.search(
             r"asof_date,\s*\n\s*lead_primary_ft, lead_secondary_ft, lead_jump_ft, savant_steal_opps",
@@ -671,13 +658,13 @@ class TestBuilderSource:
         assert "SELECT player_id, season FROM opp_1b" in body  # every runner with a chance
 
     def test_the_pitcher_builder_shifts_the_savant_season_under_a_cutoff(self) -> None:
-        cut = self._rendered_insert("_build_pitcher_steal_metrics", date(2024, 6, 15))
+        from profiles.build_running_game_profiles import build_pitcher_steal_metrics
+
+        cut = self._rendered_insert(build_pitcher_steal_metrics, date(2024, 6, 15))
         assert "sv.season = (CASE WHEN p.season = 2024 THEN p.season - 1 ELSE p.season END)" in cut
-        live = self._rendered_insert("_build_pitcher_steal_metrics", None)
+        live = self._rendered_insert(build_pitcher_steal_metrics, None)
         assert re.search(r"sv\.season = p\.season\s", live)
-        body = self._body(
-            "_build_pitcher_steal_metrics", "def _assert_pitcher_steal_profiles_have_no_leakage"
-        )
+        body = inspect.getsource(build_pitcher_steal_metrics)
         assert "LEFT JOIN pg.raw.savant_pitcher_running_game sv" in body
         for col in HOLD_COLUMNS:
             assert col in body, col
@@ -685,9 +672,9 @@ class TestBuilderSource:
     def test_the_baserunner_builder_joins_the_baserunning_board_on_the_sprint_speed_shift(
         self,
     ) -> None:
-        body = self._body(
-            "_compute_baserunner_profiles", "def _assert_baserunner_profiles_have_no_leakage"
-        )
+        from profiles.build_running_game_profiles import compute_baserunner_profiles
+
+        body = inspect.getsource(compute_baserunner_profiles)
         assert "LEFT JOIN pg.raw.savant_baserunning sbr" in body
         assert body.count("{sprint_speed_season}") == 2  # sprint speed AND the board
         # The four tail columns, in XB_COLUMN_ORDER, after asof_date.

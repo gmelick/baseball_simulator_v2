@@ -313,7 +313,7 @@ names by hand; an engine added here and not there is built but never shown.
 
 The app picks up a nightly rebuild by restarting itself. The bundle path
 `/data/play_pool/engine_artifacts` is a link to a version folder
-(`bundle/versions.py`).
+(`bundle/find_version.py`).
 
 | Function / class | What it does | Called from |
 |---|---|---|

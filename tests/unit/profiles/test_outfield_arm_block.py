@@ -6,7 +6,7 @@ Plan: docs/audit/2026-09-16-sim550-outfield-arm-block-plan.md (§7 lists these).
 The defect: the loader pulled Savant's baserunning board in its RUNNER view,
 so the block described how the outfielder runs the bases. The fix: the
 aggregator writes the six advancement columns NULL, and a new step after the
-pools, ``_fill_outfield_arm_block``, fills them from
+pools, ``fill_outfield_arm_block``, fills them from
 ``sim.advancement_opportunity_pool`` — one row per real chance to take an
 extra base, with the fielder who fielded the ball and his position.
 
@@ -48,27 +48,23 @@ import pytest
 
 duckdb = pytest.importorskip("duckdb")
 
+from profiles.aggregate_fielder_seasons import aggregate_fielder_season_metrics  # noqa: E402
+from profiles.build_profiles import build_all  # noqa: E402
+from profiles.compute_league_averages import compute_league_averages  # noqa: E402
+from profiles.fill_late_columns import fill_outfield_arm_block  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[3]
 SCHEMA_SQL = REPO / "db" / "schemas" / "02_duckdb_schema.sql"
 COMPUTOR = REPO / "profiles" / "build_profiles.py"
 
 
 def _computor_source() -> str:
-    """The computor's whole source: the main module and its ``profiles`` package."""
+    """The whole source of the build: every module of ``profiles/`` and ``pools/``."""
     paths = [
         *sorted(COMPUTOR.parent.glob("*.py")),
         *sorted((COMPUTOR.parent.parent / "pools").glob("*.py")),
     ]
     return "\n".join(p.read_text(encoding="utf-8") for p in paths)
-
-
-def _method_source(name: str) -> str:
-    """One computor method's source, from its ``def`` line (the method may live
-    in a mixin of ``profiles/``)."""
-    from profiles.build_profiles import PlayerProfileComputor
-
-    src = inspect.getsource(getattr(PlayerProfileComputor, name))
-    return src[src.index(f"def {name}") :]
 
 
 ARM_BLOCK = (
@@ -102,14 +98,6 @@ def _db(*, with_pool: bool = True) -> duckdb.DuckDBPyConnection:
         con.execute("CREATE SCHEMA sim")
         con.execute(_real_ddl("sim.advancement_opportunity_pool"))
     return con
-
-
-def _computor(con: duckdb.DuckDBPyConnection):
-    from profiles.build_profiles import PlayerProfileComputor
-
-    c = PlayerProfileComputor.__new__(PlayerProfileComputor)
-    c._conn = con
-    return c
 
 
 # (pitch_id, fielder_id, fielder_pos, season, scenario, from, to, outs, attempted, safe, date)
@@ -227,7 +215,7 @@ class TestFillExecuted:
         expected attempts."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         opps, holds, hold_rate, assists, to_rate, prevention, runs = _block(con, 11, "LF", 2024)
         assert opps == 4
         assert holds == 1
@@ -242,7 +230,7 @@ class TestFillExecuted:
         1.3 expected attempts against none."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         opps, holds, hold_rate, assists, to_rate, prevention, runs = _block(con, 16, "LF", 2024)
         assert (opps, holds, assists, runs) == (3, 3, 0, None)
         assert hold_rate == pytest.approx(1.0)
@@ -253,7 +241,7 @@ class TestFillExecuted:
         """The center fielder in 2023: one chance, never challenged."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         opps, holds, hold_rate, assists, to_rate, prevention, _ = _block(con, 12, "CF", 2023)
         assert (opps, holds, assists) == (1, 1, 0)
         assert hold_rate == pytest.approx(1.0)
@@ -266,7 +254,7 @@ class TestFillExecuted:
         neither gets a block."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         assert _block(con, 13, "C", 2024) == (None,) * 7
         assert _block(con, 14, "SS", 2024) == (None,) * 7
         filled = con.execute(
@@ -289,7 +277,7 @@ class TestFillExecuted:
         con = _db()
         _seed(con)
         assert _block(con, 15, "DH", 2024) == pytest.approx(_RUNNER_VIEW_BLOCK, rel=1e-6)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         assert _block(con, 15, "DH", 2024) == (None,) * 7
         assert (
             con.execute(
@@ -309,7 +297,7 @@ class TestFillExecuted:
         con = _db()
         _seed(con)
         assert _block(con, 12, "LF", 2024) == pytest.approx(_RUNNER_VIEW_BLOCK, rel=1e-6)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         assert _block(con, 12, "LF", 2024) == (None,) * 7
         assert _block(con, 12, "LF", 2023) == (None,) * 7
         # His center-field rows are filled as before: the reset takes
@@ -331,7 +319,7 @@ class TestFillExecuted:
         would move from -0.325 to -0.25."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         _, _, _, _, _, prevention, _ = _block(con, 11, "LF", 2024)
         assert prevention == pytest.approx(-0.325)
         assert prevention != pytest.approx((3 * 0.5 + 0.5 - 3) / 4)
@@ -353,7 +341,7 @@ class TestFillExecuted:
         """
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         _, _, _, _, _, prevention, _ = _block(con, 12, "CF", 2024)
         assert prevention == pytest.approx(1 / 18)
         for wrong in (2 / 9, 2 / 21, 7 / 45, 1 / 45):
@@ -366,7 +354,7 @@ class TestFillExecuted:
         the two center fielders' chances-weighted preventions cancel."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         rows = con.execute(
             "SELECT position, SUM(arm_advancement_prevention * arm_opportunities) "
             "FROM derived.fielder_season_metrics "
@@ -385,7 +373,7 @@ class TestFillExecuted:
         prevention (1 - 2) / 3."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024], asof=date(2024, 6, 1))
+        fill_outfield_arm_block(con, [2023, 2024], asof=date(2024, 6, 1))
         opps, holds, _, assists, _, prevention, _ = _block(con, 11, "LF", 2024)
         assert (opps, holds, assists) == (3, 1, 1)
         assert prevention == pytest.approx((1 - 2) / 3)
@@ -393,7 +381,7 @@ class TestFillExecuted:
     def test_without_a_cutoff_every_row_counts(self) -> None:
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2023, 2024], asof=None)
+        fill_outfield_arm_block(con, [2023, 2024], asof=None)
         assert _block(con, 11, "LF", 2024)[0] == 4
 
     def test_a_season_outside_the_request_is_left_alone(self) -> None:
@@ -402,7 +390,7 @@ class TestFillExecuted:
         his left-field row stays as seeded."""
         con = _db()
         _seed(con)
-        _computor(con)._fill_outfield_arm_block([2024])
+        fill_outfield_arm_block(con, [2024])
         assert _block(con, 12, "CF", 2023) == (None,) * 7
         assert _block(con, 12, "LF", 2023) == pytest.approx(_RUNNER_VIEW_BLOCK, rel=1e-6)
         assert _block(con, 12, "LF", 2024) == (None,) * 7
@@ -412,7 +400,7 @@ class TestFillExecuted:
         con = _db()
         _seed(con)
         assert _block(con, 11, "LF", 2024)[-1] == pytest.approx(1.5)  # the stale figure
-        _computor(con)._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         assert _block(con, 11, "LF", 2024)[-1] is None
 
     def test_a_database_without_the_pool_logs_and_leaves_the_block_null(
@@ -425,17 +413,16 @@ class TestFillExecuted:
             [(11, "LF", 2024)],
         )
         with caplog.at_level(logging.WARNING, logger="player_profile_computor"):
-            _computor(con)._fill_outfield_arm_block([2024])
+            fill_outfield_arm_block(con, [2024])
         assert any("advancement_opportunity_pool absent" in r.message for r in caplog.records)
         assert _block(con, 11, "LF", 2024) == (None,) * 7
 
     def test_the_fill_is_idempotent(self) -> None:
         con = _db()
         _seed(con)
-        c = _computor(con)
-        c._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         first = _block(con, 11, "LF", 2024)
-        c._fill_outfield_arm_block([2023, 2024])
+        fill_outfield_arm_block(con, [2023, 2024])
         assert _block(con, 11, "LF", 2024) == first
 
 
@@ -493,8 +480,7 @@ class TestAggregatorThenFill:
 
     def test_the_block_is_null_after_the_aggregator_and_filled_after_the_step(self) -> None:
         con = self._db()
-        c = _computor(con)
-        c._aggregate_fielder_season_metrics([2024], asof=None)
+        aggregate_fielder_season_metrics(con, [2024], asof=None)
         rows = con.execute(
             f"SELECT player_id, position, arm_strength, {ARM_BLOCK_SQL}, of_arm_runs "
             "FROM derived.fielder_season_metrics ORDER BY 1"
@@ -515,7 +501,7 @@ class TestAggregatorThenFill:
                 if season == 2024
             ],
         )
-        c._fill_outfield_arm_block([2024])
+        fill_outfield_arm_block(con, [2024])
         opps, holds, hold_rate, assists, to_rate, prevention, runs = _block(con, 11, "LF", 2024)
         assert (opps, holds, assists, runs) == (4, 1, 1, None)
         assert hold_rate == pytest.approx(0.25)
@@ -534,28 +520,28 @@ class TestAggregatorThenFill:
 class TestSourceShape:
     def test_the_dead_extraction_and_its_temp_table_are_gone(self) -> None:
         src = _computor_source()
-        assert "_compute_outfield_arm_metrics" not in src
+        assert "compute_outfield_arm_metrics" not in src
         assert "_tmp_of_arm" not in src
         # SIM-532 re-created ``_SQL_IS_OF`` as the jump columns' outfield guard.
         # In the fielder aggregator the guard wraps the range-runs CASE (alias
         # ``c``) and the four jump columns (alias ``sj``), and the deleted
         # board join (alias ``sbr``) is gone.
-        body = _method_source("_aggregate_fielder_season_metrics")
+        body = inspect.getsource(aggregate_fielder_season_metrics)
         uses = re.findall(r"\{_SQL_IS_OF\}\s+THEN\s+(\w+)\.", body)
         assert uses == ["c"] + ["sj"] * 4
         assert "sbr." not in body
 
     def test_the_fielder_aggregator_reads_no_baserunning_board(self) -> None:
-        body = _method_source("_aggregate_fielder_season_metrics")
+        body = inspect.getsource(aggregate_fielder_season_metrics)
         assert "savant_baserunning" not in body
         assert "of_arm_runs_in_cutoff_season" not in body
         assert "LEFT JOIN pg.raw.savant_arm_strength sas" in body
 
     def test_the_fill_runs_after_the_pools_in_run(self) -> None:
-        body = _method_source("run")
-        pool = body.index("self._build_advancement_opportunity_pool(")
-        fill = body.index("self._fill_outfield_arm_block(seasons, asof=asof)")
-        aggregate = body.index("self._aggregate_fielder_season_metrics(seasons, asof=asof)")
+        body = inspect.getsource(build_all)
+        pool = body.index("build_advancement_opportunity_pool(")
+        fill = body.index("fill_outfield_arm_block(conn, seasons, asof=asof)")
+        aggregate = body.index("aggregate_fielder_season_metrics(conn, seasons, asof=asof)")
         assert aggregate < pool < fill
 
     def test_the_expectation_cell_key_carries_the_five_columns_and_the_position(self) -> None:
@@ -564,7 +550,7 @@ class TestSourceShape:
         4 spans the tag from first, second to third and third to home,
         whose attempt rates differ tenfold. The GROUP BY and the USING
         must carry the same six columns."""
-        body = _method_source("_fill_outfield_arm_block")
+        body = inspect.getsource(fill_outfield_arm_block)
         assert "SELECT season, scenario, from_base, target_base, outs, fielder_pos," in body
         assert "GROUP BY 1, 2, 3, 4, 5, 6" in body
         assert "USING (season, scenario, from_base, target_base, outs, fielder_pos)" in body
@@ -572,7 +558,7 @@ class TestSourceShape:
     def test_the_fill_resets_the_requested_seasons_before_the_join(self) -> None:
         """The reset (every arm column NULL over the requested seasons) runs
         before the join UPDATE, so the fill alone leaves the table right."""
-        body = _method_source("_fill_outfield_arm_block")
+        body = inspect.getsource(fill_outfield_arm_block)
         reset = body.index("arm_opportunities          = NULL")
         join = body.index("arm_opportunities          = a.chances")
         assert reset < join
@@ -603,8 +589,6 @@ class TestLeagueWriter:
         """Two left fielders above the sample floor: one never challenged
         (a NULL thrown-out rate, which AVG skips), one without a velocity.
         A third, below the floor, is excluded as every other key is."""
-        from profiles.league_averages import LeagueAverageProfiles
-
         path = str(tmp_path / "sim550.duckdb")
         con = duckdb.connect(path)
         con.execute(SCHEMA_SQL.read_text(encoding="utf-8"))
@@ -618,7 +602,9 @@ class TestLeagueWriter:
             "(4, 'SS', 2024, 1.0, 0.01, 0.5, FALSE, 85.0, NULL, NULL, NULL)"
         )
         con.close()
-        LeagueAverageProfiles(path).compute([2024])
+        con = duckdb.connect(path)
+        compute_league_averages(con, [2024])
+        con.close()
         con = duckdb.connect(path, read_only=True)
         rows = {
             e: json.loads(pj) if isinstance(pj, str) else pj

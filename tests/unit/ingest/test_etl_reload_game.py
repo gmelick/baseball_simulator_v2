@@ -1264,15 +1264,15 @@ class TestAlembicHistoryIsLinear:
 class TestPullRelativeSprayAngle:
     """The sign key must be the resolved side, which is never 'S'.
 
-    Reads the PRODUCTION method source rather than a copied SQL literal, so
+    Reads the PRODUCTION function source rather than a copied SQL literal, so
     reverting the query cannot leave this test green.
     """
 
     @staticmethod
     def _outcome_pool_sql() -> str:
-        from profiles.build_profiles import PlayerProfileComputor
+        from pools.build_batted_ball_pool import build_outcome_pool
 
-        return inspect.getsource(PlayerProfileComputor._build_outcome_pool)
+        return inspect.getsource(build_outcome_pool)
 
     @classmethod
     def _spray_case_body(cls) -> str:

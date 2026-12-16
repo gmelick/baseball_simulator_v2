@@ -205,16 +205,16 @@ EXIT_UNHEALTHY = 2
 
 
 def _artifact_common() -> Any:
-    """Import ``bundle.common`` lazily and return the module.
+    """Import ``pools.choose_seasons`` lazily and return the module.
 
     The import stays inside this function on purpose. The module imports
     ``duckdb`` at module scope, so importing it at the top of this file
     would pull ``duckdb`` into every bare import of this script and break the
     no-database promise the pure layer makes.
     """
-    from bundle import common
+    from pools import choose_seasons
 
-    return common
+    return choose_seasons
 
 
 def recency_floor_seasons() -> int:
@@ -230,7 +230,7 @@ def last_n_seasons(con: Any, n: int) -> list[int]:
     """Return the newest ``n`` seasons through the artifact builder's own call.
 
     This is a thin lazy wrapper around
-    ``bundle.common.last_n_seasons``. The measurement must use
+    ``pools.choose_seasons.last_n_seasons``. The measurement must use
     the builder's definition of "recent", never a re-derivation.
     """
     return list(_artifact_common().last_n_seasons(con, int(n)))
@@ -783,7 +783,7 @@ def build_half_inning_map(con: Any, source: str) -> int:
 
     ``bat_is_home`` is 1 when the home team bats. Postgres marks that with
     ``inning_topbot = 'Bot'``; the DuckDB table stores the same convention in
-    ``top_or_bottom`` (``pools/build_at_bat_situations.py`` builds it from the same
+    ``top_or_bottom`` (``profiles/build_at_bat_situations.py`` builds it from the same
     expression), so the two sources are definitionally identical and only
     their coverage differs.
 

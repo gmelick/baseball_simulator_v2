@@ -72,7 +72,7 @@ section below).
 | `raw.game_lineups` | Each team's batting order and the position each starter STARTED at, with substitutions (`sequence`, `pinch_role`). `source` is `box` (the final box score), `published` (posted before first pitch) or `projected`. | the game loader (`ingest/games/write_parent_rows.py`); the live lineup writer | the lineup resolver (`simulation/lineup_resolver.py`), the game routes, the manager profile, the scripts |
 | `raw.game_player_stats` | The official per-player box score: one row per player who APPEARED (no row means the player did not play and a book voids the bet). Batting and pitching lines, `p_started`. No foreign key on `player_id`, on purpose. | the box-score parser; `python -m ingest.games.backfill_box_scores` | the prop grading (`simulation/prop_validation.py`, `scripts/accuracy/`), the lineup resolver (each side's starter), the bullpen derivation |
 | `raw.game_bullpen` | The arms the MLB box lists for a game per side: `started`, `pitched` or `bullpen`. The simulator's pen. | the box-score parser; `python -m ingest.games.backfill_box_scores --bullpen-only` | `pipeline/bullpen_usage.py`, the lineup resolver, the game routes |
-| `raw.game_bullpen_availability` | Who was AVAILABLE per game (active roster and injured list), with rest fields. | `ingest/bullpens/load_bullpen_availability.py` | the manager profile (`profiles/manager.py`) |
+| `raw.game_bullpen_availability` | Who was AVAILABLE per game (active roster and injured list), with rest fields. | `ingest/bullpens/load_bullpen_availability.py` | the manager profile (`profiles/build_manager_profiles.py`) |
 
 ### Pitch and event data
 
@@ -152,7 +152,7 @@ A new, empty file therefore gets the current tables. An existing file gets a sch
 only from its numbered migration under `db/migrations/duckdb/`, which a run book or a
 rebuild script applies. The nightly job applies no DuckDB migration. A builder that needs a
 migrated table checks for it first and refuses before it deletes anything (for example
-`_require_steal_pool_0031` in `pools/build_steal_pool.py`).
+`_require_steal_pool_0031` in `pools/build_steal_opportunity_pool.py`).
 
 The computor reads Postgres through DuckDB's Postgres extension:
 `ATTACH '<dsn>' AS pg (TYPE postgres, READ_ONLY)`, then `pg.raw.pitches`.
@@ -167,19 +167,19 @@ SIM-551).
 
 | Table | Holds | Built by | Read by |
 |---|---|---|---|
-| `derived.pitcher_season_metrics` | The pitcher profile, with the arsenal as a Gaussian mixture model (a sum of bell curves over eight pitch features) in `gmm_model`. | `profiles/pitcher.py`, `profiles/arsenal_fit.py` | the pitcher engine and its calibration |
-| `derived.pitcher_gmm_components` | One row per mixture component, for SQL reads. | `profiles/arsenal_fit.py` | the computor |
-| `derived.batter_season_metrics` | The batter profile: plate discipline, batted-ball shape, platoon splits, the Savant swing measurements. | `profiles/batter.py` | the batter engine and its calibration |
-| `derived.fielder_season_metrics` | One row per player, position and season: range, arm, errors, double plays, Savant outs above average and jump, sprint speed. | `profiles/fielder.py` | the fielder engine |
-| `derived.baserunner_season_metrics` | Extra-base advancement and speed. | `profiles/baserunner.py` | the advancement-runner engine |
-| `derived.baserunner_steal_metrics` | Steal attempts and success, with the Savant lead and jump. | `profiles/baserunner.py` | the steal-runner engine |
-| `derived.pitcher_steal_metrics` | The steal results a pitcher allows, his pickoff rates, the lead he allows. | `profiles/baserunner.py` | the pitcher-steal engine |
-| `derived.catcher_season_metrics` | Framing, blocking, throwing and the dropped-third-strike columns. | `profiles/catcher.py` | the catcher engine |
-| `derived.manager_season_metrics` | The manager's usage, aggression and platoon tendencies. | `profiles/manager.py` | the manager engine; `simulation/sim_kwargs.py` |
-| `derived.league_averages` | One JSON profile per entity type and season: the target a thin profile shrinks toward. Created by its builder, not by the DDL file. | `profiles/league_averages.py` | every actor engine; `simulation/sim_kwargs.py` (the manager steal weight) |
-| `derived.park_factors` | Per venue, season and factor type, with left and right splits and a regressed factor. | `profiles/park_factors.py` | the park-factor lookup (`simulation/sim_kwargs.py`), the bundle's reference file, the situation engine, the scripts |
-| `derived.at_bat_situations` | One row per plate appearance: the game state the batter came up to. | `pools/build_at_bat_situations.py` | the situation engine, the change-pool builder |
-| `derived.run_expectancy_matrix` | The expected runs of each of the 24 base-out states. | `profiles/leverage.py` | the computor's run values; `simulation/run_resolution.py` has a row loader for it |
+| `derived.pitcher_season_metrics` | The pitcher profile, with the arsenal as a Gaussian mixture model (a sum of bell curves over eight pitch features) in `gmm_model`. | `profiles/build_pitcher_profiles.py`, `profiles/fit_arsenals.py` | the pitcher engine and its calibration |
+| `derived.pitcher_gmm_components` | One row per mixture component, for SQL reads. | `profiles/fit_arsenals.py` | the computor |
+| `derived.batter_season_metrics` | The batter profile: plate discipline, batted-ball shape, platoon splits, the Savant swing measurements. | `profiles/build_batter_profiles.py` | the batter engine and its calibration |
+| `derived.fielder_season_metrics` | One row per player, position and season: range, arm, errors, double plays, Savant outs above average and jump, sprint speed. | `profiles/aggregate_fielder_seasons.py` | the fielder engine |
+| `derived.baserunner_season_metrics` | Extra-base advancement and speed. | `profiles/build_running_game_profiles.py` | the advancement-runner engine |
+| `derived.baserunner_steal_metrics` | Steal attempts and success, with the Savant lead and jump. | `profiles/build_running_game_profiles.py` | the steal-runner engine |
+| `derived.pitcher_steal_metrics` | The steal results a pitcher allows, his pickoff rates, the lead he allows. | `profiles/build_running_game_profiles.py` | the pitcher-steal engine |
+| `derived.catcher_season_metrics` | Framing, blocking, throwing and the dropped-third-strike columns. | `profiles/aggregate_catcher_seasons.py` | the catcher engine |
+| `derived.manager_season_metrics` | The manager's usage, aggression and platoon tendencies. | `profiles/build_manager_profiles.py` | the manager engine; `simulation/sim_kwargs.py` |
+| `derived.league_averages` | One JSON profile per entity type and season: the target a thin profile shrinks toward. Created by its builder, not by the DDL file. | `profiles/compute_league_averages.py` | every actor engine; `simulation/sim_kwargs.py` (the manager steal weight) |
+| `derived.park_factors` | Per venue, season and factor type, with left and right splits and a regressed factor. | `profiles/build_park_factors.py` | the park-factor lookup (`simulation/sim_kwargs.py`), the bundle's reference file, the situation engine, the scripts |
+| `derived.at_bat_situations` | One row per plate appearance: the game state the batter came up to. | `profiles/build_at_bat_situations.py` | the situation engine, the change-pool builder |
+| `derived.run_expectancy_matrix` | The expected runs of each of the 24 base-out states. | `profiles/build_run_expectancy.py` | the computor's run values; `simulation/run_resolution.py` has a row loader for it |
 | `derived.outfield_play_detail`, `derived.infield_play_detail`, `derived.dp_play_detail` | Declared per-play fielding detail. No code writes them; a full rebuild clears them. | — | — |
 
 ### Play pools (`sim`)
@@ -187,17 +187,17 @@ SIM-551).
 The play pools are filtered copies of real plays that the simulator draws from. The
 tables hold every loaded season. The bundle export keeps the pool window: the last three
 completed seasons plus the current one (`RECENCY_FLOOR_SEASONS = 4` in
-`bundle/common.py`).
+`pools/choose_seasons.py`).
 
 | Table | Holds | Built by | Read by |
 |---|---|---|---|
 | `sim.pitch_pool` | One row per clean pitch, with the pitch's features, its class (`outcome_type`), the count, the catcher, the got-away facts and the draw's conditioning columns. | `pools/build_pitch_pool.py`; `scripts/rebuild_pitch_pool.py` | the bundle builder (`bundle/export_pitch_pool.py`), the pool label check |
 | `sim.outcome_pool` | The balls in play, with the batted ball, the venue, the batting side, the fielders on the play and the whole base-out transition the play made. | `pools/build_batted_ball_pool.py` | the bundle's batted-ball pool, the park geometry builder, the batted-ball engine |
-| `sim.steal_opportunity_pool` | One row per pitch where a steal was possible, attempted or not, plus the pickoff outcomes and their own rows (`is_pickoff_row`); `pitch_class` is the class of the pitch the row rode. | `pools/build_steal_pool.py`; `scripts/rebuild_steal_pool.py` | the bundle's steal pool |
+| `sim.steal_opportunity_pool` | One row per pitch where a steal was possible, attempted or not, plus the pickoff outcomes and their own rows (`is_pickoff_row`); `pitch_class` is the class of the pitch the row rode. | `pools/build_steal_opportunity_pool.py`; `scripts/rebuild_steal_pool.py` | the bundle's steal pool |
 | `sim.advancement_opportunity_pool` | One row per discretionary runner decision (five scenarios), attempted or not. Built from the outcome pool. | `pools/build_advancement_pool.py` | the bundle's advancement pool, the fielder engine |
 | `sim.ibb_rates` | The measured intentional-walk rate per situation cell, over the pool window. | `pools/build_ibb_rates.py` | the bundle's reference file (the loop reads it from there) |
-| `sim.stolen_base_pool` | Every steal attempt. | `pools/build_steal_pool.py` | no draw reads it |
-| `sim.pool_build_metadata` | One row per pool and season: the last build, its source watermark and its builder version. A season is rebuilt only when its source moved or the builder version changed. | `pools/pool_metadata.py` | the computor, the two rebuild scripts |
+| `sim.stolen_base_pool` | Every steal attempt. | `pools/build_stolen_base_pool.py` | no draw reads it |
+| `sim.pool_build_metadata` | One row per pool and season: the last build, its source watermark and its builder version. A season is rebuilt only when its source moved or the builder version changed. | `pools/weight_by_recency.py` | the computor, the two rebuild scripts |
 
 `migration_history` (no schema prefix) records each numbered migration applied to the
 file.
@@ -393,11 +393,11 @@ so the API reads it without the profile computor's imports.
 
 | Function / class | What it does | Called from |
 |---|---|---|
-| `PLAY_OUTS_BY_EVENT` / `FIELDING_OUT_EVENTS` / `play_outs` / `sql_fielding_out` | How many outs a play recorded (question 1). `play_outs` adds the hidden runner out when the type is `X`. | `play_outs`: `profiles/fielder_plays.py`. `sql_fielding_out`: `profiles/sql.py` |
+| `PLAY_OUTS_BY_EVENT` / `FIELDING_OUT_EVENTS` / `play_outs` / `sql_fielding_out` | How many outs a play recorded (question 1). `play_outs` adds the hidden runner out when the type is `X`. | `play_outs`: `profiles/field_geometry.py`. `sql_fielding_out`: `profiles/sql.py` |
 | `BATTER_RETIRED_EVENTS` / `batter_retired` / `sql_batter_retired` | Whether the batter was retired (question 2). The batter reaches on `force_out` and on both fielder's-choice events. | `batter_retired`: `fielder_plays.py`. `sql_batter_retired`: `profiles/sql.py` |
 | `sql_play_outs` / `sql_cs_out` / `sql_outs_recorded` | The outs on a row: the event's outs and a hidden runner out; then a caught stealing in the middle of a plate appearance. `sql_outs_recorded` is the innings-pitched building block. | `sql_play_outs`: `pools/build_batted_ball_pool.py`. `sql_outs_recorded`: `profiles/sql.py`, `scripts/boxscore_audit.py` |
 | `sql_runner_dest` / `sql_batter_dest` | Each runner's and the batter's base after the play: 0 is out, 4 is scored. | `pools/build_batted_ball_pool.py` |
-| `sql_steal_attempt` / `sql_steal_success` | The one steal label every site reuses. | `profiles/baserunner.py`, `catcher.py`, `manager.py`; `pools/build_steal_pool.py`; `sql_steal_success` also `scripts/boxscore_audit.py` |
+| `sql_steal_attempt` / `sql_steal_success` | The one steal label every site reuses. | `profiles/build_running_game_profiles.py`, `score_catcher_pitches.py`, `build_manager_profiles.py`; `pools/build_steal_opportunity_pool.py`, `build_stolen_base_pool.py`; `sql_steal_success` also `scripts/boxscore_audit.py` |
 | `BALL_TYPES`, `CALLED_STRIKE_TYPES`, `WHIFF_TYPES`, `FOUL_TYPES`, `STRIKE_THREE_FOUL_TYPES`, `NON_SWING_TYPES`, `IN_PLAY_TYPES`, `FOUL_TIP_TYPES`, `SAVANT_WHIFF_TYPES` | The pitch-result code sets. `STRIKE_THREE_FOUL_TYPES` marks a two-strike foul tip or foul bunt as strike three. | `profiles/sql.py`; `STRIKE_THREE_FOUL_TYPES` also `scripts/rebuild_pitch_pool.py`, `scripts/pitch_pool_rebuild/checks.py` |
 | `sql_in_play` / `sql_swing` / `sql_savant_whiff` / `sql_called_strike` / `sql_csw` / `sql_list` | Row filters built from those sets. The model's whiff counts a foul tip as contact; Savant's whiff, which the Data Lab shows, counts it as a whiff. | `api/routes/analytics.py`, `api/routes/ai_assistant.py`; `sql_in_play` and `sql_list` also `profiles/sql.py`; `sql_list` also `pools/check_pool_labels.py` |
 

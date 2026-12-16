@@ -13,7 +13,13 @@ import pytest
 
 from api import bundle_watch
 from api.state import retry_on_duckdb_lock
-from bundle import reference_tables as ea
+from bundle.export_reference_tables import build_reference_tables
+from bundle.read_documents import (
+    IBB_RATES_FILE,
+    VENUE_RUN_FACTORS_FILE,
+    ibb_rates_from_rows,
+    venue_run_factors_from_rows,
+)
 from simulation import production_factory as pf
 from simulation import sim_kwargs as sk
 
@@ -54,18 +60,18 @@ def test_the_reference_target_writes_both_tables(ref_db, tmp_path):
     out = tmp_path / "bundle"
     con = duckdb.connect(ref_db, read_only=True)
     try:
-        counts = ea.build_reference_tables(con, str(out))
+        counts = build_reference_tables(con, str(out))
     finally:
         con.close()
-    assert counts == {ea.IBB_RATES_FILE: 1, ea.VENUE_RUN_FACTORS_FILE: 2}
-    rows = json.loads((out / ea.IBB_RATES_FILE).read_text())["rows"]
+    assert counts == {IBB_RATES_FILE: 1, VENUE_RUN_FACTORS_FILE: 2}
+    rows = json.loads((out / IBB_RATES_FILE).read_text())["rows"]
     assert rows == [[2, 1, True, True, 200, 10]]
 
 
 def test_the_readers_give_the_worker_loaders_numbers():
-    assert ea.ibb_rates_from_rows([[2, 1, True, True, 200, 10]]) == {(2, 1, True, True): 0.05}
-    assert ea.ibb_rates_from_rows([]) is None
-    assert ea.venue_run_factors_from_rows([[19, 2024, 1.18], [20, 2024, 9.9]]) == {(19, 2024): 1.18}
+    assert ibb_rates_from_rows([[2, 1, True, True, 200, 10]]) == {(2, 1, True, True): 0.05}
+    assert ibb_rates_from_rows([]) is None
+    assert venue_run_factors_from_rows([[19, 2024, 1.18], [20, 2024, 9.9]]) == {(19, 2024): 1.18}
 
 
 def test_a_missing_table_writes_no_file(tmp_path):
@@ -73,10 +79,10 @@ def test_a_missing_table_writes_no_file(tmp_path):
     duckdb.connect(path).close()
     con = duckdb.connect(path, read_only=True)
     try:
-        assert ea.build_reference_tables(con, str(tmp_path / "b")) == {}
+        assert build_reference_tables(con, str(tmp_path / "b")) == {}
     finally:
         con.close()
-    assert not (tmp_path / "b" / ea.IBB_RATES_FILE).exists()
+    assert not (tmp_path / "b" / IBB_RATES_FILE).exists()
 
 
 # --- The pinned version -------------------------------------------------------
