@@ -1,4 +1,4 @@
-<!-- file-index-key: 1231652a97357868 -->
+<!-- file-index-key: 5659ce12c311b676 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -24,9 +24,9 @@ Every source and config file in the repository, in the order of the [code review
 | [11. Game day: the live service](#stage-11) | 6 | 1,548 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,928 |
-| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,324 |
-| [15. Tests and CI](#stage-15) | 323 | 124,251 |
-| **All** | **818** | **269,930** |
+| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,359 |
+| [15. Tests and CI](#stage-15) | 324 | 124,533 |
+| **All** | **819** | **270,247** |
 
 <a id="stage-1"></a>
 
@@ -176,7 +176,7 @@ The nightly computor that turns raw pitches into player profiles and pools of re
 | [`profiles/write_temp_tables.py`](../../profiles/write_temp_tables.py) | 37 | Steps 5 and 6: write a per-play temp table, and the placeholders the season aggregates join. | 1: `test_write_temp_tables.py` |
 | [`profiles/check_leakage.py`](../../profiles/check_leakage.py) | 196 | Step 9: check that no source row of a profile build is dated after the cutoff. | 3: `test_point_in_time_batter.py`, `test_point_in_time_pitcher_manager.py`, `test_point_in_time_runner_catcher_fielder.py` |
 | [`profiles/compute_league_averages.py`](../../profiles/compute_league_averages.py) | 230 | Step 10: compute the league-average profile rows, one row per entity type and season. | 5: `test_lead_distance.py`, `test_outfield_arm_block.py`, `test_league_average_profiles.py` +2 |
-| [`pools/choose_seasons.py`](../../pools/choose_seasons.py) | 131 | Choose the seasons: the pool window, the recency reference and the seasons a pool build writes. | 4: `test_park_factors.py`, `test_filter_cells.py`, `test_pool_label_check.py` +1 |
+| [`pools/choose_seasons.py`](../../pools/choose_seasons.py) | 131 | Choose the seasons: the pool window, the recency reference and the seasons a pool build writes. | 5: `test_park_factors.py`, `test_filter_cells.py`, `test_pool_label_check.py` +2 |
 | [`pools/weight_by_recency.py`](../../pools/weight_by_recency.py) | 84 | Weight each pool row by the age of its season; re-weight the kept rows to a new reference. | 3: `test_steal_pool_data.py`, `test_recency_walk_forward.py`, `test_pool_recency_and_incremental_rebuild.py` |
 | [`pools/label_game_state.py`](../../pools/label_game_state.py) | 20 | Label the game state of each pool row: the SQL of the runners on base and the score margin. | — |
 | [`pools/build_pitch_pool.py`](../../pools/build_pitch_pool.py) | 186 | Build the pitch pool, `sim.pitch_pool`, the rows the pitch draw samples. | 7: `test_park_factors.py`, `test_hit_by_pitch.py`, `test_draw_conditioning.py` +4 |
@@ -588,9 +588,9 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`validation/__init__.py`](../../validation/__init__.py) | 6 | Step 14: measure the model. | 8: `test_fence_check.py`, `test_filter_cells.py`, `test_fence_counters.py` +5 |
+| [`validation/__init__.py`](../../validation/__init__.py) | 6 | Step 14: measure the model. | 9: `test_fence_check.py`, `test_filter_cells.py`, `test_fence_counters.py` +6 |
 | [`validation/sim_stats.py`](../../validation/sim_stats.py) | 665 | The scaled Monte-Carlo box-score harness. | 2: `test_fence_counters.py`, `test_smoke_outs_gate.py` |
-| [`validation/balanced_game_set.py`](../../validation/balanced_game_set.py) | 377 | The BALANCED certifying game set (owner ruling 2026-09-09). | — |
+| [`validation/balanced_game_set.py`](../../validation/balanced_game_set.py) | 387 | The BALANCED certifying game set (owner ruling 2026-09-09). | 1: `test_tools_follow_the_pool_window.py` |
 | [`validation/accuracy/accuracy_comparison.py`](../../validation/accuracy/accuracy_comparison.py) | 600 | The sim-vs-closing-line accuracy comparison: the platform's validation of the simulator against the market. | 4: `test_accuracy_comparison.py`, `test_accuracy_comparison_props.py`, `test_odds_readers.py` +1 |
 | [`validation/accuracy/__init__.py`](../../validation/accuracy/__init__.py) | 27 | The sim-vs-closing-line accuracy comparison, and the tools that read its reports. | 9: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_pair_accuracy.py` +6 |
 | [`validation/accuracy/calibrate_markets.py`](../../validation/accuracy/calibrate_markets.py) | 565 | The per-market CALIBRATION LAYER (SIM-548 §5.4 / §7): a map from the simulator's probability to a calibrated one. | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
@@ -610,8 +610,8 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`validation/weight_fit/accuracy_split_arm.sh`](../../validation/weight_fit/accuracy_split_arm.sh) | 25 | The pitch / pitch-result split as one paired accuracy arm (the accuracy fit, SIM-548). | — |
 | [`validation/weight_fit/designed_experiment_run.sh`](../../validation/weight_fit/designed_experiment_run.sh) | 37 | The designed experiment on the full simulator (the accuracy fit, SIM-548; the review's §4 design): four factors as a full 2^4 — the pitch draw's pitcher power 16 / 4, the result draw's pitcher power 16 / 4, the result... | — |
 | [`validation/weight_fit/offline_draw_fit.py`](../../validation/weight_fit/offline_draw_fit.py) | 1,060 | The OFFLINE JOINT FIT of the pitch draws' weights against the real outcomes of held-out plays (the accuracy fit, SIM-548 §5.2; v2, 2026-09-15, after the instruments' review). | — |
-| [`validation/fence_check.py`](../../validation/fence_check.py) | 1,436 | The certification of the outfield fence (SIM-478/479/480): the fence stage's decision against every real air ball of the pool window, with the thresholds of the plan's §7 (docs/audit/2026-09-20-sim478-480-fence-certif... | 1: `test_fence_check.py` |
-| [`validation/pool_window_census.py`](../../validation/pool_window_census.py) | 293 | Measure the three pool-window options and the pool-referenced frequency centres (the owner's questions of 2026-08-20). | — |
+| [`validation/fence_check.py`](../../validation/fence_check.py) | 1,441 | The certification of the outfield fence (SIM-478/479/480): the fence stage's decision against every real air ball of the pool window, with the thresholds of the plan's §7 (docs/audit/2026-09-20-sim478-480-fence-certif... | 2: `test_fence_check.py`, `test_tools_follow_the_pool_window.py` |
+| [`validation/pool_window_census.py`](../../validation/pool_window_census.py) | 313 | Measure the three pool-window options and the pool-referenced frequency centres (the owner's questions of 2026-08-20). | 1: `test_tools_follow_the_pool_window.py` |
 | [`validation/props/validate_props.py`](../../validation/props/validate_props.py) | 548 | Validate the simulator's win probabilities + prop PMFs (probability mass functions: the probability of each count) against REAL completed-game outcomes, write a validation report, and (optionally) fit the win-probabil... | 4: `test_validate_props.py`, `test_prop_ground_truth.py`, `test_accuracy_comparison_props.py` +1 |
 | [`validation/props/__init__.py`](../../validation/props/__init__.py) | 1 | The prop validation and the win-probability reliability curve. | 4: `test_validate_props.py`, `test_prop_ground_truth.py`, `test_accuracy_comparison_props.py` +1 |
 | [`validation/props/ground_truth.py`](../../validation/props/ground_truth.py) | 76 | Read what really happened in a game: the official box score and the plate appearances. | 3: `test_prop_ground_truth.py`, `test_odds_readers.py`, `test_accuracy_comparison_props.py` |
@@ -961,6 +961,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/validation/test_prop_ground_truth.py`](../../tests/unit/validation/test_prop_ground_truth.py) | 146 | The one copy of the prop ground-truth readers (SIM-618) and of the strikeout labels. | — |
 | [`tests/unit/validation/test_replay_chi_squared.py`](../../tests/unit/validation/test_replay_chi_squared.py) | 348 | Tests of the historical-replay harness and its chi-squared goodness-of-fit. | — |
 | [`tests/unit/validation/test_running_game_replay.py`](../../tests/unit/validation/test_running_game_replay.py) | 281 | The running-game replay's arithmetic, on synthetic inputs (no DB, no bundle). | — |
+| [`tests/unit/validation/test_tools_follow_the_pool_window.py`](../../tests/unit/validation/test_tools_follow_the_pool_window.py) | 282 | The measuring tools read the pool window from the pool, so they follow the year turn (SIM-693). | — |
 | [`tests/integration/__init__.py`](../../tests/integration/__init__.py) | 7 | Package marker. | — |
 | [`tests/integration/conftest.py`](../../tests/integration/conftest.py) | 274 | Provides session-scoped testcontainers fixtures for PostgreSQL 15 and Redis 7. | 2: `test_etl_flow.py`, `test_schema_migrations.py` |
 | [`tests/integration/test_api_end_to_end.py`](../../tests/integration/test_api_end_to_end.py) | 627 | The API + WebSocket + historical-replay END-TO-END test suite. | — |

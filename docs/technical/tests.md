@@ -108,8 +108,8 @@ A test's own `@pytest.mark.timeout(N)` beats the command-line timeout:
 
 `[tool.coverage.run]` in `pyproject.toml` measures the twelve program folders,
 `validation` included. It omits the command-line, diagnostic and live-database
-modules that the unit lane only touches through mocks, and the three measuring
-commands that have no unit test. The CI `unit-tests` job reads the line rate from
+modules that the unit lane only touches through mocks, and three measuring commands
+that read the live databases. The CI `unit-tests` job reads the line rate from
 `coverage.xml` and fails below 80%. On the host on 2026-12-08 the unit lane measured
 86.6% with `validation` in this scope, and 89.9% without it.
 
@@ -597,6 +597,7 @@ A test imports a tool by its package name, for example
 | [test_validate_props.py](../../tests/unit/simulation/test_validate_props.py) | Prop validation and the win-probability reliability curve |
 | [test_prop_ground_truth.py](../../tests/unit/validation/test_prop_ground_truth.py) | The one prop ground-truth reader, `validation/props/ground_truth.py` (SIM-618). The prop validation and the accuracy comparison call the same two readers and keep no copy. A missing box-score table reads as empty, with one warning. The tests also pin one strikeout label set (`pools.check_pool_labels`) and one pair of source names. The box-score audit reads the prop validation's hit and walk labels |
 | [test_fence_check.py](../../tests/unit/bundle/test_fence_check.py), [test_fence_counters.py](../../tests/unit/validation/test_fence_counters.py) | The fence certification metrics; the smoke run's fence counters |
+| [test_tools_follow_the_pool_window.py](../../tests/unit/validation/test_tools_follow_the_pool_window.py) | The balanced game set, the pool-window census and the fence check read the pool window from the pool: 2023-2026 before the first 2027 game, 2024-2027 after it (SIM-693) |
 | [test_filter_cells.py](../../tests/unit/validation/test_filter_cells.py) (slow) | The filter-cell measurement |
 | [test_running_game_replay.py](../../tests/unit/validation/test_running_game_replay.py) | The running-game replay |
 | [test_smoke_outs_gate.py](../../tests/unit/simulation/test_smoke_outs_gate.py) | `validation/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played |
