@@ -141,6 +141,7 @@ def test_numeric_and_integer_columns_are_coerced_by_target() -> None:
     }
     out = check_savant_rows.coerce_board_row(BOARDS["bat_tracking"], row, 2024, "all")
     assert out == {
+        "asof_date": dt.date(2024, 12, 31),  # a completed season runs to its last day
         "player_id": 665742,
         "season": 2024,
         "split": "all",

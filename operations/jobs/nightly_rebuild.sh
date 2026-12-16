@@ -18,9 +18,10 @@ export BASEBALL_DUCKDB_PATH="${BASEBALL_DUCKDB_PATH:-/data/baseball_sim.duckdb}"
 
 log() { echo "[nightly-rebuild $(date -u '+%Y-%m-%dT%H:%M:%SZ')] $*"; }
 
-# The profiles read Postgres, so the night's finals load first.
+# The profiles read Postgres, so the night's loads go first: the finals, the
+# Savant numbers and the bullpen availability.
 # The wait never fails the rebuild.
-log "0/2 wait for the finals load"
+log "0/2 wait for the raw-data loads"
 sh /app/operations/jobs/wait_for_ingest.sh
 
 log "1/2 profiles.build_profiles --seasons ${YEAR}"

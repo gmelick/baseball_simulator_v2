@@ -1,5 +1,8 @@
 """Run by hand: load the Baseball Savant leaderboards of the registry into their raw tables.
 
+The nightly load (``load_nightly.py``) calls :func:`load_board_season` for the
+boards of the season in play; this command loads the boards it is told to.
+
 For each board and season, this file calls the steps in order. The loader
 fetches the CSV (``fetch_savant.py``). It checks the season, types each row and
 drops the rows of players the database has never seen

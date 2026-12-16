@@ -1,19 +1,20 @@
 #!/usr/bin/env sh
 # =============================================================================
-# operations/jobs/wait_for_ingest.sh — make sure the finals load ran today before the rebuild.
+# operations/jobs/wait_for_ingest.sh — hold the rebuild until the night's raw-data loads end.
 #
-# The finals load (07:00 UTC) and the rebuild (08:00 UTC) rely on the hour
-# between them. A host that sleeps through both fires both in the same second
-# on wake, and nothing else orders them.
+# The finals load (07:00 UTC), the Savant load and the bullpen load (07:30 UTC)
+# feed the rebuild (08:00 UTC). A host that sleeps through them fires them all
+# in the same second on wake, and nothing else orders them.
 #
 # Reading the marks that with_mark.sh writes, the script:
 #   1. waits INGEST_GRACE_S (60 s), so a job fired in the same second can
 #      write its mark;
-#   2. waits while the finals load runs (at most INGEST_WAIT_S, 2 hours; a
-#      mark older than 6 hours is stale);
+#   2. waits while the finals load, the Savant load or the bullpen load runs
+#      (at most INGEST_WAIT_S, 2 hours; a mark older than 6 hours is stale);
 #   3. lets the rebuild go on when the finals load finished today (UTC),
 #      whatever its exit code;
-#   4. otherwise runs the finals load first.
+#   4. otherwise runs the finals load first. It never starts the other two: they
+#      load what is missing on the next night.
 # It never fails the rebuild: on a timeout it logs and exits 0.
 # =============================================================================
 set -u
@@ -36,11 +37,16 @@ running() {
   [ "$age" -lt "$STALE_S" ]
 }
 
+# True while a job that feeds the rebuild runs.
+ingest_runs() {
+  running nightly-finals || running nightly-savant || running nightly-bullpen
+}
+
 sleep "$GRACE_S"
 deadline=$(( $(date -u +%s) + WAIT_S ))
 today="$(date -u +%F)"
 
-while running nightly-finals; do
+while ingest_runs; do
   if [ "$(date -u +%s)" -ge "$deadline" ]; then
     log "an ingest job still runs after ${WAIT_S}s; the rebuild goes on"
     exit 0

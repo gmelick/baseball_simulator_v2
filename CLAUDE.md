@@ -80,12 +80,15 @@
 - **`make migrate` runs the `migrate` service**, the only service that logs in as the cluster
   owner. Run another Alembic command through it: `docker compose run --rm migrate alembic current`.
 - **The nightly data jobs exec into the `jobs` container.** Ofelia runs `nightly-finals`,
-  `nightly-rebuild`, `nightly-backup-data` and `nightly-backup-offsite` with `docker exec`
-  into `baseball_simulator_v2-jobs-1` as `appuser` (an exec with no `user =` line runs as
-  root). A stopped `jobs` container fails all four; Ofelia logs the exec error. The jobs
+  `nightly-savant`, `nightly-bullpen`, `nightly-rebuild`, `nightly-backup-data` and
+  `nightly-backup-offsite` with `docker exec` into `baseball_simulator_v2-jobs-1` as
+  `appuser` (an exec with no `user =` line runs as root). A stopped `jobs` container fails
+  all six; Ofelia logs the exec error. The jobs
   share the container's memory cap (`JOBS_MEM_LIMIT`, default 10g). The finals load is
   `python -m ingest.games.load_games`: every Final game of last season and this season that
-  is not loaded yet; a game that failed on three days waits for `--retry-failed`. Recreate
+  is not loaded yet; a game that failed on three days waits for `--retry-failed`. The
+  Savant and the bullpen loads (07:30 UTC) load what Postgres lacks of the same two seasons
+  and find nothing in the offseason; the rebuild waits while any of the three runs. Recreate
   the scheduler after an edit of `deploy/ofelia/config.ini`. The jobs' shell scripts and
   backup modules live in `operations/`, which compose mounts into `jobs`. A job runs the
   checkout's copy at its next start, with no image rebuild.

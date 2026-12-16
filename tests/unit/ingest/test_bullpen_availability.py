@@ -18,13 +18,14 @@ Three units under test, all without a live DB / network / docker:
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
 
-from ingest.bullpens import fetch_rosters, load_bullpen_availability
+from ingest.bullpens import compute_workload, fetch_rosters, load_bullpen_availability
 from ingest.bullpens.compute_workload import _as_date, _rest_as_of, compute_bullpen_workload
 from ingest.bullpens.decide_availability import (
     REST_PITCHES_3D,
@@ -189,6 +190,15 @@ class TestComputeBullpenWorkload:
 # ===========================================================================
 
 
+#: The away team's active roster: one pitcher who does not pitch in the game.
+_AWAY_ARM = 900136
+_AWAY_ROSTER = {
+    "roster": [
+        {"person": {"id": _AWAY_ARM}, "position": {"code": "1"}, "status": {"code": "A"}},
+    ]
+}
+
+
 class _Seams:
     """What the stubbed network and DB seams saw."""
 
@@ -208,10 +218,11 @@ def seams(monkeypatch) -> _Seams:
         if path.endswith("/roster"):
             team_id = int(path.split("/")[1])
             seen.roster_calls.append((team_id, params.get("date", "")))
-            if team_id == 116 and params.get("rosterType") == "active":
-                return _load_roster("mlb_roster_active_116.json")
-            # away team / full-season fetch: empty roster
-            return {"roster": []}
+            if params.get("rosterType") == "active":
+                if team_id == 116:
+                    return _load_roster("mlb_roster_active_116.json")
+                return _AWAY_ROSTER
+            return {"roster": []}  # the full-season read adds no injured arm
         raise AssertionError(f"unexpected MLB path {path}")
 
     def _capture(rows, pg_dsn):
@@ -423,8 +434,8 @@ class TestIngestGame:
         rows = load_game_availability(746437, workload)
         by_pid = {r.pitcher_id: r for r in rows}
         # v2: the FULL team-116 roster (4 pitchers) — incl. the unused arm 669373 —
-        # not just the 2 that pitched.
-        assert len(rows) == 4
+        # not just the 2 that pitched, and the away team's one arm.
+        assert len(rows) == 5
         assert by_pid[669373].available is True and by_pid[669373].reason == "active"
         # Persisted exactly the rows it returned.
         assert seams.persisted == rows
@@ -501,11 +512,11 @@ class TestIngestGame:
 
     def test_ingest_groups_by_game(self, seams):
         records = _workload_df().to_dict("records")
-        total = load_availability(records)
+        counts = load_availability(records)
         # v2: the full team-116 roster (4 pitchers) for the single game, not just
-        # the 2 that pitched.
-        assert total == 4
-        assert len(seams.persisted) == 4
+        # the 2 that pitched, and the away team's one arm.
+        assert counts == (5, ())
+        assert len(seams.persisted) == 5
 
     def test_ingest_per_game_failure_isolated(self, seams, monkeypatch):
         # Make the per-game load raise for one game; the run must continue.
@@ -514,8 +525,132 @@ class TestIngestGame:
 
         monkeypatch.setattr(load_bullpen_availability, "load_game_availability", _boom)
         records = _workload_df().to_dict("records")
-        # Should swallow the per-game error and return 0 (no rows persisted).
-        assert load_availability(records) == 0
+        # The run swallows the per-game error, stores nothing and names the game.
+        assert load_availability(records) == (0, (746437,))
+
+    def test_a_game_the_schedule_does_not_know_is_a_failed_game(self, seams, monkeypatch):
+        monkeypatch.setattr(
+            fetch_rosters, "_mlb_get", lambda path, params, timeout=None: {"dates": []}
+        )
+        records = _workload_df().to_dict("records")
+        assert load_availability(records) == (0, (746437,))
+
+    @pytest.mark.parametrize("roster_type", ["active", "fullSeason"])
+    def test_a_failed_roster_read_stores_nothing(self, seams, monkeypatch, roster_type):
+        """A part of a staff, once stored, reads as a whole one, and no run loads it again."""
+        answer = fetch_rosters._mlb_get
+
+        def _fails(path, params, timeout=None):
+            if params.get("rosterType") == roster_type and path.startswith("teams/136/"):
+                raise ValueError("bad body")
+            return answer(path, params, timeout)
+
+        monkeypatch.setattr(fetch_rosters, "_mlb_get", _fails)
+        records = _workload_df().to_dict("records")
+        assert load_availability(records) == (0, (746437,))
+        assert seams.persisted == []
+
+    def test_an_active_roster_with_no_pitcher_is_a_failed_read(self, monkeypatch):
+        monkeypatch.setattr(
+            fetch_rosters, "_mlb_get", lambda path, params, timeout=None: {"roster": []}
+        )
+        with pytest.raises(RuntimeError, match="names no pitcher"):
+            fetch_rosters._fetch_team_pitchers(116, "2024-08-15")
+
+    def test_an_outage_stops_the_run(self, monkeypatch):
+        tried: list[int] = []
+
+        def _times_out(game_pk, workload, timeline=None, **kwargs):
+            tried.append(game_pk)
+            raise TimeoutError("timed out")
+
+        monkeypatch.setattr(load_bullpen_availability, "load_game_availability", _times_out)
+        records = [{"game_pk": pk, "team_id": 1, "pitcher_id": 1} for pk in range(1, 20)]
+        assert load_availability(records) == (0, (1, 2, 3, 4, 5))
+        assert tried == [1, 2, 3, 4, 5]
+
+
+class TestMissingGames:
+    """``--missing``: the job's mode."""
+
+    _YESTERDAY = {"team_id": 116, "pitcher_id": 669373, "game_date": "2024-08-14"}
+
+    def test_a_stored_game_is_skipped_and_still_counts_toward_rest(self, seams):
+        """The arm threw 40 pitches in the stored game the day before: he reads unavailable."""
+        stored_game = {**self._YESTERDAY, "game_pk": 746400, "pitches_in_game": 40}
+        records = [stored_game, *_workload_df().to_dict("records")]
+        counts = load_availability(records, skip_games={746400})
+        assert counts == (5, ())
+        assert {r.game_pk for r in seams.persisted} == {746437}
+        arm = next(r for r in seams.persisted if r.pitcher_id == 669373)
+        assert (arm.available, arm.reason, arm.pitches_last_3d) == (False, "rest", 40)
+
+    @pytest.fixture
+    def command(self, monkeypatch):
+        """The command with its database reads and its load stubbed; returns what they saw."""
+        seen: dict = {"counts": load_bullpen_availability.LoadCounts(3, ())}
+        monkeypatch.setenv("BASEBALL_DB_DSN", "postgresql://u@h/d")
+        monkeypatch.setattr(
+            load_bullpen_availability,
+            "_games_with_rows",
+            lambda dsn, seasons: seen.update(stored_seasons=seasons) or {7},
+        )
+        monkeypatch.setattr(
+            load_bullpen_availability,
+            "_load_workload_records",
+            lambda dsn, seasons: seen.update(seasons=seasons) or [],
+        )
+
+        def _load(records, **kwargs):
+            seen.update(kwargs)
+            return seen["counts"]
+
+        monkeypatch.setattr(load_bullpen_availability, "load_availability", _load)
+        return seen
+
+    def test_missing_takes_last_season_and_this_one(self, command):
+        assert load_bullpen_availability.main(["--missing"]) == 0
+        assert command["seasons"] == command["stored_seasons"]
+        assert command["seasons"][1] - command["seasons"][0] == 1
+        assert command["skip_games"] == {7}
+
+    def test_a_named_season_loads_every_game(self, command):
+        assert load_bullpen_availability.main(["--seasons", "2024"]) == 0
+        assert command["seasons"] == [2024]
+        assert command["skip_games"] == set()
+
+    def test_the_command_needs_a_season_or_missing(self, command):
+        with pytest.raises(SystemExit):
+            load_bullpen_availability.main([])
+
+    def test_a_failed_game_exits_1(self, command):
+        command["counts"] = load_bullpen_availability.LoadCounts(3, (9,))
+        assert load_bullpen_availability.main(["--missing"]) == 1
+
+
+class TestWorkloadConnection:
+    def test_the_workload_query_opens_no_duckdb_file(self, monkeypatch):
+        """A second DuckDB writer would fight the 08:00 rebuild for the file (SIM-668)."""
+        opened: list[tuple] = []
+        conn = _conn_with_df(_workload_df())
+        monkeypatch.setattr(
+            compute_workload.duckdb, "connect", lambda *a, **k: opened.append((a, k)) or conn
+        )
+        monkeypatch.setattr(compute_workload, "attach_pg", lambda c, dsn: None)
+        records = compute_workload._load_workload_records("postgresql://u@h/d", [2024])
+        assert opened == [((), {})]
+        assert len(records) == 2
+        conn.close.assert_called_once_with()
+
+    def test_the_load_imports_nothing_from_the_next_step(self):
+        for path in (REPO_ROOT / "ingest" / "bullpens").glob("*.py"):
+            assert "profiles" not in re.findall(
+                r"^\s*(?:from|import) (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE
+            ), path.name
+
+
+class TestScheduleCache:
+    """One schedule read per game."""
 
     def test_resolve_game_meta_reads_a_game_once(self, monkeypatch):
         """The cache holds each answer, so a second call for the game reads no network."""

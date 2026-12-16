@@ -149,13 +149,16 @@ already loaded, so a rerun resumes.
 | 1. The games | `docker compose run -d --rm --name first-load app sh /app/operations/jobs/with_retry.sh 6 python -m ingest.games.load_games --seasons 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026` | Every Final game of the ten seasons: `raw.games`, `raw.pitches`, `raw.play_events`, the lineups, the official box score (`raw.game_player_stats`) and the bullpen listing (`raw.game_bullpen`). Follow it with `docker logs -f first-load`. Without `--seasons` the command loads only last season and this one. |
 | 2. Sprint speed | `docker compose run --rm app python -m ingest.savant.load_sprint_speed --seasons 2023 2024 2025 2026` | `raw.sprint_speed` |
 | 3. The Savant leaderboards | `docker compose run --rm app python -m ingest.savant.load_leaderboards --seasons 2023 2024 2025 2026` | the `raw.savant_*` tables |
-| 4. The profiles and pools | `docker compose run --rm app python -m profiles.build_profiles --seasons 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026 --full-rebuild` | the `derived.*` profiles and the `sim.*` play pools in the analytics file |
-| 5. The bundle | `make engine-artifacts` | a new bundle version; the app restarts itself on it |
-| 6. The calibration | section 6 | `/data/calibration.json` |
-| 7. The odds (optional) | `make load-historical-odds FLAGS="--seasons 2024"` | `raw.game_odds`, `raw.prop_odds` (needs `ODDS_API_KEY`) |
+| 4. The Savant pitch tracking | `docker compose run --rm app python -m ingest.savant.load_pitch_tracking --seasons 2023 2024 2025 2026 --resume` | `raw.savant_pitch_tracking`. A rerun resumes. |
+| 5. The bullpen availability | `docker compose run --rm app sh /app/operations/jobs/with_retry.sh 6 python -m ingest.bullpens.load_bullpen_availability --missing --seasons 2023 2024 2025 2026` | `raw.game_bullpen_availability`. About an hour a season; a rerun resumes. |
+| 6. The profiles and pools | `docker compose run --rm app python -m profiles.build_profiles --seasons 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026 --full-rebuild` | the `derived.*` profiles and the `sim.*` play pools in the analytics file |
+| 7. The bundle | `make engine-artifacts` | a new bundle version; the app restarts itself on it |
+| 8. The calibration | section 6 | `/data/calibration.json` |
+| 9. The odds (optional) | `make load-historical-odds FLAGS="--seasons 2024"` | `raw.game_odds`, `raw.prop_odds` (needs `ODDS_API_KEY`) |
 
 The simulator's pools read the last three completed seasons plus the current
-one, so steps 2 and 3 name those four seasons.
+one, so steps 2 to 5 name those four seasons. After this load, two nightly jobs keep
+the four up to date (section 3).
 
 ### 2.4 Host tools and the database
 
@@ -183,7 +186,9 @@ times are UTC; Eastern time is four hours earlier in summer and five in winter.
 | Time (UTC) | Job | Runs in, as | What it does | What it waits for |
 |---|---|---|---|---|
 | 07:00 daily | `nightly-finals` | `jobs`, `appuser` | `python -m ingest.games.load_games`: loads every Final game of last season and this season that is not loaded yet. A game that failed on three days is skipped and named in the log. Postgres only. | nothing |
-| 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals load (see below) |
+| 07:30 daily | `nightly-savant` | `jobs`, `appuser` | `python -m ingest.savant.load_nightly`: loads the Savant pitch tracking of each regular-season day that has none, the last three days again, and the season boards and sprint speeds until two days after the regular season ends. In the offseason it finds nothing to load. Postgres only. | nothing |
+| 07:30 daily | `nightly-bullpen` | `jobs`, `appuser` | `python -m ingest.bullpens.load_bullpen_availability --missing`: which pitchers each team could use, for each loaded game of last season and this one with no such rows. A game the finals load stores after 07:30 waits for the next night. Postgres only. | nothing |
+| 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals, Savant and bullpen loads (see below) |
 | after the rebuild | the app's restart | `app` | When the bundle link moves, the app waits for its running simulation jobs (at most 10 minutes) and for any DuckDB writer, then restarts itself to load the new data ([`api/app/bundle_watch.py`](api/app/bundle_watch.py)). It is down for a few minutes. | the run jobs |
 | 10:00 daily | `nightly-backup-postgres` | `db`, `postgres` | `operations/backup/postgres/pg_backup.sh`: dumps the statistics database. | its own lock |
 | 10:00 daily | `nightly-backup-data` | `jobs`, `appuser` | `python -m operations.backup.duckdb_bundle_backup`: copies the analytics file, the bundle and the small `/data` files. | the rebuild and finals marks |
@@ -199,20 +204,22 @@ Each data job runs inside two wrappers:
   `/data/ingest_marks/<job>.running` while the job runs, then
   `<job>.last` with one line: `<UTC date> <exit code> <UTC timestamp>`.
 
-The waits read those marks. The rebuild waits 60 s, then waits while the finals
-load runs (at most 2 hours). When the finals load has not
+The waits read those marks. The rebuild waits 60 s, then waits while the finals,
+the Savant or the bullpen load runs (at most 2 hours). When the finals load has not
 run that day, the rebuild runs it first ([`operations/jobs/wait_for_ingest.sh`](operations/jobs/wait_for_ingest.sh)).
 A mark older than 6 hours counts as a dead run's.
 
 **The deploy window.** Recreate `jobs`, `app` or `scheduler` only after about
 11:00 UTC, and only when `/data/ingest_marks/` holds no `.running` mark. A
-stopped `jobs` container fails all four of its jobs; Ofelia logs the error.
+stopped `jobs` container fails all six of its jobs; Ofelia logs the error.
 
 **Check last night.**
 
 ```bat
 docker compose exec -T jobs ls /data/ingest_marks
 docker compose exec -T jobs cat /data/ingest_marks/nightly-finals.last
+docker compose exec -T jobs cat /data/ingest_marks/nightly-savant.last
+docker compose exec -T jobs cat /data/ingest_marks/nightly-bullpen.last
 docker compose exec -T jobs cat /data/ingest_marks/nightly-rebuild.last
 :: Expected: today's UTC date, then 0, then the end time.
 docker compose logs --since 24h scheduler

@@ -1,9 +1,10 @@
-"""The nightly rebuild waits for the finals load.
+"""The nightly rebuild waits for the night's raw-data loads.
 
-The scheduler can fire the finals load and the rebuild in the same second.
+The scheduler can fire the loads and the rebuild in the same second.
 ``operations/jobs/with_mark.sh`` marks an ingest job while it runs and records
 its last exit; ``operations/jobs/wait_for_ingest.sh`` holds the rebuild until the finals
-load has run today, and runs it when it has not.
+load has run today, and runs it when it has not. It also waits while the Savant or the
+bullpen load runs.
 """
 
 from __future__ import annotations
@@ -110,10 +111,11 @@ def test_no_finals_load_today_runs_it_first(tmp_path):
     assert ran.exists()
 
 
-def test_the_wait_holds_while_the_finals_load_runs(tmp_path):
+@pytest.mark.parametrize("job", ["nightly-finals", "nightly-savant", "nightly-bullpen"])
+def test_the_wait_holds_while_a_load_runs(tmp_path, job):
     marks = tmp_path / "marks"
     marks.mkdir()
-    running = marks / "nightly-finals.running"
+    running = marks / f"{job}.running"
     running.write_text(str(int(time.time())))
     proc = subprocess.Popen(
         ["sh", str(SCRIPTS / "wait_for_ingest.sh")],

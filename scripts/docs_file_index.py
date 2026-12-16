@@ -229,6 +229,8 @@ STAGES: list[tuple[int, str, str, list[str]]] = [
             "ingest/savant/fetch_savant.py",
             "ingest/savant/check_savant_rows.py",
             "ingest/savant/write_savant_rows.py",
+            "ingest/savant/load_nightly.py",
+            "ingest/savant/find_missing_savant.py",
             "ingest/savant/load_leaderboards.py",
             "ingest/savant/load_pitch_tracking.py",
             "ingest/savant/load_sprint_speed.py",
