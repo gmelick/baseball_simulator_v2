@@ -146,8 +146,8 @@ class CalibrationReport:
     # anchor points, sorted by predicted_p, each in [0, 1].
     # ``simulation.outputs.win_probability.CalibrationMap.from_report`` turns them into
     # a monotone piecewise-linear map. None or empty keeps the identity map.
-    # ``simulation.prop_validation.write_reliability_curve_to_calibration_report``
-    # writes it (``scripts/validate_props.py --write-calibration``).
+    # ``validation.props.prop_validation.write_reliability_curve_to_calibration_report``
+    # writes it (``validation/props/validate_props.py --write-calibration``).
     reliability_curve: list | None = None
 
     # Metadata

@@ -57,20 +57,25 @@ for p in (str(_ROOT), str(_ROOT / "scripts")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import numpy as np  # noqa: E402
-from sim_stats import _FACTORY, _resolve, open_sim_duckdb, sim_kwargs_from_state  # noqa: E402
+import numpy as np
 
-from betting.markets import (  # noqa: E402
+from betting.markets import (
     STORED_BOOK_FILTER_SQL,
     bettable_labels,
     graded_book_labels,
     graded_row_order_sql,
 )
-from simulation.game.box_score import BoxScore  # noqa: E402
-from simulation.game.play_game import simulate_game  # noqa: E402
-from simulation.game.values import times_through_order  # noqa: E402
-from simulation.make_workers import production_machine_factory  # noqa: E402
-from simulation.run_batch import GameSpec  # noqa: E402
+from simulation.game.box_score import BoxScore
+from simulation.game.play_game import simulate_game
+from simulation.game.values import times_through_order
+from simulation.make_workers import production_machine_factory
+from simulation.run_batch import GameSpec
+from validation.sim_stats import (
+    FACTORY_REF,
+    open_sim_duckdb,
+    resolve_state,
+    sim_kwargs_from_state,
+)
 
 
 def _load_scan_module() -> Any:
@@ -255,7 +260,7 @@ async def _k_lines(game_pks: list[int]) -> dict[tuple[int, int], float]:
 
         dsn = require_dsn()
         conn = await asyncpg.connect(dsn, timeout=30)
-    except Exception as exc:  # noqa: BLE001 — the line is optional
+    except Exception as exc:  # the line is optional
         print(f"  strikeout lines unavailable ({type(exc).__name__}: {exc})")
         return {}
     try:
@@ -272,7 +277,7 @@ def _parse_arm(text: str) -> tuple[float, float]:
 
 def run(args: argparse.Namespace) -> int:
     pc_sigma, tto_sigma = _parse_arm(args.arm)
-    set_path = _ROOT / "scripts" / "data" / "balanced_game_set.json"
+    set_path = _ROOT / "validation" / "balanced_game_set.json"
     if args.game_pks:
         game_pks = [int(g) for g in args.game_pks]
     else:
@@ -287,7 +292,7 @@ def run(args: argparse.Namespace) -> int:
     )
     duck = open_sim_duckdb()
     try:
-        states = [asyncio.run(_resolve(gp, duck)) for gp in game_pks]
+        states = [asyncio.run(resolve_state(gp, duck)) for gp in game_pks]
     finally:
         if duck is not None:
             duck.close()
@@ -300,7 +305,7 @@ def run(args: argparse.Namespace) -> int:
     for gp, state in zip(game_pks, states, strict=True):
         kw = sim_kwargs_from_state(state)
         machine = production_machine_factory(
-            0, GameSpec(machine_factory=_FACTORY, sim_kwargs=dict(kw))
+            0, GameSpec(machine_factory=FACTORY_REF, sim_kwargs=dict(kw))
         )
         fp = machine.full_pool_sampler
         # The arm, set on the cached sampler directly (never the env).

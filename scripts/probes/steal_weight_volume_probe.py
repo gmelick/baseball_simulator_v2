@@ -10,8 +10,8 @@ the draw 20% under its own unweighted rate at production's powers (1.225 steals
 per 100 opportunity pitches against 1.524). This script finds which part of the
 weight does it and scores the candidate fixes on the same real pitches.
 
-It plays no games. It imports the replay (``scripts/running_game_replay.py``,
-the SIM-554 branch) for the sampler, the in-memory steal pools and the sample of
+It plays no games. It imports the replay (``validation/running_game_replay.py``)
+for the sampler, the in-memory steal pools and the sample of
 real pitches, and reads the draw's whole jar through ``FullPoolSampler.steal_weights``.
 For each real pitch it takes the base weight from that seam (every look-alike
 power 0: the recency, the score-margin bell curve, the point-in-time cutoff) and
@@ -56,10 +56,13 @@ read-only). About 30 ms a pitch: 40 minutes for 2026, 50 for 2025. The pass
 saves a checkpoint every 5,000 pitches and resumes from it (the host reboots):
 
     docker compose run -d --name steal_probe_2026 `
-      -v <sim554 worktree>/scripts:/app/scripts `
-      -v <sim554 worktree>/simulation:/app/simulation `
-      -v <this worktree>/scripts:/app/probe `
-      app python /app/probe/steal_weight_volume_probe.py --season 2026
+      -v ${PWD}/scripts:/app/scripts `
+      -v ${PWD}/results/steal_probe:/app/probe `
+      app python scripts/probes/steal_weight_volume_probe.py --season 2026
+
+Compose mounts ``validation/`` and ``simulation/``, so the replay and the
+sampler come from the checkout. The output goes to ``--out-dir`` (default
+``/app/probe``).
 
 The record: ``docs/audit/2026-09-30-steal-weight-volume-finding.md``.
 """
@@ -579,8 +582,8 @@ class Factor:
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
-    replay = importlib.import_module("running_game_replay")
-    fp, data, _production = replay._build(args)
+    replay = importlib.import_module("validation.running_game_replay")
+    fp, data, _production = replay.build_sampler(args)
     rng = np.random.default_rng(args.seed + args.season)
     recs = replay.sample_pitches(
         data, args.season, args.games, args.min_opp, args.nonatt_every, rng
@@ -696,7 +699,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 check_max = dict(zip(CHECKS, z["check_max"].tolist(), strict=True))
                 done = int(z["done"])
                 print(f"  checkpoint: {done} of {n} pitches already scored", flush=True)
-        except Exception as exc:  # noqa: BLE001 — a bad checkpoint is a fresh start
+        except Exception as exc:  # a bad checkpoint is a fresh start
             print(f"  the checkpoint could not be read ({exc}); starting over", flush=True)
 
     def save_ckpt(d: int) -> None:
@@ -728,7 +731,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 f"{r['pitcher']}:{season}",
                 f"{r['catcher']}:{season}" if r["catcher"] > 0 else None,
             )
-            fp.set_asof(replay._prev_day(r["ymd"]))
+            fp.set_asof(replay.day_before(r["ymd"]))
             kw = {
                 "outs": r["base_out"][0],
                 "balls": r["balls"],

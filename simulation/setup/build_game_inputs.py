@@ -8,7 +8,7 @@ ONE BUILDER
 :func:`build_sim_kwargs` (the API's path) calls :func:`sim_kwargs_from_state`, and
 so does every harness script, so the kwargs the API sends and the kwargs a harness
 sends cannot differ. A second copy drifts: a hand-written copy in
-``scripts/sim_stats.py`` dropped the two defense maps and the park factor, and
+``validation/sim_stats.py`` dropped the two defense maps and the park factor, and
 the harness read two identical no-ops as "no effect" (the one builder, SIM-449).
 
 RESOLVED OR NOT: THE PARK-FACTOR SENTINEL
@@ -188,7 +188,7 @@ def park_factor_is_resolved(state: Any) -> bool:
     """Report whether somebody resolved ``state``'s park factor.
 
     A state that never carried the sentinel counts as resolved. The harnesses that
-    build a GameState by hand (``scripts/sim_stats.py``, the acceptance lane) set the
+    build a GameState by hand (``validation/sim_stats.py``, the acceptance lane) set the
     factor themselves, and a bare unit-test GameState keeps the dataclass default.
     """
     return not isinstance(getattr(state, "park_run_factor", None), _UnresolvedParkFactor)
@@ -772,8 +772,8 @@ async def build_sim_kwargs(
     factor and the manager profiles both come from the snapshot that
     :func:`prime_park_factor_source` holds; the park lookup runs first, so its
     mtime check refreshes the manager snapshot too.
-    The two offline jobs (``scripts/accuracy_comparison.py``,
-    ``scripts/validate_props.py``) run the resolve step on their event loop and
+    The two offline jobs (``validation/accuracy/accuracy_comparison.py``,
+    ``validation/props/validate_props.py``) run the resolve step on their event loop and
     the bare builder in a worker thread instead.
 
     ``on_unavailable_park_factor`` picks what happens when the source cannot

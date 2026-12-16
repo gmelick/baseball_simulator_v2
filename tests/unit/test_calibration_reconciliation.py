@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
 from similarity.fit_constants.baserunner import fit_baserunner_constants
 from similarity.fit_constants.fit_shared import calibrate_sigma, fit_sigma
@@ -196,8 +195,10 @@ class TestBaserunnerKeepsDefaultOnDegenerate:
 # 5. validate_props ↔ raw.games column reconciliation
 # ===========================================================================
 def _load_validate_props():
-    """``scripts/validate_props.py`` as a fresh module."""
-    return load_script("validate_props", module_name="calibration_reconciliation_validate_props")
+    """The ``validation.props.validate_props`` module."""
+    from validation.props import validate_props
+
+    return validate_props
 
 
 class TestValidatePropsFinalGamesQuery:

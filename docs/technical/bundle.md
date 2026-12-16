@@ -121,12 +121,12 @@ without an image rebuild. The nightly job runs the mounted copy at its next star
 | `advancement_pool/<key>.feat.npy`, `<key>.meta.parquet` | Per runner decision (eight keys): exit velocity, launch angle, spray, distance and outs; runner, fielder, position, `attempted`, `safe`, `error_extra`, the recency weight and `game_ymd`. | `build_advancement_pool_artifact` | `load_advancement_pools`: the advancement draws |
 | `manager_pool/change.sit.npy`, `change.meta.parquet` | One row per plate-appearance boundary while a pitcher is on the mound, changed or not. The columns: pitch count, batters faced, inning, outs, runners, score difference; the pitcher, the incoming arm, the change flags, the fielding manager, the incoming arm's rest and hand, `game_ymd`. | `build_pitching_change_pool` | `load_change_pool`: the pitching-change draw and the reliever draw |
 | `manager_pool/roles.parquet` | Per incoming arm and season: his entries, his share of high-leverage entries and his mean entry inning. | `build_pitching_change_pool` | `load_change_pool`: the reliever draw's role weight |
-| `manifest.json` in each pool folder | The seasons, the row counts and the column names. The change pool's manifest adds its change rates and its coverage. | each pool export | four loaders check that it exists; `scripts/accuracy/selection.py` records its time |
+| `manifest.json` in each pool folder | The seasons, the row counts and the column names. The change pool's manifest adds its change rates and its coverage. | each pool export | four loaders check that it exists; `validation/accuracy/selection.py` records its time |
 | `pitcher_sim.npz` | The pitcher score table: the index and the scores as JSON text, and the same scores as a dense matrix. | `build_pitcher_sim_matrix` | `load_pitcher_sim`: the pitch draw, the pitching-change draw and the reliever draw |
 | `actor_sim/<name>.npz`, `actor_sim/manifest.json` | One score table and its key index per role; the seasons and each table's size. | `build_actor_sim_matrices` | `load_actor_sim`: every draw that weights by an actor |
 | `actor_sim/concentration.json` | The concentration check's report. | `build_actor_sim_matrices` | no program; you read it after a build |
 | `<actor>_emb.npz` | For batter, catcher, fielder, baserunner, manager and pitcher_steal: each player-season's metrics vector, the keys, each feature's mean and standard deviation, and the feature names. | `build_actor_embeddings` | `load_actor_embeddings`: the sampler's map from pool rows to score-table columns |
-| `park_geometry.json` | Each park's effective fence by spray sector and season group, the carry model and each park's carry offset. | `build_park_geometry` | `EngineArtifacts.load`: the fence stage; `scripts/fence_check.py` |
+| `park_geometry.json` | Each park's effective fence by spray sector and season group, the carry model and each park's carry offset. | `build_park_geometry` | `EngineArtifacts.load`: the fence stage; `validation/fence_check.py` |
 | `venue_dimensions.json` | The MLB Stats API's published fence distances, merged over the last copy. | `write_venue_dimensions` ([ingest](ingest.md#ingestparksload_fence_distancespy)), called by `build_park_geometry` | `build_park_geometry` |
 | `park_geometry_overrides.json` | Optional fence corrections a person writes by hand. | a person | `build_park_geometry` |
 | `receiving.json` | The league called-strike and got-away rates, and each catcher-season's framing multipliers and blocking ratio. | `build_receiving_profiles` | `EngineArtifacts.load`: the catcher receiving ratio |
@@ -248,7 +248,7 @@ half-written file.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/app/startup.py`, `api/app/bundle_watch.py`, `simulation/production_factory._artifact_dir`, `operations/backup/duckdb_bundle_backup.py`, `scripts/accuracy/selection.py`, the pool-rebuild scripts, `scripts/running_game_replay.py`, a probe |
+| `bundle_link` | The link's path, `<pool_dir>/engine_artifacts`. `pool_dir` defaults to `$BASEBALL_PLAY_POOL_DIR`, else `/data/play_pool`. | `build_bundle.main`, `api/app/startup.py`, `api/app/bundle_watch.py`, `simulation/production_factory._artifact_dir`, `operations/backup/duckdb_bundle_backup.py`, `validation/accuracy/selection.py`, the pool-rebuild scripts, `validation/running_game_replay.py`, a probe |
 | `versions_root` | The folder that holds the versions, `engine_artifacts.versions`. | steps 1, 3 and 4; `duckdb_bundle_backup.py` |
 | `resolve_bundle_dir` | The real folder the link points to; the folder itself for a legacy folder. | steps 1 and 4; `api/app/bundle_watch.py`; `duckdb_bundle_backup.py` |
 | `mark_in_use` / `unmark_in_use` | Writes or removes `.in_use.<tag>` in a version. The app's tag is its host name. A failed write logs a warning and returns None. | `api/bundle_watch.pin_bundle_version`; `api/startup.close_resources` |
@@ -394,17 +394,17 @@ staff's wildness, not his blocking. A feature with no spread gets a standard dev
 Builds `park_geometry.json`, version 2. A sector is a 10-degree band of the field-side
 spray angle; eleven sectors cover −55 to +55 degrees. A park's effective fence in a sector
 is the carry a ball needs to leave the park. The pieces are pure functions over numpy
-arrays, so `scripts/fence_check.py` rebuilds a line from any subset of the balls. The grid
+arrays, so `validation/fence_check.py` rebuilds a line from any subset of the balls. The grid
 and the lookups the fence stage applies live in `read_documents.py`.
 
 | Function | What it does | Called by |
 |---|---|---|
 | `build_park_geometry` | Loads the air balls and refreshes `venue_dimensions.json`. Reads `park_geometry_overrides.json`, builds the document and fits the carry model on the home runs. Writes `park_geometry.json`. | `build_bundle._build` |
-| `build_geometry_document` | The document without the carry model. It holds the grid, the league line and each park's lines per season group, with sources and support. It also holds the league offset, the priors, the moves, the overrides and the carry offsets. | `build_park_geometry`, `scripts/fence_check.py` |
+| `build_geometry_document` | The document without the carry model. It holds the grid, the league line and each park's lines per season group, with sources and support. It also holds the league offset, the priors, the moves, the overrides and the carry offsets. | `build_park_geometry`, `validation/fence_check.py` |
 | `load_air_balls` | The window's fly balls and line drives with a park, a distance and a spray angle. | `build_park_geometry` |
-| `sector_line` | THE LINE RULE: the midpoint of the home runs' 10th percentile and the other air balls' 99th percentile. Each side needs 10 balls (`PARK_MIN_HR`, `PARK_MIN_KEPT`). | `_line_of`, `scripts/fence_check.py` |
+| `sector_line` | THE LINE RULE: the midpoint of the home runs' 10th percentile and the other air balls' 99th percentile. Each side needs 10 balls (`PARK_MIN_HR`, `PARK_MIN_KEPT`). | `_line_of`, `validation/fence_check.py` |
 | `_line_of` | The line rule on the balls a mask selects. | `build_geometry_document`, `detect_moves` |
-| `detect_moves` | THE CHANGE DETECTOR: splits a park's seasons where a sector's line moved. A move is a gap of 10 feet or more between the early and the late line. Each line rests on 10 home runs or more. | `build_geometry_document`, `scripts/fence_check.py` |
+| `detect_moves` | THE CHANGE DETECTOR: splits a park's seasons where a sector's line moved. A move is a gap of 10 feet or more between the early and the late line. Each line rests on 10 home runs or more. | `build_geometry_document`, `validation/fence_check.py` |
 | `_thin_rule` | THE THIN RULE: blends a thin sector's own line toward its prior at a weight of 10 home runs (`PARK_PRIOR_N`). Without an own line, the prior stands, else the league line. | `build_geometry_document` |
 | `league_offsets` / `prior_lines` / `published_at` | The league's median gap between the effective and the published fence; one park's prior line; the published fence interpolated at a sector's middle angle. | `build_geometry_document`; `published_at` through the other two |
 | `carry_offsets` / `carry_offset_design` | THE CARRY OFFSET: per park, its home-run carry against the league's at the same exit velocity, launch angle and spray. A park under 100 home runs gets none. The offsets centre on the median park. `carry_offset_design` is the fit's design matrix. | `build_geometry_document`; `carry_offset_design` through `carry_offsets` |
@@ -696,10 +696,10 @@ one definition.
 | `IBB_RATES_FILE` / `VENUE_RUN_FACTORS_FILE` / `read_reference_rows` | The two reference file names; the `rows` of one file, or None when it is absent. | `EngineArtifacts.load`; the file names also `export_reference_tables.py` |
 | `ibb_rates_from_rows` | The intentional-walk share per (runners, outs, late, close) cell. None when no row has an opportunity. | `EngineArtifacts.load`, `production_factory._load_ibb_rates` |
 | `venue_run_factors_from_rows` | The `(venue_id, season)` to factor map, keeping the factors from 0.5 to 2.0. None when none is left. | `EngineArtifacts.load`, `production_factory._load_venue_run_factors` |
-| `PARK_SECTOR_DEG` / `PARK_SPRAY_MIN` / `PARK_SPRAY_MAX` / `PARK_N_SECTORS` | The park grid: 10-degree sectors from −55 to +55, eleven in all. | `export_park_geometry.py`, `scripts/fence_check.py` |
-| `sector_of` / `park_sector` / `sector_midpoint` | The sector of each spray angle; the sector of one angle (only a test calls it); a sector's middle angle. | `sector_of`: `build_geometry_document`, `scripts/fence_check.py`. `sector_midpoint`: `published_at` |
+| `PARK_SECTOR_DEG` / `PARK_SPRAY_MIN` / `PARK_SPRAY_MAX` / `PARK_N_SECTORS` | The park grid: 10-degree sectors from −55 to +55, eleven in all. | `export_park_geometry.py`, `validation/fence_check.py` |
+| `sector_of` / `park_sector` / `sector_midpoint` | The sector of each spray angle; the sector of one angle (only a test calls it); a sector's middle angle. | `sector_of`: `build_geometry_document`, `validation/fence_check.py`. `sector_midpoint`: `published_at` |
 | `carry_design` / `carry_predict` | The carry model's design matrix, a quadratic in exit velocity and launch angle; the modelled carry of one ball. | `carry_design`: `export_park_geometry.py`. `carry_predict`: [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) |
-| `group_key` / `parse_group_key` / `group_for_season` | A season group's key, `"FIRST-LAST"`; its two seasons; the group that holds a season, else the latest. | `group_key`: `build_geometry_document`. `parse_group_key`: `simulation/draws/sampler.py`. `group_for_season`: `scripts/fence_check.py` |
+| `group_key` / `parse_group_key` / `group_for_season` | A season group's key, `"FIRST-LAST"`; its two seasons; the group that holds a season, else the latest. | `group_key`: `build_geometry_document`. `parse_group_key`: `simulation/draws/sampler.py`. `group_for_season`: `validation/fence_check.py` |
 | `RECV_PZ_EDGES` | The pitch-height edges of the blocking cells: 0.5, 1.0 and 1.5 feet. | `recv_block_cell`, `export_catcher_receiving.py` |
 | `recv_zone_group` | The zone group of every pitch: 1 the heart (zone 5), 2 the in-zone edge, 3 outside (zones 11–14), 0 unknown. | [`simulation/draws/sampler.py`](../../simulation/draws/sampler.py) |
 | `recv_block_cell` | The blocking cell of every pitch, 0 to 7: four pitch-height buckets times in the zone or not. −1 when the geometry or zone is unknown. | `simulation/draws/sampler.py` |
@@ -719,7 +719,7 @@ Its reader then stays neutral, unless the column's comment says otherwise.
 |---|---|---|
 | `HandPool` | One batter hand's pitch pool: geometry, situation, pitcher, batter, season, outcome type, recency. Optional: catcher, got-away, batting side, pitch count, times through the order, batted-ball row, zone, `game_ymd`. | `load_pitch_pools`, `synthetic_bundle.pitch_pool`; the pitch and pitch-result draws |
 | `BattedBallPool` | One batter hand's batted-ball pool: geometry, situation, batter, season, event, hits, outs, recency, and the optional columns of the parquet. | `load_battedball_pools`, `synthetic_bundle.battedball_pool`; the fielding draw, the fence stage, the advancement draws |
-| `StealPool` | One target base's steal opportunity pool. A missing pickoff column becomes all zeros, so the draw stages no pickoff. | `load_steal_pools`, `synthetic_bundle.steal_pools`, `simulation/draws/sampler.py`, `scripts/running_game_replay.py` |
+| `StealPool` | One target base's steal opportunity pool. A missing pickoff column becomes all zeros, so the draw stages no pickoff. | `load_steal_pools`, `synthetic_bundle.steal_pools`, `simulation/draws/sampler.py`, `validation/running_game_replay.py` |
 | `AdvancementPool` | One runner decision's opportunity pool, attempted or not. | `load_advancement_pools`, `synthetic_bundle.advancement_pools` |
 | `ChangePool` | The pitching-change opportunity pool. | `load_change_pool`, `synthetic_bundle.change_pool` |
 | `STEAL_PITCH_CLASSES` / `STEAL_PITCH_CLASS_CODE` | The six pitch classes and their codes, 1 to 6. Code 0 means no class: a pickoff row. | `simulation/draws/sampler.py`, `synthetic_bundle`, `scripts/steal_pool_rebuild/` |
@@ -746,7 +746,7 @@ decide the rest.
 | Function | What it does | Called by |
 |---|---|---|
 | `synthetic_artifacts` | The general builder: both hands' pitch pools, one batted-ball pool for both hands, and optional advancement, steal and change pools. | `league_artifacts`, `fixed_play_artifacts`, the tests |
-| `league_artifacts` | The league-average bundle: every count, every base-out cell, the advancement pools and the change pool. A game drawn from it plays realistic baseball. | `batch_runner.rng_driven_machine_factory`, `simulation/validation/replay_chi_squared.py`, `scripts/behaviour_fingerprint.py`, `synthetic_sampler`, the tests |
+| `league_artifacts` | The league-average bundle: every count, every base-out cell, the advancement pools and the change pool. A game drawn from it plays realistic baseball. | `batch_runner.rng_driven_machine_factory`, `validation/replay_chi_squared.py`, `scripts/behaviour_fingerprint.py`, `synthetic_sampler`, the tests |
 | `fixed_play_artifacts` | One event in every base-out cell with its forced movement, and no advancement pools. It gives a unit test a deterministic play. | the tests |
 | `synthetic_sampler` | A `FullPoolSampler` over a bundle, the league bundle by default. | `replay_chi_squared.py`, the tests |
 | `pitch_pool` / `battedball_pool` / `inplay_rows` / `canonical_transition` / `PlayRow` | A pitch pool with one weighted row per (count, outcome); a batted-ball pool from `PlayRow` rows; one weighted row per (base-out cell, event) over the 24 cells; an event's forced movement from a cell; one synthetic batted-ball row. | `synthetic_artifacts`, `fixed_play_artifacts`, the tests |

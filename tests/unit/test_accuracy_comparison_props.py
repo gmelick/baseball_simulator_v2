@@ -3,8 +3,8 @@ tests/unit/test_accuracy_comparison_props.py
 ========================================
 The backtest wiring for the fifteen prop markets (the prop-market work,
 SIM-421) and the official box-score ground truth (the owner's ruling to grade
-props on the box, SIM-545), in ``scripts/accuracy_comparison.py`` and
-``scripts/validate_props.py``.
+props on the box, SIM-545), in the accuracy comparison
+(``validation/accuracy/``) and ``validation/props/validate_props.py``.
 
 In plain words: the platform prices fifteen player-prop markets, and a prop
 can be graded only against what the player really did. The official box
@@ -32,36 +32,40 @@ import types
 from datetime import date
 
 import pytest
-from tests.script_loader import REPO, load_script
+from tests.script_loader import REPO
 
-accuracy_comparison = load_script("accuracy_comparison")
-validate_props = load_script("validate_props")
-
-from accuracy import grading as grading_mod  # noqa: E402
-from accuracy import replay as replay_mod  # noqa: E402
-from accuracy.grading import (  # noqa: E402
-    _OFFICIAL_BOXSCORE_SQL,
-    _fetch_official_boxscore,
+from ingest.games.parse_box_score import parse_boxscore
+from simulation.outputs.prop_distributions import ALL_PROPS, PropDistribution, PropDistributionSet
+from validation.accuracy import accuracy_comparison
+from validation.accuracy import replay as replay_mod
+from validation.accuracy.grading import (
     _fetch_prop_ground_truth,
     score_prop_accuracy,
 )
-from accuracy.records import (  # noqa: E402
+from validation.accuracy.records import (
     BOXSCORE_SCORED_PROPS,
     EVENT_LABEL_SCORED_PROPS,
-    GROUND_TRUTH_EVENT_LABEL,
-    GROUND_TRUTH_OFFICIAL,
     PROP_VOCAB_MAP,
 )
-from accuracy.replay import _Counters, _process_one_game, _score_one_game, _tally  # noqa: E402
-from accuracy.report import aggregate_accuracy_comparison, format_accuracy_comparison  # noqa: E402
-
-from ingest.games.parse_box_score import parse_boxscore  # noqa: E402
-from simulation.outputs.prop_distributions import (  # noqa: E402
-    ALL_PROPS,
-    PropDistribution,
-    PropDistributionSet,
+from validation.accuracy.replay import (
+    _Counters,
+    _process_one_game,
+    _score_one_game,
+    _tally,
 )
-from simulation.prop_validation import (  # noqa: E402
+from validation.accuracy.report import (
+    aggregate_accuracy_comparison,
+    format_accuracy_comparison,
+)
+from validation.props import ground_truth as ground_truth_mod
+from validation.props import validate_props
+from validation.props.ground_truth import (
+    _OFFICIAL_BOXSCORE_SQL,
+    GROUND_TRUTH_EVENT_LABEL,
+    GROUND_TRUTH_OFFICIAL,
+    fetch_official_boxscore,
+)
+from validation.props.prop_validation import (
     BOXSCORE_BATTER_PROPS,
     BOXSCORE_PITCHER_PROPS,
     DEFAULT_PROP_LINES,
@@ -179,14 +183,14 @@ def test_fallback_set_is_the_five_event_label_props():
 
 
 # ---------------------------------------------------------------------------
-# (b) _fetch_official_boxscore / _fetch_prop_ground_truth
+# (b) fetch_official_boxscore / _fetch_prop_ground_truth
 # ---------------------------------------------------------------------------
 
 
 async def test_fetch_official_boxscore_returns_every_row_as_a_dict():
     rows = _fixture_rows()
     pool = _FakePool(boxscore_rows=rows)
-    out = await _fetch_official_boxscore(pool, GAME_PK)
+    out = await fetch_official_boxscore(pool, GAME_PK)
     assert len(out) == len(rows) == 27
     assert all(isinstance(r, dict) for r in out)
     assert pool.tables_read == ["raw.game_player_stats"]
@@ -206,11 +210,11 @@ async def test_missing_table_reads_as_no_rows_and_warns_once(monkeypatch, caplog
     """A database without migration 0023 has no box-score table. The run must
     not fail on it: every game falls back to the event label, and the
     warning prints ONCE, not once per game."""
-    monkeypatch.setattr(grading_mod, "_OFFICIAL_BOXSCORE_TABLE_MISSING_WARNED", False)
+    monkeypatch.setattr(ground_truth_mod, "_OFFICIAL_BOXSCORE_TABLE_MISSING_WARNED", False)
     pool = _FakePool(raise_missing_table=True)
     with caplog.at_level(logging.WARNING, logger="accuracy_comparison"):
-        assert await _fetch_official_boxscore(pool, 1) == []
-        assert await _fetch_official_boxscore(pool, 2) == []
+        assert await fetch_official_boxscore(pool, 1) == []
+        assert await fetch_official_boxscore(pool, 2) == []
     warnings = [r for r in caplog.records if "SIM-545" in r.getMessage()]
     assert len(warnings) == 1
     assert "migration 0023" in warnings[0].getMessage()
@@ -638,7 +642,7 @@ async def test_score_one_game_has_no_source_when_props_are_off(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# (f) scripts/validate_props.py: the same source choice, pairing every market
+# (f) validation/props/validate_props.py: the same source choice, pairing every market
 # ---------------------------------------------------------------------------
 
 
@@ -699,7 +703,7 @@ def test_validate_props_flag_defaults_on():
 
 
 def test_validate_props_summary_prints_the_per_source_counts():
-    from simulation.prop_validation import PropValidationReport
+    from validation.props.prop_validation import PropValidationReport
 
     text = validate_props._summary_text(
         PropValidationReport(),

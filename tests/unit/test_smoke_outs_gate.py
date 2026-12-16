@@ -2,7 +2,7 @@
 ``docs/audit/2026-10-04-sim557-pitcher-outs-credit-plan.md``).
 
 Every out the game plays belongs to one pitcher's line.  The smoke harness
-``scripts/sim_stats.py`` reads the outs on the pitchers' lines against the outs
+``validation/sim_stats.py`` reads the outs on the pitchers' lines against the outs
 each game-simulation played.  The two numbers are an identity, so the check is
 the harness's one gate: a game-simulation where they differ exits the harness
 with code 1.
@@ -21,9 +21,8 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from tests.script_loader import load_script
 
-sim_stats = load_script("sim_stats")
+from validation import sim_stats
 
 
 def _summary(p_outs: int, outs_played: int | None) -> dict:
@@ -52,7 +51,7 @@ def _run_main(monkeypatch, tmp_path, per_game: list[list[dict]]) -> dict:
         return SimpleNamespace(park_run_factor=1.0, home_defense={}, away_defense={})
 
     monkeypatch.setattr(sim_stats, "open_sim_duckdb", lambda: None)
-    monkeypatch.setattr(sim_stats, "_resolve", _fake_resolve)
+    monkeypatch.setattr(sim_stats, "resolve_state", _fake_resolve)
     monkeypatch.setattr(sim_stats, "sim_kwargs_from_state", lambda state: {})
     monkeypatch.setattr(sim_stats, "production_machine_factory", lambda i, spec: SimpleNamespace())
     monkeypatch.setattr(sim_stats, "simulate_game", lambda **kw: object())

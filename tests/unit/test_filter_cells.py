@@ -1,7 +1,7 @@
 """
 tests/unit/test_filter_cells.py
 ======================================
-Unit tests for the filter-cell measurement (``scripts/measure_filter_cells.py``).
+Unit tests for the filter-cell measurement (``validation/measure_filter_cells.py``).
 
 These run with NO database. The script imports ``duckdb`` lazily, so importing
 the module touches nothing. What they exercise is the PURE cell algebra that the
@@ -56,12 +56,12 @@ import textwrap
 
 import numpy as np
 import pytest
-from tests.script_loader import REPO, load_script, script_path
+from tests.script_loader import REPO
 
 import pools.choose_seasons as artifacts_common
+from validation import measure_filter_cells
 
-measure_filter_cells = load_script("measure_filter_cells")
-_MODULE_PATH = str(script_path("measure_filter_cells"))
+_MODULE_PATH = str(REPO / "validation" / "measure_filter_cells.py")
 _REPO_ROOT = str(REPO)
 
 mfc = measure_filter_cells
@@ -917,10 +917,11 @@ def _run_script(duckdb_path: str, output: str) -> subprocess.CompletedProcess[st
     A subprocess is the only honest way to read an exit code. It also proves the
     module is importable on its own.
     """
-    return subprocess.run(  # noqa: S603 - fixed argv, no shell
+    return subprocess.run(  # fixed argv, no shell
         [
             sys.executable,
-            _MODULE_PATH,
+            "-m",
+            "validation.measure_filter_cells",
             "--duckdb",
             duckdb_path,
             "--half-inning-source",
@@ -1027,7 +1028,7 @@ def test_duckdb_is_absent_from_a_clean_import() -> None:
               if "bundle.load_bundle" in sys.modules else "NO_ENGINE_ARTIFACTS")
         """
     )
-    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+    result = subprocess.run(  # fixed argv, no shell
         [sys.executable, "-c", probe],
         capture_output=True,
         text=True,

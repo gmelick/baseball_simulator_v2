@@ -61,17 +61,17 @@ The Makefile wraps each Python lane in `docker compose run --rm -v "$(CURDIR):/a
 
 | Target | Command inside the app container |
 |---|---|
-| `make test` | `pytest tests/ -v --tb=short --timeout=60` with coverage of the eleven program folders |
+| `make test` | `pytest tests/ -v --tb=short --timeout=60` with coverage of the twelve program folders |
 | `make test-unit` | `pytest $(TESTS) -v --tb=short --timeout=30` with coverage; `TESTS` defaults to `tests/unit/` |
 | `make test-regression` | `pytest tests/regression/ -v --tb=short --timeout=60 -m regression` |
 | `make test-integration` | `pytest tests/integration/ -v --tb=short --timeout=120 -m integration` |
 | `make lint` / `make format` | `ruff check . --output-format=full` / `ruff format .` |
-| `make type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ --ignore-missing-imports --python-version 3.13` |
+| `make type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ validation/ --ignore-missing-imports --python-version 3.13` |
 
 - **The mount.** The `-v "$(CURDIR):/app"` mount puts the whole checkout over the
   image's copy, so a run tests the checkout's `tests/`, `scripts/` and
-  `pyproject.toml`, not the last image build. Compose itself mounts the program
-  folders, not `tests/` or `scripts/`. A bare
+  `pyproject.toml`, not the last image build. Compose itself mounts every program
+  folder, `validation/` included, but not `tests/`, `scripts/` or the root. A bare
   `docker compose run app pytest` without the mount still runs the image's copy.
 - **Name the files.** `make test-unit TESTS="tests/unit/test_x.py tests/unit/test_y.py"`
   runs only those files.
@@ -106,10 +106,12 @@ A test's own `@pytest.mark.timeout(N)` beats the command-line timeout:
 
 ### Coverage
 
-`[tool.coverage.run]` in `pyproject.toml` measures `similarity`, `pipeline`,
-`simulation`, `betting` and `api`, and omits the command-line, diagnostic and
-live-database modules that the unit lane only touches through mocks. The CI
-`unit-tests` job reads the line rate from `coverage.xml` and fails below 80%.
+`[tool.coverage.run]` in `pyproject.toml` measures the twelve program folders,
+`validation` included. It omits the command-line, diagnostic and live-database
+modules that the unit lane only touches through mocks, and the three measuring
+commands that have no unit test. The CI `unit-tests` job reads the line rate from
+`coverage.xml` and fails below 80%. On the host on 2026-12-08 the unit lane measured
+86.6% with `validation` in this scope, and 89.9% without it.
 
 ## Shared configuration and helpers
 
@@ -156,15 +158,19 @@ if it pins `SIM_STEAL_PITCH_CLASS`.
 
 ### `tests/script_loader.py`
 
-[Source](../../tests/script_loader.py) · 60 lines · Tests: used by 26 test files
+[Source](../../tests/script_loader.py) · 64 lines · Tests: used by 10 test files
 
-`scripts/` is not a package, so a test imports a script by its file path.
+`scripts/` is not a package, so a test imports a script by its file path. The loader
+serves only `scripts/` and `scripts/probes/`. A measuring tool lives in the package
+`validation/`, and a test imports it by its package name
+(`from validation import sim_stats`), never through this loader.
 
-| Function | What it does | Called from |
+| Name | What it does | Called from |
 |---|---|---|
-| `load_script(name, module_name=None)` | Runs `scripts/<name>.py` or `scripts/probes/<name>.py` as a fresh module and registers it in `sys.modules` | The script tests |
-| `scripts_on_path()` | Puts the repository root and `scripts/` on `sys.path`, so a stage package such as `scripts/accuracy/` imports by name | The script tests, `load_script` |
+| `load_script(name, module_name=None)` | Runs `scripts/<name>.py` or `scripts/probes/<name>.py` as a fresh module and registers it in `sys.modules` | Seven tests of the scripts and the probes |
+| `scripts_on_path()` | Puts the repository root and `scripts/` on `sys.path`, so a stage package such as `scripts/steal_pool_rebuild/` imports by name | `load_script` |
 | `script_path(name)` | Finds the script in `scripts/` or `scripts/probes/` | `load_script` |
+| `REPO` | The repository root | Four tests that build a path from it |
 
 ### `bundle/synthetic_bundle.py`
 
@@ -205,7 +211,7 @@ The lane runs the simulator users get and grades it. Every other lane pins the
 production flags OFF; this package turns them back on. It grades on the balanced
 certifying set (owner ruling 2026-09-09): 45 games from three full-day slates, every
 team three times, chosen by
-[`scripts/balanced_game_set.py`](../../scripts/balanced_game_set.py) so that every graded
+[`validation/balanced_game_set.py`](../../validation/balanced_game_set.py) so that every graded
 channel's expected rate sits within 0.6% of the pool's totals.
 
 Run the certifying lane (45 games × 130 iterations = 5,850 game-sims, about 3.7 hours):
@@ -218,11 +224,13 @@ MSYS_NO_PATHCONV=1 docker compose run --rm -v "$PWD:/app" \
 
 `SIM_ACCEPTANCE_GAMES` and `SIM_ACCEPTANCE_ITERS` shorten a run (a smoke run certifies
 nothing). `SIM_ACCEPTANCE_JSON_OUT` writes a machine-readable record. The mount is
-required: the lane parses `scripts/sim_stats.py`, which compose does not mount.
+required: compose mounts `validation/` but not `tests/`, so without it the lane runs the
+image's old copy of `tests/`. The drift test then compares that old `bands.py` with the
+checkout's `validation/sim_stats.py`.
 
 ### `tests/acceptance/bands.py`
 
-[Source](../../tests/acceptance/bands.py) · 1,412 lines · Tests: [test_band_arithmetic.py](../../tests/acceptance/test_band_arithmetic.py)
+[Source](../../tests/acceptance/bands.py) · 1,410 lines · Tests: [test_band_arithmetic.py](../../tests/acceptance/test_band_arithmetic.py)
 
 The reference rates and the band rule, as pure arithmetic. It imports nothing from
 the simulator.
@@ -261,7 +269,7 @@ It proves the band rule itself: a band can fail, a correct model passes at the
 required size, a short run reports UNDERPOWERED, the R band reds on the documented
 7% run shortfall, `home_win_pct` reds on the structural-only baseline, and the
 balanced order keeps every prefix park-balanced. It checks `bands.py`'s restated MLB
-constants against `scripts/sim_stats.py`, and checks that `PRODUCTION_FLAGS` and the
+constants against `validation/sim_stats.py`, and checks that `PRODUCTION_FLAGS` and the
 `app` environment in `docker-compose.yml` agree (the split, the fatigue weights, the
 manager draw, the running game).
 
@@ -370,7 +378,7 @@ in the same commit as the change.
 | [test_arm_angle_decision.py](../../tests/unit/test_arm_angle_decision.py) | `docs/technical/similarity.md` (inside the pitcher engine's section) and the loop cheat sheet carry the arm-angle decision (SIM-533) |
 | [test_openapi_snapshot.py](../../tests/unit/test_openapi_snapshot.py) | `frontend/openapi.json` equals the app's OpenAPI schema, and `schema.d.ts` covers its routes |
 | [test_flag_registry.py](../../tests/unit/test_flag_registry.py) | Every `SIM_*` name the API or simulator reads, and every `SIM_*` key in the compose `app` environment, is in `simulation/flags.py` |
-| [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | Every `SIM_*` name in `scripts/` (less `scripts/probes/`) is registered |
+| [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | Every `SIM_*` name in `scripts/` (less `scripts/probes/`) and in `validation/` is registered |
 | [test_band_arithmetic.py](../../tests/acceptance/test_band_arithmetic.py) | Floor citations name a file and section; the lane's flags match compose |
 | [test_no_default_password.py](../../tests/unit/test_no_default_password.py) | No tracked file holds the retired default password; compose publishes the internal ports on loopback and reads every secret with no default; the scheduler INI holds no DSN; the nightly shell scripts need `BASEBALL_DB_DSN` |
 | [test_secrets_baseline.py](../../tests/unit/test_secrets_baseline.py) | `.env.example` documents the required variables; `.gitignore` keeps `.env` out |
@@ -391,7 +399,7 @@ in the same commit as the change.
 
 ## Unit tests by code area
 
-The tables group the 279 modules by the code they cover. "slow" marks a module with
+The tables group the 280 modules by the code they cover. "slow" marks a module with
 `@pytest.mark.slow` tests.
 
 ### The simulation loop (`simulation/game/play_game.py`, `simulation/loop/`)
@@ -449,7 +457,6 @@ The tables group the 279 modules by the code they cover. "slow" marks a module w
 | [test_segment_markets.py](../../tests/unit/test_segment_markets.py), [test_inning_grid.py](../../tests/unit/test_inning_grid.py), [test_linescore.py](../../tests/unit/test_linescore.py) | Every game market from the inning grid; the grid; the linescore |
 | [test_pitcher_decisions.py](../../tests/unit/test_pitcher_decisions.py) | The win, loss and save |
 | [test_play_recorder.py](../../tests/unit/test_play_recorder.py), [test_play_snapshots.py](../../tests/unit/test_play_snapshots.py) | One game's ordered play stream; the field and play-by-play snapshots |
-| [test_replay_chi_squared.py](../../tests/unit/test_replay_chi_squared.py) (slow) | The historical-replay harness and its chi-squared fit |
 | [test_flag_registry.py](../../tests/unit/test_flag_registry.py) | The `SIM_*` flag registry is whole |
 
 ### The similarity engines and calibration (`similarity/`)
@@ -469,7 +476,6 @@ The tables group the 279 modules by the code they cover. "slow" marks a module w
 | [test_pitch_pitch_engine.py](../../tests/unit/test_pitch_pitch_engine.py), [test_batted_ball_engine.py](../../tests/unit/test_batted_ball_engine.py) | The two FAISS nearest-neighbour engines |
 | [test_engine_build_smoke.py](../../tests/unit/test_engine_build_smoke.py), [test_engine_calibration_regression.py](../../tests/unit/test_engine_calibration_regression.py) | Each engine's `build()`; the RBF sigma fit and the FAISS lookup |
 | [test_calibration_fit_and_apply.py](../../tests/unit/test_calibration_fit_and_apply.py), [test_calibration_report_json.py](../../tests/unit/test_calibration_report_json.py), [test_calibration_reconciliation.py](../../tests/unit/test_calibration_reconciliation.py) | The calibration report reaches every engine; its JSON form and the win-probability map; the fit runs on the live schema |
-| [test_probabilistic_backtester.py](../../tests/unit/test_probabilistic_backtester.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py) | The backtester's calibration metrics; the recency walk-forward |
 
 ### The profiles and pools (`profiles/`, `pools/`)
 
@@ -577,7 +583,10 @@ The tables group the 279 modules by the code they cover. "slow" marks a module w
 `test_backup_schedule.py`) skip on Windows or without a POSIX `sh`. They run in the
 container and in CI.
 
-### Scripts and measurement tools (`scripts/`)
+### Measurement tools (`validation/`)
+
+A test imports a tool by its package name, for example
+`from validation.accuracy import grading` ([Measuring the model](validation.md)).
 
 | File | What it pins |
 |---|---|
@@ -585,11 +594,23 @@ container and in CI.
 | [test_accuracy_hypothetical_return.py](../../tests/unit/test_accuracy_hypothetical_return.py), [test_accuracy_minimum_sample.py](../../tests/unit/test_accuracy_minimum_sample.py), [test_accuracy_fit_instruments.py](../../tests/unit/test_accuracy_fit_instruments.py) | The opt-in dollar return; the minimum sample sizes; the joint-fit instruments |
 | [test_pair_accuracy.py](../../tests/unit/test_pair_accuracy.py), [test_designed_experiment.py](../../tests/unit/test_designed_experiment.py), [test_market_calibration.py](../../tests/unit/test_market_calibration.py) | Pairing two reports; the designed experiment; the market calibration fit |
 | [test_validate_props.py](../../tests/unit/test_validate_props.py) | Prop validation and the win-probability reliability curve |
-| [test_fence_check.py](../../tests/unit/test_fence_check.py), [test_fence_counters.py](../../tests/unit/test_fence_counters.py) | The fence certification metrics; the harness's fence counters |
-| [test_filter_cells.py](../../tests/unit/test_filter_cells.py) (slow), [test_fatigue_kernel_scan.py](../../tests/unit/test_fatigue_kernel_scan.py) | The filter-cell measurement; the fatigue-kernel scan |
-| [test_running_game_replay.py](../../tests/unit/test_running_game_replay.py), [test_steal_weight_volume_probe.py](../../tests/unit/test_steal_weight_volume_probe.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py) | The running-game replay; the steal-weight probe; the steal-pool rebuild |
-| [test_smoke_outs_gate.py](../../tests/unit/test_smoke_outs_gate.py) | `scripts/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played |
-| [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | The scripts' flag names |
+| [test_prop_ground_truth.py](../../tests/unit/test_prop_ground_truth.py) | The one prop ground-truth reader, `validation/props/ground_truth.py` (SIM-618). The prop validation and the accuracy comparison call the same two readers and keep no copy. A missing box-score table reads as empty, with one warning. The tests also pin one strikeout label set (`pools.check_pool_labels`) and one pair of source names. The box-score audit reads the prop validation's hit and walk labels |
+| [test_fence_check.py](../../tests/unit/test_fence_check.py), [test_fence_counters.py](../../tests/unit/test_fence_counters.py) | The fence certification metrics; the smoke run's fence counters |
+| [test_filter_cells.py](../../tests/unit/test_filter_cells.py) (slow) | The filter-cell measurement |
+| [test_running_game_replay.py](../../tests/unit/test_running_game_replay.py) | The running-game replay |
+| [test_smoke_outs_gate.py](../../tests/unit/test_smoke_outs_gate.py) | `validation/sim_stats.py` exits 1 when the pitchers' outs differ from the outs played |
+| [test_replay_chi_squared.py](../../tests/unit/test_replay_chi_squared.py) (slow) | The historical-replay harness and its chi-squared fit |
+| [test_probabilistic_backtester.py](../../tests/unit/test_probabilistic_backtester.py), [test_recency_walk_forward.py](../../tests/unit/pools/test_recency_walk_forward.py) | The backtester's calibration metrics; the recency walk-forward |
+
+### Scripts (`scripts/`)
+
+A test loads a script through [`tests/script_loader.py`](#testsscript_loaderpy).
+
+| File | What it pins |
+|---|---|
+| [test_fatigue_kernel_scan.py](../../tests/unit/test_fatigue_kernel_scan.py) | The fatigue-kernel scan |
+| [test_steal_weight_volume_probe.py](../../tests/unit/test_steal_weight_volume_probe.py), [test_steal_pool_rebuild.py](../../tests/unit/test_steal_pool_rebuild.py) | The steal-weight probe; the steal-pool rebuild |
+| [test_script_flag_names.py](../../tests/unit/test_script_flag_names.py) | The flag names of `scripts/` and `validation/` |
 
 ## CI workflows
 
@@ -604,7 +625,7 @@ Node 20 and `npm ci`. A newer run on the same ref cancels an older one.
 | Job | What it runs | Needs |
 |---|---|---|
 | `lint` | `ruff check .` and `ruff format --check .` with ruff 0.16.7 | — |
-| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/` | — |
+| `type-check` | `mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ validation/` | — |
 | `unit-tests` | the fast unit lane at `--timeout=30` with `--tb=native`, then the 80% coverage gate | — |
 | `slow-tests` | `tests/unit/ -m slow` at `--timeout=120` | — |
 | `regression` | `tests/regression/` at `--timeout=60` | `unit-tests` |

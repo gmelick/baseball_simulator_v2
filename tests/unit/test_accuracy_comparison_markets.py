@@ -1,7 +1,7 @@
 """
 tests/unit/test_accuracy_comparison_markets.py
 ==============================================
-Unit tests for the plain data in ``scripts/accuracy/records.py``: the
+Unit tests for the plain data in ``validation/accuracy/records.py``: the
 15-market prop vocabulary map (the original seven plus the eight of the
 prop-market work, SIM-421) and the market trust labels. Every report of the
 accuracy scripts shares both, so they get their own test file.
@@ -17,18 +17,13 @@ module imports cleanly with only numpy + the betting engine available.
 
 from __future__ import annotations
 
-from tests.script_loader import scripts_on_path
-
-scripts_on_path()
-
-from accuracy.records import (  # noqa: E402
+from simulation.outputs.prop_distributions import ALL_PROPS
+from validation.accuracy.records import (
     MARKET_TRUST,
     PROP_VOCAB_MAP,
     TRUST_TIER_ORDER,
     trust_label,
 )
-
-from simulation.outputs.prop_distributions import ALL_PROPS  # noqa: E402
 
 #: The 15-market odds vocabulary that the ``raw.prop_odds`` CHECK constraint
 #: enforces (migration 0022): the original seven plus the eight more markets

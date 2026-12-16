@@ -2,10 +2,10 @@
 
 The owner ruled on 2026-09-12 that the platform prices every game market in
 the odds tables (the prop-market work, SIM-421).
-``simulation/outputs/game_market_prices.py`` turns per-iteration inning grids
-into the probability each segment / team market needs, and
-the accuracy comparison (``scripts/accuracy/grading.py``) grades those markets against the official inning
-grid. These tests pin the conventions (strict over, push, the three-way tie,
+``simulation/game_market_distributions.py`` turns per-iteration inning grids
+into the probability each segment / team market needs, and the accuracy
+comparison (``validation/accuracy/grading.py``) grades those markets against
+the official inning grid. These tests pin the conventions (strict over, push, the three-way tie,
 the run-line cover, the first team to score) on hand-built grids, then drive a
 real simulated game's play stream through the same path.
 """
@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from tests.script_loader import scripts_on_path
 
 from betting.markets import FULL_GAME_MARKET_TYPES, GAME_MARKET_TYPES
 from betting.pricing import DEFAULT_ONE_SIDED_MARGIN, run_line_is_pair
@@ -29,18 +28,15 @@ from simulation.outputs.game_market_prices import (
     side_probabilities,
     total_probabilities,
 )
-
-scripts_on_path()
-
-from accuracy.grading import (  # noqa: E402
+from validation.accuracy.grading import (
     ONE_SIDED_LINE_Z,
     SEGMENT_MARKET_TYPES,
     market_shape_tally,
     score_segment_market_accuracy,
     warn_market_shapes,
 )
-from accuracy.pricing import reference_margin  # noqa: E402
-from accuracy.records import AccuracyRecord, trust_label  # noqa: E402
+from validation.accuracy.pricing import reference_margin
+from validation.accuracy.records import AccuracyRecord, trust_label
 
 # Four hand-built games: (home_cells, away_cells), nine innings each.
 #   game A: away 1st-inning run, home wins 5-3; F1 away 1, home 0; F5 home 3, away 2

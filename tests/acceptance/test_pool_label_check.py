@@ -81,7 +81,7 @@ Where either store is unreachable (the host, CI) the live tests SKIP. Under
 ``SIM_ACCEPTANCE=1`` they FAIL instead, the package's rule: an explicit request
 for the lane never turns into a silent skip. The same comparison is check d of
 the pool rebuild (``scripts/rebuild_pitch_pool.py``) and the ``--strict``
-exit of ``scripts/pool_window_census.py --windows W1 --strict``.
+exit of ``python -m validation.pool_window_census --windows W1 --strict``.
 
 A FAIL MEANS one of three things. Read which test failed:
 
@@ -148,7 +148,7 @@ def live_con() -> Any:
         import duckdb
 
         con = duckdb.connect(path, read_only=True)
-    except Exception as exc:  # noqa: BLE001 - a missing module or a writer's lock
+    except Exception as exc:  # a missing module or a writer's lock
         _unavailable(f"cannot open {path} read-only ({type(exc).__name__}: {exc})")
     try:
         has_pool = con.execute(
@@ -198,7 +198,7 @@ def test_the_live_window_is_the_bands_window(window: list[int]) -> None:
         f"the live pool's window is {window[0]}-{window[-1]} {window} "
         f"(pools.choose_seasons.last_n_seasons, RECENCY_FLOOR_SEASONS = {RECENCY_FLOOR_SEASONS}), "
         f"but bands.POOL_WINDOW reads {bands.POOL_WINDOW!r} {stated}. The window rolled "
-        "and the band centres did not: re-run scripts/pool_window_census.py on the new "
+        "and the band centres did not: re-run python -m validation.pool_window_census on the new "
         "window and restate the centres and POOL_WINDOW in tests/acceptance/bands.py."
     )
 

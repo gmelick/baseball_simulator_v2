@@ -443,6 +443,9 @@ services:
       # ``simulator`` stub) so the Monte-Carlo loop/runner code hot-reloads in dev.
       - ./simulation:/app/simulation
       - ./db:/app/db
+      # The measuring tools (Step 14). Mounted like every program folder, so a
+      # tool and the simulator it imports always come from the same checkout.
+      - ./validation:/app/validation
       # Persistent /data volume so the DuckDB file produced by
       # profiles/build_profiles.py survives container
       # restarts and is visible to both the `app` service and any
@@ -588,6 +591,7 @@ services:
       - ./similarity:/app/similarity
       - ./simulation:/app/simulation
       - ./db:/app/db
+      - ./validation:/app/validation
       # SIM-525: the data backup writes the DuckDB file, the bundle and the small
       # /data files into the host folder BACKUP_DIR (operations/backup/duckdb_bundle_backup.py).
       - ${BACKUP_DIR:-./backups}:/backups

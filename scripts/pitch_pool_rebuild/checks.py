@@ -347,7 +347,7 @@ def _rollback(
     """Roll the rebuild's transaction back and show the table is as it was."""
     try:
         con.execute("ROLLBACK")
-    except Exception as exc:  # noqa: BLE001 - report, then verify what the table holds
+    except Exception as exc:  # report, then verify what the table holds
         _log(f"  ROLLBACK raised {type(exc).__name__}: {exc}")
     restored = _matches_snapshot(con, seasons, before, versions)
     _log(
@@ -390,7 +390,7 @@ def _restore(
                 "WHERE pool_name = 'pitch_pool' AND season = ?",
                 [v, s],
             )
-    except Exception as exc:  # noqa: BLE001 - report, then verify what the table holds
+    except Exception as exc:  # report, then verify what the table holds
         _log(f"  the restore raised {type(exc).__name__}: {exc}")
     restored = _matches_snapshot(con, seasons, before, versions)
     _log(

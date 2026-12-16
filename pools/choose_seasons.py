@@ -21,7 +21,7 @@ log = logging.getLogger("player_profile_computor")
 #: The pool window: the last three COMPLETED seasons plus the current one, so the 4
 #: newest seasons in the pool. The fourth season thickens the thinnest cells of the
 #: fielding draw's base-out filter, with little drift in the frequencies, at a higher
-#: scoring cost per plate appearance (``scripts/pool_window_census.py`` measures both).
+#: scoring cost per plate appearance (``validation/pool_window_census.py`` measures both).
 #: ``tests/acceptance/bands.py`` ``POOL_WINDOW`` must name as many seasons.
 RECENCY_FLOOR_SEASONS = 4
 

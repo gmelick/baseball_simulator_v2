@@ -96,9 +96,9 @@ The default lane is the balanced set at ``DEFAULT_GAMES`` x ``DEFAULT_ITERS``
     # test_sample_is_large_enough_to_mean_anything fails on purpose.
     ... -e SIM_ACCEPTANCE=1 -e SIM_ACCEPTANCE_GAMES=2 -e SIM_ACCEPTANCE_ITERS=5 ...
 
-The ``-v "$PWD:/app"`` mount is load-bearing: ``scripts/`` is NOT bind-mounted
-(CLAUDE.md §2a), and the lane parses ``scripts/sim_stats.py`` to check its own MLB
-constants, so without the mount it reads the image's copy. The default 7,200 s
+The ``-v "$PWD:/app"`` mount is load-bearing: compose mounts ``validation/`` but
+not ``tests/`` (CLAUDE.md §2a), so without the mount the lane runs the image's old
+copy of its own tests and bands. The default 7,200 s
 timeout is too short for a certifying run: raise ``SIM_ACCEPTANCE_TIMEOUT`` with
 the iteration count.
 
@@ -502,7 +502,7 @@ def test_home_win_pct_band(acceptance_run: AcceptanceRun) -> None:
 #
 # The sim is a similarity-weighted sampler of the play pool; its FREQUENCIES
 # are graded against the pool's OWN totals (bands.POOL_REFERENCES — centres
-# from scripts/pool_window_census.py on the 2023-2026 window). A faithful
+# from validation/pool_window_census.py on the 2023-2026 window). A faithful
 # sampler greens by construction; a red is a mechanism defect, never an era
 # gap. These asserts replace the superseded per-team-game box asserts above.
 # ---------------------------------------------------------------------------

@@ -28,7 +28,6 @@ import os
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
 from bundle.load_bundle import EngineArtifacts
 from bundle.worker_pools import HandPool
@@ -41,7 +40,7 @@ _SEASON = 2024
 _PITCHER = "100:2024"
 _BATTERS = ["200:2024", "201:2024"]
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_SCRIPT = os.path.join(_REPO_ROOT, "scripts", "measure_filter_cells.py")
+_SCRIPT = os.path.join(_REPO_ROOT, "validation", "measure_filter_cells.py")
 
 #: One representative score difference per band (edges -3, -1, 0, 2).
 _SD_FOR_BAND = {0: -4, 1: -2, 2: 0, 3: 1, 4: 3}
@@ -359,7 +358,8 @@ class TestCellAlgebra:
         assert fc.score_band_array(sd).tolist() == [fc.score_band(int(x)) for x in sd]
 
     def test_the_script_re_exports_the_modules_objects(self):
-        mod = load_script("measure_filter_cells", module_name="measure_filter_cells_cell_index")
+        from validation import measure_filter_cells as mod
+
         assert mod.cell_key is fc.cell_key
         assert mod.decode_cell is fc.decode_cell
         assert mod.score_band is fc.score_band

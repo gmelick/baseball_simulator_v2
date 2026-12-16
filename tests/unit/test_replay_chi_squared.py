@@ -1,6 +1,6 @@
 """Tests of the historical-replay harness and its chi-squared goodness-of-fit.
 
-The harness is :mod:`simulation.validation.replay_chi_squared`: the validation
+The harness is :mod:`validation.replay_chi_squared`: the validation
 spine's end-to-end check.
 
 WHAT THESE TESTS COVER
@@ -37,7 +37,7 @@ import math
 import numpy as np
 import pytest
 
-from simulation.validation.replay_chi_squared import (
+from validation.replay_chi_squared import (
     ChiSquaredResult,
     HistoricalGame,
     bin_run_totals,

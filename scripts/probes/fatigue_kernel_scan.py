@@ -48,15 +48,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-import numpy as np  # noqa: E402
+import numpy as np
 
 from bundle.find_version import bundle_link
-from simulation.draws.filter_cells import (  # noqa: E402
-    N_BAND,
-    N_COUNT,
-    N_OUTS,
-    score_band_array,
-)
+from simulation.draws.filter_cells import N_BAND, N_COUNT, N_OUTS, score_band_array
 
 OUTCOMES: tuple[str, ...] = (
     "ball",

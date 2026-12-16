@@ -1,6 +1,6 @@
 """The running-game replay's arithmetic, on synthetic inputs (no DB, no bundle).
 
-``scripts/running_game_replay.py`` replays real pitches through the
+``validation/running_game_replay.py`` replays real pitches through the
 sampler and scores eleven ways of sampling the steal. The sampler seams it reads
 are the production ones (``tests/unit/test_steal_weights_seam.py`` pins
 the steal-weights seam). These tests pin the script's own arithmetic:
@@ -21,9 +21,9 @@ import json
 from pathlib import Path
 
 import numpy as np
-from tests.script_loader import load_script
 
-rp = load_script("running_game_replay")
+from validation import running_game_replay as rp
+
 NC, NCELL = rp.NC, rp.NCELL
 BALL, CALLED, SWING, IN_PLAY = rp.BALL, rp.CALLED, rp.SWING, rp.IN_PLAY
 

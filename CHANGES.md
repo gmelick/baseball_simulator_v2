@@ -1,3 +1,38 @@
+# REFACTOR — `validation/` holds every tool that measures the model; the odds provider without mixins (SIM-647 part 7; SIM-618) — 2026-12-08
+
+**Why (Product Manager).** The tools that measure the model sat in three places: `scripts/`
+(baked into the image, run with `sys.path` blocks), `simulation/` and `similarity/`. The prop
+ground truth had three readers. The owner's layout gives the measurement its own step and
+folder (layout version 2). This is part 7, the last part of the code layout. The work is on the
+branch `sim647-part7-validation`, stacked on part 6. It is not merged and not deployed.
+
+**What changed (QA / DevOps, Betting / Markets Analyst).**
+
+- **`validation/`:** `accuracy/` (the accuracy comparison), `props/` (the prop and
+  win-probability validation, one ground-truth reader), `weight_fit/` (the designed
+  experiment), `backtesting/`, and nine tools such as `sim_stats.py` and `fence_check.py`. A
+  tool runs as `python -m validation.<name>`. Compose mounts the folder in `app` and `jobs`.
+- **One prop ground-truth reader** (SIM-618): `validation/props/ground_truth.py`.
+- **The BettingPros provider** is one class with no mixins.
+- `validation/` joins mypy, ruff's first-party list and the coverage gate (three commands that
+  only read the live databases are left out).
+
+**The proof (QA / DevOps).** `docs/audit/records/2026-12-08-sim647-part7-validation-proof.md`.
+894 of 932 old pieces are identical at their new path (the 38 others explained); the 14
+commands answer `--help` as before. The odds provider replayed 720 recorded calls with 0
+differences. The new ground-truth reader gives the old readers' results in 11 of 11 cases.
+
+**Before the deploy.** Rebuild the three images (`COPY validation/`); `make validate-props`
+runs the new command. Update any saved command line: `python scripts/sim_stats.py` is
+`python -m validation.sim_stats`.
+
+**Tickets (Product Manager).** SIM-618 is fixed on the branch and closes at the merge. Filed
+SIM-693 to SIM-700: the measuring tools' pool window must follow the year turn before
+2027-01-01 (P2); every odds-provider warning through its error describer; merge the accuracy
+instruments' twins; one offline replay for the two validation tools; the event-label sets as
+public names; one reader each for four repeated values; four small tool defects; six owner
+questions about the tools.
+
 # REFACTOR — `live/` keeps the watch loop only; `api/` laid out by screen; `pipeline/` gone (SIM-647 part 6) — 2026-12-08
 
 **Why (Product Manager).** The live service held its own copies of the load steps: its own

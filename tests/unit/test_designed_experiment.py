@@ -1,6 +1,6 @@
 """
-The designed-experiment runner (scripts/designed_experiment.py), on synthetic
-reports (no DB, no bundle). The tests hold four rules:
+The designed-experiment runner (validation/weight_fit/designed_experiment.py), on
+synthetic reports (no DB, no bundle). The tests hold four rules:
 
   * a sparse market must not shrink a dense market's common game set;
   * the production repeats are baseline arms with their own seeds, and the
@@ -17,9 +17,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-design = load_script("designed_experiment")
+from validation.weight_fit import designed_experiment as design
 
 
 def _report(

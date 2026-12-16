@@ -46,7 +46,7 @@ from betting.bettingpros.fetch_odds import BettingProsOddsProvider
 from betting.bettingpros.match_games import (
     _MAX_EVENT_TIME_DELTA,
     _MAX_SINGLE_EVENT_DELTA,
-    _read_schedule,
+    _parse_schedule,
 )
 from betting.markets import GAME_MARKET_TYPES
 from betting.validate_odds import RULES, RefusalTally, check_row
@@ -383,7 +383,7 @@ class TestThePlayedEntry:
         assert not is_postponed({})  # a stub without a status
 
     def test_a_made_up_game_reads_its_played_entry(self) -> None:
-        meta, info = _read_schedule(_745175)
+        meta, info = _parse_schedule(_745175)
         assert meta == (
             "2024-07-13",
             "St. Louis Cardinals",
@@ -397,7 +397,7 @@ class TestThePlayedEntry:
         assert (info.played_entry, info.n_entries, info.never_played) == (1, 2, False)
 
     def test_a_suspended_game_keeps_its_original_first_pitch(self) -> None:
-        meta, info = _read_schedule(_746755)
+        meta, info = _parse_schedule(_746755)
         assert meta == (
             "2024-08-27",
             "Chicago White Sox",
@@ -436,7 +436,7 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        meta, info = _read_schedule(schedule)
+        meta, info = _parse_schedule(schedule)
         assert meta == (
             "2024-09-02",
             "St. Louis Cardinals",
@@ -455,7 +455,7 @@ class TestThePlayedEntry:
         assert "every schedule entry of game_pk 700001 is postponed" in caplog.text
 
     def test_a_game_with_one_entry_reads_as_before(self) -> None:
-        meta, info = _read_schedule(_745169)
+        meta, info = _parse_schedule(_745169)
         assert meta == (
             "2024-06-07",
             "St. Louis Cardinals",
@@ -467,9 +467,9 @@ class TestThePlayedEntry:
 
     def test_an_answer_without_the_game_raises(self) -> None:
         with pytest.raises(LookupError):
-            _read_schedule({"dates": []})
+            _parse_schedule({"dates": []})
         with pytest.raises(LookupError):
-            _read_schedule({"dates": [{"date": "2024-06-07", "games": []}]})
+            _parse_schedule({"dates": [{"date": "2024-06-07", "games": []}]})
 
     def test_a_game_postponed_twice_keeps_the_later_postponed_start(self) -> None:
         """A price stamped between the two postponed starts is a price of an unplayed game too."""
@@ -507,7 +507,7 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        meta, info = _read_schedule(schedule)
+        meta, info = _parse_schedule(schedule)
         assert meta[0] == "2024-05-03" and meta[3] == datetime(2024, 5, 3, 23, 15)
         assert info.postponed_start == datetime(2024, 5, 2, 23, 15)
         assert (info.played_entry, info.n_entries) == (2, 3)
@@ -550,7 +550,7 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        _meta, info = _read_schedule(schedule)
+        _meta, info = _parse_schedule(schedule)
         assert info.slate_dates == ("2024-08-27", "2024-08-30")
         assert info.anchor_starts == (datetime(2024, 8, 28, 0, 10), datetime(2024, 8, 30, 18, 10))
         assert info.postponed_start is None
@@ -582,7 +582,7 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        _meta, info = _read_schedule(schedule)
+        _meta, info = _parse_schedule(schedule)
         assert (info.game_number, info.start_tbd) == (game_number, tbd)
         assert info.start_unknown is unknown
 

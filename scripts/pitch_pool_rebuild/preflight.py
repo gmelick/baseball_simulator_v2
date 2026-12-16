@@ -127,7 +127,7 @@ def _pitch_pool_problem(root: str) -> str | None:
             short = {k: v for k, v in rows.items() if v != n}
             if short:
                 return f"its pitch_pool[{hand}] does not hold the manifest's {n:,} rows: {short}"
-    except Exception as exc:  # noqa: BLE001 - any read failure means the pool is not whole
+    except Exception as exc:  # any read failure means the pool is not whole
         return f"its pitch pool does not read whole ({type(exc).__name__}: {exc})"
     finally:
         mem.close()
@@ -450,13 +450,13 @@ def _bundle_problems(
             )
         try:
             problems += _bb_row_problems(con, source)
-        except Exception as exc:  # noqa: BLE001 - a missing or unreadable file is a stop, named
+        except Exception as exc:  # a missing or unreadable file is a stop, named
             problems.append(
                 f"the batted-ball join of {source} does not read ({type(exc).__name__}: {exc})"
             )
         try:
             problems += _rollback_point_problems(con, source, window)
-        except Exception as exc:  # noqa: BLE001 - an unreadable pool is a stop, named
+        except Exception as exc:  # an unreadable pool is a stop, named
             problems.append(
                 f"the rollback point {source} does not compare with DuckDB's window "
                 f"({type(exc).__name__}: {exc})"
@@ -507,7 +507,7 @@ def _newer_rows(con: Any, table: str, keep: str, window: list[int], pool_dir: st
             f"WHERE season IN ({sql_seasons(window)}) AND {keep} "
             f"AND CAST(strftime(game_date, '%Y%m%d') AS INTEGER) > {int(newest)}"
         ).fetchone()
-    except Exception:  # noqa: BLE001 - the dates are a courtesy; the counts carry the finding
+    except Exception:  # the dates are a courtesy; the counts carry the finding
         return ""
     if not n:
         return f"; the bundle's newest game {newest}, none newer in DuckDB"
@@ -538,7 +538,7 @@ def _pool_drift(con: Any, art_dir: str, window: list[int]) -> None:
                     f"WHERE season IN ({wl}) AND {keep} GROUP BY 1"
                 ).fetchall()
             }
-        except Exception as exc:  # noqa: BLE001 - information only
+        except Exception as exc:  # information only
             _log(f"  drift. {sub}: not read ({type(exc).__name__}: {exc})")
             continue
         diff = {

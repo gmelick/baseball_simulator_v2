@@ -2,7 +2,7 @@
 The hard-filter cells of the pitch draw: the cell algebra and the widening ladder.
 
 ONE definition of the pitch-draw filter cell, shared by the measurement script
-(``scripts/measure_filter_cells.py``, the filter-cell census of SIM-451) and
+(``validation/measure_filter_cells.py``, the filter-cell census of SIM-451) and
 the sampler's cell index and widening ladder
 (``simulation.draws.sampler.FullPoolSampler._subcell_rows``). The script
 imports this algebra and re-exports it; the ``simulation`` package cannot
@@ -63,7 +63,7 @@ DEFAULT_MIN_CELLS: tuple[int, ...] = (20, 50, 100, 200)
 #: left-handed and 0.17% of right-handed draws land in a cell under 20 rows,
 #: and the score-band step recovers 99% of them
 #: (docs/audit/2026-10-03-sim451-filter-cell-occupancy-w1.json; the census of
-#: 2026-09-13 reads the same). Re-run ``scripts/measure_filter_cells.py`` when
+#: 2026-09-13 reads the same). Re-run ``validation/measure_filter_cells.py`` when
 #: the cell definition changes. ``SIM_PITCH_MIN_CELL`` overrides the value.
 DEFAULT_MIN_CELL = 20
 

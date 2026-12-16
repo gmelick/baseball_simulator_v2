@@ -1,4 +1,4 @@
-"""Pairing two accuracy-comparison reports (scripts/pair_accuracy.py).
+"""Pairing two accuracy-comparison reports (validation/accuracy/pair_accuracy.py).
 
 Pins three things: a report pair whose bundle, calibration file, seed or
 game list differs is refused; records pair on the full (game, market,
@@ -13,9 +13,8 @@ import json
 
 import numpy as np
 import pytest
-from tests.script_loader import load_script
 
-pair = load_script("pair_accuracy")
+from validation.accuracy import pair_accuracy as pair
 
 
 def _prov(**over: object) -> dict:

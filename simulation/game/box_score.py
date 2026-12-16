@@ -37,7 +37,7 @@ class PlayerStatLine:
     ``k`` is the PITCHER's strikeouts (the official box's ``p_k``), and the
     readers treat it that way: :attr:`BoxScore.pitchers` and the prop builder
     (:meth:`PropDistributionSet.from_boxscores`, which feeds the /boxscore card
-    and the prop routes) tell a pitcher by it, and ``scripts/sim_stats.py``
+    and the prop routes) tell a pitcher by it, and ``validation/sim_stats.py``
     sums it for the game's strikeouts. So a batter's strikeout goes to ``so``,
     never to ``k``: on ``k`` it would hand every batter who struck out the
     pitcher props, double the smoke's strikeout count, and fold a two-way

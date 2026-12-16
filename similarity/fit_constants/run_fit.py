@@ -14,7 +14,7 @@ The app applies the file to its own engines at boot. The nightly score matrices 
 read it.
 
 The run writes the whole file, so it DROPS the win-probability reliability curve the file
-held. Write the curve back (``scripts/validate_props.py --write-calibration``, or
+held. Write the curve back (``validation/props/validate_props.py --write-calibration``, or
 ``write_reliability_curve_to_calibration_report`` from ``/data/prop_validation.json``), or
 the app boots with uncalibrated win probabilities.
 """

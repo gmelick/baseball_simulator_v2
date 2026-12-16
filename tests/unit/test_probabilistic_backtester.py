@@ -1,6 +1,6 @@
 """The calibration and accuracy metrics of the probabilistic backtester.
 
-The subject is ``similarity.backtesting.backtester``. The tests read the
+The subject is ``validation.backtesting.backtester``. The tests read the
 metrics on KNOWN synthetic inputs (no live DB, no engine, no FAISS). ECE is
 the expected calibration error: the mean gap between confidence and accuracy
 over the confidence bins. The Brier score is the squared error of the
@@ -35,7 +35,7 @@ import unittest
 
 import numpy as np
 
-from similarity.backtesting.backtester import (
+from validation.backtesting.backtester import (
     OUTCOME_PROB_EPS,
     brier_score,
     evaluate_distributions,
