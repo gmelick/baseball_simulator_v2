@@ -226,6 +226,7 @@ folder that holds something alive: an HTTP session.
 | Function | What it does | Called by |
 |---|---|---|
 | `MLB_BASE`, `API_V1`, `SCHEDULE_URL`, `GAME_FEED_URL`, `PEOPLE_URL`, `VENUES_URL`, `VENUE_URL`, `COACHES_URL` | The endpoint addresses. | every reader of the league |
+| `game_feed_url` | One game's feed address; `alignment=True` adds `hydrate=alignment`. | `fetch_game.fetch_feed` (with the fielders); the live follower's `_fetch_feed` and the lineup load (without) |
 | `RetryPolicy`, `DEFAULT_POLICY` | How a read retries: `retries` after the first attempt, `first_wait_s` and `cap_s`. The wait before retry *n* is `first_wait_s × 2^(n−1)`. A numeric `Retry-After` on a 429 or a 503 sets a floor. `cap_s` (60 seconds by default) sets a ceiling. `DEFAULT_POLICY` is three retries, the first after one second. | each caller (the policy table above); `DEFAULT_POLICY`: `fetch_rosters._mlb_get` |
 | `is_transient`, `retry_after_s` | For an HTTP error: true for 408, 425, 429 and every 5xx. For any other error: true for an `OSError` or an `http.client.HTTPException`. `retry_after_s` gives the numeric `Retry-After` of a 429 or a 503. | `get`; `RetryPolicy.wait_s` |
 | `get`, `get_json` | One sync GET on `urllib`, with the retry rule. `get` returns a `Response`; `get_json` returns the parsed body. Each retry logs one INFO line, without the query string. After the last retry, the original error reaches the caller unchanged. A list value repeats its key in the query. `describe` cleans an error text: the odds reads take their key out. | `get`: `fetch_game._http_get`, `fetch_savant.fetch_csv`. `get_json`: `backfill_box_scores._mlb_get`, `fetch_rosters._mlb_get`, `load_fence_distances.fetch_venue_dimensions`, `fetch_odds.BettingProsOddsProvider._http_get_json` |
@@ -411,7 +412,7 @@ Step 3, parse. The small values of a game's feed.
 |---|---|---|
 | `_manager_from_coaches` | A team's manager from its coaches: the acting manager, then the manager, then the bench coach. With none of them it returns `("", "")`. | `parse_pitches` |
 | `parse_height` | A height string (`6' 2"` or `6-2`) in inches, or None. | `write_parent_rows.ensure_players`; `ingest/lineups/load_posted_lineups.py` |
-| `_parse_wind`, `_map_game_status` | The feed's wind string (`"8 mph, L To R"`) as `(speed, direction)`; `"Calm"` reads `(0, "Calm")`. The feed's state as a `raw.games.status` value; the coded states `D`, `T` and `C` win over the abstract state. | `write_parent_rows.ensure_game` |
+| `_parse_wind`, `_map_game_status` | The feed's wind string (`"8 mph, L To R"`) as `(speed, direction)`; `"Calm"` reads `(0, "Calm")`. The feed's or a schedule entry's state as a `raw.games.status` value; the coded states `D`, `T` and `C` win over the abstract state, which reads "Final" for a postponed game. | `write_parent_rows.ensure_game`, `write_live_game_row` |
 | `build_starting_lineup_rows` | Both starting lineups from the feed's box, as `raw.game_lineups` tuples. Each starter sits at the position he held at first pitch (`starting_position`). The starting pitcher joins with a NULL batting order when he does not bat. | `write_parent_rows.ensure_game_lineups`; `ingest/lineups/load_posted_lineups.py`; `api/routes/game_feed.py` |
 | `_resolve_venue`, `_resolve_venue_id`, `MissingVenueError` | The `(id, name)` of the venue where the game was PLAYED: from `gameData.venue`, else from `_VENUE_OVERRIDES`. Else the error, with the steps to fix it. | `_resolve_venue`: `parse_pitches`. `_resolve_venue_id`: `write_parent_rows.ensure_prerequisites`, `ensure_game` |
 | `_first_nonblank` | The first candidate that is a non-blank string. | `write_parent_rows.ensure_venue` |
@@ -497,8 +498,9 @@ The live service's writes of the game row sit at the end of the file (the second
 | `ensure_prerequisites` | Calls the seven functions below, in this order. Each step asks the database first and fetches only what is missing. | `load_games._load_game` |
 | `ensure_venue` | Upserts a missing venue-season. The fence distances and wall heights come from Savant. The location, surface and roof come from the MLB venue record. `force=True` skips the existence test and fetches again. On a conflict it updates the name, the surface, the roof, the elevation and the five distances only. | `ensure_prerequisites`, `ensure_teams`, `repair_games._refresh_venues` |
 | `ensure_teams` | Upserts each of the two teams that has no row for the season. It first makes sure the team's home park exists. It writes `NL` for a league name without "American", and `AL East` for a division name it does not know. | `ensure_prerequisites` |
-| `ensure_players` | Upserts every player of the game's box. The person record comes from the feed, then the box, then `fetch_person`. The function skips a player whose batting or throwing hand stays unknown; it never guesses. The box's `position` goes into `primary_position`. | `ensure_prerequisites` |
+| `ensure_players` | Upserts every player of the game's box. The person record comes from the feed, then the box, then `fetch_person`. The function skips a player whose batting or throwing hand stays unknown; it never guesses. `player_row` builds each row: `primary_position` is the player's primary position from his person record. | `ensure_prerequisites` |
 | `ensure_managers` | Inserts each of the two managers that has no row for the season. A new manager closes the active stint of the team's incumbent on the game's date. | `ensure_prerequisites` |
+| `player_row`, `PLAYER_UPSERT_SQL_PSYCOPG2`, `PLAYER_UPSERT_SQL_ASYNCPG` | One `raw.players` row from a league person record (the feed's or the people endpoint's), with its dates as `date` values; None when a hand is unknown. One upsert in each driver's form: a conflict refreshes the name, the hands and the position and keeps a stored birth date, height, weight and debut date. | `ensure_players`; the live lineup load's `_ensure_players` |
 | `ensure_game` | Upserts the `raw.games` row: the venue, the teams, the type, the status and the weather. A Final game adds the final score, the inning scores and the winning, losing and save pitchers. On a conflict it overwrites the season, the date, the type and the status. Every other column keeps its stored value when the new value is NULL. | `ensure_prerequisites` |
 | `ensure_game_lineups` | Inserts both starting lineups. It first deletes the game's rows that are not from the box (`source <> 'box'`). The final box then replaces a published or projected lineup. | `ensure_prerequisites` |
 | `ensure_game_player_stats` | Upserts the box and the pen listing from the feed in hand, in one transaction. A savepoint, a rollback mark inside the transaction, guards the pen listing. A bad listing never costs the box rows their commit. A failure logs a warning and never fails the game load. | `ensure_prerequisites` |
@@ -507,15 +509,15 @@ The live service's game row, through asyncpg:
 
 | Function | What it does | Called by |
 |---|---|---|
-| `write_live_game_row` | Upserts the `raw.games` row from a schedule entry: the official date, the season (else the date's year), the type, the status from the abstract state, the venue (NULL when absent) and the teams. On a conflict it updates the status only. Then it calls `write_schedule_fields`. | `LiveIngestionPipeline._upsert_game_record` |
+| `write_live_game_row` | Upserts the `raw.games` row from a schedule entry: the official date, the season (else the date's year), the type, the status by the game loader's rule (`_map_game_status`), the venue (NULL when absent) and the teams. It sends the game loader's insert (`LIVE_GAME_ROW_SQL_ASYNCPG`, NULL for what an entry lacks) with its own conflict rule: a stored game changes its status only. Then it calls `write_schedule_fields`. | `LiveIngestionPipeline._upsert_game_record` |
 | `write_schedule_fields`, `ScheduleColumns` | The schedule's fields (Alembic 0029): the start, the double-header fields, the detailed state and the probable pitchers. It probes once for the columns and keeps the answer in the record. A failure logs at debug level and never costs the game row. | `write_live_game_row` |
 | `record_first_pitch` | `raw.games.first_pitch_at`, the first time the live service sees the game Live. The first write wins. | `LiveIngestionPipeline._sync_live_games` |
 
 **Watch out:** `ensure_managers` writes only a manager with no row for the season. A
 manager who has a row gets no write, so a closed stint stays closed when he returns. The
 lineup insert carries `ON CONFLICT ... DO NOTHING`: a reload leaves a stored box row as
-it is. In the recorded feeds of the tests, the box's `position` is the player's last
-position in the game.
+it is. The two game-row statements share one insert (`_GAME_ROW_INSERT`); the game
+loader overwrites the identity columns on a conflict, the live service only the status.
 
 ### `ingest/games/write_box_score.py`
 
@@ -705,9 +707,7 @@ each game before first pitch, and once after it.
 
 **Watch out:** the final box is the authority. The load never touches a game that has box
 rows, and the game loader deletes the published and projected rows before its own insert.
-`_ensure_players` sends the people endpoint's birth and debut dates as text, and asyncpg
-refuses text for a date column: the load cannot add a new player, so a lineup with a
-player the database does not know is not written.
+`_ensure_players` writes a new player with the game loader's row and upsert (`player_row`).
 
 ## The bullpens: `ingest/bullpens/`
 

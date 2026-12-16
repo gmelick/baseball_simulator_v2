@@ -53,7 +53,7 @@ from ingest.games.load_games import (
 )
 from ingest.games.record_outcome import CONSECUTIVE_FAILURE_LIMIT
 from ingest.games.write_game_rows import ReloadShrinkError, batch_insert, process_and_insert
-from ingest.games.write_parent_rows import ensure_game
+from ingest.games.write_parent_rows import GAME_ROW_SQL_PSYCOPG2
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1087,27 +1087,21 @@ class TestEnsureGameUpsertCoversEveryColumn:
 
     @staticmethod
     def _upsert_sql() -> str:
-        import inspect
-
-        src = inspect.getsource(ensure_game)
+        # The game loader's statement: the shared insert and the loader's conflict rule.
+        src = GAME_ROW_SQL_PSYCOPG2
         assert "ON CONFLICT (game_pk) DO UPDATE SET" in src, "conflict clause moved"
-        clause = src[src.index("ON CONFLICT (game_pk) DO UPDATE SET") :]
-        return clause[: clause.index('"""')]
+        return src[src.index("ON CONFLICT (game_pk) DO UPDATE SET") :]
 
     def test_insert_column_list_matches_the_expected_25(self):
-        import inspect
-
-        src = inspect.getsource(ensure_game)
+        src = GAME_ROW_SQL_PSYCOPG2
         header = src[src.index("INSERT INTO raw.games (") : src.index(") VALUES (")]
         named = [c.strip() for c in header.split("(", 1)[1].replace("\n", " ").split(",")]
         named = [c for c in named if c]
         assert named == _GAME_COLUMNS, f"INSERT column list drifted: {named}"
 
     def test_placeholder_count_matches_the_column_count(self):
-        import inspect
-
-        src = inspect.getsource(ensure_game)
-        values = src[src.index(") VALUES (") : src.index("-- SIM-440")]
+        src = GAME_ROW_SQL_PSYCOPG2
+        values = src[src.index(") VALUES (") : src.index("ON CONFLICT")]
         assert values.count("%s") == len(_GAME_COLUMNS), (
             f"{values.count('%s')} placeholders for {len(_GAME_COLUMNS)} columns"
         )
