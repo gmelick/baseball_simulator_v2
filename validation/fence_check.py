@@ -104,6 +104,7 @@ from bundle.read_documents import (
     group_for_season,
     sector_of,
 )
+from pools.choose_seasons import last_n_seasons
 
 DEFAULT_GEOMETRY = "/data/play_pool/engine_artifacts/park_geometry.json"
 DEFAULT_DUCKDB = os.environ.get("BASEBALL_DUCKDB_PATH", "/data/baseball_sim.duckdb")
@@ -1106,9 +1107,9 @@ def lane_expectations(
     con: Any, per_game: list[dict[str, Any]]
 ) -> tuple[dict[int, float], dict[int, float]]:
     """Each lane game's actor-matched ``hr_bip`` expectation from the game-set
-    builder (the pools' own rates for the game's starters, the lineups from
-    Postgres) and its standard error (``expectation_se``), as two maps by
-    game_pk."""
+    builder (the pools' own rates over the pool window for the game's starters,
+    the lineups from Postgres) and its standard error (``expectation_se``), as
+    two maps by game_pk."""
     import asyncpg
 
     from validation.balanced_game_set import PoolRates, _dsn, _game_expectation, _lineups
@@ -1123,7 +1124,7 @@ def lane_expectations(
             await conn.close()
 
     lineups = asyncio.run(_fetch())
-    rates = PoolRates(con)
+    rates = PoolRates(con, last_n_seasons(con))
     out: dict[int, float] = {}
     ses: dict[int, float] = {}
     for g in per_game:
@@ -1334,7 +1335,11 @@ def main(argv: list[str] | None = None) -> int:
         "--duckdb-path", default=DEFAULT_DUCKDB, help="the DuckDB file (opened read-only)"
     )
     ap.add_argument(
-        "--seasons", type=int, nargs="*", default=None, help="the window (default: the document's)"
+        "--seasons",
+        type=int,
+        nargs="*",
+        default=None,
+        help="the window (default: the document's, else the pool window)",
     )
     ap.add_argument("--json-out", default=None, help="write every number and the verdicts here")
     ap.add_argument("--lane", default=None, help="a lane JSON for the per-park read (B2)")
@@ -1355,12 +1360,12 @@ def main(argv: list[str] | None = None) -> int:
 
     with open(args.geometry, encoding="utf-8") as fh:
         doc = json.load(fh)
-    seasons = [int(s) for s in (args.seasons or doc.get("seasons") or [2023, 2024, 2025, 2026])]
+    con = duckdb.connect(args.duckdb_path, read_only=True)
+    seasons = [int(s) for s in (args.seasons or doc.get("seasons") or last_n_seasons(con))]
     say(
         f"geometry {args.geometry}: version {doc.get('version', 1)}, {document_grid(doc).n_sectors} sectors, "
         f"{len(doc.get('venues', {}))} venues, seasons {seasons}"
     )
-    con = duckdb.connect(args.duckdb_path, read_only=True)
     balls = load_check_balls(con, seasons)
     games_by_venue = load_games_by_venue(con, max(seasons))
     summary = run_check(balls, doc, seasons, games_by_venue)

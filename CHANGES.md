@@ -1,3 +1,59 @@
+# FIX — the measuring tools follow the pool window through the year turn — SIM-693, 2026-12-16
+
+**Why it matters (Product Manager).** The pool window is the last three completed seasons plus
+the current one. The pools and the bundle already roll it at the year turn. Three measuring tools
+held it as a fixed 2023-2026. After the first game of 2027 the simulator draws on 2024-2027, and
+these tools would grade it against last year's window with no warning.
+
+**What changed (QA / DevOps).** Each tool now asks the one definition of the window,
+`last_n_seasons` in `pools/choose_seasons.py`, which the bundle build uses too.
+
+- **The balanced game set** (`validation/balanced_game_set.py`): the candidate dates, the pool's
+  totals, the players' rates and the park factors all read the window. The constant `SEASONS` is
+  gone.
+- **The pool-window census** (`validation/pool_window_census.py`): `pool_windows` builds the three
+  windows and their labels from the pool. W1 is the pool window, and W2 is W1 without its oldest
+  season. W3, the rolling three years, now ends on the newest game in the pool; it ended on
+  2026-08-19. The short names `--windows W1 W2 W3` are the same.
+- **The fence check** (`validation/fence_check.py`): the order is `--seasons`, then the seasons the
+  geometry was built on, then the pool window. The production geometry names its seasons, so only
+  an older document needs the last step. The per-park read (`--lane`) took its expected rates from
+  the balanced set's frozen seasons. It now takes them from the pool window.
+
+**The window rolls with the first 2027 game, not on 1 January.** From 1 January until a 2027 game
+reaches the pool, the bundle still exports 2023-2026, and the tools read the same seasons. The
+ticket named 2027-01-01. The year-turn record of 2026-11-30 has the same note.
+
+**What still names years, and why (QA / DevOps).**
+
+- `POOL_WINDOW` in `tests/acceptance/bands.py` stays "full seasons 2023-2026". It records the
+  window the band centres were measured on. When the window rolls,
+  `test_the_live_window_is_the_bands_window` fails on purpose. The fix then is to run the census on
+  W1 and restate the centres with `POOL_WINDOW`.
+- The 45 certifying games are from 2024, 2025 and 2026, so all stay inside 2024-2027.
+- No other file in `validation/` freezes the window. The filter-cell measurement already reads
+  `last_n_seasons`. The weight-fit tools default to 2024 on purpose, because their game lists are
+  from 2024.
+- `scripts/rebuild_pitch_pool.py` rebuilds 2017 to 2026 by default. In 2027 it refuses to run
+  without the new season, so pass `--seasons`.
+
+**Checks (QA / DevOps).** The 14 new tests came first, and every 2027 case failed on the old code
+(`tests/unit/validation/test_tools_follow_the_pool_window.py`). They hold both sides of the turn: a
+pool with no 2027 game reads 2023-2026, and a pool with one reads 2024-2027. The old and the new
+tools then read the live database, read-only. The balanced set and the fence check print the same
+text. The census prints the same numbers for W1 and W2, and its label check passes on all three
+windows.
+
+The unit lane ran in the app image in twelve pieces: 6,620 passed, 5 skipped, none failed. The known
+random crash of that image (CLAUDE.md §2a) hit eight times: six segfaults and two impossible Python
+errors. Every test passed on a rerun. ruff, the format check and mypy are clean. The regression gate
+passes (33 tests).
+
+**Deploy.** None yet. Compose mounts `validation/`, so the merge needs no image rebuild and no
+migration. No production step imports the folder.
+
+**Tickets (Product Manager).** SIM-693 is fixed, and its backlog row is deleted.
+
 # FEAT — the Savant numbers and the bullpen availability load every night; the missing 2026 rows are in (SIM-702; SIM-668) — 2026-12-16
 
 **Why (Product Manager).** Three Savant loads and the bullpen availability load ran only by
