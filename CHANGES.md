@@ -1,10 +1,52 @@
+# DEPLOY — the code layout by program step is live, parts 1b to 7 (SIM-647; SIM-618, SIM-661, SIM-662, SIM-663 and SIM-692 closed) — 2026-12-16
+
+**What happened (QA / DevOps).** The owner merged the first three pull requests of the code
+layout and asked for the merge of the rest, to review the whole code base by hand. All ten are
+merged with merge commits, and master is 6975e78. Its files are the tested top of the stack plus
+one backlog row. The owner approved the deploy for the same day. The four nightly job marks of
+the day read exit 0, and no mark was running. The app, the live service and the jobs container
+stopped at 11:04 UTC. The main checkout moved from d44e6bd to 6975e78, the three images were
+rebuilt, and the app was healthy again at 11:07 UTC. The scheduler was recreated and registered
+its six jobs. The deploy needed no migration and no recompute.
+
+**Checks before the deploy.** The CI run of 6975e78 passed all 12 jobs. In the new image all 304
+modules import, the six job commands answer `--help`, and the job scripts parse. The new set
+lister in `pg_backup.sh` ran on the real store with BusyBox: it named the three complete sets.
+
+**Checks after the deploy.**
+
+- Every module imports inside the running jobs container (304 of 304). The packages that the app
+  and the live service run import inside their containers.
+- The app built the 11 engines, applied the calibration, pinned the bundle 20261216T081328Z and
+  published its 227 arrays. No log holds an error.
+- The app lists the same 52 API paths as before. A script read 24 of them before and after, with
+  game 822679, and got the same status codes. Every answer that no simulation feeds is equal. The simulation answers
+  differ by chance, because a run draws 100 new games: the mean difference of 290 player
+  averages is 0.107 between the old and the new code. It is 0.114 between two runs of the old
+  code five hours apart, with the nightly rebuild between them.
+- The two backup status commands read every set, and the finals load found no missing game.
+
+**Not done.** The first nightly run on the new layout is the night of 2026-12-17. The app's web
+pages were not read past the sign-in page. The live service has no game to follow before the
+2027 season: compare the stored rows of the first live game days with the finished-game
+loader's (plan section 10.5, part 6).
+
+**Tickets (Product Manager).** Closed, and their backlog rows deleted: one prop ground-truth
+reader (SIM-618), one transaction per pool build (SIM-661), the Postgres set lister that skips a
+broken manifest (SIM-662), one path rule for both manifest readers (SIM-663), and the live
+service's twins merged into the game loader's copies (SIM-692, kept). Each player's primary
+position (SIM-670) stays open: the writer is fixed, and the stored rows need one correction. The
+layout ticket (SIM-647) stays open for the nightly schedule of the Savant and bullpen loads
+(SIM-702) and the owner's review.
+
 # REFACTOR — `validation/` holds every tool that measures the model; the odds provider without mixins (SIM-647 part 7; SIM-618) — 2026-12-08
 
 **Why (Product Manager).** The tools that measure the model sat in three places: `scripts/`
 (baked into the image, run with `sys.path` blocks), `simulation/` and `similarity/`. The prop
 ground truth had three readers. The owner's layout gives the measurement its own step and
 folder (layout version 2). This is part 7, the last part of the code layout. The work is on the
-branch `sim647-part7-validation`, stacked on part 6. It is not merged and not deployed.
+branch `sim647-part7-validation`, stacked on part 6.
+Merged into master as 0fb807e and deployed on 2026-12-16.
 
 **What changed (QA / DevOps, Betting / Markets Analyst).**
 
@@ -26,7 +68,7 @@ differences. The new ground-truth reader gives the old readers' results in 11 of
 runs the new command. Update any saved command line: `python scripts/sim_stats.py` is
 `python -m validation.sim_stats`.
 
-**Tickets (Product Manager).** SIM-618 is fixed on the branch and closes at the merge. Filed
+**Tickets (Product Manager).** SIM-618 is fixed and closed (2026-12-16). Filed
 SIM-693 to SIM-700: the measuring tools' pool window must follow the year turn before
 2027-01-01 (P2); every odds-provider warning through its error describer; merge the accuracy
 instruments' twins; one offline replay for the two validation tools; the event-label sets as
@@ -40,7 +82,8 @@ feed reader, status table, game-row writer and player writer, beside the game lo
 app's boot files and its 23 route files sat side by side in two flat folders. The owner asked
 that the live service only decide when, and that the steps it triggers live with their step
 (layout version 2). This is part 6 of the code layout. The work is on the branch
-`sim647-part6-live-and-api`, stacked on part 5. It is not merged and not deployed.
+`sim647-part6-live-and-api`, stacked on part 5.
+Merged into master as 6981d97 and deployed on 2026-12-16.
 
 **What changed (Data Engineer, Backend Developer).**
 
@@ -63,15 +106,16 @@ row, and the same OpenAPI schema.
 
 **The twins (an owner decision).** Merging the live service's four twins into the game
 loader's copies changes what the service stores: it fixes a defect that kept every live lineup
-with an unknown player from being written. That commit is on its own branch,
-`sim647-part6-twins` (SIM-692).
+with an unknown player from being written. The commit had its own
+branch, `sim647-part6-twins` (SIM-692). It merged with the rest (a19d16e) and is deployed.
 
 **Before the deploy.** Rebuild the three images; recreate `app` and `live` (their commands
 changed).
 
 **Tickets filed (Product Manager).** SIM-689: the live service ignores `LOG_LEVEL`. SIM-690:
 three small live-service defects. SIM-691: stale text in two API route descriptions, fixed
-with the next snapshot. SIM-692: decide on the twin merge.
+with the next snapshot. SIM-692: decide on the twin merge (closed
+2026-12-16: the merge is kept).
 
 # REFACTOR — `similarity/` laid out by step, as functions (SIM-647 part 5) — 2026-12-08
 
@@ -80,7 +124,7 @@ check-by-hand block, the score-matrix build and the own-staff check shared one f
 fit of the constants was a class of eight mixins spread over a package, a module and a script.
 The owner asked for plain functions in one file per step (layout version 2). This is part 5 of
 the code layout. The work is on the branch `sim647-part5-similarity-by-step`, stacked on part 4.
-It is not merged and not deployed.
+Merged into master as 9900ca5 and deployed on 2026-12-16.
 
 **What changed (ML / Modeling Engineer).**
 
@@ -120,8 +164,8 @@ logging once in the commands, not on import in eleven engine modules.
 files of mixins and the sampler over nine. The owner chose one folder for the whole simulation
 in three steps (set up, play, summarize) and one class whole in one file for the loop and for
 the sampler (decisions 8 and 10 of 2026-12-05). This is part 4 of the code layout. The work is
-on the branch `sim647-part4-simulation-by-step`, stacked on part 3b. It is not merged and not
-deployed.
+on the branch `sim647-part4-simulation-by-step`, stacked on part 3b.
+Merged into master as 80cb988 and deployed on 2026-12-16.
 
 **What changed (Backend Developer).**
 
@@ -161,7 +205,8 @@ step; every simulation route through the one way in.
 was the DuckDB connection, and the bundle mixed its build and its load in each export file. The
 owner asked for plain functions called in order (layout version 2). This is part 3b of the code
 layout (plan section 10.5 item 5). The work is on the branch `sim647-part3b-build-by-step`,
-stacked on part 1b. It is not merged and not deployed.
+stacked on part 1b.
+Merged into master as b9b20ed and deployed on 2026-12-16.
 
 **What changed (Data Engineer, ML / Modeling Engineer).**
 
@@ -205,7 +250,8 @@ one file present.
 **Why (Product Manager).** The two backup jobs run the same eight steps, but each job kept
 its steps in one long file, and four steps were written two or three times. Part 1b of the
 code layout (plan section 10.5 item 4) gives each step one file. The work is on the branch
-`sim647-part1b-operations-by-step`, stacked on part 2b. It is not merged and not deployed.
+`sim647-part1b-operations-by-step`, stacked on part 2b.
+Merged into master as fdafee3 and deployed on 2026-12-16.
 
 **What changed (Data Engineer, QA / DevOps).**
 
@@ -247,7 +293,8 @@ as the off-site reader. SIM-673: `pg_restore.sh` refuses a set whose manifest do
 every step of its load: the game loader's main file held five of the six steps. The owner
 approved the split by step on 2026-11-30 and asked for plain functions on 2026-12-05
 (the code layout plan, sections 4 "Part 2b" and 10.5). This is step 2 of layout version 2.
-The work is on the branch `sim647-part2b-ingest-by-step`. It is not merged and not deployed.
+The work is on the branch `sim647-part2b-ingest-by-step`.
+Merged into master as 7bfd99e and deployed on 2026-12-16.
 
 **What every loader runs.** Six steps, in this order: find what to load, fetch it, parse
 it, check it, write it, record what happened. Inside a folder each file is one step, named
