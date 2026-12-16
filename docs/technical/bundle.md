@@ -84,7 +84,7 @@ bundle in memory for the tests.
 
 **The nightly build.** The `nightly-rebuild` job runs
 [`operations/jobs/nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) at 08:00 UTC
-in the `jobs` container. The job waits for the finals load first. Then it rebuilds the
+in the `jobs` container. The job waits for the raw-data loads first. Then it rebuilds the
 current season's profiles and pools (`python -m profiles.build_profiles`). Last, it runs
 `python -m bundle.build_bundle --what all`. `make engine-artifacts` runs the same command in
 a fresh `app` container.
@@ -201,7 +201,7 @@ adds the traps of that file.
 
 ### `bundle/build_bundle.py`
 
-[Source](../../bundle/build_bundle.py) · 160 lines · Tests: none
+[Source](../../bundle/build_bundle.py) · 161 lines · Tests: none
 
 The nightly entry point. It stages a version, runs the exports, publishes the version and
 prunes the old ones.
@@ -499,7 +499,7 @@ costs gigabytes per process.
 
 ### `similarity/build_actor_scores.py` and `similarity/check_concentration.py`
 
-[Source](../../similarity/build_actor_scores.py) · 226 lines and [check_concentration.py](../../similarity/check_concentration.py) · 182 lines · Tests: [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py), [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py)
+[Source](../../similarity/build_actor_scores.py) · 224 lines and [check_concentration.py](../../similarity/check_concentration.py) · 182 lines · Tests: [test_bundle_no_pickle.py](../../tests/unit/bundle/test_bundle_no_pickle.py), [test_actor_matrices.py](../../tests/unit/similarity/test_actor_matrices.py), [test_actor_powers.py](../../tests/unit/bundle/test_actor_powers.py)
 
 The actor score tables (`build_actor_scores.py`) and the concentration check
 (`check_concentration.py`). The build runs each engine's own query

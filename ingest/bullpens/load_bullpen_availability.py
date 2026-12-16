@@ -12,8 +12,8 @@ The steps, in the order the run calls them:
 2. Find (:func:`_group_by_game`): the games of those workload records, and
    each pitcher's appearance timeline. An arm who did not pitch in a game
    takes his rest from the timeline, so an unused arm who threw yesterday
-   still reads unavailable. With ``--missing``, the games that already have
-   rows (:func:`_games_with_rows`) drop out; the timeline keeps them.
+   still reads unavailable. With ``--missing``, :func:`_games_to_load` drops
+   the games that already have rows; the timeline keeps them.
 3. Fetch (``fetch_rosters.py``): each game's date and teams, then each team's
    active roster and injured list (IL) on that date.
 4. Check (``decide_availability.py``): one row per pitcher, available or not,
@@ -61,6 +61,10 @@ from ingest.mlb.client import is_transient
 
 log = logging.getLogger(__name__)
 
+#: The days before a game whose pitches decide an arm's availability
+#: (``compute_workload.py``: the pitches of the last 3 days).
+REST_WINDOW_DAYS = 3
+
 #: One read takes at most about 70 seconds to fail: four tries of 15 seconds.
 MAX_OUTAGES_IN_A_ROW = 5
 
@@ -106,6 +110,32 @@ def _games_with_rows(pg_dsn: str, seasons: list[int]) -> set[int]:
             return {int(r[0]) for r in cur.fetchall()}
     finally:
         conn.close()
+
+
+def _games_to_load(by_game: Mapping[int, list[Mapping[str, Any]]], stored: Set[int]) -> list[int]:
+    """Find step of ``--missing``: the games with no rows, and the stored games they change.
+
+    A game loaded late (a suspended game, or one whose load had failed) changes
+    the recent pitches of its arms. So each stored game of the same two teams in
+    the next ``REST_WINDOW_DAYS`` days is built again.
+    """
+    played = {
+        pk: (_as_date(recs[0].get("game_date")), {int(r["team_id"]) for r in recs})
+        for pk, recs in by_game.items()
+    }
+    late = [played[pk] for pk in by_game if pk not in stored]
+
+    def is_changed(pk: int) -> bool:
+        day, teams = played[pk]
+        return any(
+            day is not None
+            and late_day is not None
+            and 0 < (day - late_day).days <= REST_WINDOW_DAYS
+            and not teams.isdisjoint(late_teams)
+            for late_day, late_teams in late
+        )
+
+    return [pk for pk in by_game if pk not in stored or is_changed(pk)]
 
 
 def load_game_availability(
@@ -158,20 +188,21 @@ def load_availability(
     pg_dsn: str | None = None,
     rest_pitches_3d: int = REST_PITCHES_3D,
     timeout: float = MLB_TIMEOUT_S,
-    skip_games: Set[int] = frozenset(),
+    stored_games: Set[int] = frozenset(),
 ) -> LoadCounts:
     """Build and store the availability of the games in ``workload_records``.
 
     ``workload_records`` is the whole :func:`compute_bullpen_workload` output,
     as records. ``pg_dsn`` is the Postgres DSN of the write, ``rest_pitches_3d``
     the ``recent_use`` threshold and ``timeout`` the HTTP time-out in seconds
-    per MLB read. ``skip_games`` are the games not to load; their appearances
-    still count toward each arm's rest. A game that stores no row is a failed
-    game. Returns the rows stored and the failed games.
+    per MLB read. ``stored_games`` already have rows: :func:`_games_to_load`
+    drops them, and their appearances still count toward each arm's rest. A
+    game that stores no row is a failed game. Returns the rows stored and the
+    failed games.
     """
     by_game, timeline = _group_by_game(workload_records)
-    games = {pk: recs for pk, recs in by_game.items() if pk not in skip_games}
-    log.info("%d game(s) to load, %d already stored.", len(games), len(by_game) - len(games))
+    games = {pk: by_game[pk] for pk in _games_to_load(by_game, stored_games)}
+    log.info("%d game(s) to load, %d up to date.", len(games), len(by_game) - len(games))
     meta_cache: dict[int, _GameMeta | None] = {}
     total = 0
     failed: list[int] = []
@@ -262,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
     stored = _games_with_rows(dsn, seasons) if args.missing else set()
     records = _load_workload_records(dsn, seasons)
     counts = load_availability(
-        records, pg_dsn=dsn, rest_pitches_3d=args.rest_pitches_3d, skip_games=stored
+        records, pg_dsn=dsn, rest_pitches_3d=args.rest_pitches_3d, stored_games=stored
     )
     if counts.failed_games:
         log.error("%d game(s) failed: %s", len(counts.failed_games), counts.failed_games[:20])

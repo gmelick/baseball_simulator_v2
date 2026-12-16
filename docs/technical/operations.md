@@ -203,14 +203,15 @@ written, the command still runs, unmarked.
 
 ### `operations/jobs/wait_for_ingest.sh`
 
-[Source](../../operations/jobs/wait_for_ingest.sh) · 67 lines · Tests: [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_load_schedule.py](../../tests/unit/operations/test_load_schedule.py)
+[Source](../../operations/jobs/wait_for_ingest.sh) · 70 lines · Tests: [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_load_schedule.py](../../tests/unit/operations/test_load_schedule.py)
 
 The rebuild's first step. It makes sure the finals load ran today before the rebuild
 reads Postgres. It waits `INGEST_GRACE_S` (60 s), so a job fired in the same second can
 write its mark. Then it waits while a fresh mark of `nightly-finals`, `nightly-savant` or
 `nightly-bullpen` exists: at most `INGEST_WAIT_S` (2 hours), and a mark older than 6 hours
 is stale. It never starts the Savant or the bullpen load: what they missed waits for the
-next night. When
+next night. After the 2 hours it stops the wait; a finals load that still runs is left
+alone. When
 `nightly-finals.last` shows today, the rebuild goes on. When it does not, the script runs
 the finals load first, with the scheduler's command (`INGEST_FINALS_CMD` overrides it).
 It never fails the rebuild.

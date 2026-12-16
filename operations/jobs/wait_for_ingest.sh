@@ -49,7 +49,10 @@ today="$(date -u +%F)"
 while ingest_runs; do
   if [ "$(date -u +%s)" -ge "$deadline" ]; then
     log "an ingest job still runs after ${WAIT_S}s; the rebuild goes on"
-    exit 0
+    # Never start a second finals load beside the first. When another load is the
+    # slow one, step 3 still checks the finals.
+    running nightly-finals && exit 0
+    break
   fi
   log "an ingest job is running; waiting ${POLL_S}s"
   sleep "$POLL_S"

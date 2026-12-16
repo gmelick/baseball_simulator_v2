@@ -152,6 +152,28 @@ def test_the_wait_gives_up_and_never_fails_the_rebuild(tmp_path):
     assert "the rebuild goes on" in res.stdout
 
 
+def test_a_slow_savant_load_does_not_skip_the_finals_load(tmp_path):
+    """The wait gives up on the Savant load, and the finals load still runs first."""
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    (marks / "nightly-savant.running").write_text(str(int(time.time())))
+    (marks / "nightly-finals.last").write_text("2020-01-01 0 x\n")
+    ran = tmp_path / "ran"
+    env = _env(marks, INGEST_WAIT_S="2", INGEST_FINALS_CMD=f"touch {ran}")
+    assert _run("wait_for_ingest.sh", env=env, timeout=30).returncode == 0
+    assert ran.exists()
+
+
+def test_a_slow_finals_load_never_gets_a_second_one_beside_it(tmp_path):
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    (marks / "nightly-finals.running").write_text(str(int(time.time())))
+    ran = tmp_path / "ran"
+    env = _env(marks, INGEST_WAIT_S="2", INGEST_FINALS_CMD=f"touch {ran}")
+    assert _run("wait_for_ingest.sh", env=env, timeout=30).returncode == 0
+    assert not ran.exists()
+
+
 def test_a_failing_finals_load_does_not_fail_the_rebuild(tmp_path):
     marks = tmp_path / "marks"
     marks.mkdir()

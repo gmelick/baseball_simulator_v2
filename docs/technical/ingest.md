@@ -139,21 +139,25 @@ command exits 1 when a game failed.
 
 The `nightly-bullpen` job runs the command with `--missing` at 07:30 UTC. It loads only
 the games of last season and this one that have no rows. A failed game has none, so the
-next night loads it again.
+next night loads it again. A game loaded late changes the recent pitches of its arms, so
+the run also builds again the stored games of its two teams in the next 3 days.
 
 **The nightly Savant load.** The `nightly-savant` job runs
 `python -m ingest.savant.load_nightly` at 07:30 UTC, all year. Its find step asks the
 database what is missing, for last season and this one:
 
-- **The pitch tracking:** every regular-season game day with no rows, and every game day
-  of the last 3 days. Savant can publish a late game after the job ran.
+- **The pitch tracking:** every day with a regular-season game that has fewer tracking
+  rows than pitches, and every game day of the last 3 days. Savant can fill a pitch's
+  measurements after its row exists.
 - **The twelve boards and the sprint speeds:** each season whose last pull ran less than
   2 days after its last regular-season game. In season that is every night.
 
-In the offseason the find step names nothing, so the job reads no Savant page. Each day,
-board and season is a part of its own, in one transaction. A failed part writes nothing,
-the run goes on, and the command exits 1. Three parts in a row that get no answer stop
-the run: the 08:00 rebuild waits for this job.
+In the offseason the find step names nothing, so the job reads no Savant page. Each day
+and each season of a board is one transaction. A failed part logs an error, and the run
+goes on. The pitch search and the leaderboards are two services. Three parts in a row that
+get no answer from one service skip the rest of its parts, because the 08:00 rebuild waits
+for this job. The command exits 1 when a part failed, or when an older game is still short
+of pitches.
 
 **The three Savant loads by hand.** Each load fetches a CSV, checks it, types each row and
 upserts the rows. The leaderboard run first probes each board's season parameter. For
@@ -738,17 +742,18 @@ one who could not pitch. `ingest/bullpens/__init__.py` lists the files by step.
 
 ### `ingest/bullpens/load_bullpen_availability.py`
 
-[Source](../../ingest/bullpens/load_bullpen_availability.py) · 274 lines · Tests: [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
+[Source](../../ingest/bullpens/load_bullpen_availability.py) · 305 lines · Tests: [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
 
 The run, with its find, write and record steps.
 
 | Function | What it does | Called by |
 |---|---|---|
 | `main` | The command. It reads the workload records, then calls `load_availability`. It returns 1 when a game failed. | the `nightly-bullpen` job; a person |
-| `load_availability` | Builds and stores the games of the workload records, less `skip_games`. A skipped game still counts toward each arm's rest. A failed game logs a warning, and the run goes on. `MAX_OUTAGES_IN_A_ROW` (5) games in a row with no answer stop the run. | `main` |
+| `load_availability` | Builds and stores the games that `_games_to_load` names. A stored game still counts toward each arm's rest. A failed game logs a warning, and the run goes on. `MAX_OUTAGES_IN_A_ROW` (5) games in a row with no answer stop the run. | `main` |
 | `load_game_availability` | Builds and stores one game's rows. It reads the rosters of both teams of the schedule. A game whose schedule entry does not resolve writes nothing. A failed read raises. | `load_availability` |
 | `_group_by_game` | The find step: the workload records of each game, and each pitcher's timeline of appearances. | `load_availability` |
 | `_games_with_rows` | The find step of `--missing`: the games that already have rows. | `main` |
+| `_games_to_load` | The find step of `--missing`: the games with no rows, and the stored games of the same teams in the 3 days after one (`REST_WINDOW_DAYS`). | `load_availability` |
 | `LoadCounts` | The rows stored and the games that failed. A game that stored no row is a failed game. | `load_availability` |
 | `_persist` | The write step: upserts the rows. It is the database seam of the tests. | `load_game_availability` |
 
@@ -758,8 +763,8 @@ no rows, of last season and this one or of `--seasons`. `--seasons 2024` without
 a full season takes about an hour. `--dsn` defaults to `BASEBALL_DB_DSN`.
 `--rest-pitches-3d` sets the threshold of recent use.
 
-**Watch out:** a game with rows is never loaded again by `--missing`. After a change to the
-decision rules, run the seasons without it.
+**Watch out:** after a change to the decision rules, run the seasons without `--missing`.
+That mode keeps the stored rows.
 
 ### `ingest/bullpens/fetch_rosters.py`
 
@@ -861,41 +866,46 @@ lists the files: the nightly run, the three runs by hand, then the steps they sh
 
 ### `ingest/savant/load_nightly.py`
 
-[Source](../../ingest/savant/load_nightly.py) · 152 lines · Tests: [test_savant_nightly.py](../../tests/unit/ingest/test_savant_nightly.py), [test_load_schedule.py](../../tests/unit/operations/test_load_schedule.py)
+[Source](../../ingest/savant/load_nightly.py) · 203 lines · Tests: [test_savant_nightly.py](../../tests/unit/ingest/test_savant_nightly.py), [test_load_schedule.py](../../tests/unit/operations/test_load_schedule.py)
 
 The nightly run: what the database lacks of the three loads below.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `main` | The command. It finds the parts, loads them and returns 1 when a part failed. | the `nightly-savant` job; a person |
+| `main` | The command. It finds the parts and loads them. It returns 1 when a part was not loaded, or when an older day is still short. | the `nightly-savant` job; a person |
 | `find_parts` | The parts of the run in load order: each tracking day, each board with a season due, each season of the sprint speeds. | `main` |
-| `load_parts` | Loads each part in its own transaction. A failed part rolls back, and the run goes on. `MAX_OUTAGES_IN_A_ROW` (3) parts in a row with no answer stop the run. | `main` |
-| `load_tracking_day` | One day of pitch tracking. An empty day inside the reload window waits for the next run; an older one is a failure. | a part |
-| `load_board` | The season probe of one board, then each season due. | a part |
+| `load_parts` | Loads each part. A failed part rolls back, and the run goes on. `MAX_OUTAGES_IN_A_ROW` (3) parts in a row with no answer from one service skip the rest of its parts. | `main` |
+| `Part`, `PITCH_SEARCH`, `LEADERBOARDS` | One part: its name, the service it reads and its call. The two services. | `find_parts`; `load_parts` |
+| `load_tracking_day` | One day of pitch tracking. | a part |
+| `load_board` | The season probe of one board, then each season due, with a commit after each. | a part |
+| `load_sprint_speeds` | One season of sprint speeds. | a part |
+| `refuse_an_empty_board` | Raises when a board stored no row of a season that is more than `EMPTY_BOARD_DAYS` (30) days old. | `load_board`; `load_sprint_speeds` |
+| `old_short_days` | The days before the reload window that still have a short game. | `main` |
 
 Run: `python -m ingest.savant.load_nightly`, for last season and this one. `--seasons`
 names other seasons. A night in season takes a few minutes.
 
 **Watch out:** only a part that got no answer counts toward the stop. A part that Savant
-answered and a check refused does not, so one bad day never blocks the boards behind it.
+answered and a check refused does not, so one bad day never blocks the days behind it.
 
 ### `ingest/savant/find_missing_savant.py`
 
-[Source](../../ingest/savant/find_missing_savant.py) · 99 lines · Tests: [test_savant_nightly.py](../../tests/unit/ingest/test_savant_nightly.py)
+[Source](../../ingest/savant/find_missing_savant.py) · 128 lines · Tests: [test_savant_nightly.py](../../tests/unit/ingest/test_savant_nightly.py)
 
 Step 1, find. What the database lacks. Every answer comes from the database.
 
 | Function | What it does | Called by |
 |---|---|---|
-| `tracking_days_to_load` | The regular-season game days with no tracking rows, and the game days of the last `RELOAD_DAYS` (3) days. | `load_nightly.find_parts` |
+| `tracking_days_to_load` | The days with a short game, and the game days of the last `RELOAD_DAYS` (3) days. | `load_nightly.find_parts` |
+| `days_with_a_short_game` | The days with a Final regular-season game that has fewer tracking rows than pitches in `raw.pitches`. A suspended game finished weeks later is one. | `tracking_days_to_load`; `load_nightly.old_short_days` |
 | `seasons_to_pull` | The seasons of one table whose newest `scraped_at` is less than `SETTLE_DAYS` (2) days after the season's last game, or that have no row. | `load_nightly.find_parts` |
-| `last_game_days` | Each season's last day with a Final regular-season game. | `load_nightly.find_parts` |
+| `season_spans` | Each season's first and last day with a Final regular-season game. | `load_nightly.find_parts` |
 | `regular_season_days`, `tracked_days` | The days of a season with a Final regular-season game in `raw.games`; the days with tracking rows. | this file; `load_pitch_tracking.py` |
-| `reload_window_start` | The first day of the window that every run loads again. | this file; `load_nightly.find_parts` |
+| `reload_window_start` | The first day of the window that every run loads again. | this file; `load_nightly.old_short_days` |
 
 ### `ingest/savant/load_leaderboards.py`
 
-[Source](../../ingest/savant/load_leaderboards.py) · 203 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py)
+[Source](../../ingest/savant/load_leaderboards.py) · 205 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py)
 
 The run of the leaderboards: every board of the registry, one table per board.
 
@@ -912,7 +922,7 @@ pulls a season up to a date, on the boards with a date control only. `--skip-pro
 the season probe.
 
 **Watch out:** a failure on any board rolls back every board of the run. The nightly run
-commits each board on its own.
+commits each board and season on its own.
 
 ### `ingest/savant/load_pitch_tracking.py`
 
@@ -950,7 +960,7 @@ second or faster.
 |---|---|---|
 | `main` | The command. `--dsn` defaults to `BASEBALL_DB_DSN`. | a person |
 | `load_seasons` | Loads every season in one transaction. It returns the rows of each season. | `main` |
-| `load_season` | Fetches one season, checks the header, types the rows, drops the unknown players and upserts the rest. | `load_seasons`; `load_nightly.find_parts` |
+| `load_season` | Fetches one season, checks the header, types the rows, drops the unknown players and upserts the rest. | `load_seasons`; `load_nightly.load_sprint_speeds` |
 
 Run: `python -m ingest.savant.load_sprint_speed --seasons 2023 2024 2025`.
 
@@ -1006,12 +1016,13 @@ HTTP 200. Parsed as CSV, that page reads as an empty season; `parse_rows` refuse
 
 ### `ingest/savant/check_savant_rows.py`
 
-[Source](../../ingest/savant/check_savant_rows.py) · 240 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
+[Source](../../ingest/savant/check_savant_rows.py) · 258 lines · Tests: [test_savant_loader.py](../../tests/unit/ingest/test_savant_loader.py), [test_savant_oaa_jump_boards.py](../../tests/unit/ingest/test_savant_oaa_jump_boards.py), [test_lead_distance.py](../../tests/unit/similarity/test_lead_distance.py), [test_point_in_time_batter.py](../../tests/unit/profiles/test_point_in_time_batter.py)
 
 Step 4, check. A Savant row has typed values, the season or day asked for, and a known player.
 
 | Function | What it does | Called by |
 |---|---|---|
+| `check_board_columns` | The CSV carries every column the registry names. A renamed column would otherwise store NULL over good numbers. An empty CSV passes. | `load_leaderboards.load_board_season` |
 | `check_row_seasons` | On a board with a season column, every row must carry the season asked for. A blank season passes. | `load_leaderboards.load_board_season` |
 | `coerce_board_row` | One board row to one upsert payload; a blank reads None, never 0. An as-of board stamps the cutoff: the as-of date, else the earlier of the season's last day and today. | `load_board_season` |
 | `check_pitch_day`, `coerce_pitch_row` | A day at `PITCH_ROW_CAP` (25,000 rows) raises `TruncatedDayError`. A row from another date raises `RuntimeError`. One export row becomes one payload (`PITCH_TRACKING_COLUMNS`), or None when its key is incomplete. | `load_pitch_tracking.load_day` |

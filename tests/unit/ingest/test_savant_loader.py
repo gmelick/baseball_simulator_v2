@@ -550,12 +550,41 @@ def test_a_hand_split_board_is_pulled_once_per_split() -> None:
     assert n == 3  # one row per split
 
 
+_POPTIME_HEADER = (
+    "entity_id,maxeff_arm_2b_3b_sba,exchange_2b_3b_sba,pop_2b_sba,pop_2b_sba_count,pop_3b_sba"
+)
+
+
+@pytest.mark.parametrize("column", _POPTIME_HEADER.split(","))
+def test_a_renamed_column_stops_the_board_before_the_write(
+    batches: list[tuple[str, list[dict], int]], column: str
+) -> None:
+    """A renamed column reads as missing, and the upsert would write NULL over good numbers."""
+    body = f"{_POPTIME_HEADER.replace(column, 'renamed', 1)}\n1,84.6,0.7,1.9,30,1.5\n"
+    with pytest.raises(ValueError, match=f"poptime: the CSV lacks the columns .*{column}"):
+        sl.load_board_season(
+            _FakeConn(known=(1,)), BOARDS["poptime"], 2024, fetcher=lambda url: body
+        )
+    assert batches == []
+
+
+def test_the_column_check_names_the_key_columns_the_csv_must_carry() -> None:
+    stance = BOARDS["batting_stance"]
+    row = dict.fromkeys(src for src, _ in stance.columns) | {"id": "1"}
+    with pytest.raises(ValueError, match="bat_side"):
+        check_savant_rows.check_board_columns(stance, [row])
+    swing = BOARDS["bat_tracking"]  # its split comes from the query, not from the CSV
+    row = dict.fromkeys(src for src, _ in swing.columns) | {"id": "1"}
+    check_savant_rows.check_board_columns(swing, [row])
+    check_savant_rows.check_board_columns(stance, [])
+
+
 def test_a_single_pull_board_is_pulled_once() -> None:
     seen: list[str] = []
 
     def fetcher(url: str) -> str:
         seen.append(url)
-        return "entity_id,maxeff_arm_2b_3b_sba\n1,84.6\n"
+        return f"{_POPTIME_HEADER}\n1,84.6,0.7,1.9,30,1.5\n"
 
     sl.load_board_season(None, BOARDS["poptime"], 2024, dry_run=True, fetcher=fetcher)
     assert len(seen) == 1
@@ -582,7 +611,7 @@ def test_the_board_run_drops_an_unknown_player_and_writes_the_rest(
         conn,
         board,
         2024,
-        fetcher=lambda url: "entity_id,maxeff_arm_2b_3b_sba\n1,84.6\n2,80.1\n",
+        fetcher=lambda url: f"{_POPTIME_HEADER}\n1,84.6,0.7,1.9,30,1.5\n2,80.1,0.8,2.0,9,1.6\n",
     )
     assert n == 1
     assert conn.executed == [

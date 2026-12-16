@@ -579,11 +579,29 @@ class TestMissingGames:
         """The arm threw 40 pitches in the stored game the day before: he reads unavailable."""
         stored_game = {**self._YESTERDAY, "game_pk": 746400, "pitches_in_game": 40}
         records = [stored_game, *_workload_df().to_dict("records")]
-        counts = load_availability(records, skip_games={746400})
+        counts = load_availability(records, stored_games={746400})
         assert counts == (5, ())
         assert {r.game_pk for r in seams.persisted} == {746437}
         arm = next(r for r in seams.persisted if r.pitcher_id == 669373)
         assert (arm.available, arm.reason, arm.pitches_last_3d) == (False, "rest", 40)
+
+    def test_a_game_loaded_late_rebuilds_the_stored_games_after_it(self):
+        """The June 1 game loads last. Its arms' rest was wrong in the next three days' rows."""
+
+        def game(day: int, *teams: int) -> list[dict]:
+            return [{"team_id": t, "game_date": f"2026-06-{day:02d}"} for t in teams]
+
+        by_game = {
+            1: game(1, 10, 20),  # loaded late
+            2: game(2, 10, 30),  # the next day, one of its teams
+            3: game(4, 20, 40),  # three days after, the other team
+            4: game(5, 10, 20),  # four days after: outside the rest window
+            5: game(2, 50, 60),  # the next day, two other teams
+            6: game(1, 10, 20),  # the same day
+        }
+        stored = {2, 3, 4, 5, 6}
+        assert load_bullpen_availability._games_to_load(by_game, stored) == [1, 2, 3]
+        assert load_bullpen_availability._games_to_load(by_game, stored | {1}) == []
 
     @pytest.fixture
     def command(self, monkeypatch):
@@ -612,12 +630,12 @@ class TestMissingGames:
         assert load_bullpen_availability.main(["--missing"]) == 0
         assert command["seasons"] == command["stored_seasons"]
         assert command["seasons"][1] - command["seasons"][0] == 1
-        assert command["skip_games"] == {7}
+        assert command["stored_games"] == {7}
 
     def test_a_named_season_loads_every_game(self, command):
         assert load_bullpen_availability.main(["--seasons", "2024"]) == 0
         assert command["seasons"] == [2024]
-        assert command["skip_games"] == set()
+        assert command["stored_games"] == set()
 
     def test_the_command_needs_a_season_or_missing(self, command):
         with pytest.raises(SystemExit):
