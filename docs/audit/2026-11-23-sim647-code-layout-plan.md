@@ -4,9 +4,9 @@ Status: IN PROGRESS. Every owner decision of section 8 is taken. Part 1 is deplo
 to C (2026-11-24, master 0f0fd61). Part 2 is deployed, Steps A to C
 (2026-11-24, master 8775d1e). Part 3 is deployed, Steps A and C (2026-11-25, master
 80167d7); part 3 has no Step B. The two year-turn fixes are deployed (2026-11-30). The
-thin-sample function is deployed (2026-12-08, SIM-665). Part 2b, `ingest/` by processing
-step and as functions, is built on the branch `sim647-part2b-ingest-by-step` (2026-12-08),
-Steps A to C; it is not merged. Parts 4 to 7 have not started.
+thin-sample function is deployed (2026-12-08, SIM-665). Parts 2b, 1b, 3b and 4 to 7 are
+deployed (2026-12-16, master 6975e78). Open: the schedule for the hand-run Savant and bullpen
+loads (SIM-702) and the owner's review of the whole code base.
 **Layout version 2 is approved (2026-12-05): section 10 replaces sections 2 to 9 where they
 differ.** It asks for plain functions, 13 folders, one thin-sample function, and it sets the
 order of the remaining work.
@@ -613,29 +613,25 @@ present; the one function keeps the own value. The profiles hold no such cell.
    Done.
 2. **Part 2b, `ingest/` by step, as functions.** This amends the approved part: the game
    loader and the bullpen loader become functions, not mixins. Built 2026-12-08 on the
-   branch `sim647-part2b-ingest-by-step`; not merged (section 4, "Part 2b").
-3. **The schedule for the hand-run Savant and bullpen loads**, in the new files.
+   branch `sim647-part2b-ingest-by-step`; deployed 2026-12-16 (section 4, "Part 2b").
+3. **The schedule for the hand-run Savant and bullpen loads**, in the new files (SIM-702).
 4. **Part 1b, `operations/` by step.** The backup's eight steps each get a file. The three
    backup tickets fit here (SIM-662, SIM-663, SIM-664).
-   Built 2026-12-08 on the branch `sim647-part1b-operations-by-step`, stacked on part 2b; not
-   merged. SIM-662 and SIM-663 are fixed there; SIM-664 waits for the owner
+   Built 2026-12-08 on the branch `sim647-part1b-operations-by-step`; deployed 2026-12-16. SIM-662 and SIM-663 are fixed there; SIM-664 waits for the owner
    (`docs/audit/records/2026-12-08-sim647-part1b-operations-by-step-proof.md`).
 5. **Part 3b, `profiles/`, `pools/` and `bundle/` by step, as functions.** The pitcher score
    build moves to `similarity/build_pitcher_scores.py`. The pools' transaction ticket fits here
    (SIM-661).
-   Built 2026-12-08 on the branch `sim647-part3b-build-by-step`, stacked on part 1b; not
-   merged. SIM-661 is fixed there. The build comparison on the frozen database waits for
-   Docker (`docs/audit/records/2026-12-08-sim647-part3b-build-by-step-proof.md`).
+   Built 2026-12-08 on the branch `sim647-part3b-build-by-step`; deployed 2026-12-16. SIM-661 is fixed there. The build comparison on the frozen database passed
+   (`docs/audit/records/2026-12-08-sim647-part3b-build-by-step-proof.md`).
 6. **Part 4, `simulation/`.** Step A moves the files into `setup/`, `game/`, `draws/` and
    `outputs/`. Then the class merge: `sim_loop.py` and its six mixin files become
    `game/play_game.py` (about 2,400 lines), and `full_pool_sampler.py` and its eight mixin
    files become `draws/sampler.py` (about 3,400 lines).
-   Built 2026-12-08 on the branch `sim647-part4-simulation-by-step`, stacked on part 3b; not
-   merged. The production fingerprint waits for Docker
+   Built 2026-12-08 on the branch `sim647-part4-simulation-by-step`; deployed 2026-12-16. The production fingerprint passed
    (`docs/audit/records/2026-12-08-sim647-part4-simulation-by-step-proof.md`).
 7. **Part 5, `similarity/`.** The kernels, the group tables and the fitter.
-   Built 2026-12-08 on the branch `sim647-part5-similarity-by-step`, stacked on part 4; not
-   merged. The real-data checks wait for Docker
+   Built 2026-12-08 on the branch `sim647-part5-similarity-by-step`; deployed 2026-12-16. The real-data checks passed
    (`docs/audit/records/2026-12-08-sim647-part5-similarity-by-step-proof.md`).
 8. **Part 6, `live/` and `api/`.** Step A moves the live service's reading and writing files
    to `ingest/` and `betting/`. Step B merges each pair of twins into one copy: the reader of
@@ -645,11 +641,11 @@ present; the one function keeps the own value. The profiles hold no such cell.
    game 823570: 528 moments, status Live in the fifth inning). The old and the new code read
    the same moments of hundreds of finished games, and a script compares the rows. A row
    comparison on the first live game days follows as a check.
-   Built 2026-12-08 on the branch `sim647-part6-live-and-api`, stacked on part 5; not merged.
-   The twin merge is on its own branch, `sim647-part6-twins`, for the owner (SIM-692)
+   Built 2026-12-08 on the branch `sim647-part6-live-and-api`; deployed 2026-12-16.
+   The twin merge is kept and deployed (SIM-692)
    (`docs/audit/records/2026-12-08-sim647-part6-live-and-api-proof.md`).
 9. **Part 7, `validation/`.** Then the odds provider's mixins.
-   Built 2026-12-08 on the branch `sim647-part7-validation`, stacked on part 6; not merged.
+   Built 2026-12-08 on the branch `sim647-part7-validation`; deployed 2026-12-16.
    SIM-618 is fixed there (`docs/audit/records/2026-12-08-sim647-part7-validation-proof.md`).
 
 ### 10.6 The owner's decisions of 2026-12-05
