@@ -49,7 +49,6 @@ from tests.bp_recorded import BRYCE_MILLER, Recorded92857
 
 import betting.historical_loader as loader
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.markets import PROP_ROLE_PITCHER
 
 
 class _CountingProvider(Recorded92857):
@@ -155,7 +154,7 @@ def _wire(monkeypatch, provider: Any, game_pks: list[int], *, with_players: bool
         return pool
 
     async def _roles(pool, game_pk):
-        return {BRYCE_MILLER: PROP_ROLE_PITCHER} if with_players else {}
+        return {BRYCE_MILLER: "pitcher"} if with_players else {}
 
     async def _no_column(*args, **kwargs):
         return False

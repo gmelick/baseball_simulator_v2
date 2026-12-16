@@ -104,7 +104,7 @@ insert.
 ### Odds
 
 One odds row holds ONE book's prices and names the book (`book = 'bp:<id>'`). A reader
-keeps only those rows (`betting.markets.STORED_BOOK_FILTER_SQL`), because an old
+keeps only those rows (by exact label, `betting.markets.BETTABLE_BOOK_LABELS`), because an old
 `consensus` row can mix two books. A row is new only when its price set is new: the
 writer computes an odds hash and skips a duplicate. The code that writes both tables is on
 [betting.md](betting.md).

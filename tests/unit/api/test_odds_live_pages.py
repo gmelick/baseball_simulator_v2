@@ -28,7 +28,7 @@ import api.routes.betting_pricing as pricing
 import api.routes.betting_stored_odds as stored_odds
 import simulation.simulate_matchup as matchup_mod
 from api.routes.betting import router as betting_router
-from betting.markets import BOOK_KIND, bettable_labels
+from betting.markets import BETTABLE_BOOK_LABELS, BOOK_KIND
 from betting.pricing import (
     MarketSide,
     OddsQuote,
@@ -440,13 +440,12 @@ class TestStoredEdges:
         # was last seen.
         assert "(line_type = 'closing') DESC," in sql
         assert "COALESCE(last_seen_at, fetched_at) DESC" in sql
-        assert "book LIKE 'bp:%'" in sql
         # The book filter lists the books a bettor can use; it is never a blacklist.
         assert "AND book = ANY($3::varchar[])" in sql and "NOT (book = ANY(" not in sql
         assert args == (
             745001,
             ["moneyline", "runline", "total"],
-            bettable_labels(),
+            BETTABLE_BOOK_LABELS,
             ["closing"],
         )
         # The status is read first, for the game alone.

@@ -68,7 +68,6 @@ from betting.load_odds_to_db import (  # noqa: E402
     game_offers,
     prop_offers,
 )
-from betting.markets import PROP_ROLE_BATTER, PROP_ROLE_PITCHER  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
 from ingest.games.parse_live_state import (  # noqa: E402
     PlayHistory,
@@ -727,7 +726,7 @@ class TestPropOddsCycle:
 
     @pytest.mark.asyncio
     async def test_prop_cycle_writes_the_recorded_rows_when_gate_open(self, mock_db_pool) -> None:
-        roles = {BRYCE_MILLER: PROP_ROLE_PITCHER, JULIO_RODRIGUEZ: PROP_ROLE_BATTER}
+        roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
         pipeline = _bare_pipeline(_db=mock_db_pool)
         written = await pipeline._persist_prop_roles_cycle(GAME_92857, roles)
         offers = prop_offers(Recorded92857(), GAME_92857, roles)

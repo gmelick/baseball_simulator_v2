@@ -36,13 +36,11 @@ import pytest
 from tests.script_loader import load_script
 
 from betting.markets import (
-    BOOK_KIND,
+    BETTABLE_BOOK_LABELS,
     BOOK_NAMES,
+    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
     ODDS_ROW_VERSION,
-    STORED_BOOK_FILTER_SQL,
-    bettable_labels,
-    graded_book_labels,
 )
 from validation.accuracy import accuracy_comparison as bt
 from validation.accuracy import calibrate_markets as calib
@@ -101,7 +99,7 @@ POLYMARKET = "bp:73"  # a prediction market
 # whose point is "the first book on the list with a row is graded" gives its
 # books these ROLES, so a reorder of the list never changes what it checks.
 # On the list today they are DraftKings, BetMGM, FanDuel and theScore.
-FIRST_LISTED, SECOND_LISTED, THIRD_LISTED, FOURTH_LISTED = graded_book_labels()[:4]
+FIRST_LISTED, SECOND_LISTED, THIRD_LISTED, FOURTH_LISTED = GRADED_BOOK_LABELS[:4]
 
 _GAME_COLUMNS = (
     "home_ml",
@@ -166,9 +164,7 @@ def _prop_row(
 class _StubPool:
     """A stand-in for the asyncpg pool that applies what a reader's SQL asks for.
 
-    It checks that the SQL carries the stored-label filter, then keeps the
-    rows the SQL keeps: the game (``$1``), the line types, the ``bp:``
-    labels, the books to keep (``$2`` as a list: the listed sportsbooks) or
+    It keeps the rows the SQL keeps: the game (``$1``), the line types, the books to keep (``$2`` as a list: the listed sportsbooks) or
     the one benchmark book (``$2`` as a label), and orders by the preference list (``$3``,
     when the SQL names ``array_position``) and then the newest fetch. The
     first row per DISTINCT ON key wins, as in Postgres.
@@ -180,7 +176,6 @@ class _StubPool:
 
     async def fetch(self, sql: str, *args):
         self.calls.append((sql, args))
-        assert STORED_BOOK_FILTER_SQL in sql, "every reader keeps the stored-label filter"
         match = re.search(r"DISTINCT ON \(([^)]*)\)", sql)
         assert match is not None
         keys = [k.strip() for k in match.group(1).split(",")]
@@ -191,7 +186,6 @@ class _StubPool:
         else:
             assert "line_type IN ('opening', 'closing')" in sql
             rows = [r for r in rows if r["line_type"] in ("opening", "closing")]
-        rows = [r for r in rows if r["book"].startswith("bp:")]
         assert "NOT (book = ANY(" not in sql, "a reader keeps a list of books, never a blacklist"
         if "book = ANY($2::varchar[])" in sql:
             rows = [r for r in rows if r["book"] in args[1]]
@@ -317,9 +311,9 @@ async def test_the_graded_row_read():
     # two reads: the graded rows, then every sportsbook's closing rows
     assert len(pool.calls) == 2
     graded_sql, graded_args = pool.calls[0]
-    assert graded_args == (1, bettable_labels(), graded_book_labels())
+    assert graded_args == (1, BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
     assert "array_position($3::varchar[], book) NULLS LAST, fetched_at DESC" in graded_sql
-    assert pool.calls[1][1] == (1, bettable_labels())
+    assert pool.calls[1][1] == (1, BETTABLE_BOOK_LABELS)
 
 
 async def test_the_first_book_on_the_list_wins_over_a_newer_fetch():
@@ -333,16 +327,18 @@ async def test_the_first_book_on_the_list_wins_over_a_newer_fetch():
 
 
 async def test_a_book_off_the_list_is_graded_only_when_no_listed_book_quotes(monkeypatch):
-    # A sportsbook off the preference list, classified for the test: every
+    # A sportsbook off the preference list, made bettable for the test: every
     # sportsbook the vocabulary lists is on the list.
-    monkeypatch.setitem(BOOK_KIND, 77, "sportsbook")
     off_list = "bp:77"
-    assert off_list in bettable_labels() and off_list not in graded_book_labels()
+    assert off_list not in GRADED_BOOK_LABELS
+    monkeypatch.setattr(
+        "validation.accuracy.pricing.BETTABLE_BOOK_LABELS", (*BETTABLE_BOOK_LABELS, off_list)
+    )
     rows = [_game_row("first_to_score", off_list, fetched_at=9, home_ml=-115, away_ml=-105)]
     odds = await fetch_graded_game_odds(_StubPool(game_rows=rows), 1)
     assert odds["first_to_score"]["closing"]["book"] == off_list
     # the last book on the list still wins over its newer fetch
-    last_listed = graded_book_labels()[-1]
+    last_listed = GRADED_BOOK_LABELS[-1]
     rows.append(_game_row("first_to_score", last_listed, fetched_at=0, home_ml=-110, away_ml=-110))
     odds = await fetch_graded_game_odds(_StubPool(game_rows=rows), 1)
     assert odds["first_to_score"]["closing"]["book"] == last_listed
@@ -363,7 +359,7 @@ async def test_a_book_the_vocabulary_does_not_list_is_never_graded_or_offered():
     closes = await fetch_bettable_game_closes(_StubPool(game_rows=rows), 1)
     assert closes == {}
     for label in ("bp:999", "bp:74", "bp:45"):
-        assert label not in bettable_labels()
+        assert label not in BETTABLE_BOOK_LABELS
     assert best_bettable_price(rows, "home_ml") is None
 
 
@@ -798,7 +794,8 @@ def test_every_reader_sql_filters_to_the_label():
         BETTABLE_PROP_CLOSES_SQL,
     ]
     for sql in graded + others:
-        assert STORED_BOOK_FILTER_SQL in sql
+        # exact labels only, so a consensus row never reaches a reader
+        assert "AND book = ANY($2::varchar[])" in sql or "AND book = $2" in sql
     for sql in graded:
         # only the listed sportsbooks are read, and the preference list orders
         assert "AND book = ANY($" in sql and "NOT (book = ANY(" not in sql
@@ -841,7 +838,7 @@ async def test_the_probes_read_the_graded_strikeout_line(monkeypatch, probe):
     assert lines == {(1, 9): 5.5}
     ((sql, args),) = conn.calls
     assert sql == probe.K_LINES_SQL
-    assert args == ([1, 2], bettable_labels(), graded_book_labels())
+    assert args == ([1, 2], BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
 
 
 async def _run_empty_slate(monkeypatch, tmp_path, *extra: str) -> dict[str, Any]:

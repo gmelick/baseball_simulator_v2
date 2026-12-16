@@ -16,11 +16,13 @@ from typing import Any
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
 from betting.markets import (
+    BATTER_PROP_STATS,
     GAME_MARKET_TYPES,
     GAME_ODDS_FIELDS,
+    PITCHER_PROP_STATS,
     PROP_STATS,
+    PropRole,
     book_id_from_label,
-    prop_markets_for,
 )
 from betting.validate_odds import CLOSING_STAMP_GRACE, RefusalTally, check_row
 
@@ -100,7 +102,7 @@ def game_offers(
 def prop_offers(
     provider: Any,
     game_pk: int,
-    roles: Mapping[int, str],
+    roles: Mapping[int, PropRole],
     *,
     line_types: tuple[str, ...] = ("current",),
     prop_stats: tuple[str, ...] = PROP_STATS,
@@ -108,12 +110,15 @@ def prop_offers(
 ) -> list[Offer]:
     """Every book's priced rows of each player's prop markets, one offer per market.
 
-    ``roles`` maps each player to a ``PROP_ROLE_*``; :func:`prop_markets_for` picks the
-    markets. A fetch that raises is logged and counted as in :func:`game_offers`.
+    A pitcher is asked only for the pitcher markets of ``prop_stats`` and a batter only
+    for the batter markets; any other role is asked for every market. A fetch that
+    raises is logged and counted as in :func:`game_offers`.
     """
+    role_markets = {"pitcher": PITCHER_PROP_STATS, "batter": BATTER_PROP_STATS}
     offers: list[Offer] = []
     for player_id, role in roles.items():
-        for prop_stat in prop_markets_for(role, prop_stats):
+        allowed = role_markets.get(role, prop_stats)
+        for prop_stat in (s for s in prop_stats if s in allowed):
             for line_type in line_types:
                 label = f"{line_type}/{prop_stat} (player {player_id})"
                 try:
@@ -215,7 +220,7 @@ async def load_odds(
     restamp: bool,
     line_types: tuple[str, ...] = ("current",),
     game_markets: tuple[str, ...] | None = GAME_MARKET_TYPES,
-    roles: Mapping[int, str] | None = None,
+    roles: Mapping[int, PropRole] | None = None,
     prop_stats: tuple[str, ...] = PROP_STATS,
     book_id: int | None = None,
     failures: Counter[str] | None = None,

@@ -12,9 +12,9 @@ What this file pins:
   2. Every market hashes to its own dedup key.
   3. Alembic migration 0022 lists the 15 values and its downgrade deletes the
      rows of the eight new markets before it restores the seven-value CHECK.
-  4. ``prop_markets_for`` asks a pitcher for the pitcher markets only and a
+  4. ``prop_offers`` asks a pitcher for the pitcher markets only and a
      hitter for the batter markets only; an unknown role gets every market. The
-     live pipeline's roles and ``prop_offers`` follow it, over the real provider
+     live pipeline's roles follow it, over the real provider
      fed by recorded responses (``tests/bp_recorded.py``).
   5. The BettingPros provider prices a new batter market and a new pitcher
      market from captured-shape fixtures; its offers cache collapses repeat
@@ -67,12 +67,8 @@ from betting.load_odds_to_db import _prop_odds_hash, prop_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
     PITCHER_PROP_STATS,
-    PROP_ROLE_BATTER,
-    PROP_ROLE_BOTH,
-    PROP_ROLE_PITCHER,
     PROP_STAT_TO_MODEL_PROP,
     PROP_STATS,
-    prop_markets_for,
 )
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
 from live.settings import PROP_FETCH_CADENCE_S  # noqa: E402
@@ -186,10 +182,7 @@ class TestVocabularySingleSource:
             "PITCHER_PROP_STATS",
             "BATTER_PROP_STATS",
             "PROP_STAT_TO_MODEL_PROP",
-            "PROP_ROLE_PITCHER",
-            "PROP_ROLE_BATTER",
-            "PROP_ROLE_BOTH",
-            "prop_markets_for",
+            "PropRole",
         ):
             assert name in odds_provider.__all__
 
@@ -277,12 +270,12 @@ class TestLivePipelineRoleSplit:
         }
         roles = prop_roles_from_game_state(state)
         assert list(roles) == [999, 1, 2, 3, 4, 5]  # order-stable, pitcher first
-        assert roles[999] == PROP_ROLE_PITCHER
-        assert roles[1] == PROP_ROLE_BATTER
-        assert roles[2] == PROP_ROLE_BATTER
-        assert roles[3] == PROP_ROLE_BOTH
-        assert roles[4] == PROP_ROLE_BOTH
-        assert roles[5] == PROP_ROLE_BATTER
+        assert roles[999] == "pitcher"
+        assert roles[1] == "batter"
+        assert roles[2] == "batter"
+        assert roles[3] == "both"
+        assert roles[4] == "both"
+        assert roles[5] == "batter"
 
     def test_current_pitcher_who_also_bats_gets_both(self) -> None:
         state = {
@@ -291,28 +284,27 @@ class TestLivePipelineRoleSplit:
             "away_lineup": [],
         }
         roles = prop_roles_from_game_state(state)
-        assert roles == {660271: PROP_ROLE_BOTH}
+        assert roles == {660271: "both"}
 
-    def test_prop_markets_for_each_role(self) -> None:
-        assert prop_markets_for(PROP_ROLE_PITCHER) == PITCHER_PROP_STATS
-        assert prop_markets_for(PROP_ROLE_BATTER) == BATTER_PROP_STATS
-        assert prop_markets_for(PROP_ROLE_BOTH) == PROP_STATS
-        assert prop_markets_for("something-else") == PROP_STATS
-
-    def test_prop_markets_for_keeps_a_subset_in_the_callers_order(self) -> None:
-        narrowed = ("hits_allowed", "singles", "strikeouts")
-        assert prop_markets_for(PROP_ROLE_PITCHER, narrowed) == ("hits_allowed", "strikeouts")
-        assert prop_markets_for(PROP_ROLE_BATTER, narrowed) == ("singles",)
-        assert prop_markets_for(PROP_ROLE_BOTH, narrowed) == narrowed
-
-    def test_hits_and_hits_allowed_never_cross(self) -> None:
-        both = ("hits", "hits_allowed")
-        assert prop_markets_for(PROP_ROLE_PITCHER, both) == ("hits_allowed",)
-        assert prop_markets_for(PROP_ROLE_BATTER, both) == ("hits",)
+    @pytest.mark.parametrize(
+        ("role", "expected"),
+        [
+            ("pitcher", ["hits_allowed", "strikeouts"]),
+            ("batter", ["singles", "hits"]),
+            ("both", ["hits_allowed", "singles", "strikeouts", "hits"]),
+            ("something-else", ["hits_allowed", "singles", "strikeouts", "hits"]),
+        ],
+    )
+    def test_prop_offers_keeps_a_subset_in_the_callers_order(self, role, expected) -> None:
+        """``hits`` (batter) and ``hits_allowed`` (pitcher) never cross."""
+        provider = _SpyRecorded()
+        narrowed = ("hits_allowed", "singles", "strikeouts", "hits")
+        prop_offers(provider, GAME_92857, {7: role}, prop_stats=narrowed)
+        assert [stat for _, stat, _ in provider.prop_calls] == expected
 
     def test_prop_offers_asks_each_role_for_its_markets(self) -> None:
         provider = _SpyRecorded()
-        roles = {BRYCE_MILLER: PROP_ROLE_PITCHER, JULIO_RODRIGUEZ: PROP_ROLE_BATTER, 7: "both"}
+        roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter", 7: "both"}
         offers = prop_offers(provider, GAME_92857, roles, line_types=("current", "closing"))
         asked: dict[int, set[str]] = {}
         for player_id, prop_stat, _ in provider.prop_calls:

@@ -1,3 +1,30 @@
+# REFACTOR — `betting/markets.py` loses the names that only wrapped a string (SIM-704) — 2026-12-16
+
+**Why (Product Manager).** The owner's review asked why the module gives names to single
+strings, and functions to translations that fit on one line.
+
+**What changed (Betting / Markets Analyst).** No behaviour changes.
+
+- **Roles.** `PROP_ROLE_PITCHER`, `PROP_ROLE_BATTER` and `PROP_ROLE_BOTH` are the plain strings
+  `"pitcher"`, `"batter"` and `"both"`, typed by `PropRole`. mypy now refuses a misspelled role;
+  before, a misspelled role asked for every market without a word.
+- **`prop_markets_for`** moves into its one caller, `load_odds_to_db.prop_offers`.
+- **`book_label(id)`** and `BOOK_LABEL_PREFIX` become `f"bp:{id}"`.
+- **`graded_book_labels()`** and **`bettable_labels()`** become the constants
+  `GRADED_BOOK_LABELS` and `BETTABLE_BOOK_LABELS`.
+- **`STORED_BOOK_FILTER_SQL`** (`book LIKE 'bp:%'`) is gone. Every reader that used it also names
+  exact `bp:<id>` labels, so the filter removed nothing. The historical loader's missing-odds
+  query names no label, so it keeps the filter as a literal.
+- **`graded_row_order_sql` stays:** three queries share its rule for the graded row.
+- Two stale comments in `markets.py` are fixed.
+
+**The proof (QA / DevOps).** The seven reader queries ran with and without the filter on 300
+random games of the live database, read-only: about 325,000 rows, 0 games differ.
+
+**After the merge.** Restart `app`, `live` and `jobs`. The images' copies of the two probes that
+import these names (`fatigue_probe.py`, `manager_probe.py`) need an image rebuild before their
+next run inside a container.
+
 # DEPLOY — the code layout by program step is live, parts 1b to 7 (SIM-647; SIM-618, SIM-661, SIM-662, SIM-663 and SIM-692 closed) — 2026-12-16
 
 **What happened (QA / DevOps).** The owner merged the first three pull requests of the code

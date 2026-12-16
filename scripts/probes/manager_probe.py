@@ -72,9 +72,8 @@ for _p in (str(_ROOT), str(_ROOT / "scripts")):
 import numpy as np
 
 from betting.markets import (
-    STORED_BOOK_FILTER_SQL,
-    bettable_labels,
-    graded_book_labels,
+    BETTABLE_BOOK_LABELS,
+    GRADED_BOOK_LABELS,
     graded_row_order_sql,
 )
 from simulation.game.box_score import BoxScore
@@ -347,16 +346,15 @@ async def _box_reference(seasons: list[int]) -> dict[str, Any]:
         await conn.close()
 
 
-#: SIM-555: the graded closing strikeout line per (game, pitcher): the stored
-#: book label, the listed sportsbooks only, the first book on the preference
-#: list, then the newest fetch (the accuracy comparison's rule).
+#: SIM-555: the graded closing strikeout line per (game, pitcher): the listed
+#: sportsbooks only, the first book on the preference list, then the newest fetch (the accuracy comparison's rule).
 #: ``$1`` the games, ``$2`` the labels to keep, ``$3`` the preference list.
 K_LINES_SQL = f"""
             SELECT DISTINCT ON (game_pk, player_id) game_pk, player_id, line
             FROM raw.prop_odds
             WHERE game_pk = ANY($1::int[]) AND prop_stat = 'strikeouts'
               AND line_type = 'closing'
-              AND {STORED_BOOK_FILTER_SQL} AND book = ANY($2::varchar[])
+              AND book = ANY($2::varchar[])
             ORDER BY game_pk, player_id, {graded_row_order_sql("$3")}
             """
 
@@ -371,7 +369,7 @@ async def _k_lines(game_pks: list[int]) -> dict[tuple[int, int], float]:
         print(f"  strikeout lines unavailable ({type(exc).__name__}: {exc})")
         return {}
     try:
-        rows = await conn.fetch(K_LINES_SQL, game_pks, bettable_labels(), graded_book_labels())
+        rows = await conn.fetch(K_LINES_SQL, game_pks, BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
         return {(int(r["game_pk"]), int(r["player_id"])): float(r["line"]) for r in rows}
     finally:
         await conn.close()

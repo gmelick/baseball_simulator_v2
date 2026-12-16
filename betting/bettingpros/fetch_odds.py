@@ -36,7 +36,6 @@ from betting.markets import (
     GRADED_BOOK_PREFERENCE,
     PROP_STATS,
     book_kind,
-    book_label,
 )
 from betting.pricing import implied_prob_from_american
 from ingest.mlb import client as mlb_client
@@ -450,7 +449,7 @@ def _rows(
 
     def make_row(book_id: int, quote: Mapping[str, _Quote]) -> dict[str, Any]:
         row = dict(base)
-        row["book"] = book_label(book_id)
+        row["book"] = f"bp:{book_id}"
         row["book_id"] = book_id
         _fill(kind, row, quote)
         stamps = [s for s in (_stamp(q[2]) for q in quote.values()) if s is not None]
@@ -1208,7 +1207,7 @@ class BettingProsOddsProvider:
                 )
                 if quoted or opener == book_id:
                     self._log_f5_exclusion(
-                        event_id, market_id, book_label(book_id), f"excluded from {start}"
+                        event_id, market_id, f"bp:{book_id}", f"excluded from {start}"
                     )
         return frozenset(excluded)
 
@@ -1265,7 +1264,7 @@ class BettingProsOddsProvider:
                 self._log_f5_exclusion(
                     event_id,
                     market_id,
-                    book_label(book_id),
+                    f"bp:{book_id}",
                     "its first-five lines copy its own first-inning lines",
                 )
         return frozenset(excluded)

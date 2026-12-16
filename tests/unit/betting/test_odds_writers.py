@@ -64,9 +64,6 @@ from betting.load_odds_to_db import (
 )
 from betting.markets import (
     GAME_MARKET_TYPES,
-    PROP_ROLE_BATTER,
-    PROP_ROLE_BOTH,
-    PROP_ROLE_PITCHER,
 )
 from betting.validate_odds import RefusalTally
 from live import follow_games as live
@@ -379,7 +376,7 @@ class TestLoaderRunSummary:
     @pytest.mark.asyncio
     async def test_run_loads_the_game_markets_then_each_players_props(self, monkeypatch) -> None:
         async def _roles(pool, game_pk):
-            return {BRYCE_MILLER: PROP_ROLE_PITCHER}
+            return {BRYCE_MILLER: "pitcher"}
 
         pool = _patch_run(monkeypatch, [GAME_92857], _roles, Recorded92857())
         args = loader.parse_args(["--seasons", "2024", "--line-types", "current"])
@@ -607,18 +604,18 @@ class TestPregameCycle:
         }
         roles = prop_roles_from_schedule(game)
         assert roles == {
-            682243: PROP_ROLE_BOTH,
-            605400: PROP_ROLE_PITCHER,
-            1: PROP_ROLE_BATTER,
-            2: PROP_ROLE_BOTH,
-            3: PROP_ROLE_BOTH,
-            4: PROP_ROLE_BATTER,
+            682243: "both",
+            605400: "pitcher",
+            1: "batter",
+            2: "both",
+            3: "both",
+            4: "batter",
         }
         assert list(roles) == [682243, 605400, 1, 2, 3, 4]
 
     def test_before_the_lineups_post_only_the_probable_pitchers_are_asked(self) -> None:
         game = {"teams": {"home": {"probablePitcher": {"id": 7}}, "away": {}}}
-        assert prop_roles_from_schedule(game) == {7: PROP_ROLE_PITCHER}
+        assert prop_roles_from_schedule(game) == {7: "pitcher"}
         assert prop_roles_from_schedule({}) == {}
         assert prop_roles_from_schedule({"lineups": None}) == {}
 

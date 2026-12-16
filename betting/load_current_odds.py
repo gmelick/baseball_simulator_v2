@@ -34,7 +34,7 @@ from betting.load_odds_to_db import (
     prop_offers,
     write_offers,
 )
-from betting.markets import PROP_ROLE_BATTER, PROP_ROLE_BOTH, PROP_ROLE_PITCHER
+from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
 from ingest.mlb.schedule import is_postponed, was_moved
 
@@ -155,18 +155,18 @@ async def load_game_odds(
     return written
 
 
-def prop_roles_from_game_state(game_state: dict) -> dict[int, str]:
+def prop_roles_from_game_state(game_state: dict) -> dict[int, PropRole]:
     """
     player_id → role for every player eligible for prop-line
     capture in a built game_state.
 
     Props are offered on the pitcher on the mound and on the batters in
     both lineups.  We pull:
-      * current_pitcher_id → PROP_ROLE_PITCHER
-      * every player_id in home_lineup / away_lineup → PROP_ROLE_BATTER,
+      * current_pitcher_id → ``pitcher``
+      * every player_id in home_lineup / away_lineup → ``batter``,
         read from the entry's boxscore ``position``
 
-    The safe default is PROP_ROLE_BOTH (every market is requested):
+    The safe default is ``both`` (every market is requested):
       * a lineup entry with no ``position`` (the role is unknown);
       * a lineup entry whose position is a pitcher code — a two-way
         player bats AND pitches;
@@ -176,10 +176,10 @@ def prop_roles_from_game_state(game_state: dict) -> dict[int, str]:
     a fixed game_state always yields the same ids in the same order (keeps
     the dedup hash and tests stable).
     """
-    roles: dict[int, str] = {}
+    roles: dict[int, PropRole] = {}
     cp = game_state.get("current_pitcher_id")
     if cp:
-        roles[int(cp)] = PROP_ROLE_PITCHER
+        roles[int(cp)] = "pitcher"
     for side in ("home_lineup", "away_lineup"):
         for entry in game_state.get(side, []) or []:
             pid = entry.get("player_id")
@@ -188,16 +188,16 @@ def prop_roles_from_game_state(game_state: dict) -> dict[int, str]:
             pid = int(pid)
             position = str(entry.get("position") or "").upper()
             if not position or position in _PITCHER_POSITION_CODES:
-                role = PROP_ROLE_BOTH
+                role: PropRole = "both"
             else:
-                role = PROP_ROLE_BATTER
+                role = "batter"
             if pid in roles and roles[pid] != role:
-                role = PROP_ROLE_BOTH
+                role = "both"
             roles[pid] = role
     return roles
 
 
-def prop_roles_from_schedule(game: Mapping[str, Any]) -> dict[int, str]:
+def prop_roles_from_schedule(game: Mapping[str, Any]) -> dict[int, PropRole]:
     """
     player_id → role for a game that has not started, read from
     the hydrated schedule entry (see ``SCHEDULE_HYDRATE``).
@@ -205,41 +205,39 @@ def prop_roles_from_schedule(game: Mapping[str, Any]) -> dict[int, str]:
     A game before first pitch has no live feed, so the roles come from the
     schedule:
       * each side's probable pitcher (``teams.<side>.probablePitcher``)
-        → PROP_ROLE_PITCHER;
+        → ``pitcher``;
       * each posted lineup player (``lineups.homePlayers`` /
-        ``lineups.awayPlayers``) → PROP_ROLE_BATTER, or PROP_ROLE_BOTH when
+        ``lineups.awayPlayers``) → ``batter``, or ``both`` when
         the player's primary position is a pitcher code or is missing.
 
-    A player seen in two roles is PROP_ROLE_BOTH, as in
+    A player seen in two roles is ``both``, as in
     :func:`prop_roles_from_game_state`. Before the lineups are posted the
     map holds the probable pitchers only; it is empty when neither is
     known. The order is fixed (home pitcher, away pitcher, home lineup,
     away lineup), so a fixed entry always gives the same ids.
     """
-    roles: dict[int, str] = {}
+    roles: dict[int, PropRole] = {}
 
-    def _add(pid: Any, role: str) -> None:
+    def _add(pid: Any, role: PropRole) -> None:
         if not pid:
             return
         pid = int(pid)
         if pid in roles and roles[pid] != role:
-            role = PROP_ROLE_BOTH
+            role = "both"
         roles[pid] = role
 
     teams = game.get("teams") or {}
     for side in ("home", "away"):
         pitcher = (teams.get(side) or {}).get("probablePitcher") or {}
-        _add(pitcher.get("id"), PROP_ROLE_PITCHER)
+        _add(pitcher.get("id"), "pitcher")
     lineups = game.get("lineups") or {}
     for key in ("homePlayers", "awayPlayers"):
         for player in lineups.get(key) or []:
             position = str(
                 ((player or {}).get("primaryPosition") or {}).get("abbreviation") or ""
             ).upper()
-            role = (
-                PROP_ROLE_BOTH
-                if not position or position in _PITCHER_POSITION_CODES
-                else PROP_ROLE_BATTER
+            role: PropRole = (
+                "both" if not position or position in _PITCHER_POSITION_CODES else "batter"
             )
             _add((player or {}).get("id"), role)
     return roles
@@ -249,7 +247,7 @@ async def load_prop_odds(
     db: Any,
     provider: Any,
     game_pk: int,
-    roles: Mapping[int, str],
+    roles: Mapping[int, PropRole],
     *,
     off_loop: OffLoop,
     tally: RefusalTally,
@@ -257,7 +255,7 @@ async def load_prop_odds(
 ) -> int:
     """Load every book's rows of each player's prop markets of one game, now.
 
-    ``roles`` maps each player to a ``PROP_ROLE_*``: the pitcher markets for a
+    ``roles`` maps each player to a role: the pitcher markets for a
     pitcher, the batter markets for a hitter, both for a two-way or unknown player.
     The fetch runs through ``off_loop`` (:func:`betting.load_odds_to_db.prop_offers`);
     the load guard checks each row and each offer's kept rows go in one batch
