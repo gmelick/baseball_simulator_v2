@@ -1,3 +1,31 @@
+# CLOSE — the nightly Savant and bullpen loads ran on their first night; the rebuild after them crashed (SIM-702, SIM-668) — 2026-12-17
+
+**The deploy (Data Engineer).** Pull requests 13 to 19 went live at 05:05 UTC on 2026-12-17. The
+`app`, `live`, `jobs` and `scheduler` services were recreated.
+
+**The first night.** Both jobs started at 07:30 UTC and passed on the first attempt.
+
+- `nightly-savant` took 2 minutes. It loaded the two boards that the stage 1 backfill could not
+  write: 1,962 rows of 2026 bat tracking and 1,962 rows of 2026 swing path.
+- `nightly-bullpen` took 52 seconds. It found all 4,946 games up to date. It ran beside the app and
+  opened no DuckDB file.
+- The 08:00 rebuild started its profile step after both jobs had ended. 657 of the 659 batters of
+  2026 now have a bat speed in `derived.batter_season_metrics`, one row per batter.
+
+The two tickets are closed and their rows are deleted.
+
+**The rebuild crashed, for another reason (QA / DevOps).** The profile step passed. The bundle step
+stopped at 08:19 UTC in `score_partition` (`similarity/engines/pitcher.py`):
+`'HandednessPartition' object has no attribute 'p_throws'`. The variable held a pitcher profile on
+the two lines before, and no code puts a partition in that list. This is the memory fault of
+`CLAUDE.md` section 2a, in the form of an exception. The same step stopped in the same way on
+2026-12-01, and its rerun passed.
+
+- The build deleted its half-written version. The app still serves the bundle of 2026-12-16, so the
+  new swing numbers reach the simulator with the next good rebuild.
+- `with_retry.sh` did not run the step again. It retries a segmentation fault (exit 139, or "Fatal
+  Python error" in the output), and this fault exits 1.
+
 # REFACTOR — the game match moves into `fetch_odds.py` and reads one game record (SIM-707) — 2026-12-17
 
 **Why (Product Manager).** The owner's review of `betting/bettingpros/match_games.py` asked why the
