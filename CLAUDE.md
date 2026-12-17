@@ -367,8 +367,8 @@ and the three paths (a simulation request, game day, the nightly builds).
   (the Redis channel to the browsers). The work it triggers lives in `ingest/` (the live game
   state, the lineups) and `betting/` (`load_current_odds.py`).
 - `betting/` — the odds and the pricing, one file per step: `markets.py` (our market names
-  and book labels), `bettingpros/match_games.py` (the HTTP client and the game match),
-  `bettingpros/fetch_odds.py` (one row per book), `validate_odds.py` (the load guard), `load_odds_to_db.py`
+  and book labels), `bettingpros/fetch_odds.py` (the HTTP client, the game
+  match and one row per book), `validate_odds.py` (the load guard), `load_odds_to_db.py`
   (the one load path and the closing stamp), `historical_loader.py` (finished games; the nightly
   pass) and `pricing.py` (the no-vig probabilities, the edge, the EV and the bet signal).
 - `api/` — `app/` (`main.py` and `startup.py`, the boot: `uvicorn api.app.main:app`;

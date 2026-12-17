@@ -37,6 +37,7 @@ from betting.bettingpros.fetch_odds import (
     TWIN_PRICE_TOLERANCE,
     BettingProsOddsProvider,
     _book_line,
+    _Game,
     _same_line,
     _usable,
     f5_excluded_markets,
@@ -137,10 +138,12 @@ class _Fixture99026(BettingProsOddsProvider):
     def _resolve_event(self, game_pk):  # type: ignore[override]
         return {"id": 99026, "home": "ATL", "visitor": "TB", "scheduled": "2026-09-10 16:15:00"}
 
-    def _resolve_game_meta(self, game_pk):  # type: ignore[override]
+    def _resolve_game(self, game_pk):  # type: ignore[override]
         if self._game_date is None:
             return None
-        return (self._game_date, "Atlanta Braves", "Tampa Bay Rays", datetime(2026, 9, 10, 16, 15))
+        return _Game(
+            self._game_date, "Atlanta Braves", "Tampa Bay Rays", datetime(2026, 9, 10, 16, 15)
+        )
 
     def _mlb_get(self, path, params):  # type: ignore[override]
         raise AssertionError(f"unexpected MLB path {path}")
@@ -205,13 +208,13 @@ class _Synthetic(BettingProsOddsProvider):
     ) -> None:
         super().__init__(api_key="test-key", **kw)
         self._offers_by_market = offers_by_market
-        self._meta = (game_date, "San Diego Padres", "Baltimore Orioles", start)
+        self._game = _Game(game_date, "San Diego Padres", "Baltimore Orioles", start)
 
     def _resolve_event(self, game_pk):  # type: ignore[override]
         return {"id": 97809, "home": "SD", "visitor": "BAL"}
 
-    def _resolve_game_meta(self, game_pk):  # type: ignore[override]
-        return self._meta
+    def _resolve_game(self, game_pk):  # type: ignore[override]
+        return self._game
 
     def _mlb_get(self, path, params):  # type: ignore[override]
         raise AssertionError(f"unexpected MLB path {path}")

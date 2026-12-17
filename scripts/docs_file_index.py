@@ -282,7 +282,6 @@ STAGES: list[tuple[int, str, str, list[str]]] = [
         "Where the bookmakers' prices come from, and how the model's numbers become edges.",
         [
             "betting/markets.py",
-            "betting/bettingpros/match_games.py",
             "betting/bettingpros/fetch_odds.py",
             "betting/validate_odds.py",
             "betting/load_odds_to_db.py",

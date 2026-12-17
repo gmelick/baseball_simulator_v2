@@ -21,8 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.bettingpros.match_games import _normalize_name
+from betting.bettingpros.fetch_odds import BettingProsOddsProvider, _normalize_name
 from betting.markets import is_bettable
 
 _FIX = Path(__file__).resolve().parent.parent.parent / "fixtures" / "bettingpros"
@@ -430,7 +429,7 @@ def test_a_failed_schedule_read_is_kept_for_one_time_to_live_only():
         clock=clock,
         offers_cache_ttl_s=30,
     )
-    assert provider._resolve_game_meta(999005) is None
+    assert provider._resolve_game(999005) is None
     assert provider._resolve_event(999005) is None
     assert provider.schedule_reads == 1
     # Inside the time-to-live the failure answers: no new read, even once the
@@ -442,20 +441,20 @@ def test_a_failed_schedule_read_is_kept_for_one_time_to_live_only():
     clock.now += 31
     event = provider._resolve_event(999005)
     assert event is not None and event["id"] == 1
-    assert provider._resolve_game_meta(999005) is not None
+    assert provider._resolve_game(999005) is not None
     # A resolved game is cached for good: no further schedule read.
     reads = provider.schedule_reads
     provider.fail = True
     clock.now += 3600
-    assert provider._resolve_game_meta(999005) is not None
+    assert provider._resolve_game(999005) is not None
     assert provider._resolve_event(999005) == event
     assert provider.schedule_reads == reads
 
 
 def test_a_time_to_live_of_zero_keeps_no_failure():
     provider = _FlakySchedule(_sd_wsh_schedule(), {}, offers_cache_ttl_s=0)
-    assert provider._resolve_game_meta(999005) is None
-    assert provider._resolve_game_meta(999005) is None
+    assert provider._resolve_game(999005) is None
+    assert provider._resolve_game(999005) is None
     assert provider.schedule_reads == 2
 
 
