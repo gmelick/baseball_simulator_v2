@@ -311,22 +311,6 @@ def book_id_from_label(label: str | None) -> int | None:
     return int(digits)
 
 
-def book_kind(label: str | None) -> str:
-    """The kind of the book a label names: ``'bp:12'`` → ``'sportsbook'``.
-
-    An unlisted id or a label that is not ``bp:<id>`` gives ``'unknown'``.
-    """
-    book_id = book_id_from_label(label)
-    if book_id is None:
-        return "unknown"
-    return BOOK_KIND.get(book_id, "unknown")
-
-
-def is_bettable(label: str | None) -> bool:
-    """True when a bettor can take the book's prices."""
-    return book_kind(label) in BETTABLE_KINDS
-
-
 def book_display_name(label: str | None) -> str:
     """The book's display name: ``'bp:10'`` → ``'FanDuel'``.
 
@@ -355,6 +339,22 @@ def resolve_book(book: str | int | None) -> int | None:
     if book_id is not None:
         return book_id
     return BOOK_IDS_BY_NAME.get(book.lower().replace(" ", ""))
+
+
+def book_kind(label: str | None) -> str:
+    """The kind of the book a label names: ``'bp:12'`` → ``'sportsbook'``.
+
+    An unlisted id or a label that is not ``bp:<id>`` gives ``'unknown'``.
+    """
+    book_id = book_id_from_label(label)
+    if book_id is None:
+        return "unknown"
+    return BOOK_KIND.get(book_id, "unknown")
+
+
+def is_bettable(label: str | None) -> bool:
+    """True when a bettor can take the book's prices."""
+    return book_kind(label) in BETTABLE_KINDS
 
 
 def graded_row_order_sql(param: str) -> str:
@@ -388,9 +388,9 @@ __all__ = [
     "BETTABLE_BOOK_LABELS",
     "ODDS_ROW_VERSION",
     "book_id_from_label",
-    "book_kind",
-    "is_bettable",
     "book_display_name",
     "resolve_book",
+    "book_kind",
+    "is_bettable",
     "graded_row_order_sql",
 ]
