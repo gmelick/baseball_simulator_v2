@@ -72,8 +72,8 @@ for _p in (str(_ROOT), str(_ROOT / "scripts")):
 import numpy as np
 
 from betting.markets import (
-    BETTABLE_BOOK_LABELS,
-    GRADED_BOOK_LABELS,
+    BETTABLE_BOOKS,
+    GRADED_BOOK_PREFERENCE,
     graded_row_order_sql,
 )
 from simulation.game.box_score import BoxScore
@@ -369,7 +369,7 @@ async def _k_lines(game_pks: list[int]) -> dict[tuple[int, int], float]:
         print(f"  strikeout lines unavailable ({type(exc).__name__}: {exc})")
         return {}
     try:
-        rows = await conn.fetch(K_LINES_SQL, game_pks, BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
+        rows = await conn.fetch(K_LINES_SQL, game_pks, BETTABLE_BOOKS, GRADED_BOOK_PREFERENCE)
         return {(int(r["game_pk"]), int(r["player_id"])): float(r["line"]) for r in rows}
     finally:
         await conn.close()

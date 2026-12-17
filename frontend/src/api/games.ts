@@ -391,7 +391,7 @@ export interface EdgeReport {
   sim_fair_american: number
   positive_edge: boolean
   /**
-   * The stored book label of the offered price (e.g. `bp:10`), when the market
+   * The book of the offered price (e.g. `fanduel`), when the market
    * was priced from the stored lines; null for an injected or mock price.
    */
   price_book?: string | null

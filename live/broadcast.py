@@ -252,7 +252,7 @@ class ConnectionManager:
 # A manual endpoint also allows the frontend to request a re-sim mid at-bat.
 
 
-# The odds come from BettingPros, one row per book (``'bp:<id>'``). Each cycle
+# The odds come from BettingPros, one row per book. Each cycle
 # loads every book's row through betting.load_odds_to_db and stores each row the load
 # guard keeps.
 

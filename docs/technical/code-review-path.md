@@ -454,7 +454,7 @@ the edge and the expected value. The files follow the steps of the work.
 
 **Read in this order.**
 
-1. [betting/markets.py](../../betting/markets.py): our market names and book labels.
+1. [betting/markets.py](../../betting/markets.py): our market names and book names.
 2. [betting/bettingpros/fetch_odds.py](../../betting/bettingpros/fetch_odds.py): the
    provider (the HTTP client, the caches, the match), the vendor's market ids, the
    first-five rules and one row per book.

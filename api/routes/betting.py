@@ -166,7 +166,7 @@ class EdgesResponse(BaseModel):
     edges: list[EdgeReportModel] = Field(default_factory=list)
     #: How the full-game run line was priced (None when it was not requested).
     run_line_pricing: RunLinePricingModel | None = None
-    #: market -> the stored label of the graded book (stored markets only).
+    #: market -> the graded book (stored markets only).
     fair_book: dict[str, str] = Field(default_factory=dict)
     #: market -> that book's display name ("DraftKings").
     fair_book_name: dict[str, str] = Field(default_factory=dict)
@@ -196,7 +196,7 @@ class SignalsResponse(BaseModel):
     signals: list[BetSignalModel] = Field(default_factory=list)
     #: How the full-game run line was priced (None when it was not requested).
     run_line_pricing: RunLinePricingModel | None = None
-    #: market -> the stored label of the graded book (stored markets only).
+    #: market -> the graded book (stored markets only).
     fair_book: dict[str, str] = Field(default_factory=dict)
     #: market -> that book's display name ("DraftKings").
     fair_book_name: dict[str, str] = Field(default_factory=dict)

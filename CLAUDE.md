@@ -31,7 +31,7 @@
 
 - **Phases 1–6 are complete; Phase 7 is largely complete** (§12). The platform runs on Python
   3.13 and numpy 2.x. The frontend is React 18 + Vite + TypeScript. DuckDB schema **v32**,
-  Alembic head **0031** (§7, `db/migrations/README.md`).
+  Alembic head **0032** (§7, `db/migrations/README.md`).
 - **The simulator has one path: the full-pool similarity sampler** (SIM-486). The no-DB tests
   and the batch runner's no-DB factory build the same `StateMachine` over the in-memory bundle
   `bundle/synthetic_bundle.py`. A missing artifact bundle fails the worker loudly; there is
@@ -367,7 +367,7 @@ and the three paths (a simulation request, game day, the nightly builds).
   (the Redis channel to the browsers). The work it triggers lives in `ingest/` (the live game
   state, the lineups) and `betting/` (`load_current_odds.py`).
 - `betting/` — the odds and the pricing, one file per step: `markets.py` (our market names
-  and book labels), `bettingpros/fetch_odds.py` (the HTTP client, the game
+  and book names), `bettingpros/fetch_odds.py` (the vendor's ids, the HTTP client, the game
   match and one row per book), `validate_odds.py` (the load guard), `load_odds_to_db.py`
   (the one load path and the closing stamp), `historical_loader.py` (finished games; the nightly
   pass) and `pricing.py` (the no-vig probabilities, the edge, the EV and the bet signal).

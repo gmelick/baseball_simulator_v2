@@ -590,7 +590,7 @@
       },
       "EdgeReportModel": {
         "additionalProperties": false,
-        "description": "Response model for :class:`betting.pricing.EdgeReport` (SIM-339).\n\nThe edge / EV report for one side of one market or prop.  ``side`` is the\nMarketSide enum's ``.value`` (a JSON-native string, e.g. \"home\" / \"over\").\n``positive_edge`` mirrors the source's derived property (edge > 0).\n\nSIM-555: when the betting routes price a market from the stored lines (the\nclosing line; before the game starts, also the current line),\n``price_book`` names the book whose price is ``offered_american`` (the best\nprice a bettor can take at this line, e.g. ``bp:10``) and\n``price_book_name`` its display name (\"FanDuel\"). Both are None for an\ninjected price. The source dataclass carries no book, so the route\nsets them.",
+        "description": "Response model for :class:`betting.pricing.EdgeReport` (SIM-339).\n\nThe edge / EV report for one side of one market or prop.  ``side`` is the\nMarketSide enum's ``.value`` (a JSON-native string, e.g. \"home\" / \"over\").\n``positive_edge`` mirrors the source's derived property (edge > 0).\n\nSIM-555: when the betting routes price a market from the stored lines (the\nclosing line; before the game starts, also the current line),\n``price_book`` names the book whose price is ``offered_american`` (the best\nprice a bettor can take at this line, e.g. ``fanduel``) and\n``price_book_name`` its display name (\"FanDuel\"). Both are None for an\ninjected price. The source dataclass carries no book, so the route\nsets them.",
         "properties": {
           "edge": {
             "title": "Edge",

@@ -409,7 +409,7 @@ parameters and the provenance, the counters, the accuracy table and every record
 | `--workers` (6) | Whole games at once on `forkserver` workers; 1 is the serial path. |
 | `--output`, `--dsn`, `--duckdb`, `--calibration-path` | The report and the inputs. |
 | `--allow-neutral-parks` | Run park-blind: a plumbing smoke test only. |
-| `--benchmark-book` | Grade against one named book (`bp:0` is the vendor's blend) instead of the preference list. |
+| `--benchmark-book` | Grade against one named book (`bettingprosconsensus` is the vendor's blend) instead of the preference list. |
 | `--report-hypothetical-return`, `--edge-threshold` (0.02) | Add the dollar-return table. |
 | `--bootstrap-samples` (2,000), `--bootstrap-seed` (538) | The interval's resamples. |
 
@@ -457,7 +457,7 @@ default), as in `simulation/run_batch.py`.
 
 ### `validation/accuracy/pricing.py`
 
-[Source](../../validation/accuracy/pricing.py) · 573 lines · Tests: [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py), [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_segment_markets.py](../../tests/unit/betting/test_segment_markets.py)
+[Source](../../validation/accuracy/pricing.py) · 565 lines · Tests: [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py), [test_accuracy_comparison.py](../../tests/unit/validation/test_accuracy_comparison.py), [test_segment_markets.py](../../tests/unit/betting/test_segment_markets.py)
 
 The closing prices. Only the listed sportsbooks are graded: never the vendor's blend, a
 fantasy app, an exchange or a prediction market ([Betting](betting.md#bettingmarketspy)).
@@ -469,7 +469,7 @@ fantasy app, an exchange or a prediction market ([Betting](betting.md#bettingmar
 | `attach_best_prices` / `best_bettable_price` | The highest-payout sportsbook price at the graded line, on each record. | `replay._score_one_game` |
 | `ClosingPrices` / `_closing_prices` | A two-way market's closing prices and its line. | `grading.py` |
 | `reference_margin` | The book's margin on the same game's two-way markets, which prices a one-sided bet. | `grading.score_run_line_market` |
-| `odds_row_provenance` / `resolve_benchmark_book` | The report's stamp of the graded odds rows; `--benchmark-book`'s label. | `accuracy_comparison.py` |
+| `odds_row_provenance` / `resolve_benchmark_book` | The report's stamp of the graded odds rows; `--benchmark-book`'s book. | `accuracy_comparison.py` |
 
 ### `validation/accuracy/grading.py`
 

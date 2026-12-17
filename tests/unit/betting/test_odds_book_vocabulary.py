@@ -1,145 +1,115 @@
-"""The odds book vocabulary: the stored book labels, the kinds, the bettable books and the graded-book order.
+"""The book vocabulary: our book names, their kinds, the bettable books and the graded-book order.
 
-The one-row-per-book storage (the one-book-per-row work, SIM-555) names each stored row's book as
-``bp:<id>``. These tests pin the vocabulary in ``betting/markets.py`` that every writer and
-reader shares: the label round trip, each id's kind, which kinds a bettor can take, and the order
-in which the accuracy comparison picks its graded book.
+An odds row stores our book name (SIM-708). These tests pin the names in ``betting/markets.py``
+that every writer and reader shares, and the BettingPros fetcher's map from its ids to them.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+from betting.bettingpros.fetch_odds import _book_name
 from betting.markets import (
-    BETTABLE_BOOK_LABELS,
-    BETTABLE_KINDS,
-    BOOK_IDS_BY_NAME,
+    BETTABLE_BOOKS,
     BOOK_KIND,
     BOOK_NAMES,
     FULL_GAME_MARKET_TYPES,
-    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
     ODDS_ROW_VERSION,
     book_display_name,
-    book_id_from_label,
-    book_kind,
     graded_row_order_sql,
-    is_bettable,
     resolve_book,
 )
 
-# ===========================================================================
-# The book vocabulary
-# ===========================================================================
+_ROOT = Path(__file__).resolve().parents[3]
 
 
 class TestBookVocabulary:
-    def test_labels_round_trip(self) -> None:
-        assert book_id_from_label("bp:12") == 12
-        assert book_id_from_label("bp:0") == 0
-        for label in ("consensus", None, "bp:", "bp:x1", "pinnacle", "BP:12", "bp:-1", "bp: 12"):
-            assert book_id_from_label(label) is None, label
-        # Review fix: str.isdigit accepts a superscript (int refuses it) and other
-        # scripts' digits (int reads them); a label takes ASCII digits only.
-        for label in ("bp:²", "bp:١٢", "bp:１２"):
-            assert book_id_from_label(label) is None, label
-            assert resolve_book(label) is None, label
-            assert book_kind(label) == "unknown", label
+    def test_a_name_is_its_display_name_in_lower_case_with_no_spaces(self) -> None:
+        """``resolve_book`` rests on this rule: it needs no table of short names."""
+        for book, shown in BOOK_NAMES.items():
+            assert book == shown.lower().replace(" ", "")
+            assert resolve_book(shown) == book
+            assert resolve_book(shown.upper()) == book
 
-    def test_kinds(self) -> None:
-        assert book_kind("bp:0") == "blend"
-        assert book_kind("bp:12") == "sportsbook"
-        assert book_kind("bp:37") == "dfs"
-        assert book_kind("bp:60") == "exchange"
-        assert book_kind("bp:68") == "prediction"
-        assert book_kind("consensus") == "unknown"
-        assert book_kind(None) == "unknown"
-        assert frozenset({"sportsbook"}) == BETTABLE_KINDS
-        assert is_bettable("bp:10") and not is_bettable("bp:0") and not is_bettable("bp:73")
-        assert not is_bettable("consensus")
+    def test_every_book_has_a_kind(self) -> None:
+        assert set(BOOK_KIND) == set(BOOK_NAMES)
+        assert BOOK_KIND["bettingprosconsensus"] == "blend"
+        assert BOOK_KIND["prizepicks"] == "dfs"
+        assert BOOK_KIND["novig"] == "exchange"
+        assert BOOK_KIND["kalshi"] == "prediction"
 
-    def test_an_unlisted_book_is_unknown_and_never_bettable(self) -> None:
-        """Review fix (2026-09-28, finding VOCAB-1): an id the vocabulary does not
-        list used to default to "sportsbook", so a prediction market or a pick'em app
-        the vendor adds could become a best price or a graded row."""
-        assert book_kind("bp:999") == "unknown"
-        assert not is_bettable("bp:999")
-        assert "bp:999" not in BETTABLE_BOOK_LABELS
-
-    def test_the_catalogue_s_pickem_apps_and_prediction_markets_are_not_bettable(self) -> None:
-        """The vendor's /v3/books catalogue (read 2026-09-28): 74 DraftKings
-        Predictions and 78 Plus500 are flagged prediction markets, 76 Underdog
-        Predict is one by name; 44 ThriveFantasy, 45 Betr (seen in real MLB
-        payloads), 53 Dabble, 69 FanDuel Picks and 70 DraftKings Pick6 are pick'em
-        apps."""
-        for book_id in (74, 76, 78):
-            assert BOOK_KIND[book_id] == "prediction", book_id
-        for book_id in (44, 45, 53, 69, 70):
-            assert BOOK_KIND[book_id] == "dfs", book_id
-        for book_id in (44, 45, 53, 69, 70, 74, 76, 78):
-            label = f"bp:{book_id}"
-            assert not is_bettable(label), label
-            assert label not in BETTABLE_BOOK_LABELS
-            assert book_display_name(label) == BOOK_NAMES[book_id]
-
-    def test_the_bettable_labels_are_the_listed_sportsbooks(self) -> None:
-        assert BETTABLE_BOOK_LABELS == (
-            "bp:10",
-            "bp:12",
-            "bp:13",
-            "bp:14",
-            "bp:15",
-            "bp:18",
-            "bp:19",
-            "bp:24",
-            "bp:27",
-            "bp:33",
-            "bp:49",
+    def test_the_bettable_books_are_the_sportsbooks(self) -> None:
+        assert BETTABLE_BOOKS == (
+            "fanduel",
+            "draftkings",
+            "caesars",
+            "fanatics",
+            "sugarhouse",
+            "betrivers",
+            "betmgm",
+            "bet365",
+            "partycasino",
+            "thescorebet",
+            "hardrock",
         )
-        assert set(GRADED_BOOK_LABELS) <= set(BETTABLE_BOOK_LABELS)
-        labels = {f"bp:{b}" for b in BOOK_KIND}
-        assert set(BETTABLE_BOOK_LABELS) <= labels
-        assert all(not is_bettable(label) for label in labels - set(BETTABLE_BOOK_LABELS))
+
+    def test_the_pickem_apps_and_prediction_markets_are_not_bettable(self) -> None:
+        """Some carry a sportsbook's name: DraftKings Predictions, FanDuel Picks."""
+        for book in ("draftkingspredictions", "underdogpredict", "plus500"):
+            assert BOOK_KIND[book] == "prediction", book
+        for book in ("thrivefantasy", "betr", "dabble", "fanduelpicks", "draftkingspick6"):
+            assert BOOK_KIND[book] == "dfs", book
 
     def test_display_names(self) -> None:
-        assert book_display_name("bp:10") == "FanDuel"
-        assert book_display_name("bp:0") == "BettingPros Consensus"
+        assert book_display_name("fanduel") == "FanDuel"
+        assert book_display_name("bettingprosconsensus") == "BettingPros Consensus"
         assert book_display_name("bp:999") == "bp:999"
         assert book_display_name("consensus") == "consensus"
         assert book_display_name(None) == ""
 
-    def test_every_named_short_name_is_a_listed_sportsbook(self) -> None:
-        for name, book_id in BOOK_IDS_BY_NAME.items():
-            assert book_id in BOOK_NAMES, name
-            assert BOOK_KIND[book_id] == "sportsbook", name
-        assert set(BOOK_KIND) == set(BOOK_NAMES)
-
     def test_resolve_book(self) -> None:
-        for value in ("draftkings", "DraftKings", "Draft Kings", "bp:12", 12):
-            assert resolve_book(value) == 12, value
-        assert resolve_book("Hard Rock") == 49
-        assert resolve_book("theScore") == 33
-        assert resolve_book("theScore Bet") == 33
-        for value in ("consensus", None, "pinnacle", "circa", ""):
-            assert resolve_book(value) is None, value
+        for text in ("draftkings", "DraftKings", "Draft Kings"):
+            assert resolve_book(text) == "draftkings", text
+        assert resolve_book("theScore Bet") == "thescorebet"
+        for text in ("consensus", "pinnacle", "circa", "", "bp:12"):
+            assert resolve_book(text) is None, text
 
-    def test_every_sportsbook_display_name_resolves_back_to_its_id(self) -> None:
-        """Review fix: ``resolve_book(book_display_name(label))`` round-trips for every
-        sportsbook, so ``--book "theScore Bet"`` and ``resolve_book`` accept the
-        name the pages show."""
-        sportsbooks = [b for b in BOOK_NAMES if BOOK_KIND[b] == "sportsbook"]
-        assert 33 in sportsbooks and len(sportsbooks) == 11
-        for book_id in sportsbooks:
-            label = f"bp:{book_id}"
-            assert resolve_book(book_display_name(label)) == book_id, label
-            assert resolve_book(book_display_name(label).upper()) == book_id, label
-            assert resolve_book(label) == book_id, label
+    def test_the_bettingpros_ids(self) -> None:
+        assert _book_name(0) == "bettingprosconsensus"
+        assert _book_name(12) == "draftkings"
+        assert _book_name(19) == "betmgm"
+        assert _book_name(33) == "thescorebet"
+        # A new book keeps its id, so nobody grades or bets it until it has a name.
+        assert _book_name(999) == "bp:999"
+        assert "bp:999" not in BETTABLE_BOOKS
+
+    def test_the_stored_names_are_the_fetchers_names(self) -> None:
+        """Migration 0032 gave the stored rows their names. A book renamed here needs a
+        migration of its rows too, or no reader finds them."""
+        config = Config()
+        config.set_main_option("script_location", str(_ROOT / "db" / "migrations"))
+        migration = ScriptDirectory.from_config(config).get_revision("0032").module
+        assert {i: _book_name(i) for i in migration.BOOKS} == migration.BOOKS
 
     def test_the_graded_preference(self) -> None:
-        # Set 2026-09-29 from the sharpness read (the plan's §12).
-        assert GRADED_BOOK_PREFERENCE == (12, 19, 10, 33, 18, 24, 13, 49, 14, 15, 27)
-        assert GRADED_BOOK_PREFERENCE[0] == 12  # DraftKings leads until the sharpness read
-        assert all(book_kind(f"bp:{b}") == "sportsbook" for b in GRADED_BOOK_PREFERENCE)
-        assert GRADED_BOOK_LABELS[:3] == ("bp:12", "bp:19", "bp:10")
-        assert len(GRADED_BOOK_LABELS) == len(GRADED_BOOK_PREFERENCE)
+        assert GRADED_BOOK_PREFERENCE == (
+            "draftkings",
+            "betmgm",
+            "fanduel",
+            "thescorebet",
+            "betrivers",
+            "bet365",
+            "caesars",
+            "hardrock",
+            "fanatics",
+            "sugarhouse",
+            "partycasino",
+        )
+        assert set(GRADED_BOOK_PREFERENCE) == set(BETTABLE_BOOKS)
 
     def test_the_graded_row_order(self) -> None:
         assert graded_row_order_sql("$3") == (
@@ -149,27 +119,3 @@ class TestBookVocabulary:
 
     def test_the_full_game_markets(self) -> None:
         assert FULL_GAME_MARKET_TYPES == ("moneyline", "runline", "total")
-
-    def test_the_exports(self) -> None:
-        from betting import load_odds_to_db, markets
-
-        for name in (
-            "BOOK_NAMES",
-            "BOOK_KIND",
-            "BOOK_IDS_BY_NAME",
-            "GRADED_BOOK_PREFERENCE",
-            "GRADED_BOOK_LABELS",
-            "BETTABLE_BOOK_LABELS",
-            "BETTABLE_KINDS",
-            "ODDS_ROW_VERSION",
-            "FULL_GAME_MARKET_TYPES",
-            "book_id_from_label",
-            "book_kind",
-            "is_bettable",
-            "book_display_name",
-            "resolve_book",
-            "graded_row_order_sql",
-        ):
-            assert name in markets.__all__, name
-        assert callable(load_odds_to_db.load_odds)
-        assert callable(load_odds_to_db.keep_rows)

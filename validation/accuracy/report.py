@@ -272,9 +272,7 @@ def _graded_book_line(params: dict[str, Any]) -> str:
             f"graded against ONE book: {book_display_name(bench)} ({bench}), the benchmark "
             f"(odds rows {params.get('odds_row_version')})"
         )
-    order = ", ".join(
-        book_display_name(f"bp:{b}") for b in params.get("graded_book_preference") or []
-    )
+    order = ", ".join(book_display_name(b) for b in params.get("graded_book_preference") or [])
     return (
         f"graded against the first book with a row, in this order: {order} "
         f"(odds rows {params.get('odds_row_version')})"

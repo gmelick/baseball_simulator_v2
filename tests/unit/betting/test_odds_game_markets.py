@@ -22,7 +22,11 @@ import pytest
 from tests.bp_recorded import GAME_99026, Recorded99026
 
 import betting.historical_loader
-from betting.bettingpros.fetch_odds import _GAME_MARKET_IDS, BettingProsOddsProvider
+from betting.bettingpros.fetch_odds import (
+    _BOOK_NAME_BY_ID,
+    _GAME_MARKET_IDS,
+    BettingProsOddsProvider,
+)
 from betting.load_odds_to_db import _odds_hash, insert_game_odds_rows, load_odds
 from betting.markets import (
     FULL_GAME_MARKET_TYPES,
@@ -34,6 +38,9 @@ from betting.markets import (
 )
 from betting.validate_odds import RefusalTally
 from live.follow_games import LiveIngestionPipeline
+
+#: Our book name -> the BettingPros id, to find a row's book in the recorded payload.
+ID_BY_BOOK = {name: book_id for book_id, name in _BOOK_NAME_BY_ID.items()}
 
 _FIX = Path(__file__).resolve().parent.parent.parent / "fixtures" / "bettingpros"
 _MIGRATION = (
@@ -173,7 +180,7 @@ class TestProviderSegmentMarkets:
         )
         # ATL is home, TB away; Caesars opened both. The tie opened at FanDuel,
         # another book, so the Caesars opening row carries no tie.
-        assert odds["book"] == "bp:13"
+        assert odds["book"] == "caesars"
         assert odds["home_ml"] == -120.0 and odds["away_ml"] == -110.0
         assert odds["draw_ml"] is None
         assert odds["total_line"] is None and odds["home_spread"] is None
@@ -183,7 +190,7 @@ class TestProviderSegmentMarkets:
         p = _SegmentFixtureProvider()
         odds = p.get_odds(1, market_type="f1_moneyline")
         # FanDuel is the first book on the preference with a row; every side is its own.
-        assert odds["book"] == "bp:10"
+        assert odds["book"] == "fanduel"
         assert odds["home_ml"] == self._book_cost(278, 10, participant="ATL")
         assert odds["away_ml"] == self._book_cost(278, 10, participant="TB")
         assert odds["draw_ml"] == self._book_cost(278, 10, selection="draw")
@@ -254,14 +261,14 @@ class TestProviderSegmentMarkets:
         # The closing line is one row per book, each side from that book.
         p = _SegmentFixtureProvider()
         rows = p.get_odds_by_book(1, market_type="f1_total", line_type="closing")
-        assert [r["book"] for r in rows] == ["bp:0", "bp:12", "bp:14"]
+        assert [r["book"] for r in rows] == ["bettingprosconsensus", "draftkings", "fanatics"]
         for row in rows:
-            book_id = row["book_id"]
+            book_id = ID_BY_BOOK[row["book"]]
             assert row["over_ml"] == self._book_cost(280, book_id, selection="over")
             assert row["under_ml"] == self._book_cost(280, book_id, selection="under")
             assert row["total_line"] == 1.5
         odds = p.get_odds(1, market_type="f1_total", line_type="closing")
-        assert odds["book"] == "bp:12"  # DraftKings: first on the preference
+        assert odds["book"] == "draftkings"  # DraftKings: first on the preference
         assert (odds["total_line"], odds["over_ml"], odds["under_ml"]) == (1.5, 205.0, -275.0)
 
     def test_a_segment_market_never_fills_another_market_field(self):

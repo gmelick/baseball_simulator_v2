@@ -95,11 +95,11 @@ def _client(pool) -> TestClient:
 
 
 FULL = [
-    # FanDuel (bp:10) is third on the graded preference; DraftKings (bp:12) first.
-    _ml("bp:10", -150, 130),
-    _ml("bp:12", -145, 125),
-    _rl("bp:12", -1.5, 135, -160),
-    _tot("bp:12", 8.5, -110, -110),
+    # FanDuel (fanduel) is third on the graded preference; DraftKings (draftkings) first.
+    _ml("fanduel", -150, 130),
+    _ml("draftkings", -145, 125),
+    _rl("draftkings", -1.5, 135, -160),
+    _tot("draftkings", 8.5, -110, -110),
 ]
 
 
@@ -119,8 +119,8 @@ def test_the_graded_book_wins() -> None:
 
 def test_closing_beats_current_for_one_book() -> None:
     rows = [
-        _ml("bp:12", -120, 100, line_type="current", fetched="2024-08-15T23:00:00+00:00"),
-        _ml("bp:12", -145, 125, line_type="closing", fetched="2024-08-15T22:00:00+00:00"),
+        _ml("draftkings", -120, 100, line_type="current", fetched="2024-08-15T23:00:00+00:00"),
+        _ml("draftkings", -145, 125, line_type="closing", fetched="2024-08-15T22:00:00+00:00"),
     ]
     body = _client(_Pool(rows, status="Preview")).get(f"/api/betting/games/{GAME}/card-odds").json()
     assert body["moneyline"]["home"] == -145.0
@@ -128,14 +128,14 @@ def test_closing_beats_current_for_one_book() -> None:
 
 
 def test_a_preview_game_reads_its_current_line() -> None:
-    rows = [_ml("bp:12", -120, 100, line_type="current")]
+    rows = [_ml("draftkings", -120, 100, line_type="current")]
     body = _client(_Pool(rows, status="Preview")).get(f"/api/betting/games/{GAME}/card-odds").json()
     assert body["moneyline"]["line_type"] == "current"
     assert body["runline"] is None and body["total"] is None
 
 
 def test_a_final_game_ignores_current_rows() -> None:
-    rows = [_ml("bp:12", -120, 100, line_type="current")]
+    rows = [_ml("draftkings", -120, 100, line_type="current")]
     resp = _client(_Pool(rows, status="Final", away=3, home=5)).get(
         f"/api/betting/games/{GAME}/card-odds"
     )

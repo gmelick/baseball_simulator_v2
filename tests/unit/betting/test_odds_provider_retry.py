@@ -675,7 +675,7 @@ class TestReadFailures:
             schedule=_schedule(officialDate="2025-08-15"), offers={283: f5, 282: f1}
         )
         rows = provider.get_odds_by_book(746437, line_type="closing", market_type="f5_runline")
-        assert [r["book"] for r in rows] == ["bp:19"]
+        assert [r["book"] for r in rows] == ["betmgm"]
         assert provider.read_failures == 0
 
 

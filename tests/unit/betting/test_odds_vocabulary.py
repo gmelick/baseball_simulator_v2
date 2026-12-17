@@ -426,7 +426,7 @@ def _row(rows: list[dict], book: str) -> dict:
 class TestBettingProsNewMarkets:
     def test_singles_is_priced_as_a_batter_market(self) -> None:
         prov = _CountingProvider(offers_cache_ttl_s=0)
-        quote = _row(prov.get_prop_odds_by_book(746437, 61001, "singles"), "bp:10")
+        quote = _row(prov.get_prop_odds_by_book(746437, 61001, "singles"), "fanduel")
         assert quote["prop_stat"] == "singles"
         assert quote["line"] == 0.5
         # SIM-555: FanDuel's (book 10) own over and under, no longer the per-side
@@ -445,13 +445,13 @@ class TestBettingProsNewMarkets:
             r["book"]: r
             for r in prov.get_prop_odds_by_book(746437, 61001, "singles", line_type="closing")
         }
-        assert set(rows) == {"bp:10", "bp:15", "bp:18"}
-        assert (rows["bp:18"]["over_ml"], rows["bp:18"]["under_ml"]) == (-155, 118)
-        assert (rows["bp:10"]["over_ml"], rows["bp:10"]["under_ml"]) == (-150, 115)
+        assert set(rows) == {"fanduel", "sugarhouse", "betrivers"}
+        assert (rows["betrivers"]["over_ml"], rows["betrivers"]["under_ml"]) == (-155, 118)
+        assert (rows["fanduel"]["over_ml"], rows["fanduel"]["under_ml"]) == (-150, 115)
 
     def test_hits_allowed_is_priced_as_a_pitcher_market(self) -> None:
         prov = _CountingProvider(offers_cache_ttl_s=0)
-        quote = _row(prov.get_prop_odds_by_book(746437, 45184, "hits_allowed"), "bp:10")
+        quote = _row(prov.get_prop_odds_by_book(746437, 45184, "hits_allowed"), "fanduel")
         assert quote["line"] == 4.5
         # SIM-555: FanDuel's own over and under (was the per-side best: -102 / -112).
         assert quote["over_ml"] == -110
@@ -480,7 +480,7 @@ class TestBettingProsOffersCache:
         second = prov.get_prop_odds_by_book(746437, 111111, "strikeouts")  # another player
         assert n_after_first == 1
         assert len(prov.offers_calls(285)) == 1
-        assert _row(first, "bp:10")["line"] == 5.5
+        assert _row(first, "fanduel")["line"] == 5.5
         assert second == []  # no offer for that name — still no re-fetch
 
     def test_line_types_share_one_fetch(self) -> None:
@@ -524,7 +524,7 @@ class TestBettingProsOffersCache:
         failed = prov.get_prop_odds_by_book(746437, 45184, "strikeouts")
         assert failed == []
         ok = prov.get_prop_odds_by_book(746437, 45184, "strikeouts")
-        assert _row(ok, "bp:10")["line"] == 5.5
+        assert _row(ok, "fanduel")["line"] == 5.5
         assert len(prov.offers_calls(285)) == 2
 
     def test_default_ttl_is_below_the_live_prop_cadence(self, monkeypatch) -> None:
@@ -630,7 +630,7 @@ class TestBettingProsCacheEviction:
 class TestBettingProsPagination:
     def test_player_on_page_two_is_found(self) -> None:
         prov = _CountingProvider(clock=_FakeClock(), names={62011: "Kerry Carpenter"})
-        quote = _row(prov.get_prop_odds_by_book(746437, 62011, "hits"), "bp:10")
+        quote = _row(prov.get_prop_odds_by_book(746437, 62011, "hits"), "fanduel")
         assert quote["line"] == 0.5
         assert quote["over_ml"] == -175
         assert quote["under_ml"] == 135
@@ -663,7 +663,7 @@ class TestBettingProsLaterPageFailure:
     def test_page_one_players_keep_their_quotes(self, caplog) -> None:
         prov = _CountingProvider(clock=_FakeClock(), names=self._NAMES, fail_offers_page=2)
         with caplog.at_level("WARNING", logger="betting.bettingpros"):
-            page_one = _row(prov.get_prop_odds_by_book(746437, 62001, "hits"), "bp:10")
+            page_one = _row(prov.get_prop_odds_by_book(746437, 62001, "hits"), "fanduel")
         assert page_one["line"] == 0.5
         assert page_one["over_ml"] == -200
         # The warning names the page, the event and the market.
@@ -686,7 +686,7 @@ class TestBettingProsLaterPageFailure:
         prov = _CountingProvider(clock=_FakeClock(), names=self._NAMES, fail_offers_page=2)
         prov.get_prop_odds_by_book(746437, 62001, "hits")
         prov._fail_offers_page = None  # the transport recovers
-        quote = _row(prov.get_prop_odds_by_book(746437, 62011, "hits"), "bp:10")
+        quote = _row(prov.get_prop_odds_by_book(746437, 62011, "hits"), "fanduel")
         assert quote["line"] == 0.5
         assert len(prov._offers_cache[(92857, 287)][1]) == 5
 
@@ -700,7 +700,7 @@ class TestBettingProsLaterPageFailure:
         prov = _CountingProvider(
             clock=_FakeClock(), names=self._NAMES, pagination_override=["not", "a", "dict"]
         )
-        quote = _row(prov.get_prop_odds_by_book(746437, 62001, "hits"), "bp:10")
+        quote = _row(prov.get_prop_odds_by_book(746437, 62001, "hits"), "fanduel")
         assert quote["line"] == 0.5
         assert [c.get("page", 1) for c in prov.offers_calls(287)] == [1]
         assert (92857, 287) in prov._offers_cache  # one page is a complete market

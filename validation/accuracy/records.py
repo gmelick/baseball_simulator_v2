@@ -242,7 +242,7 @@ class AccuracyRecord:
     #: line: the highest payout over every sportsbook's closing row at the same
     #: line as the graded row (the graded book's own price included; a tie goes
     #: to the book earlier on the preference list), and that book's label
-    #: (``'bp:19'``). ``None`` when no sportsbook quotes the side at that line.
+    #: (``'betmgm'``). ``None`` when no sportsbook quotes the side at that line.
     #: The scoring never reads these two fields.
     market_best_price: float | None = None
     market_best_book: str | None = None

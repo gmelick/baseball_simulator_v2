@@ -4,7 +4,7 @@ api/routes/betting_stored_odds.py
 The stored price source of the betting routes: every book's stored line for a game.
 
 When a market has no injected price, /edges, /signals and /card-odds price it
-from ``raw.game_odds``: the one-book rows (``bp:<id>``) of a sportsbook that a
+from ``raw.game_odds``: the one-book rows of a sportsbook that a
 bettor can use (one book per odds row, SIM-555). The usable line types depend
 on the game's status in ``raw.games``:
 
@@ -33,7 +33,7 @@ From the usable rows:
 
   * the FAIR probability de-vigs ONE book's row, the graded book: the first
     book on ``GRADED_BOOK_PREFERENCE`` with a row for the market, else the
-    first other sportsbook by id. No report sets one book's price against
+    first other sportsbook by name. No report sets one book's price against
     another book's;
   * the OFFERED price of each side is the best price at the graded row's line
     across every stored book, the graded book's own price included (a tie goes
@@ -55,15 +55,13 @@ from typing import Any
 from fastapi import Request
 
 from betting.markets import (
-    BETTABLE_BOOK_LABELS,
+    BETTABLE_BOOKS,
     FULL_GAME_MARKET_TYPES,
     GAME_MARKET_KIND,
     GAME_MARKET_SEGMENT,
     GAME_MARKET_SIDE,
     GAME_MARKET_TYPES,
     GRADED_BOOK_PREFERENCE,
-    book_id_from_label,
-    is_bettable,
 )
 from betting.pricing import MarketSide, american_to_decimal, reference_margin_from_prices
 from betting.validate_odds import check_row
@@ -108,11 +106,11 @@ _STARTED_LINE_TYPES: tuple[str, ...] = ("closing",)
 _SQL_GAME_STATUS = "SELECT status FROM raw.games WHERE game_pk = $1"
 
 #: The latest usable row of each book for each requested game market of a
-#: game: one-book rows only (``bp:<id>``), the listed sportsbooks only (never
+#: game: one-book rows only, the listed sportsbooks only (never
 #: the blend, a daily-fantasy app, an exchange, a prediction market or a book
 #: the vocabulary does not list), the allowed line types only. ``$2`` is the
-#: market list (:func:`_stored_read_markets`), ``$3`` the sportsbook labels
-#: (:data:`betting.markets.BETTABLE_BOOK_LABELS`), ``$4`` the allowed line
+#: market list (:func:`_stored_read_markets`), ``$3`` the sportsbooks
+#: (:data:`betting.markets.BETTABLE_BOOKS`), ``$4`` the allowed line
 #: types (:func:`_usable_line_types`). A closing row sorts before any current
 #: row of the same book. ``draw_ml`` is the tie price of a three-way market.
 #: This read serves a database before Alembic 0029, which has no ``last_seen_at``.
@@ -199,7 +197,7 @@ class _StoredMarket:
 
     ``graded`` is ONE book's row. The fair probability de-vigs that row alone.
     ``offered`` gives each side the best price at the graded row's line across
-    every stored book, as ``(American price, book label)``.
+    every stored book, as ``(American price, book)``.
     """
 
     fair_book: str
@@ -207,16 +205,13 @@ class _StoredMarket:
     offered: dict[MarketSide, tuple[float, str]]
 
 
-def _graded_order(label: str) -> tuple[int, int]:
-    """The sort key of a book: its place on ``GRADED_BOOK_PREFERENCE``, then its id.
+def _graded_order(book: str) -> tuple[int, str]:
+    """The sort key of a book: its place on ``GRADED_BOOK_PREFERENCE``, then its name.
 
     A book not on the list sorts after every book on it."""
-    book_id = book_id_from_label(label)
-    if book_id is None:
-        return len(GRADED_BOOK_PREFERENCE) + 1, 0
-    if book_id in GRADED_BOOK_PREFERENCE:
-        return GRADED_BOOK_PREFERENCE.index(book_id), book_id
-    return len(GRADED_BOOK_PREFERENCE), book_id
+    if book in GRADED_BOOK_PREFERENCE:
+        return GRADED_BOOK_PREFERENCE.index(book), book
+    return len(GRADED_BOOK_PREFERENCE), book
 
 
 def _usable_line_types(status: str | None) -> tuple[str, ...]:
@@ -309,8 +304,7 @@ def _stored_rows_by_market(
     for row in _latest_pregame_rows(rows, line_types):
         market = str(row.get("market_type"))
         sides = _STORED_SIDE_COLUMNS.get(market)
-        label = row.get("book")
-        if sides is None or not isinstance(label, str) or not is_bettable(label):
+        if sides is None or row.get("book") not in BETTABLE_BOOKS:
             continue
         columns = [c for _, price, line in sides for c in (price, line) if c is not None]
         if any(row.get(c) is None for c in columns):
@@ -444,7 +438,7 @@ async def _fetch_stored_rows(
     connection work alike."""
     status_rows = await conn.fetch(_SQL_GAME_STATUS, int(game_pk))
     line_types = _usable_line_types(_status_of(status_rows))
-    args = (int(game_pk), list(markets), BETTABLE_BOOK_LABELS, list(line_types))
+    args = (int(game_pk), list(markets), BETTABLE_BOOKS, list(line_types))
     try:
         rows = await conn.fetch(_SQL_STORED_GAME_ODDS_SEEN, *args)
     except Exception as exc:  # noqa: BLE001 -- before Alembic 0029: the read without the stamp

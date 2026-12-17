@@ -361,13 +361,13 @@ def test_three_way_fair_probabilities_sum_to_one(client_for):
 # ===========================================================================
 
 F5_TOTAL_ROWS = [
-    _row("f5_total", "bp:12", total_line=4.5, over_ml=-110, under_ml=-110),
-    _row("f5_total", "bp:10", total_line=4.5, over_ml=-105, under_ml=-115),
-    _row("f5_total", "bp:19", total_line=5.5, over_ml=120, under_ml=-140),
+    _row("f5_total", "draftkings", total_line=4.5, over_ml=-110, under_ml=-110),
+    _row("f5_total", "fanduel", total_line=4.5, over_ml=-105, under_ml=-115),
+    _row("f5_total", "betmgm", total_line=5.5, over_ml=120, under_ml=-140),
 ]
 F1_ML_ROWS = [
-    _row("f1_moneyline", "bp:12", home_ml=180, away_ml=200, draw_ml=110),
-    _row("f1_moneyline", "bp:10", home_ml=190, away_ml=190, draw_ml=110),
+    _row("f1_moneyline", "draftkings", home_ml=180, away_ml=200, draw_ml=110),
+    _row("f1_moneyline", "fanduel", home_ml=190, away_ml=190, draw_ml=110),
 ]
 
 
@@ -380,26 +380,29 @@ def test_stored_rows_price_the_segment_markets(client_for):
     assert args[1] == list(GAME_MARKET_TYPES)
     assert body["odds_source"]["f5_total"] == "stored"
     assert body["odds_source"]["f1_moneyline"] == "stored"
-    assert body["fair_book"]["f5_total"] == "bp:12"
-    assert body["fair_book"]["f1_moneyline"] == "bp:12"
+    assert body["fair_book"]["f5_total"] == "draftkings"
+    assert body["fair_book"]["f1_moneyline"] == "draftkings"
     assert body["fair_book_name"]["f5_total"] == "DraftKings"
 
     total = _by(body, "f5_total")
     assert total["over"]["line"] == 4.5
     assert total["over"]["market_fair_prob"] == pytest.approx(0.5)
     # The best price at DraftKings' line: FanDuel's over, DraftKings' under.
-    assert (total["over"]["offered_american"], total["over"]["price_book"]) == (-105.0, "bp:10")
-    assert (total["under"]["offered_american"], total["under"]["price_book"]) == (-110.0, "bp:12")
+    assert (total["over"]["offered_american"], total["over"]["price_book"]) == (-105.0, "fanduel")
+    assert (total["under"]["offered_american"], total["under"]["price_book"]) == (
+        -110.0,
+        "draftkings",
+    )
     assert total["over"]["ev"] == pytest.approx(expected_value(total["over"]["sim_prob"], -105.0))
 
     ml = _by(body, "f1_moneyline")
     fair = devig([180, 200, 110])  # DraftKings' row alone
     for side, f in zip(("home", "away", "draw"), fair, strict=True):
         assert ml[side]["market_fair_prob"] == pytest.approx(f)
-    assert (ml["home"]["offered_american"], ml["home"]["price_book"]) == (190.0, "bp:10")
-    assert (ml["away"]["offered_american"], ml["away"]["price_book"]) == (200.0, "bp:12")
+    assert (ml["home"]["offered_american"], ml["home"]["price_book"]) == (190.0, "fanduel")
+    assert (ml["away"]["offered_american"], ml["away"]["price_book"]) == (200.0, "draftkings")
     # A tie on price keeps the book earlier on the list.
-    assert (ml["draw"]["offered_american"], ml["draw"]["price_book"]) == (110.0, "bp:12")
+    assert (ml["draw"]["offered_american"], ml["draw"]["price_book"]) == (110.0, "draftkings")
     # A market with no stored row has no price.
     assert body["odds_source"]["f5_moneyline"] == "none"
     assert "f5_moneyline" not in {e["label"] for e in body["edges"]}
@@ -407,12 +410,12 @@ def test_stored_rows_price_the_segment_markets(client_for):
 
 def test_three_way_row_without_a_tie_is_not_usable(client_for):
     rows = [
-        _row("f1_moneyline", "bp:12", home_ml=180, away_ml=200),  # no tie price
-        _row("f1_moneyline", "bp:19", home_ml=185, away_ml=195, draw_ml=105),
+        _row("f1_moneyline", "draftkings", home_ml=180, away_ml=200),  # no tie price
+        _row("f1_moneyline", "betmgm", home_ml=185, away_ml=195, draw_ml=105),
     ]
     body = client_for(_StubPool(rows)).get(_edges_url("&markets=f1_moneyline")).json()
     assert body["odds_source"] == {"f1_moneyline": "stored"}
-    assert body["fair_book"] == {"f1_moneyline": "bp:19"}
+    assert body["fair_book"] == {"f1_moneyline": "betmgm"}
     assert body["fair_book_name"] == {"f1_moneyline": "BetMGM"}
     # With no complete row the market has no price and no report.
     body = client_for(_StubPool(rows[:1])).get(_edges_url("&markets=f1_moneyline")).json()
@@ -424,10 +427,10 @@ def test_three_way_row_without_a_tie_is_not_usable(client_for):
 def test_the_usability_rule_reads_the_kind():
     by_market = stored_odds._stored_rows_by_market(
         [
-            _row("f1_moneyline", "bp:12", home_ml=180, away_ml=200),
-            _row("first_to_score", "bp:12", home_ml=-110, away_ml=-110),
-            _row("first_inning_run", "bp:12", total_line=0.5, over_ml=-120, under_ml=100),
-            _row("f5_runline", "bp:12", home_spread=-0.5, home_spread_ml=120),
+            _row("f1_moneyline", "draftkings", home_ml=180, away_ml=200),
+            _row("first_to_score", "draftkings", home_ml=-110, away_ml=-110),
+            _row("first_inning_run", "draftkings", total_line=0.5, over_ml=-120, under_ml=100),
+            _row("f5_runline", "draftkings", home_spread=-0.5, home_spread_ml=120),
         ]
     )
     assert set(by_market) == {"first_to_score", "first_inning_run"}
@@ -442,15 +445,15 @@ def test_segment_run_line_two_bets_reads_the_segment_total_margin(client_for):
     rows = [
         _row(
             "f5_runline",
-            "bp:12",
+            "draftkings",
             home_spread=-1.5,
             home_spread_ml=150,
             away_spread=-1.5,
             away_spread_ml=160,
         ),
-        _row("f5_total", "bp:12", total_line=4.5, over_ml=-110, under_ml=-110),
+        _row("f5_total", "draftkings", total_line=4.5, over_ml=-110, under_ml=-110),
         # The full-game total of the same book: read only after the f5 total.
-        _row("total", "bp:12", total_line=9.5, over_ml=-120, under_ml=100),
+        _row("total", "draftkings", total_line=9.5, over_ml=-120, under_ml=100),
     ]
     pool = _StubPool(rows)
     body = client_for(pool).get(_edges_url("&markets=f5_runline")).json()
@@ -488,7 +491,7 @@ def test_a_segment_run_line_pair_de_vigs_its_two_prices(client_for):
     rows = [
         _row(
             "f1_runline",
-            "bp:12",
+            "draftkings",
             home_spread=-0.5,
             home_spread_ml=130,
             away_spread=0.5,
