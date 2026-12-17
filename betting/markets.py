@@ -289,11 +289,12 @@ BOOK_IDS_BY_NAME: dict[str, int] = {
 
 
 #: The graded book, in order. A reader grades against the first book on the
-#: list with a row for the market, the same list on every game. The order
-#: ranks the books by how sharp their closing line is; DraftKings is first.
-#: Positions 3-11 are near-ties; re-read the order once 2023 and 2026 are loaded.
-#: SugarHouse and PartyCasino copy other books' lines, so they come last.
-#: The record is ``docs/audit/records/sim555_book_sharpness.txt``.
+#: list with a row for the market, the same list on every game. DraftKings is
+#: first: it prices nearly every full-game market and strikeout prop, and no
+#: other book is clearly sharper across the markets.
+#: The books behind it are near-ties. SugarHouse and PartyCasino copy other
+#: books' lines, so they come last. The order was set on 2024-2025 and held on
+#: 2019-2026 (``docs/audit/records/sim705_book_order_all_seasons.txt``).
 GRADED_BOOK_PREFERENCE: tuple[int, ...] = (12, 19, 10, 33, 18, 24, 13, 49, 14, 15, 27)
 
 

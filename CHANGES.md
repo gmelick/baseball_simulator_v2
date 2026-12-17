@@ -1,3 +1,26 @@
+# MEASURE — the graded book order holds on all eight seasons; no change — SIM-705, 2026-12-16
+
+**Why (Product Manager).** The accuracy comparison grades the model against the first book on a
+fixed list. The list was set on 2024-2025 only. Every season from 2019 to 2026 is loaded now.
+
+**The result (Betting / Markets Analyst).** The order stays. The read scored every sportsbook's
+closing price against the real result: 30 markets, 2019-2026 (props from 2021).
+
+- **DraftKings stays first.** On the full-game markets it is level with the others. On the
+  first-inning and first-five markets it has the best score. theScore is slightly sharper on
+  pitcher props, and bet365 on batter props; neither is sharper elsewhere.
+- **No new order is reliably better.** An order chosen without a season, then graded on that season,
+  gains on batter props in 2023 and 2024 and loses in 2025 and 2026. The other market groups show
+  no steady gain.
+- **bet365 second** helps past batter props only, mostly stolen bases. It posts no batter props in
+  2026, so the change would help no future game.
+
+**One data defect found, filed as SIM-706.** From 2024-08-23 to 2024-09-05 all 3,366 DraftKings
+closing hits rows hold hits + runs + RBIs prices. The model's hits market is graded on them.
+
+**Files.** The comment on `GRADED_BOOK_PREFERENCE`; the record
+`docs/audit/records/sim705_book_order_all_seasons.txt`. No code changes. The next free ID is SIM-707.
+
 # REFACTOR — `betting/markets.py` loses the names that only wrapped a string (SIM-704) — 2026-12-16
 
 **Why (Product Manager).** The owner's review asked why the module gives names to single
