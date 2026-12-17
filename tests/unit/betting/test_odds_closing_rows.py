@@ -56,14 +56,19 @@ from betting.load_odds_to_db import (
     promote_closing_game_rows,
     promote_closing_prop_rows,
 )
-from betting.markets import GAME_MARKET_KIND, GAME_MARKET_TYPES, PROP_STATS  # noqa: E402
+from betting.markets import (  # noqa: E402
+    BOOK_NAMES,
+    GAME_MARKET_KIND,
+    GAME_MARKET_TYPES,
+    PROP_STATS,
+)
 from live.follow_games import LiveIngestionPipeline, pregame_odds_cadence_s
 
 GAME_PK = 776465
 SCHEDULED_START = datetime(2026, 10, 9, 23, 5, tzinfo=UTC)
 FIRST_PITCH = SCHEDULED_START + timedelta(minutes=4)
-#: Twelve sportsbook labels, one row each per market.
-BOOKS = tuple(f"bp:{i}" for i in (12, 10, 19, 13, 15, 18, 20, 21, 24, 25, 27, 28))
+#: Twelve books, one row each per market.
+BOOKS = tuple(BOOK_NAMES)[1:13]
 #: Three pre-pitch fetch times; the last is the one that becomes the closing row.
 FETCHES = (
     FIRST_PITCH - timedelta(minutes=21),
@@ -314,7 +319,7 @@ class TestOneClosingRowPerMarketAndBook:
         assert {r["fetched_at"] for r in closing} == {FETCHES[-1]}
 
     def test_a_three_way_row_hashes_its_tie(self) -> None:
-        row = _game_row(1, "f5_moneyline", "bp:12", FETCHES[-1])
+        row = _game_row(1, "f5_moneyline", "draftkings", FETCHES[-1])
         [(row_id, new_hash)] = closing_candidates([row], scheduled_start=SCHEDULED_START)
         assert row_id == 1
         assert new_hash == _odds_hash({**row, "line_type": "closing"})
@@ -357,7 +362,7 @@ class TestRestartMidGame:
         closing = _game_row(
             1,
             "total",
-            "bp:12",
+            "draftkings",
             FIRST_PITCH - timedelta(minutes=1),
             book_line_at=SCHEDULED_START - timedelta(minutes=2),
         )
@@ -371,13 +376,13 @@ class TestRestartMidGame:
         in_play_stamped = _game_row(
             2,
             "total",
-            "bp:12",
+            "draftkings",
             FIRST_PITCH + timedelta(minutes=8),
             step=3,
             book_line_at=SCHEDULED_START + timedelta(minutes=12),
         )
         in_play_unstamped = _game_row(
-            3, "total", "bp:12", FIRST_PITCH + timedelta(minutes=9), step=4
+            3, "total", "draftkings", FIRST_PITCH + timedelta(minutes=9), step=4
         )
         db.rows.extend([in_play_stamped, in_play_unstamped])
         n = await promote_closing_game_rows(
@@ -389,10 +394,10 @@ class TestRestartMidGame:
 
     @pytest.mark.asyncio
     async def test_a_restart_minutes_later_promotes_no_moved_price(self) -> None:
-        db = _FakeOddsDb([_game_row(1, "moneyline", "bp:12", FETCHES[-1])])
+        db = _FakeOddsDb([_game_row(1, "moneyline", "draftkings", FETCHES[-1])])
         assert await promote_closing_game_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 1
         db.rows.append(
-            _game_row(2, "moneyline", "bp:12", FIRST_PITCH + timedelta(minutes=2), step=5)
+            _game_row(2, "moneyline", "draftkings", FIRST_PITCH + timedelta(minutes=2), step=5)
         )
         n = await promote_closing_game_rows(
             db, GAME_PK, FIRST_PITCH + timedelta(minutes=7), scheduled_start=None
@@ -402,10 +407,10 @@ class TestRestartMidGame:
 
     @pytest.mark.asyncio
     async def test_a_restart_promotes_no_in_play_prop_row(self) -> None:
-        db = _FakeOddsDb([_prop_row(1, 100, "hits", "bp:12", FETCHES[-1])])
+        db = _FakeOddsDb([_prop_row(1, 100, "hits", "draftkings", FETCHES[-1])])
         assert await promote_closing_prop_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 1
         db.rows.append(
-            _prop_row(2, 100, "hits", "bp:12", FIRST_PITCH + timedelta(minutes=8), step=2)
+            _prop_row(2, 100, "hits", "draftkings", FIRST_PITCH + timedelta(minutes=8), step=2)
         )
         n = await promote_closing_prop_rows(
             db, GAME_PK, FIRST_PITCH + timedelta(hours=1), scheduled_start=None
@@ -422,12 +427,12 @@ class TestRestartMidGame:
 def _delayed_pair() -> tuple[dict[str, Any], dict[str, Any]]:
     """A book's line before a delay (stamped inside the grace) and its move during it."""
     early = _game_row(
-        1, "total", "bp:12", FETCHES[0], book_line_at=SCHEDULED_START - timedelta(minutes=30)
+        1, "total", "draftkings", FETCHES[0], book_line_at=SCHEDULED_START - timedelta(minutes=30)
     )
     late = _game_row(
         2,
         "total",
-        "bp:12",
+        "draftkings",
         FETCHES[-1],
         step=1,
         book_line_at=SCHEDULED_START + timedelta(minutes=20),
@@ -482,9 +487,13 @@ class TestLateStamp:
 
     def test_a_stamp_inside_the_grace_and_a_row_with_no_stamp_pass(self) -> None:
         inside = _game_row(
-            1, "total", "bp:12", FETCHES[-1], book_line_at=SCHEDULED_START + timedelta(minutes=5)
+            1,
+            "total",
+            "draftkings",
+            FETCHES[-1],
+            book_line_at=SCHEDULED_START + timedelta(minutes=5),
         )
-        unstamped = _game_row(2, "total", "bp:10", FETCHES[-1])
+        unstamped = _game_row(2, "total", "fanduel", FETCHES[-1])
         picks = closing_candidates([inside, unstamped], scheduled_start=SCHEDULED_START)
         assert [i for i, _ in picks] == [1, 2]
 
@@ -492,7 +501,7 @@ class TestLateStamp:
         naive_late = _game_row(
             1,
             "total",
-            "bp:12",
+            "draftkings",
             FETCHES[-1],
             book_line_at=(SCHEDULED_START + timedelta(minutes=20)).replace(tzinfo=None),
         )
@@ -508,8 +517,8 @@ class TestExistingLoaderRow:
     @pytest.mark.asyncio
     async def test_existing_loader_row_blocks_the_rewrite(self) -> None:
         rows = [
-            _game_row(1, "moneyline", "bp:12", FETCHES[-1]),
-            _game_row(2, "moneyline", "bp:10", FETCHES[-1]),
+            _game_row(1, "moneyline", "draftkings", FETCHES[-1]),
+            _game_row(2, "moneyline", "fanduel", FETCHES[-1]),
         ]
         blocked_hash = closing_hash(rows[0])
         db = AsyncMock()
@@ -529,7 +538,7 @@ class TestExistingLoaderRow:
 
     @pytest.mark.asyncio
     async def test_a_loader_row_already_in_the_table_stays_the_only_closing_row(self) -> None:
-        promoted = _game_row(1, "total", "bp:12", FETCHES[-1])
+        promoted = _game_row(1, "total", "draftkings", FETCHES[-1])
         loader_row = {
             **promoted,
             "id": 2,
@@ -545,7 +554,7 @@ class TestExistingLoaderRow:
     @pytest.mark.asyncio
     async def test_every_source_gets_its_own_existence_check(self) -> None:
         rows = [
-            _game_row(1, "moneyline", "bp:12", FETCHES[-1]),
+            _game_row(1, "moneyline", "draftkings", FETCHES[-1]),
             _game_row(2, "moneyline", "consensus", FETCHES[-1], source="mock"),
         ]
         db = AsyncMock()
@@ -559,7 +568,7 @@ class TestExistingLoaderRow:
         """The BettingPros provider hashes a price as a float (-110.0), and the
         table stores it as an INTEGER. The closing hash follows the writer's
         typing, so the nightly loader's float-typed closing row deduplicates."""
-        written = _game_row(1, "total", "bp:12", FETCHES[-1])
+        written = _game_row(1, "total", "draftkings", FETCHES[-1])
         as_written = {
             **written,
             "over_ml": float(written["over_ml"]),
@@ -571,7 +580,7 @@ class TestExistingLoaderRow:
         assert closing_hash(stored) != _odds_hash({**written, "line_type": "closing"})
 
     def test_a_row_with_no_stored_hash_takes_the_loader_typing(self) -> None:
-        row = {**_game_row(1, "total", "bp:12", FETCHES[-1]), "odds_hash": None}
+        row = {**_game_row(1, "total", "draftkings", FETCHES[-1]), "odds_hash": None}
         float_typed = {
             **row,
             "line_type": "closing",
@@ -614,8 +623,8 @@ class TestPropsPromote:
     @pytest.mark.asyncio
     async def test_a_prop_loader_row_blocks_only_its_own_player(self) -> None:
         rows = [
-            _prop_row(1, 100, "hits", "bp:12", FETCHES[-1]),
-            _prop_row(2, 200, "hits", "bp:12", FETCHES[-1]),
+            _prop_row(1, 100, "hits", "draftkings", FETCHES[-1]),
+            _prop_row(2, 200, "hits", "draftkings", FETCHES[-1]),
         ]
         blocked = closing_hash(rows[0])
         db = AsyncMock()
@@ -843,7 +852,7 @@ class TestLoaderMissingOdds:
         assert "NOT EXISTS (SELECT 1 FROM raw.game_odds t" in sql
         # Props count only for a game with lineup rows.
         assert "raw.game_lineups" in sql and "raw.prop_odds" in sql
-        assert "t.book LIKE 'bp:%'" in sql
+        assert "t.book <> 'consensus'" in sql
         assert params == ["closing", "closing"]
 
     def test_an_opening_row_in_either_table_counts(self) -> None:
@@ -853,9 +862,9 @@ class TestLoaderMissingOdds:
         )
         assert sql.startswith(
             "AND (NOT (EXISTS (SELECT 1 FROM raw.game_odds t WHERE t.game_pk = "
-            "raw.games.game_pk AND t.line_type = $1 AND t.book LIKE 'bp:%') OR "
+            "raw.games.game_pk AND t.line_type = $1 AND t.book <> 'consensus') OR "
             "EXISTS (SELECT 1 FROM raw.prop_odds t WHERE t.game_pk = raw.games.game_pk "
-            "AND t.line_type = $2 AND t.book LIKE 'bp:%'))) AND NOT ("
+            "AND t.line_type = $2 AND t.book <> 'consensus'))) AND NOT ("
         )
         # A game the loader tried two or more days after the game date is skipped.
         assert "COALESCE(t.last_seen_at, t.fetched_at) >= raw.games.game_date + 2" in sql
@@ -867,13 +876,13 @@ class TestLoaderMissingOdds:
             line_types=("closing",),
             game_odds=True,
             props=True,
-            book_id=12,
+            book="draftkings",
             game_markets=("moneyline",),
             prop_stats=("singles",),
         )
-        assert "t.book = $1" in sql and "LIKE" not in sql
+        assert "t.book = $1" in sql and "consensus" not in sql
         assert "t.market_type = ANY($2)" in sql and "t.prop_stat = ANY($3)" in sql
-        assert params == ["bp:12", ["moneyline"], ["singles"], "closing", "closing"]
+        assert params == ["draftkings", ["moneyline"], ["singles"], "closing", "closing"]
 
     def test_a_full_market_set_adds_no_market_filter(self) -> None:
         loader = _load_loader()

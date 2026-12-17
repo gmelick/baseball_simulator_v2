@@ -7,8 +7,8 @@ loads the opening and the closing line by default (``--line-types``). BettingPro
 returns each market's opener with every offer, so the loader recovers an opening
 line at any time.
 
-What it writes. Each book's prices go to their own row, labelled ``book = 'bp:<id>'``
-(``bp:0`` is the vendor's blended line, stored and never graded). A closing row is
+What it writes. Each book's prices go to their own row, with our book name in ``book``
+(the vendor's blended line too, stored and never graded). A closing row is
 written for every book that prices every side of the market. An opening row is
 written only for the opener, the one book that opened every side. The loader asks a
 pitcher for the pitcher markets and every other player for the batter markets
@@ -71,7 +71,7 @@ from betting.load_odds_to_db import load_odds, odds_source
 
 # The market and book vocabulary is imported, never copied.
 from betting.markets import (
-    BOOK_IDS_BY_NAME,
+    BOOK_NAMES,
     GAME_MARKET_TYPES,
     PROP_STATS,
     PropRole,
@@ -190,22 +190,20 @@ def _select_line_types(requested: list[str] | None) -> tuple[str, ...]:
     return tuple(lt for lt in KNOWN_LINE_TYPES if lt in wanted)
 
 
-def _select_book(requested: str | None) -> int | None:
-    """The book id ``--book`` names, or ``None`` for every book.
+def _select_book(requested: str | None) -> str | None:
+    """The book ``--book`` names, or ``None`` for every book.
 
-    ``resolve_book`` reads a short name (``draftkings``, ``DraftKings``) or a
-    label (``bp:12``). A name it does not know raises ``ValueError`` naming the
-    known names, so a typo stops the run before any fetch.
+    A name ``resolve_book`` does not know raises ``ValueError`` with the known names, so a
+    typo stops the run before any fetch.
     """
     if requested is None or not str(requested).strip():
         return None
-    book_id = resolve_book(str(requested).strip())
-    if book_id is None:
+    book = resolve_book(str(requested))
+    if book is None:
         raise ValueError(
-            f"Unknown book {requested!r}. Known names: {', '.join(sorted(BOOK_IDS_BY_NAME))}"
-            " (or a label such as bp:12)."
+            f"Unknown book {requested!r}. Known names: {', '.join(sorted(BOOK_NAMES))}"
         )
-    return book_id
+    return book
 
 
 def _select_retry_policy(retries: int, retry_wait_s: float) -> tuple[int, float]:
@@ -326,7 +324,7 @@ def _missing_odds_clause(
     line_types: tuple[str, ...],
     game_odds: bool,
     props: bool,
-    book_id: int | None = None,
+    book: str | None = None,
     game_markets: tuple[str, ...] | None = None,
     prop_stats: tuple[str, ...] | None = None,
 ) -> tuple[str, list[object]]:
@@ -337,8 +335,8 @@ def _missing_odds_clause(
     markets, ``raw.prop_odds`` for the props of a game with lineup rows (the
     loader loads no props without them). For the opening line a row in either
     table counts: only the opener book writes one, so a game whose game markets
-    had no opener gains nothing from a reload. Only one-row-per-book rows count
-    (``bp:<id>``); a ``--book`` run counts that book's rows only. A market
+    had no opener gains nothing from a reload. A ``consensus`` row, which mixes books,
+    does not count; a ``--book`` run counts that book's rows only. A market
     subset (``--game-markets``, ``--prop-stats``) counts only its markets.
 
     A game the loader already tried is never missing: one of its rows was
@@ -355,10 +353,10 @@ def _missing_odds_clause(
         params.append(value)
         return f"${len(params)}"
 
-    if book_id is None:
-        book_sql = "t.book LIKE 'bp:%'"
+    if book is None:
+        book_sql = "t.book <> 'consensus'"
     else:
-        book_sql = f"t.book = {bind(f'bp:{book_id}')}"
+        book_sql = f"t.book = {bind(book)}"
     market_sql = {"raw.game_odds": "", "raw.prop_odds": ""}
     if game_markets and set(game_markets) != set(GAME_MARKET_TYPES):
         market_sql["raw.game_odds"] = f" AND t.market_type = ANY({bind(list(game_markets))})"
@@ -512,7 +510,7 @@ async def run(args: argparse.Namespace) -> int:
     line_types = _select_line_types(getattr(args, "line_types", None))
     no_game_odds = bool(getattr(args, "no_game_odds", False))
     # --book restricts the run to one book's rows.
-    book_id = _select_book(getattr(args, "book", None))
+    book = _select_book(getattr(args, "book", None))
     # The vendor-read retry policy (--retries / --retry-wait).
     retries, retry_wait_s = _select_retry_policy(
         getattr(args, "retries", DEFAULT_RETRIES),
@@ -532,7 +530,7 @@ async def run(args: argparse.Namespace) -> int:
         list(game_markets),
         list(prop_stats),
         list(line_types),
-        "every book" if book_id is None else book_display_name(f"bp:{book_id}"),
+        "every book" if book is None else book_display_name(book),
         cache_ttl,
     )
     _hand_over_retry_policy(provider, retries, retry_wait_s)
@@ -545,7 +543,7 @@ async def run(args: argparse.Namespace) -> int:
             line_types=line_types,
             game_odds=not no_game_odds,
             props=not args.no_props,
-            book_id=book_id,
+            book=book,
             game_markets=game_markets,
             prop_stats=prop_stats,
         )
@@ -613,7 +611,7 @@ async def run(args: argparse.Namespace) -> int:
                     restamp=restamp,
                     line_types=line_types,
                     game_markets=game_markets,
-                    book_id=book_id,
+                    book=book,
                     failures=load_failures,
                     written_by_book=written_by_book,
                 )
@@ -633,7 +631,7 @@ async def run(args: argparse.Namespace) -> int:
                         game_markets=None,
                         roles=roles,
                         prop_stats=prop_stats,
-                        book_id=book_id,
+                        book=book,
                         failures=load_failures,
                         written_by_book=written_by_book,
                     )
@@ -774,8 +772,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--book",
         default=None,
         metavar="NAME",
-        help="SIM-555: load only this book's rows (a short name such as draftkings, "
-        "or a label such as bp:12). Default: every book.",
+        help="SIM-555: load only this book's rows (for example draftkings). Default: every book.",
     )
     args = p.parse_args(argv)
     # Fail loudly on an unknown market, line type or book,

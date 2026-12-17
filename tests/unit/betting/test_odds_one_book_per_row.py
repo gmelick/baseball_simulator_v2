@@ -30,6 +30,7 @@ from typing import Any
 import pytest
 
 from betting.bettingpros.fetch_odds import (
+    _BOOK_NAME_BY_ID,
     F5_EXCLUDED_BOOKS,
     F5_EXCLUDED_MARKETS,
     F5_TWIN_MARKETS,
@@ -46,11 +47,10 @@ from betting.bettingpros.fetch_odds import (
     twin_price_tolerance,
 )
 from betting.markets import (
+    BETTABLE_BOOKS,
+    BOOK_KIND,
     GAME_ODDS_FIELDS,
-    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
-    book_kind,
-    is_bettable,
 )
 from betting.pricing import implied_prob_from_american
 from betting.validate_odds import (
@@ -68,6 +68,9 @@ from betting.validate_odds import (
     RefusalTally,
     check_row,
 )
+
+#: Our book name -> the BettingPros id, to find a row's book in the recorded payload.
+ID_BY_BOOK = {name: book_id for book_id, name in _BOOK_NAME_BY_ID.items()}
 
 _ROOT = Path(__file__).resolve().parents[3]
 _FIX = _ROOT / "tests" / "fixtures" / "bettingpros"
@@ -266,15 +269,25 @@ class TestOneRowPerBook:
         provider = _Fixture92857()
         rows = provider.get_odds_by_book(746437, line_type="closing", market_type="moneyline")
         labels = [r["book"] for r in rows]
-        assert labels == [f"bp:{b}" for b in (0, 10, 12, 19, 13, 24, 33, 15, 18, 27)]
-        assert [book_kind(label) for label in labels].count("sportsbook") == 9
+        assert labels == [
+            "bettingprosconsensus",
+            "fanduel",
+            "draftkings",
+            "betmgm",
+            "caesars",
+            "bet365",
+            "thescorebet",
+            "sugarhouse",
+            "betrivers",
+            "partycasino",
+        ]
+        assert [BOOK_KIND[label] for label in labels].count("sportsbook") == 9
         # Each side comes from that book's own line in the payload.
         sels = _load("offers_ml_92857.json")["offers"][0]["selections"]
         det = next(s for s in sels if s["participant"] == "DET")
         sea = next(s for s in sels if s["participant"] == "SEA")
         for row in rows:
-            book_id = row["book_id"]
-            assert row["book"] == f"bp:{book_id}"
+            book_id = ID_BY_BOOK[row["book"]]
             assert row["home_ml"] == _book_line(det, book_id)["cost"]  # DET is home
             assert row["away_ml"] == _book_line(sea, book_id)["cost"]
             assert row["line_type"] == "closing"
@@ -282,7 +295,7 @@ class TestOneRowPerBook:
             assert row["is_sharp_book"] is False
         opening = provider.get_odds_by_book(746437, line_type="opening", market_type="moneyline")
         assert len(opening) == 1
-        assert opening[0]["book"] == "bp:10"  # FanDuel opened both sides
+        assert opening[0]["book"] == "fanduel"  # FanDuel opened both sides
         assert (opening[0]["home_ml"], opening[0]["away_ml"]) == (126, -148)
 
     def test_the_rows_carry_every_get_odds_key(self) -> None:
@@ -296,7 +309,6 @@ class TestOneRowPerBook:
             "market_type",
             "is_sharp_book",
             *GAME_ODDS_FIELDS,
-            "book_id",
             "book_line_at",
             "scheduled_start",
             "game_date",
@@ -312,11 +324,11 @@ class TestOneRowPerBook:
         opening = provider.get_odds_by_book(1, line_type="opening", market_type="f1_moneyline")
         assert len(opening) == 1
         row = opening[0]
-        assert row["book"] == "bp:13"
+        assert row["book"] == "caesars"
         assert (row["home_ml"], row["away_ml"]) == (-120, -110)  # ATL home, TB away
         assert row["draw_ml"] is None
         closing = provider.get_odds_by_book(1, line_type="closing", market_type="f1_moneyline")
-        assert [r["book"] for r in closing] == ["bp:0", "bp:10", "bp:13"]
+        assert [r["book"] for r in closing] == ["bettingprosconsensus", "fanduel", "caesars"]
 
     def test_two_openers_write_no_opening_row(self) -> None:
         offers = _offers(
@@ -334,7 +346,9 @@ class TestOneRowPerBook:
         provider = _Synthetic({122: offers})
         assert provider.get_odds_by_book(1, line_type="opening") == []
         closing = provider.get_odds_by_book(1, line_type="closing")
-        assert [(r["book"], r["home_ml"], r["away_ml"]) for r in closing] == [("bp:12", -145, 125)]
+        assert [(r["book"], r["home_ml"], r["away_ml"]) for r in closing] == [
+            ("draftkings", -145, 125)
+        ]
 
     def test_a_book_quoting_one_side_gives_no_row(self) -> None:
         """Plan test 3 (first half)."""
@@ -343,10 +357,10 @@ class TestOneRowPerBook:
             _sel(participant="BAL", books={12: _line(1, 125, _T)}),
         )
         rows = _Synthetic({122: offers}).get_odds_by_book(1, line_type="closing")
-        assert [r["book"] for r in rows] == ["bp:12"]
+        assert [r["book"] for r in rows] == ["draftkings"]
         # In the captured payload theScore (33) quotes only the tie: no row.
         f1 = _Fixture99026().get_odds_by_book(1, line_type="closing", market_type="f1_moneyline")
-        assert "bp:33" not in {r["book"] for r in f1}
+        assert "thescorebet" not in {r["book"] for r in f1}
 
     def test_a_side_missing_from_the_payload_gives_no_row_at_all(self) -> None:
         offers = _offers(
@@ -358,46 +372,49 @@ class TestOneRowPerBook:
         assert all(provider.get_odds(1)[f] is None for f in GAME_ODDS_FIELDS)
 
     def test_the_blend_is_stored_and_kinded(self) -> None:
-        """Plan test 3 (second half): bp:0 is a row, a blend, never the default."""
+        """Plan test 3 (second half): bettingprosconsensus is a row, a blend, never the default."""
         provider = _Fixture92857()
         rows = provider.get_odds_by_book(746437, line_type="closing")
-        blend = _by_book(rows)["bp:0"]
-        assert book_kind(blend["book"]) == "blend"
-        assert provider.get_odds(746437, line_type="closing")["book"] != "bp:0"
+        blend = _by_book(rows)["bettingprosconsensus"]
+        assert BOOK_KIND[blend["book"]] == "blend"
+        assert provider.get_odds(746437, line_type="closing")["book"] != "bettingprosconsensus"
         # A market only the blend quotes gives an empty default row.
         offers = _offers(
             _sel(participant="SD", books={0: _line(1, -145, _T), 73: _line(1, -150, _T)}),
             _sel(participant="BAL", books={0: _line(1, 125, _T), 73: _line(1, 130, _T)}),
         )
         synthetic = _Synthetic({122: offers})
-        assert [r["book"] for r in synthetic.get_odds_by_book(1)] == ["bp:0", "bp:73"]
+        assert [r["book"] for r in synthetic.get_odds_by_book(1)] == [
+            "bettingprosconsensus",
+            "polymarket",
+        ]
         default = synthetic.get_odds(1)
         assert default["book"] == "consensus"
         assert all(default[f] is None for f in GAME_ODDS_FIELDS)
         # The by-book read still carries the blend's prices.
-        assert _by_book(synthetic.get_odds_by_book(1))["bp:0"]["home_ml"] == -145
+        assert _by_book(synthetic.get_odds_by_book(1))["bettingprosconsensus"]["home_ml"] == -145
 
     def test_get_odds_returns_the_first_preferred_book(self) -> None:
         """Plan test 4."""
         provider = _Fixture92857()
         dk = provider.get_odds(746437, line_type="closing")
-        assert dk["book"] == "bp:12" and dk["book_id"] == 12
+        assert dk["book"] == "draftkings"
         assert (dk["home_ml"], dk["away_ml"]) == (120, -142)
         # The other books' rows ride the by-book read.
         rows = _by_book(provider.get_odds_by_book(746437, line_type="closing"))
-        assert rows["bp:12"] == dk
-        fd = rows["bp:10"]
+        assert rows["draftkings"] == dk
+        fd = rows["fanduel"]
         assert (fd["home_ml"], fd["away_ml"]) == (116, -136)
-        assert rows["bp:13"]["home_ml"] == 122
-        assert "bp:49" not in rows  # Hard Rock has no row
-        assert rows["bp:33"]["home_ml"] is not None
+        assert rows["caesars"]["home_ml"] == 122
+        assert "hardrock" not in rows  # Hard Rock has no row
+        assert rows["thescorebet"]["home_ml"] is not None
 
     def test_the_default_falls_to_the_next_preferred_book(self, monkeypatch) -> None:
         # The first-inning run line: the first book on the list with a row answers
         # (on the 2026-09-29 list, theScore: DraftKings, BetMGM and FanDuel have none).
         provider = _Fixture99026()
         rows = _by_book(provider.get_odds_by_book(1, line_type="closing", market_type="f1_runline"))
-        graded = next(label for label in GRADED_BOOK_LABELS if label in rows)
+        graded = next(label for label in GRADED_BOOK_PREFERENCE if label in rows)
         row = provider.get_odds(1, line_type="closing", market_type="f1_runline")
         assert row["book"] == graded
         # A sportsbook off the list answers when no listed book has a row. Every
@@ -405,13 +422,13 @@ class TestOneRowPerBook:
         # PartyCasino (27) off it.
         monkeypatch.setattr(
             "betting.bettingpros.fetch_odds.GRADED_BOOK_PREFERENCE",
-            tuple(b for b in GRADED_BOOK_PREFERENCE if b != 27),
+            tuple(b for b in GRADED_BOOK_PREFERENCE if b != "partycasino"),
         )
         offers = _offers(
             _sel(participant="SD", books={0: _line(1, -145, _T), 27: _line(1, -150, _T)}),
             _sel(participant="BAL", books={0: _line(1, 125, _T), 27: _line(1, 130, _T)}),
         )
-        assert _Synthetic({122: offers}).get_odds(1)["book"] == "bp:27"
+        assert _Synthetic({122: offers}).get_odds(1)["book"] == "partycasino"
         # Review fix (VOCAB-1): a pick'em app (Betr, 45) or an id the vocabulary
         # does not list (999) is never the default, even with no other book.
         for book_id in (45, 999):
@@ -426,9 +443,9 @@ class TestOneRowPerBook:
         """Plan test 5: FanDuel's first-five run line is flagged is_off."""
         rows = _Fixture99026().get_odds_by_book(1, line_type="closing", market_type="f5_runline")
         labels = [r["book"] for r in rows]
-        assert "bp:10" not in labels
-        assert "bp:33" in labels
-        score = _by_book(rows)["bp:33"]
+        assert "fanduel" not in labels
+        assert "thescorebet" in labels
+        score = _by_book(rows)["thescorebet"]
         assert (score["home_spread"], score["home_spread_ml"]) == (-0.5, 105)
         assert (score["away_spread"], score["away_spread_ml"]) == (0.5, -135)
 
@@ -460,8 +477,8 @@ class TestOneRowPerBook:
             provider.get_odds_by_book(1, line_type="closing", market_type="f1_total")
         )
         # DraftKings' over is stamped 16:15:33 and its under 16:15:35: the row takes the newer.
-        assert closing["bp:12"]["book_line_at"] == _utc("2026-09-10 16:15:35")
-        assert closing["bp:12"]["book_line_at"].tzinfo is not None
+        assert closing["draftkings"]["book_line_at"] == _utc("2026-09-10 16:15:35")
+        assert closing["draftkings"]["book_line_at"].tzinfo is not None
 
     def test_the_total_keeps_one_line_for_both_sides(self) -> None:
         """Plan test 7: the row carries both sides' lines; the guard refuses a mismatch."""
@@ -474,20 +491,20 @@ class TestOneRowPerBook:
             _sel(selection="under", books={12: _line(9, -115, _T), 10: _line(8.5, -110, _T)}),
         )
         rows = _by_book(_Synthetic({175: offers}).get_odds_by_book(1, market_type="total"))
-        mixed = rows["bp:12"]
+        mixed = rows["draftkings"]
         assert (mixed["total_line"], mixed["over_line"], mixed["under_line"]) == (8.5, 8.5, 9)
         refusal = check_row(mixed)
         assert refusal is not None and refusal.rule == "total_line_mismatch"
-        assert check_row(rows["bp:10"]) is None
+        assert check_row(rows["fanduel"]) is None
 
     def test_a_three_way_row_keeps_draw_empty_when_the_book_lists_no_tie(self) -> None:
         """Plan test 12: Caesars prices the first-inning moneyline with no tie."""
         rows = _by_book(
             _Fixture99026().get_odds_by_book(1, line_type="closing", market_type="f1_moneyline")
         )
-        assert rows["bp:13"]["draw_ml"] is None
-        assert (rows["bp:13"]["home_ml"], rows["bp:13"]["away_ml"]) == (-125, -105)
-        assert rows["bp:10"]["draw_ml"] == -125  # FanDuel lists the tie
+        assert rows["caesars"]["draw_ml"] is None
+        assert (rows["caesars"]["home_ml"], rows["caesars"]["away_ml"]) == (-125, -105)
+        assert rows["fanduel"]["draw_ml"] == -125  # FanDuel lists the tie
 
     def test_the_three_full_game_markets_fill_only_their_own_columns(self) -> None:
         """Plan test 13: the legacy all-three-markets row is gone."""
@@ -535,29 +552,38 @@ class TestPropRowsByBook:
     def test_one_row_per_book_and_the_opener(self) -> None:
         provider = _Fixture92857()
         rows = provider.get_prop_odds_by_book(746437, 682243, "strikeouts", line_type="closing")
-        assert [r["book"] for r in rows] == [f"bp:{b}" for b in (0, 10, 19, 37, 36, 15, 18, 27)]
+        assert [r["book"] for r in rows] == [
+            "bettingprosconsensus",
+            "fanduel",
+            "betmgm",
+            "prizepicks",
+            "underdog",
+            "sugarhouse",
+            "betrivers",
+            "partycasino",
+        ]
         by_book = _by_book(rows)
-        assert (by_book["bp:18"]["over_ml"], by_book["bp:18"]["under_ml"]) == (-108, -127)
-        assert by_book["bp:18"]["book_line_at"] == _utc("2024-08-15 17:01:41")
-        assert (by_book["bp:37"]["line"], by_book["bp:37"]["over_line"]) == (5, 5)
+        assert (by_book["betrivers"]["over_ml"], by_book["betrivers"]["under_ml"]) == (-108, -127)
+        assert by_book["betrivers"]["book_line_at"] == _utc("2024-08-15 17:01:41")
+        assert (by_book["prizepicks"]["line"], by_book["prizepicks"]["over_line"]) == (5, 5)
         for row in rows:
-            for key in ("player_id", "prop_stat", "line", "over_line", "under_line", "book_id"):
+            for key in ("player_id", "prop_stat", "line", "over_line", "under_line"):
                 assert key in row
             assert row["prop_stat"] == "strikeouts" and row["player_id"] == 682243
         opening = provider.get_prop_odds_by_book(746437, 682243, "strikeouts", line_type="opening")
         assert [(r["book"], r["line"], r["over_ml"], r["under_ml"]) for r in opening] == [
-            ("bp:10", 5.5, 128, -164)
+            ("fanduel", 5.5, 128, -164)
         ]
 
     #: The strikeout prop's closing (line, over, under) per sportsbook in the
     #: captured fixture. DraftKings has no offer. BetMGM and PartyCasino post one
     #: price; so do BetRivers and SugarHouse.
     K_CLOSES = {
-        "bp:10": (5.5, 100, -128),  # FanDuel
-        "bp:15": (5.5, -108, -127),  # SugarHouse
-        "bp:18": (5.5, -108, -127),  # BetRivers
-        "bp:19": (5.5, 100, -135),  # BetMGM
-        "bp:27": (5.5, 100, -135),  # PartyCasino
+        "fanduel": (5.5, 100, -128),  # FanDuel
+        "sugarhouse": (5.5, -108, -127),  # SugarHouse
+        "betrivers": (5.5, -108, -127),  # BetRivers
+        "betmgm": (5.5, 100, -135),  # BetMGM
+        "partycasino": (5.5, 100, -135),  # PartyCasino
     }
 
     def test_the_strikeout_closes_per_sportsbook(self) -> None:
@@ -568,7 +594,7 @@ class TestPropRowsByBook:
         closes = {
             book: (row["line"], row["over_ml"], row["under_ml"])
             for book, row in by_book.items()
-            if is_bettable(book)
+            if book in BETTABLE_BOOKS
         }
         assert closes == self.K_CLOSES
 
@@ -666,13 +692,13 @@ class TestGuard:
                 1, line_type="closing", market_type="f1_runline"
             )
         )
-        hard_rock = rows["bp:49"]
+        hard_rock = rows["hardrock"]
         assert (hard_rock["home_spread"], hard_rock["away_spread"]) == (1, 1)
         refusal = check_row(hard_rock)
         assert refusal is not None and refusal.rule == "equal_spreads_priced_like_a_pair"
         assert "1.078" in refusal.message
-        assert check_row(rows["bp:10"]) is None  # FanDuel's -1.5 / +1.5 pair
-        assert check_row(rows["bp:33"]) is None  # theScore's -0.5 / +0.5 pair
+        assert check_row(rows["fanduel"]) is None  # FanDuel's -1.5 / +1.5 pair
+        assert check_row(rows["thescorebet"]) is None  # theScore's -0.5 / +0.5 pair
         # A real "+1.5 / +1.5" listing (two separate bets at -200 each) adds 1.33: kept.
         assert check_row(_runline(1.5, -200, 1.5, -200)) is None
         # A both "-1.5" listing adds below 1.00: kept.
@@ -844,12 +870,12 @@ class TestSameLineZero:
         assert check_row({**three_way(300, 400, None), "market_type": "moneyline"}) is None
 
     def test_the_fanduel_2025_07_03_first_five_row_is_refused(self) -> None:
-        """The census row: FanDuel's (bp:10) first-five moneyline on 2025-07-03 carried
+        """The census row: FanDuel's (fanduel) first-five moneyline on 2025-07-03 carried
         its first-inning team prices beside a first-five tie. Its tie (+560, 0.152)
         passes the tie rule; the three prices add to 0.670. Its own first-inning row
         (+190 / +430 / -110) adds to 1.057 and is kept."""
         f5 = {
-            "book": "bp:10",
+            "book": "fanduel",
             "market_type": "f5_moneyline",
             "line_type": "closing",
             "home_ml": 210,
@@ -1015,14 +1041,14 @@ class TestSameLineZero:
             {122: offers}, game_date="2025-04-08", start=datetime(2025, 4, 8, 23, 5)
         )
         rows = _by_book(provider.get_odds_by_book(1, line_type="closing"))
-        assert rows["bp:12"]["scheduled_start"] == _utc(start)
-        assert check_row(rows["bp:12"]) is None
-        refusal = check_row(rows["bp:10"])
+        assert rows["draftkings"]["scheduled_start"] == _utc(start)
+        assert check_row(rows["draftkings"]) is None
+        refusal = check_row(rows["fanduel"])
         assert refusal is not None and refusal.rule == "late_closing_stamp"
         assert "40 minutes" in refusal.message
         # A current or opening row is never refused for its stamp.
         current = _by_book(provider.get_odds_by_book(1, line_type="current"))
-        assert check_row(current["bp:10"]) is None
+        assert check_row(current["fanduel"]) is None
 
     def test_a_naive_stamp_reads_as_utc(self) -> None:
         row = {
@@ -1043,21 +1069,21 @@ class TestSameLineZero:
         tally.offered(40)
         pair = Refusal("equal_spreads_priced_like_a_pair", "x")
         late = Refusal("late_closing_stamp", "y")
-        tally.add(pair, "f1_runline", "bp:49")
-        tally.add(pair, "f1_runline", "bp:49")
-        tally.add(late, "moneyline", "bp:10")
+        tally.add(pair, "f1_runline", "hardrock")
+        tally.add(pair, "f1_runline", "hardrock")
+        tally.add(late, "moneyline", "fanduel")
         assert tally.refused == 3
         assert tally.n_offered == 40
         assert tally.counts() == {
-            ("equal_spreads_priced_like_a_pair", "f1_runline", "bp:49"): 2,
-            ("late_closing_stamp", "moneyline", "bp:10"): 1,
+            ("equal_spreads_priced_like_a_pair", "f1_runline", "hardrock"): 2,
+            ("late_closing_stamp", "moneyline", "fanduel"): 1,
         }
         summary = tally.summary()
         assert summary.splitlines()[0] == "guard refusals: 3 of 40 rows offered (7.5%)"
         assert summary.index("equal_spreads_priced_like_a_pair") < summary.index(
             "late_closing_stamp"
         )
-        assert "      bp:49: 2" in summary
+        assert "      hardrock: 2" in summary
         logger = logging.getLogger("test_sim555_tally")
         with caplog.at_level(logging.WARNING, logger="test_sim555_tally"):
             assert tally.warn_if_share_above(0.05, log=logger) is True
@@ -1205,26 +1231,29 @@ class TestFirstFiveExclusions:
                 for market in ("f5_moneyline", "f5_runline", "f5_total")
             }
             assert books == {
-                "f5_moneyline": ["bp:12", "bp:19"],
-                "f5_runline": ["bp:19"],
-                "f5_total": ["bp:19"],
+                "f5_moneyline": ["draftkings", "betmgm"],
+                "f5_runline": ["betmgm"],
+                "f5_total": ["betmgm"],
             }, day
             moneyline = _by_book(
                 provider.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
             )
-            assert (moneyline["bp:12"]["home_ml"], moneyline["bp:12"]["draw_ml"]) == (125, 450)
-            assert check_row(moneyline["bp:12"]) is None
+            assert (moneyline["draftkings"]["home_ml"], moneyline["draftkings"]["draw_ml"]) == (
+                125,
+                450,
+            )
+            assert check_row(moneyline["draftkings"]) is None
             # DraftKings leads the preference list, so it is the graded row again.
             graded = provider.get_odds(1, line_type="closing", market_type="f5_moneyline")
-            assert graded["book"] == "bp:12"
+            assert graded["book"] == "draftkings"
             assert (
                 provider.get_odds(1, line_type="closing", market_type="f5_runline")["book"]
-                == "bp:19"
+                == "betmgm"
             )
         before = _Synthetic(_dk_f5_payloads(), game_date="2025-02-28")
         for market in ("f5_moneyline", "f5_runline", "f5_total"):
             rows = before.get_odds_by_book(1, line_type="closing", market_type=market)
-            assert "bp:12" in {r["book"] for r in rows}, market
+            assert "draftkings" in {r["book"] for r in rows}, market
 
     def test_the_moneyline_exclusion_is_neither_applied_nor_logged(self, caplog) -> None:
         provider = _Synthetic(_dk_f5_payloads(), game_date="2025-06-01")
@@ -1233,7 +1262,7 @@ class TestFirstFiveExclusions:
                 provider.get_odds_by_book(1, line_type="closing", market_type=market)
         dated = [r.getMessage() for r in caplog.records if "excluded from" in r.getMessage()]
         assert len(dated) == 2
-        assert all("bp:12" in m for m in dated)
+        assert all("draftkings" in m for m in dated)
         assert not any("market 279" in m for m in dated)
 
     def test_an_opener_copying_its_first_inning_opener_gives_no_opening_row(self) -> None:
@@ -1241,7 +1270,7 @@ class TestFirstFiveExclusions:
         assert provider.get_odds_by_book(1, line_type="opening", market_type="f5_runline") == []
         # The first-inning market's own opening row is untouched.
         f1 = provider.get_odds_by_book(1, line_type="opening", market_type="f1_runline")
-        assert [r["book"] for r in f1] == ["bp:10"]
+        assert [r["book"] for r in f1] == ["fanduel"]
 
     def test_a_book_copying_its_first_inning_lines_gives_no_row(self) -> None:
         provider = _Synthetic(_f5_payloads(dk=(-1.5, 280, -1.5, 150)), game_date="2024-08-14")
@@ -1249,31 +1278,36 @@ class TestFirstFiveExclusions:
             r["book"]
             for r in provider.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
         ]
-        assert "bp:24" not in labels  # bet365: the twin
-        assert "bp:10" not in labels  # FanDuel: is_off
-        assert "bp:19" in labels  # BetMGM: a real first-five line
+        assert "bet365" not in labels  # bet365: the twin
+        assert "fanduel" not in labels  # FanDuel: is_off
+        assert "betmgm" in labels  # BetMGM: a real first-five line
         # The first-inning market keeps bet365's row: the twin rule reads the first-five market only.
         f1 = provider.get_odds_by_book(1, line_type="closing", market_type="f1_runline")
-        assert "bp:24" in {r["book"] for r in f1}
+        assert "bet365" in {r["book"] for r in f1}
 
     def test_draftkings_is_dated_out_from_2025_03_01(self) -> None:
         payloads = _f5_payloads(dk=(-1.5, 280, -1.5, 150))
         before = _Synthetic(payloads, game_date="2024-08-14")
         dk = _by_book(before.get_odds_by_book(1, line_type="closing", market_type="f5_runline"))
-        assert "bp:12" in dk  # a real 2024 first-five entry: kept
-        assert check_row(dk["bp:12"]) is None
-        assert before.get_odds(1, line_type="closing", market_type="f5_runline")["book"] == "bp:12"
+        assert "draftkings" in dk  # a real 2024 first-five entry: kept
+        assert check_row(dk["draftkings"]) is None
+        assert (
+            before.get_odds(1, line_type="closing", market_type="f5_runline")["book"]
+            == "draftkings"
+        )
         for day in ("2025-03-01", "2025-06-01"):
             after = _Synthetic(payloads, game_date=day)
             rows = after.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
-            assert "bp:12" not in {r["book"] for r in rows}, day
+            assert "draftkings" not in {r["book"] for r in rows}, day
             # The graded row falls to the next preferred book with a row: BetMGM.
             assert (
-                after.get_odds(1, line_type="closing", market_type="f5_runline")["book"] == "bp:19"
+                after.get_odds(1, line_type="closing", market_type="f5_runline")["book"] == "betmgm"
             )
         # The exclusion reads the first-five markets only.
         full_game = _Synthetic({176: payloads[283]}, game_date="2025-06-01")
-        assert "bp:12" in {r["book"] for r in full_game.get_odds_by_book(1, market_type="runline")}
+        assert "draftkings" in {
+            r["book"] for r in full_game.get_odds_by_book(1, market_type="runline")
+        }
 
     def test_the_win_or_tie_row_is_stored_by_the_provider_and_refused_by_the_guard(self) -> None:
         rows = _by_book(
@@ -1281,7 +1315,7 @@ class TestFirstFiveExclusions:
                 _f5_payloads(dk=(-1.5, 280, -1.5, 150)), game_date="2024-08-14"
             ).get_odds_by_book(1, line_type="closing", market_type="f5_runline")
         )
-        refusal = check_row(rows["bp:13"])
+        refusal = check_row(rows["caesars"])
         assert refusal is not None and refusal.rule == "f5_win_or_tie"
 
     def test_the_dated_exclusion_drops_an_excluded_opener(self) -> None:
@@ -1301,17 +1335,17 @@ class TestFirstFiveExclusions:
         assert after.get_odds_by_book(1, line_type="opening", market_type="f5_runline") == []
         before = _Synthetic({283: offers}, game_date="2024-06-01")
         opening = before.get_odds_by_book(1, line_type="opening", market_type="f5_runline")
-        assert [r["book"] for r in opening] == ["bp:12"]
+        assert [r["book"] for r in opening] == ["draftkings"]
 
     def test_the_captured_first_five_markets(self) -> None:
         provider = _Fixture99026(game_date="2026-09-10", offers_cache_ttl_s=600)
         # First-five total: DraftKings dated out, FanDuel off: the blend alone.
         rows = provider.get_odds_by_book(1, line_type="closing", market_type="f5_total")
-        assert [r["book"] for r in rows] == ["bp:0"]
+        assert [r["book"] for r in rows] == ["bettingprosconsensus"]
         # The first-five moneyline's opener (Caesars) is not a twin: one opening row, tie included.
         opening = provider.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
         assert [(r["book"], r["home_ml"], r["away_ml"], r["draw_ml"]) for r in opening] == [
-            ("bp:13", 112, 120, 460)
+            ("caesars", 112, 120, 460)
         ]
         # The first-five run line fetched its first-inning twin once.
         provider.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
@@ -1350,14 +1384,14 @@ class TestFirstFiveExclusions:
             r["book"]
             for r in provider.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
         ]
-        assert "bp:19" in labels and "bp:24" not in labels
+        assert "betmgm" in labels and "bet365" not in labels
         # An empty first-inning market keeps the first-five rows.
         no_f1 = _Synthetic({283: payloads[283], 282: {"offers": []}}, game_date="2024-08-14")
         labels = [
             r["book"]
             for r in no_f1.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
         ]
-        assert {"bp:24", "bp:19"} <= set(labels)
+        assert {"bet365", "betmgm"} <= set(labels)
 
     def test_the_captured_copier_is_dropped_when_the_first_inning_read_fails(self) -> None:
         """Review fix, on the captured payload: theScore's (33) first-five run line set to
@@ -1386,7 +1420,7 @@ class TestFirstFiveExclusions:
 
         good = _Copier()
         rows = good.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
-        assert rows and "bp:33" not in {r["book"] for r in rows}
+        assert rows and "thescorebet" not in {r["book"] for r in rows}
         flaky = _Copier()
         flaky.fail = True
         assert flaky.get_odds_by_book(1, line_type="closing", market_type="f5_runline") == []
@@ -1399,11 +1433,11 @@ class TestFirstFiveExclusions:
         copy: Caesars' row stays."""
         captured = _Fixture99026(game_date="2024-08-14")
         rows = captured.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
-        assert [r["book"] for r in rows] == ["bp:0", "bp:10", "bp:13"]
-        caesars = _by_book(rows)["bp:13"]
+        assert [r["book"] for r in rows] == ["bettingprosconsensus", "fanduel", "caesars"]
+        caesars = _by_book(rows)["caesars"]
         assert (caesars["home_ml"], caesars["away_ml"], caesars["draw_ml"]) == (-135, 105, 460)
         opening = captured.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
-        assert [(r["book"], r["draw_ml"]) for r in opening] == [("bp:13", 460)]
+        assert [(r["book"], r["draw_ml"]) for r in opening] == [("caesars", 460)]
 
         # Synthetic: SD home, BAL away, each book's first-five against its first-inning entry.
         f5 = _offers(
@@ -1471,12 +1505,12 @@ class TestFirstFiveExclusions:
         #   the provider keeps it. Its team prices (-135 / +105) add to 1.062: the
         #   tie-refunded two-way pair beside a separate tie, which the guard refuses
         #   (three_way_two_way_team_prices, the book-order read of 2026-09-29).
-        assert list(kept) == ["bp:24", "bp:19", "bp:13"]
-        assert kept["bp:13"]["draw_ml"] == 460
-        refused = check_row(kept["bp:24"])
+        assert list(kept) == ["bet365", "betmgm", "caesars"]
+        assert kept["caesars"]["draw_ml"] == 460
+        refused = check_row(kept["bet365"])
         assert refused is not None and refused.rule == "f5_tie_price"
-        assert check_row(kept["bp:19"]) is None
-        refused = check_row(kept["bp:13"])
+        assert check_row(kept["betmgm"]) is None
+        refused = check_row(kept["caesars"])
         assert refused is not None and refused.rule == "three_way_two_way_team_prices"
 
     def test_the_moneyline_twin_needs_identical_prices(self) -> None:
@@ -1509,12 +1543,12 @@ class TestFirstFiveExclusions:
         near = _Synthetic(moneylines((-120, 100)), game_date="2021-04-27")
         rows = near.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
         assert [(r["book"], r["home_ml"], r["away_ml"]) for r in rows] == [
-            ("bp:13", -120, 100),
-            ("bp:19", -110, -110),
+            ("caesars", -120, 100),
+            ("betmgm", -110, -110),
         ]
         copy = _Synthetic(moneylines((-110, -110)), game_date="2021-04-27")
         rows = copy.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
-        assert [r["book"] for r in rows] == ["bp:19"]
+        assert [r["book"] for r in rows] == ["betmgm"]
 
         # The same gap on the first-five run line is still a twin (0.03 there).
         def runlines(f5_home: float) -> dict[int, dict[str, Any]]:
@@ -1563,7 +1597,9 @@ class TestFirstFiveExclusions:
 
         near = _Synthetic(payloads((-120, 100)), game_date="2021-04-27")
         opening = near.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
-        assert [(r["book"], r["home_ml"], r["away_ml"]) for r in opening] == [("bp:13", -120, 100)]
+        assert [(r["book"], r["home_ml"], r["away_ml"]) for r in opening] == [
+            ("caesars", -120, 100)
+        ]
         copy = _Synthetic(payloads((-110, -110)), game_date="2021-04-27")
         assert copy.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline") == []
 
@@ -1613,7 +1649,7 @@ class TestFirstFiveExclusions:
         same = _Synthetic(payloads(13), game_date="2024-08-14")
         opening = same.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
         assert [(r["book"], r["home_ml"], r["away_ml"], r["draw_ml"]) for r in opening] == [
-            ("bp:13", 112, 120, 460)
+            ("caesars", 112, 120, 460)
         ]
         # The tie opened elsewhere: the opening row has no tie, the team openers copy.
         other = _Synthetic(payloads(10), game_date="2024-08-14")
@@ -1621,7 +1657,7 @@ class TestFirstFiveExclusions:
         # Caesars' closing row stays in both: its first-five tie has no first-inning match.
         for provider in (same, other):
             closing = provider.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
-            assert [r["book"] for r in closing] == ["bp:13"]
+            assert [r["book"] for r in closing] == ["caesars"]
 
     def test_an_opener_that_copies_at_close_gives_no_opening_row(self) -> None:
         """Review fix (plan section 5.2: no opening row when "the opener is excluded"):
@@ -1659,7 +1695,7 @@ class TestFirstFiveExclusions:
 
         copier = _Synthetic(payloads((-345, -350)), game_date="2025-06-01")
         closing = copier.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
-        assert [r["book"] for r in closing] == ["bp:19"]
+        assert [r["book"] for r in closing] == ["betmgm"]
         assert copier.get_odds_by_book(1, line_type="opening", market_type="f5_runline") == []
         opening_default = copier.get_odds(1, line_type="opening", market_type="f5_runline")
         assert opening_default["book"] == "consensus"
@@ -1669,7 +1705,7 @@ class TestFirstFiveExclusions:
         honest = _Synthetic(payloads((-200, 160)), game_date="2025-06-01")
         opening = honest.get_odds_by_book(1, line_type="opening", market_type="f5_runline")
         assert [(r["book"], r["home_spread"], r["home_spread_ml"]) for r in opening] == [
-            ("bp:24", 1.5, -800)
+            ("bet365", 1.5, -800)
         ]
         assert check_row(opening[0]) is None
 
@@ -1681,8 +1717,8 @@ class TestFirstFiveExclusions:
         messages = [
             r.getMessage() for r in caplog.records if "first-five exclusion" in r.getMessage()
         ]
-        assert sum("bp:12" in m for m in messages) == 1
-        assert sum("bp:24" in m for m in messages) == 1
+        assert sum("draftkings" in m for m in messages) == 1
+        assert sum("bet365" in m for m in messages) == 1
 
     @pytest.mark.parametrize(
         ("case", "dk_sd", "dk_bal", "opener", "logged"),
@@ -1729,12 +1765,12 @@ class TestFirstFiveExclusions:
         with caplog.at_level(logging.INFO, logger="betting.bettingpros"):
             closing = provider.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
             opening = provider.get_odds_by_book(1, line_type="opening", market_type="f5_runline")
-        assert [r["book"] for r in closing] == ["bp:19"], case
-        assert [r["book"] for r in opening] == ([] if opener == 12 else ["bp:19"]), case
+        assert [r["book"] for r in closing] == ["betmgm"], case
+        assert [r["book"] for r in opening] == ([] if opener == 12 else ["betmgm"]), case
         dated = [
             r.getMessage()
             for r in caplog.records
-            if "first-five exclusion" in r.getMessage() and "bp:12" in r.getMessage()
+            if "first-five exclusion" in r.getMessage() and "draftkings" in r.getMessage()
         ]
         assert len(dated) == (1 if logged else 0), (case, dated)
         if logged:
@@ -1908,19 +1944,19 @@ class TestPropExclusions:
     @pytest.mark.parametrize("day", ["2024-08-23", "2024-08-28", "2024-09-05"])
     def test_draftkings_hits_drop_inside_the_window(self, day: str) -> None:
         provider = self._provider(day)
-        assert self._books(provider, "hits", "closing") == ["bp:19"]
-        assert self._books(provider, "hits", "current") == ["bp:19"]
+        assert self._books(provider, "hits", "closing") == ["betmgm"]
+        assert self._books(provider, "hits", "current") == ["betmgm"]
         assert self._books(provider, "hits", "opening") == []  # DraftKings opened it
 
     @pytest.mark.parametrize("day", ["2024-08-22", "2024-09-06"])
     def test_the_days_beside_the_window_keep_draftkings(self, day: str) -> None:
         provider = self._provider(day)
-        assert self._books(provider, "hits", "closing") == ["bp:12", "bp:19"]
-        assert self._books(provider, "hits", "opening") == ["bp:12"]
+        assert self._books(provider, "hits", "closing") == ["draftkings", "betmgm"]
+        assert self._books(provider, "hits", "opening") == ["draftkings"]
 
     def test_the_other_props_of_the_window_keep_draftkings(self) -> None:
         provider = self._provider("2024-08-28", market_id=293)
-        assert self._books(provider, "total_bases", "closing") == ["bp:12", "bp:19"]
+        assert self._books(provider, "total_bases", "closing") == ["draftkings", "betmgm"]
 
     def test_an_unknown_game_date_excludes_nothing(self) -> None:
         assert prop_excluded_books(287, None) == frozenset()

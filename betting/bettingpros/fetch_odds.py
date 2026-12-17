@@ -1,7 +1,7 @@
 """Get BettingPros' odds for an MLB game and build one row per book.
 
-The module holds BettingPros' market ids, the first-five rules, the pure functions that
-turn a market's selections into rows, the pure functions that match a game to its
+The module holds BettingPros' market and book ids, the first-five rules, the pure functions
+that turn a market's selections into rows, the pure functions that match a game to its
 BettingPros event, and the provider class. The class holds every step
 that reads its settings, its caches or the network: the reads, the caches, the game
 match, the offers and the first-five checks. The API root and the error text of a failed
@@ -20,13 +20,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, NamedTuple, TypeVar
 
 from betting.markets import (
+    BETTABLE_BOOKS,
+    BOOK_NAMES,
     GAME_MARKET_KIND,
     GAME_MARKET_SIDE,
     GAME_MARKET_TYPES,
     GAME_ODDS_FIELDS,
     GRADED_BOOK_PREFERENCE,
     PROP_STATS,
-    book_kind,
 )
 from betting.pricing import implied_prob_from_american
 from ingest.mlb import client as mlb_client
@@ -93,6 +94,60 @@ if set(_PROP_MARKET_IDS) != set(PROP_STATS):  # pragma: no cover — an import-t
         "BettingPros prop market ids and PROP_STATS disagree: "
         f"{sorted(set(_PROP_MARKET_IDS) ^ set(PROP_STATS))}"
     )
+
+
+# ---------------------------------------------------------------------------
+# The book ids
+# ---------------------------------------------------------------------------
+
+#: The BettingPros book id (``/v3/books``) -> our book name.
+_BOOK_NAME_BY_ID: dict[int, str] = {
+    0: "bettingprosconsensus",
+    10: "fanduel",
+    12: "draftkings",
+    13: "caesars",
+    14: "fanatics",
+    15: "sugarhouse",
+    18: "betrivers",
+    19: "betmgm",
+    24: "bet365",
+    27: "partycasino",
+    33: "thescorebet",
+    36: "underdog",
+    37: "prizepicks",
+    38: "prophetx",
+    39: "fliff",
+    44: "thrivefantasy",
+    45: "betr",
+    49: "hardrock",
+    53: "dabble",
+    60: "novig",
+    63: "sleeper",
+    68: "kalshi",
+    69: "fanduelpicks",
+    70: "draftkingspick6",
+    73: "polymarket",
+    74: "draftkingspredictions",
+    75: "polymarketus",
+    76: "underdogpredict",
+    78: "plus500",
+}
+
+
+if set(_BOOK_NAME_BY_ID.values()) != set(BOOK_NAMES):  # pragma: no cover — an import-time guard
+    raise RuntimeError(
+        "BettingPros book ids and BOOK_NAMES disagree: "
+        f"{sorted(set(_BOOK_NAME_BY_ID.values()) ^ set(BOOK_NAMES))}"
+    )
+
+
+def _book_name(book_id: int) -> str:
+    """Our name of a BettingPros book.
+
+    A book we have no name for keeps its id, as ``'bp:99'``: its rows are stored, and no
+    reader grades or bets them.
+    """
+    return _BOOK_NAME_BY_ID.get(book_id, f"bp:{book_id}")
 
 
 # ---------------------------------------------------------------------------
@@ -444,7 +499,7 @@ def _rows(
 ) -> list[dict[str, Any]]:
     """Return one row per book for a market's sides.
 
-    Each row is a copy of ``base`` with one book's prices and ``book = 'bp:<id>'``.
+    Each row is a copy of ``base`` with one book's prices and our name of the book.
     A market that lacks a required side gets no rows.
 
     On ``'opening'`` the function returns at most one row, the opener's.
@@ -454,7 +509,7 @@ def _rows(
     The stamp ``book_line_at`` is the newest ``created`` of the row's sides.
 
     On another line type, each book with a usable line on every required side gets a row.
-    The rows keep the payload's book order; the vendor's blend appears as ``bp:0``.
+    The rows keep the payload's book order; the vendor's blend is one of them.
     The stamp is the newest ``updated`` of the row's sides.
     """
     required = _REQUIRED_SIDES[kind]
@@ -464,8 +519,7 @@ def _rows(
 
     def make_row(book_id: int, quote: Mapping[str, _Quote]) -> dict[str, Any]:
         row = dict(base)
-        row["book"] = f"bp:{book_id}"
-        row["book_id"] = book_id
+        row["book"] = _book_name(book_id)
         _fill(kind, row, quote)
         stamps = [s for s in (_stamp(q[2]) for q in quote.values()) if s is not None]
         row["book_line_at"] = max(stamps) if stamps else None
@@ -1366,7 +1420,7 @@ class BettingProsOddsProvider:
                 )
                 if quoted or opener == book_id:
                     self._log_f5_exclusion(
-                        event_id, market_id, f"bp:{book_id}", f"excluded from {start}"
+                        event_id, market_id, _book_name(book_id), f"excluded from {start}"
                     )
         return frozenset(excluded)
 
@@ -1423,7 +1477,7 @@ class BettingProsOddsProvider:
                 self._log_f5_exclusion(
                     event_id,
                     market_id,
-                    f"bp:{book_id}",
+                    _book_name(book_id),
                     "its first-five lines copy its own first-inning lines",
                 )
         return frozenset(excluded)
@@ -1507,7 +1561,7 @@ class BettingProsOddsProvider:
         if kind in ("total", "yes_no"):
             base["over_line"] = None
             base["under_line"] = None
-        base.update({"book_id": None, "book_line_at": None})
+        base["book_line_at"] = None
         event = self._resolve_event(game_pk)
         if event is None:
             log.warning("BettingPros: no event for game_pk %s — returning empty odds", game_pk)
@@ -1578,7 +1632,6 @@ class BettingProsOddsProvider:
             "is_sharp_book": False,
             "source": "bettingpros",
             "is_mock": False,
-            "book_id": None,
             "book_line_at": None,
             "scheduled_start": None,
             "over_line": None,
@@ -1634,12 +1687,12 @@ class BettingProsOddsProvider:
         the exchanges never count. With no such row, every price is ``None``.
         """
         rows = self._game_market_rows(game_pk, line_type, market_type)
-        by_id = {row["book_id"]: row for row in reversed(rows)}
-        for book_id in GRADED_BOOK_PREFERENCE:
-            if book_id in by_id:
-                return dict(by_id[book_id])
+        by_book = {row["book"]: row for row in reversed(rows)}
+        for book in GRADED_BOOK_PREFERENCE:
+            if book in by_book:
+                return dict(by_book[book])
         for row in rows:
-            if book_kind(row["book"]) == "sportsbook":
+            if row["book"] in BETTABLE_BOOKS:
                 return dict(row)
         empty: dict[str, Any] = {
             "game_pk": game_pk,

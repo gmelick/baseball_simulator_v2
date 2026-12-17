@@ -68,6 +68,7 @@ from betting.load_odds_to_db import (  # noqa: E402
     game_offers,
     prop_offers,
 )
+from betting.markets import BOOK_NAMES  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
 from ingest.games.parse_live_state import (  # noqa: E402
     PlayHistory,
@@ -580,8 +581,8 @@ class TestGameOddsCycle:
         assert "ON CONFLICT" in sql
         # The last bind is the odds_hash (64-char sha256 hex).
         assert all(isinstance(p[-1], str) and len(p[-1]) == 64 for p in params)
-        # Every row is a real book's row under its own label.
-        assert all(p[3].startswith("bp:") for p in params)
+        # Every row is a real book's row under our name of the book.
+        assert all(p[3] in BOOK_NAMES for p in params)
 
     @pytest.mark.asyncio
     async def test_cycle_is_throttled_within_the_cadence(self, mock_db_pool) -> None:
@@ -642,8 +643,8 @@ class TestClosingLines:
     async def test_mark_closing_lines_promotes_one_row_per_market_and_book(self) -> None:
         db = AsyncMock()
         rows = [
-            _closing_game_row(1, "moneyline", "bp:12"),
-            _closing_game_row(2, "moneyline", "bp:10"),
+            _closing_game_row(1, "moneyline", "draftkings"),
+            _closing_game_row(2, "moneyline", "fanduel"),
         ]
         db.fetch.side_effect = [rows, []]  # the read, then the existence check
         db.execute.return_value = "UPDATE 2"
@@ -671,7 +672,9 @@ class TestClosingLines:
     @pytest.mark.asyncio
     async def test_mark_closing_lines_second_call_promotes_nothing(self) -> None:
         db = AsyncMock()
-        db.fetch.return_value = [_closing_game_row(1, "moneyline", "bp:12", line_type="closing")]
+        db.fetch.return_value = [
+            _closing_game_row(1, "moneyline", "draftkings", line_type="closing")
+        ]
         n = await mark_closing_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
         assert n == 0
         db.execute.assert_not_awaited()
@@ -685,7 +688,7 @@ class TestClosingLines:
             "line_type": "current",
             "player_id": 100,
             "prop_stat": "hits",
-            "book": "bp:12",
+            "book": "draftkings",
             "is_sharp_book": False,
             "book_line_at": None,
             "line": 0.5,

@@ -179,10 +179,9 @@ class TestLoaderBookFlag:
     def test_select_book(self) -> None:
         assert loader._select_book(None) is None
         assert loader._select_book("  ") is None
-        assert loader._select_book("draftkings") == 12
-        assert loader._select_book("DraftKings") == 12
-        assert loader._select_book("bp:12") == 12
-        assert loader._select_book("Hard Rock") == 49
+        assert loader._select_book("draftkings") == "draftkings"
+        assert loader._select_book("DraftKings") == "draftkings"
+        assert loader._select_book("Hard Rock") == "hardrock"
         with pytest.raises(ValueError, match="Unknown book"):
             loader._select_book("pinnacle-ish")
         with pytest.raises(ValueError, match="Unknown book"):
@@ -231,27 +230,31 @@ class TestMissingOddsQueryRuns:
         con.executemany(
             "INSERT INTO raw.game_lineups VALUES (?)", [[pk] for pk in range(1, 10) if pk != 7]
         )
-        full = [("closing", "bp:12"), ("closing", "bp:0"), ("opening", "bp:12")]
+        full = [
+            ("closing", "draftkings"),
+            ("closing", "bettingprosconsensus"),
+            ("opening", "draftkings"),
+        ]
         game_rows = {
             1: full,  # a full load
             # 2: nothing stored
-            3: [("closing", "bp:12")],  # the live service's closing row, no opening
-            4: [("current", "bp:12")],  # the live service's current rows only
+            3: [("closing", "draftkings")],  # the live service's closing row, no opening
+            4: [("current", "draftkings")],  # the live service's current rows only
             5: [("closing", "consensus"), ("opening", "consensus")],  # old consensus rows
             6: full,
             7: full,
             8: full,
-            9: [("closing", "bp:10"), ("opening", "bp:10")],  # FanDuel only
-            10: [("closing", "bp:12")],  # no opener; the loader tried it (below)
+            9: [("closing", "fanduel"), ("opening", "fanduel")],  # FanDuel only
+            10: [("closing", "draftkings")],  # no opener; the loader tried it (below)
         }
         prop_rows = {
             1: full,
-            3: [("closing", "bp:12")],
-            4: [("current", "bp:12")],
+            3: [("closing", "draftkings")],
+            4: [("current", "draftkings")],
             5: [("closing", "consensus"), ("opening", "consensus")],
-            6: [("closing", "bp:12")],  # the opener sat in the game markets only
+            6: [("closing", "draftkings")],  # the opener sat in the game markets only
             # 7: no lineup, so no props; 8: lineup but no prop rows
-            9: [("closing", "bp:10"), ("opening", "bp:10")],
+            9: [("closing", "fanduel"), ("opening", "fanduel")],
         }
         # Every row is from game day, the live service's day, so no game counts as
         # tried; game 10's closing row was seen again three days later.
@@ -302,9 +305,9 @@ class TestMissingOddsQueryRuns:
 
     @pytest.mark.asyncio
     async def test_a_book_run_counts_that_books_rows(self, duck) -> None:
-        # Game 10 was tried for book 12 only, so a book 10 run picks it.
-        assert await self._pks(book_id=10) == [1, 2, 3, 4, 5, 6, 7, 8, 10]
-        assert await self._pks(book_id=12) == [2, 3, 4, 5, 8, 9]
+        # Game 10 was tried for DraftKings only, so a FanDuel run picks it.
+        assert await self._pks(book="fanduel") == [1, 2, 3, 4, 5, 6, 7, 8, 10]
+        assert await self._pks(book="draftkings") == [2, 3, 4, 5, 8, 9]
 
     @pytest.mark.asyncio
     async def test_a_no_props_run_reads_the_game_rows_only(self, duck) -> None:
@@ -332,11 +335,13 @@ class TestMissingOddsQueryRuns:
 
 class TestLoaderRunSummary:
     def test_rows_by_book_summary_names_each_book(self) -> None:
-        text = loader._written_by_book_summary(Counter({"bp:10": 5, "bp:0": 7, "consensus": 1}))
+        text = loader._written_by_book_summary(
+            Counter({"fanduel": 5, "bettingprosconsensus": 7, "consensus": 1})
+        )
         lines = text.splitlines()
         assert lines[0] == "rows written by book:"
-        assert lines[1] == "  bp:0 (BettingPros Consensus): 7"
-        assert lines[2] == "  bp:10 (FanDuel): 5"
+        assert lines[1] == "  bettingprosconsensus (BettingPros Consensus): 7"
+        assert lines[2] == "  fanduel (FanDuel): 5"
         assert lines[3] == "  consensus: 1"
         assert loader._written_by_book_summary(Counter()) == "rows written by book: none"
 
@@ -364,12 +369,12 @@ class TestLoaderRunSummary:
         # One offer, one batch: FanDuel's row; the blend's and Caesars' are refused.
         ((sql, rows),) = pool.batches
         assert sql == _GAME_ODDS_INSERT_SQL
-        assert [r[3] for r in rows] == ["bp:10"]
+        assert [r[3] for r in rows] == ["fanduel"]
         text = caplog.text
         assert "guard refusals: 2 of 3 rows offered" in text
         assert "three_way_two_way_team_prices: 2" in text
         assert "rows written by book:" in text
-        assert "bp:10 (FanDuel): 1" in text
+        assert "fanduel (FanDuel): 1" in text
         # 2 of 3 is above the 5% limit: the run warns.
         assert "the odds guard refused 2 of 3 rows" in text
 
@@ -501,16 +506,16 @@ class TestLiveCyclePersistsEveryBook:
         caplog.set_level(logging.INFO, logger="betting.load_odds_to_db")
         await p._persist_game_odds_cycle(GAME_99026)
         assert p._refusal_tally().counts() == {
-            ("three_way_two_way_team_prices", "f5_moneyline", "bp:0"): 1,
-            ("three_way_two_way_team_prices", "f5_moneyline", "bp:13"): 1,
+            ("three_way_two_way_team_prices", "f5_moneyline", "bettingprosconsensus"): 1,
+            ("three_way_two_way_team_prices", "f5_moneyline", "caesars"): 1,
         }
-        assert f"refused game {GAME_99026} current/f5_moneyline bp:0" in caplog.text
+        assert f"refused game {GAME_99026} current/f5_moneyline bettingprosconsensus" in caplog.text
         f5 = [
             call.args[1]
             for call in p._db.executemany.await_args_list
             if call.args[1][0][5] == "f5_moneyline"
         ]
-        assert [[row[3] for row in batch] for batch in f5] == [["bp:10"]]
+        assert [[row[3] for row in batch] for batch in f5] == [["fanduel"]]
 
     @pytest.mark.asyncio
     async def test_the_live_prop_cycle_persists_every_book(self) -> None:
@@ -521,7 +526,7 @@ class TestLiveCyclePersistsEveryBook:
         batches = [call.args for call in p._db.executemany.await_args_list]
         assert {sql for sql, _rows in batches} == {_PROP_ODDS_INSERT_SQL}
         by_stat = {rows[0][4]: sorted(r[8] for r in rows) for _sql, rows in batches}
-        assert by_stat["hits_allowed"] == ["bp:10", "bp:15"]
+        assert by_stat["hits_allowed"] == ["fanduel", "sugarhouse"]
         assert len(by_stat["strikeouts"]) == 8
 
     @pytest.mark.asyncio
@@ -936,7 +941,7 @@ class TestRefreshLoop:
 
         assert sent, "the refresh loop did not broadcast"
         odds = sent[-1][1]["odds"]
-        assert odds["book"] == "bp:12"  # the graded book's moneyline
+        assert odds["book"] == "draftkings"  # the graded book's moneyline
         assert (odds["home_ml"], odds["away_ml"]) == (120, -142)
         assert odds["book_line_at"] == "2024-08-15T17:05:41+00:00"
         assert "scheduled_start" not in odds and "game_date" not in odds

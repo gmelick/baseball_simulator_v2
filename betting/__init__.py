@@ -1,6 +1,6 @@
 """The betting layer: the odds from BettingPros, their checks and load, and the pricing.
 
-- :mod:`betting.markets`: our market names and book labels.
+- :mod:`betting.markets`: our market names and book names.
 - :mod:`betting.bettingpros.fetch_odds`: read the game and its odds, match the event, and
   build one row per book.
 - :mod:`betting.validate_odds`: the checks a row must pass before it is stored.

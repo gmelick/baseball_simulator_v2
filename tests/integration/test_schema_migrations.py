@@ -40,6 +40,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
+from betting.load_odds_to_db import _odds_hash, _prop_odds_hash
 from betting.markets import GAME_MARKET_TYPES, PROP_STATS
 from ingest.savant.board_registry import BOARDS
 from ingest.savant.write_savant_rows import (
@@ -531,6 +532,49 @@ class TestSchemaMigrations:
             except sa.exc.DBAPIError as exc:
                 refused[name] = str(exc.orig).splitlines()[0]
         assert refused == {}
+
+    def test_the_book_rename_computes_the_loaders_hash(self, pg_connection: sa.Connection) -> None:
+        """Migration 0032 rewrites ``odds_hash`` in SQL; the loader computes it in Python.
+
+        Where the two differ, the next load stores every price a second time.
+        """
+        config = Config()
+        config.set_main_option("script_location", str(_REPO_ROOT / "db" / "migrations"))
+        hash_sql = ScriptDirectory.from_config(config).get_revision("0032").module.hash_sql
+        columns = "book, line_type, is_sharp_book, over_ml, under_ml, "
+        game_columns = columns + (
+            "market_type, home_ml, away_ml, draw_ml, "
+            "home_spread, home_spread_ml, away_spread, away_spread_ml, total_line"
+        )
+        rows = {
+            # A price is an integer column and a line a float column, as in the tables.
+            "game_odds": (
+                game_columns,
+                "('draftkings', 'closing', false, NULL::int, NULL::int, 'f5_moneyline', "
+                "-110, 125, 550, NULL::float8, NULL::int, NULL::float8, NULL::int, NULL::float8)",
+                "('caesars', 'current', true, -105, -115, 'total', "
+                "NULL, NULL, NULL, -1.5, NULL, 1.5, NULL, 8)",
+            ),
+            "prop_odds": (
+                columns + "player_id, prop_stat, line",
+                "('betmgm', 'current', false, 100, NULL::int, 660271, 'strikeouts', 6.5::float8)",
+            ),
+        }
+        for table, (names, *values) in rows.items():
+            hasher = _prop_odds_hash if table == "prop_odds" else _odds_hash
+            stored = pg_connection.execute(
+                text(
+                    f"SELECT t.*, {hash_sql(table, 't.book')} AS rebuilt "
+                    f"FROM (VALUES {', '.join(values)}) AS t({names})"
+                )
+            ).mappings()
+            for row in stored:
+                # The loader hashes every price and line as a float.
+                typed = {
+                    k: float(v) if type(v) in (int, float) and k != "player_id" else v
+                    for k, v in row.items()
+                }
+                assert row["rebuilt"] == hasher(typed), row["book"]
 
     def test_raw_etl_freshness_table_exists(self, pg_connection: sa.Connection) -> None:
         """raw.etl_data_freshness must exist. Migration 0003 creates it."""

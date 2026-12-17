@@ -22,7 +22,6 @@ from betting.markets import (
     PITCHER_PROP_STATS,
     PROP_STATS,
     PropRole,
-    book_id_from_label,
 )
 from betting.validate_odds import CLOSING_STAMP_GRACE, RefusalTally, check_row
 
@@ -140,16 +139,16 @@ def keep_rows(
     *,
     game_pk: int,
     tally: RefusalTally,
-    book_id: int | None = None,
+    book: str | None = None,
 ) -> list[dict[str, Any]]:
     """The rows of one offer that the load guard keeps.
 
-    ``book_id`` keeps one book's rows only. Each refused row is logged at INFO and
+    ``book`` keeps one book's rows only. Each refused row is logged at INFO and
     counted in ``tally`` by rule, market and book.
     """
     kept: list[dict[str, Any]] = []
     for row in rows:
-        if book_id is not None and book_id_from_label(row.get("book")) != book_id:
+        if book is not None and row.get("book") != book:
             continue
         tally.offered()
         refusal = check_row(row)
@@ -158,15 +157,15 @@ def keep_rows(
             continue
         prop_stat = row.get("prop_stat")
         market = str(prop_stat if prop_stat is not None else row.get("market_type"))
-        book = str(row.get("book"))
-        tally.add(refusal, market, book)
+        row_book = str(row.get("book"))
+        tally.add(refusal, market, row_book)
         shown = market if prop_stat is None else f"{market} (player {row.get('player_id')})"
         log.info(
             "refused game %s %s/%s %s: %s",
             game_pk,
             row.get("line_type"),
             shown,
-            book,
+            row_book,
             refusal.message,
         )
     return kept
@@ -179,7 +178,7 @@ async def write_offers(
     *,
     tally: RefusalTally,
     restamp: bool,
-    book_id: int | None = None,
+    book: str | None = None,
     failures: Counter[str] | None = None,
     written_by_book: Counter[str] | None = None,
 ) -> int:
@@ -191,7 +190,7 @@ async def write_offers(
     """
     written = 0
     for label, rows in offers:
-        kept = keep_rows(rows, game_pk=game_pk, tally=tally, book_id=book_id)
+        kept = keep_rows(rows, game_pk=game_pk, tally=tally, book=book)
         if not kept:
             continue
         try:
@@ -222,7 +221,7 @@ async def load_odds(
     game_markets: tuple[str, ...] | None = GAME_MARKET_TYPES,
     roles: Mapping[int, PropRole] | None = None,
     prop_stats: tuple[str, ...] = PROP_STATS,
-    book_id: int | None = None,
+    book: str | None = None,
     failures: Counter[str] | None = None,
     written_by_book: Counter[str] | None = None,
 ) -> int:
@@ -254,7 +253,7 @@ async def load_odds(
         offers,
         tally=tally,
         restamp=restamp,
-        book_id=book_id,
+        book=book,
         failures=failures,
         written_by_book=written_by_book,
     )

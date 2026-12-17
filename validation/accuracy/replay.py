@@ -721,7 +721,7 @@ def _run_parallel(
         # A path, not a loaded map, so the parameters stay picklable: each worker
         # loads its own map once (_worker_lazy_init step (d)).
         "calibration_path": calibration_path,
-        # A book label, or None for the preference list.
+        # A book name, or None for the preference list.
         "benchmark_book": getattr(args, "benchmark_book", None),
     }
     counters = _Counters()

@@ -1229,7 +1229,7 @@ export interface components {
          *     SIM-555: when the betting routes price a market from the stored lines (the
          *     closing line; before the game starts, also the current line),
          *     ``price_book`` names the book whose price is ``offered_american`` (the best
-         *     price a bettor can take at this line, e.g. ``bp:10``) and
+         *     price a bettor can take at this line, e.g. ``fanduel``) and
          *     ``price_book_name`` its display name ("FanDuel"). Both are None for an
          *     injected price. The source dataclass carries no book, so the route
          *     sets them.

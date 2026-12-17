@@ -45,37 +45,37 @@ def _ml(
 
 def test_a_b_a_reads_a() -> None:
     # Pass 1 stores A, pass 2 stores B, pass 3 sees A again: A's row is re-stamped.
-    a = _ml("bp:12", -150, 130, fetched=T0, seen=T0 + timedelta(minutes=20))
+    a = _ml("draftkings", -150, 130, fetched=T0, seen=T0 + timedelta(minutes=20))
     b_row = _ml(
-        "bp:12", -140, 120, fetched=T0 + timedelta(minutes=10), seen=T0 + timedelta(minutes=10)
+        "draftkings", -140, 120, fetched=T0 + timedelta(minutes=10), seen=T0 + timedelta(minutes=10)
     )
     rows = stored_odds._latest_pregame_rows([a, b_row], ("current", "closing"))
     assert [r["home_ml"] for r in rows] == [-150]
 
 
 def test_a_withdrawn_price_ages_out() -> None:
-    fresh = _ml("bp:12", -150, 130, fetched=T0, seen=T0 + timedelta(minutes=40))
-    withdrawn = _ml("bp:10", -160, 140, fetched=T0, seen=T0 + timedelta(minutes=10))
+    fresh = _ml("draftkings", -150, 130, fetched=T0, seen=T0 + timedelta(minutes=40))
+    withdrawn = _ml("fanduel", -160, 140, fetched=T0, seen=T0 + timedelta(minutes=10))
     rows = stored_odds._latest_pregame_rows([fresh, withdrawn], ("current", "closing"))
-    assert {r["book"] for r in rows} == {"bp:12"}
+    assert {r["book"] for r in rows} == {"draftkings"}
 
 
 def test_within_twenty_minutes_both_stay() -> None:
-    one = _ml("bp:12", -150, 130, fetched=T0, seen=T0 + timedelta(minutes=30))
-    two = _ml("bp:10", -160, 140, fetched=T0, seen=T0 + timedelta(minutes=15))
+    one = _ml("draftkings", -150, 130, fetched=T0, seen=T0 + timedelta(minutes=30))
+    two = _ml("fanduel", -160, 140, fetched=T0, seen=T0 + timedelta(minutes=15))
     assert len(stored_odds._latest_pregame_rows([one, two], ("current", "closing"))) == 2
 
 
 def test_a_closing_row_always_counts() -> None:
-    fresh = _ml("bp:12", -150, 130, fetched=T0, seen=T0 + timedelta(hours=3))
-    closing = _ml("bp:10", -160, 140, fetched=T0, seen=T0, line_type="closing")
+    fresh = _ml("draftkings", -150, 130, fetched=T0, seen=T0 + timedelta(hours=3))
+    closing = _ml("fanduel", -160, 140, fetched=T0, seen=T0, line_type="closing")
     rows = stored_odds._latest_pregame_rows([fresh, closing], ("current", "closing"))
-    assert {r["book"] for r in rows} == {"bp:12", "bp:10"}
+    assert {r["book"] for r in rows} == {"draftkings", "fanduel"}
 
 
 def test_rows_without_the_stamp_are_all_kept() -> None:
-    one = _ml("bp:12", -150, 130, fetched=T0, seen=None)
-    two = _ml("bp:10", -160, 140, fetched=T0 - timedelta(days=2), seen=None)
+    one = _ml("draftkings", -150, 130, fetched=T0, seen=None)
+    two = _ml("fanduel", -160, 140, fetched=T0 - timedelta(days=2), seen=None)
     assert len(stored_odds._latest_pregame_rows([one, two], ("current", "closing"))) == 2
 
 
@@ -93,7 +93,7 @@ def test_the_writer_restamps_only_when_the_column_exists() -> None:
     conn = MagicMock()
     conn.executemany = AsyncMock()
     row = {
-        "book": "bp:12",
+        "book": "draftkings",
         "line_type": "current",
         "market_type": "moneyline",
         "home_ml": -150,

@@ -710,12 +710,12 @@ class TestStraightDoubleHeaderGameTwo:
             r["book"]: r
             for r in provider.get_odds_by_book(746773, line_type="closing", market_type="moneyline")
         }
-        assert set(rows) == {"bp:10", "bp:12"}
+        assert set(rows) == {"fanduel", "draftkings"}
         for row in rows.values():
             assert row["scheduled_start"] == _utc("2024-07-10 21:25:00")  # not the placeholder
             assert row["postponed_start"] == _utc("2024-07-10 00:10:00")
-        assert check_row(rows["bp:10"]) is None
-        late = check_row(rows["bp:12"])
+        assert check_row(rows["fanduel"]) is None
+        late = check_row(rows["draftkings"])
         assert late is not None and late.rule == "late_closing_stamp"
 
     def test_game_one_keeps_its_listed_start(self) -> None:
@@ -745,7 +745,7 @@ class TestSuspendedGame:
         offers = {122: _ml_offers("CWS", "TEX", {10: (-120, 100, "2024-08-27 23:58:00")})}
         provider = _Stub(_746755, _746755_EVENTS, offers=offers)
         rows = provider.get_odds_by_book(746755, line_type="closing", market_type="moneyline")
-        assert [r["book"] for r in rows] == ["bp:10"]
+        assert [r["book"] for r in rows] == ["fanduel"]
         row = rows[0]
         assert row["scheduled_start"] == _utc("2024-08-28 00:10:00")  # not the resumption
         assert row["game_date"] == "2024-08-27"
@@ -1029,23 +1029,23 @@ class TestTheGuardRule:
             r["book"]: r
             for r in provider.get_odds_by_book(745175, line_type="closing", market_type="moneyline")
         }
-        assert set(rows) == {"bp:24", "bp:10", "bp:12"}
-        refusal = check_row(rows["bp:24"])
+        assert set(rows) == {"bet365", "fanduel", "draftkings"}
+        refusal = check_row(rows["bet365"])
         assert refusal is not None and refusal.rule == "stamped_before_postponement"
         assert refusal.message == (
             "stamped 2024-05-24 23:46 UTC, no later than 15 minutes after the postponed "
             "original start 2024-05-25 00:15 UTC: the price of the game that was not played"
         )
         # Stamped AT the original start: refused too.
-        at = check_row(rows["bp:12"])
+        at = check_row(rows["draftkings"])
         assert at is not None and at.rule == "stamped_before_postponement"
         # FanDuel's close of the real game is kept.
-        assert check_row(rows["bp:10"]) is None
+        assert check_row(rows["fanduel"]) is None
 
     def test_opening_game_rows(self) -> None:
         provider = _Stub(_745175, _745175_EVENTS, offers=_745175_OFFERS)
         (opening,) = provider.get_odds_by_book(745175, line_type="opening", market_type="moneyline")
-        assert opening["book"] == "bp:10"
+        assert opening["book"] == "fanduel"
         assert opening["book_line_at"] == _utc("2024-05-23 16:00:00")
         refusal = check_row(opening)
         assert refusal is not None and refusal.rule == "stamped_before_postponement"
@@ -1058,9 +1058,9 @@ class TestTheGuardRule:
                 745175, 543243, "strikeouts", line_type="closing"
             )
         }
-        refused = check_row(closing["bp:24"])
+        refused = check_row(closing["bet365"])
         assert refused is not None and refused.rule == "stamped_before_postponement"
-        assert check_row(closing["bp:10"]) is None
+        assert check_row(closing["fanduel"]) is None
         # The opener was set for the made-up game (2024-07-12): kept.
         (opening,) = provider.get_prop_odds_by_book(
             745175, 543243, "strikeouts", line_type="opening"
@@ -1073,7 +1073,7 @@ class TestTheGuardRule:
         row = next(
             r
             for r in provider.get_odds_by_book(745175, line_type="closing", market_type="moneyline")
-            if r["book"] == "bp:24"
+            if r["book"] == "bet365"
         )
         assert check_row({**row, "postponed_start": None}) is None
         without = {k: v for k, v in row.items() if k != "postponed_start"}
@@ -1086,7 +1086,7 @@ class TestTheGuardRule:
         row = next(
             r
             for r in provider.get_odds_by_book(745175, line_type="closing", market_type="moneyline")
-            if r["book"] == "bp:10"
+            if r["book"] == "fanduel"
         )
         naive = {**row, "postponed_start": datetime(2024, 7, 14, 0, 12)}
         assert check_row(naive) is not None  # stamped AT the start, both read as UTC
@@ -1102,7 +1102,7 @@ class TestTheGuardRule:
             "game_pk": 823539,
             "market_type": "moneyline",
             "line_type": "closing",
-            "book": "bp:12",
+            "book": "draftkings",
             "home_ml": -118,
             "away_ml": -102,
             "scheduled_start": _utc("2026-08-29 17:05:00"),
@@ -1124,8 +1124,8 @@ class TestTheGuardRule:
             if refusal is not None:
                 tally.add(refusal, row["market_type"], row["book"])
         assert tally.counts() == {
-            ("stamped_before_postponement", "moneyline", "bp:24"): 1,
-            ("stamped_before_postponement", "moneyline", "bp:12"): 1,
+            ("stamped_before_postponement", "moneyline", "bet365"): 1,
+            ("stamped_before_postponement", "moneyline", "draftkings"): 1,
         }
         assert "stamped_before_postponement: 2" in tally.summary()
 
@@ -1200,7 +1200,7 @@ def test_the_late_closing_rule_still_runs_on_a_made_up_game() -> None:
     row = next(
         r
         for r in provider.get_odds_by_book(745175, line_type="closing", market_type="moneyline")
-        if r["book"] == "bp:10"
+        if r["book"] == "fanduel"
     )
     late = {**row, "book_line_at": _utc("2024-07-14 00:15:00") + timedelta(minutes=40)}
     refusal = check_row(late)

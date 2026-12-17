@@ -284,7 +284,7 @@ def _current_prop_row(row_id: int, player_id: int, *, line_type: str = "current"
         "line_type": line_type,
         "player_id": player_id,
         "prop_stat": "strikeouts",
-        "book": "bp:12",
+        "book": "draftkings",
         "is_sharp_book": False,
         "book_line_at": None,
         "line": 5.5,

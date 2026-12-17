@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider, _normalize_name
-from betting.markets import is_bettable
+from betting.markets import BETTABLE_BOOKS
 
 _FIX = Path(__file__).resolve().parent.parent.parent / "fixtures" / "bettingpros"
 
@@ -30,11 +30,11 @@ _FIX = Path(__file__).resolve().parent.parent.parent / "fixtures" / "bettingpros
 #: captured fixture. DraftKings has no offer. BetMGM and PartyCasino post one
 #: price; so do BetRivers and SugarHouse.
 _K_CLOSES = {
-    "bp:10": (5.5, 100, -128),  # FanDuel
-    "bp:15": (5.5, -108, -127),  # SugarHouse
-    "bp:18": (5.5, -108, -127),  # BetRivers
-    "bp:19": (5.5, 100, -135),  # BetMGM
-    "bp:27": (5.5, 100, -135),  # PartyCasino
+    "fanduel": (5.5, 100, -128),  # FanDuel
+    "sugarhouse": (5.5, -108, -127),  # SugarHouse
+    "betrivers": (5.5, -108, -127),  # BetRivers
+    "betmgm": (5.5, 100, -135),  # BetMGM
+    "partycasino": (5.5, 100, -135),  # PartyCasino
 }
 
 _OFFERS_BY_MARKET = {
@@ -87,14 +87,14 @@ def test_get_odds_moneyline():
     odds = _FixtureProvider().get_odds(746437, market_type="moneyline")
     assert odds["source"] == "bettingpros"
     assert odds["is_mock"] is False
-    assert odds["book"] == "bp:12"  # DraftKings: first on the graded-book preference
+    assert odds["book"] == "draftkings"  # DraftKings: first on the graded-book preference
     assert odds["home_ml"] == 120  # DET
     assert odds["away_ml"] == -142  # SEA
 
 
 def test_get_odds_total():
     odds = _FixtureProvider().get_odds(746437, market_type="total")
-    assert odds["book"] == "bp:12"
+    assert odds["book"] == "draftkings"
     assert odds["total_line"] == 8.5
     assert odds["over_ml"] == -105
     assert odds["under_ml"] == -115
@@ -104,7 +104,7 @@ def test_get_odds_total():
 
 def test_get_odds_runline():
     odds = _FixtureProvider().get_odds(746437, market_type="runline")
-    assert odds["book"] == "bp:12"
+    assert odds["book"] == "draftkings"
     assert odds["home_spread"] == 1.5
     assert odds["home_spread_ml"] == -142
     assert odds["away_spread"] == -1.5
@@ -113,14 +113,14 @@ def test_get_odds_runline():
 
 def test_get_odds_opening_line_type_uses_opening_line():
     odds = _FixtureProvider().get_odds(746437, line_type="opening", market_type="moneyline")
-    assert odds["book"] == "bp:10"  # FanDuel opened both sides
+    assert odds["book"] == "fanduel"  # FanDuel opened both sides
     assert odds["home_ml"] == 126  # opening_line cost (vs 120 current)
     assert odds["away_ml"] == -148
 
 
 def test_get_odds_by_book_carries_each_book_and_echoes_line_type():
     rows = _FixtureProvider().get_odds_by_book(746437, line_type="closing")
-    odds = next(row for row in rows if row["book"] == "bp:10")  # FanDuel
+    odds = next(row for row in rows if row["book"] == "fanduel")  # FanDuel
     assert (odds["home_ml"], odds["away_ml"]) == (116, -136)
     assert all(row["line_type"] == "closing" for row in rows)
 
@@ -141,7 +141,7 @@ def test_get_prop_odds_matches_player_by_name():
     closes = {
         row["book"]: (row["line"], row["over_ml"], row["under_ml"])
         for row in rows
-        if is_bettable(row["book"])
+        if row["book"] in BETTABLE_BOOKS
     }
     assert closes == _K_CLOSES
     assert all(row["prop_stat"] == "strikeouts" for row in rows)

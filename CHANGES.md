@@ -1,3 +1,51 @@
+# REFACTOR — an odds row names its book in our words, not by a BettingPros id (SIM-708) — 2026-12-17
+
+**Why (Product Manager).** The owner asked why `betting/markets.py`, our shared vocabulary, holds
+BettingPros' book ids when its market ids live in the BettingPros fetcher. The ids were there because
+each stored odds row named its book as `bp:12`, so every reader needed the table. `source` already says
+where a price came from.
+
+**What changed (Betting / Markets Analyst).** No price, grade or edge changes.
+
+- **`betting/markets.py` names each book in our words:** its display name in lower case with no
+  spaces (`draftkings`, `hardrock`). The names, the kinds, the bettable books and the graded order all
+  use it. `book_id_from_label`, `book_kind`, `is_bettable`, `BOOK_IDS_BY_NAME`, `BETTABLE_KINDS` and
+  `GRADED_BOOK_LABELS` are gone. `BETTABLE_BOOK_LABELS` is now `BETTABLE_BOOKS`.
+- **The BettingPros ids sit in `betting/bettingpros/fetch_odds.py` only,** beside its market ids. A
+  fetched row no longer carries `book_id`. A book we have no name for is stored as `bp:<id>`, and no
+  reader grades or bets it.
+- **`--book` and `--benchmark-book` take a name** (`draftkings`, `"Hard Rock"`), not `bp:12`. The short
+  form `thescore` is now `thescorebet`. The vendor's blend is `bettingprosconsensus`.
+- **`/edges` sends the new name in `price_book`.** The pages show `price_book_name`, which is the same.
+
+**The stored rows (Data Engineer).** Alembic 0032 renames the book in the two odds tables and their
+archives, and gives each changed row the hash of its new name. The hash stops a duplicate price, so an
+old hash would let the next load store every price twice. The migration first recomputes each old hash
+and stops, with nothing changed, when one differs. The old `consensus` rows stay as they are.
+
+**The proof (QA / DevOps), on a scratch copy of the four live tables (21.8 million rows).**
+
+| Check | Result |
+|---|---|
+| The migration | 7 minutes; no `bp:` row left; the 11 indexes are the same |
+| Every other column of every row | the same |
+| The loader's own hash on the rows of 1,000 games | 994,808 of 994,808 match |
+| The old code on the live rows against the new code on the migrated rows, 1,000 games: the graded rows, the two benchmark reads, the best prices and the edge page's prices | 0 differences |
+| The downgrade | 8 minutes; every row is as it was |
+| One row with a wrong hash | the migration stops and changes nothing |
+
+The first comparison run stopped on an error the code cannot raise (a list in a variable that had just
+passed a check for a known name), the memory fault of `CLAUDE.md` section 2a. Two reruns passed.
+
+**To deploy.** The code and the rows change together: code from before this change finds no book under
+the new names. With no `.running` mark: stop `app`, `live`, `jobs` and `scheduler`, pull, run
+`make migrate` (about 10 minutes), and start the four services. The rewrite leaves about 7 GB of
+reusable dead space in the tables.
+
+**Files.** `db/migrations/versions/0032_sim708_book_names.py`; the API snapshot. The saved accuracy
+reports in `results/sim548/` have copies with the new names (`*.sim708.json`); the skill table refuses
+to merge a report with the old ids. The next free ID is SIM-709.
+
 # CLOSE — the nightly Savant and bullpen loads ran on their first night; the rebuild after them crashed (SIM-702, SIM-668) — 2026-12-17
 
 **The deploy (Data Engineer).** Pull requests 13 to 19 went live at 05:05 UTC on 2026-12-17. The
@@ -21,8 +69,9 @@ the two lines before, and no code puts a partition in that list. This is the mem
 `CLAUDE.md` section 2a, in the form of an exception. The same step stopped in the same way on
 2026-12-01, and its rerun passed.
 
-- The build deleted its half-written version. The app still serves the bundle of 2026-12-16, so the
-  new swing numbers reach the simulator with the next good rebuild.
+- The build deleted its half-written version, and the app kept the bundle of 2026-12-16. The owner
+  approved a rerun of the bundle step, which passed at 15:53 UTC. The app then restarted on the new
+  bundle, so the new swing numbers are in the simulator.
 - `with_retry.sh` did not run the step again. It retries a segmentation fault (exit 139, or "Fatal
   Python error" in the output), and this fault exits 1.
 

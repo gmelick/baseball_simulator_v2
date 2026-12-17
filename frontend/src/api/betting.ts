@@ -24,7 +24,7 @@ export interface BetSignal {
   stake_fraction: number
   rank: number
   report: EdgeReport
-  /** The stored book label of the offered price (null: injected or mock). */
+  /** The book of the offered price (null: injected or mock). */
   price_book?: string | null
   /** That book's display name (e.g. "FanDuel"). */
   price_book_name?: string | null
@@ -61,7 +61,7 @@ export interface EdgesResponse {
   edges: EdgeReport[]
   run_line_pricing?: RunLinePricing | null
   /**
-   * market → the stored label of the graded book, the one book whose row
+   * market → the graded book, the one book whose row
    * gave the fair probability (stored markets only).
    */
   fair_book?: Record<string, string>
@@ -88,7 +88,7 @@ export interface SignalsResponse {
   odds_source: Record<string, string>
   signals: BetSignal[]
   run_line_pricing?: RunLinePricing | null
-  /** market → the graded book's stored label (stored markets only). */
+  /** market → the graded book (stored markets only). */
   fair_book?: Record<string, string>
   /** market → that book's display name. */
   fair_book_name?: Record<string, string>

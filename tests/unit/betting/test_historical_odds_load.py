@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.markets import is_bettable
+from betting.markets import BETTABLE_BOOKS
 
 _FIX = Path(__file__).resolve().parent.parent.parent / "fixtures" / "bettingpros"
 
@@ -76,25 +76,25 @@ def test_closing_moneyline_is_one_row_per_book():
         r["book"]: r
         for r in prov.get_odds_by_book(746437, line_type="closing", market_type="moneyline")
     }
-    assert len(rows) == 10  # nine sportsbooks and the vendor's blend (bp:0)
+    assert len(rows) == 10  # nine sportsbooks and the vendor's blend (bettingprosconsensus)
     # Caesars (13), the old rule's pick, is one book's row: both sides its own.
-    assert (rows["bp:13"]["home_ml"], rows["bp:13"]["away_ml"]) == (122, -145)
+    assert (rows["caesars"]["home_ml"], rows["caesars"]["away_ml"]) == (122, -145)
     odds = prov.get_odds(746437, line_type="closing", market_type="moneyline")
     assert odds["line_type"] == "closing"
-    assert odds["book"] == "bp:12"
+    assert odds["book"] == "draftkings"
     assert odds["home_ml"] == 120
     assert odds["away_ml"] == -142
 
 
 def test_closing_total_and_runline():
     total = _FixtureProvider().get_odds(746437, line_type="closing", market_type="total")
-    assert total["book"] == "bp:12"
+    assert total["book"] == "draftkings"
     assert total["total_line"] == 8.5
     assert total["over_ml"] == -105
     assert total["under_ml"] == -115
 
     runline = _FixtureProvider().get_odds(746437, line_type="closing", market_type="runline")
-    assert runline["book"] == "bp:12"
+    assert runline["book"] == "draftkings"
     assert runline["home_spread"] == 1.5
     assert runline["home_spread_ml"] == -142
     assert runline["away_spread"] == -1.5
@@ -107,20 +107,20 @@ def test_closing_and_current_read_the_same_book_and_opening_reads_the_opener():
     current = prov.get_odds(746437, line_type="current", market_type="moneyline")
     closing = prov.get_odds(746437, line_type="closing", market_type="moneyline")
     # The opener's row (FanDuel, 126); current and closing are DraftKings' one line (120).
-    assert (opening["book"], opening["home_ml"]) == ("bp:10", 126)
-    assert (current["book"], current["home_ml"]) == ("bp:12", 120)
-    assert (closing["book"], closing["home_ml"]) == ("bp:12", 120)
+    assert (opening["book"], opening["home_ml"]) == ("fanduel", 126)
+    assert (current["book"], current["home_ml"]) == ("draftkings", 120)
+    assert (closing["book"], closing["home_ml"]) == ("draftkings", 120)
 
 
 #: The strikeout prop's closing (line, over, under) per sportsbook in the
 #: captured fixture. DraftKings has no offer. BetMGM and PartyCasino post one
 #: price; so do BetRivers and SugarHouse.
 _K_CLOSES = {
-    "bp:10": (5.5, 100, -128),  # FanDuel
-    "bp:15": (5.5, -108, -127),  # SugarHouse
-    "bp:18": (5.5, -108, -127),  # BetRivers
-    "bp:19": (5.5, 100, -135),  # BetMGM
-    "bp:27": (5.5, 100, -135),  # PartyCasino
+    "fanduel": (5.5, 100, -128),  # FanDuel
+    "sugarhouse": (5.5, -108, -127),  # SugarHouse
+    "betrivers": (5.5, -108, -127),  # BetRivers
+    "betmgm": (5.5, 100, -135),  # BetMGM
+    "partycasino": (5.5, 100, -135),  # PartyCasino
 }
 
 
@@ -134,7 +134,7 @@ def test_closing_prop_is_one_row_per_book():
     closes = {
         book: (row["line"], row["over_ml"], row["under_ml"])
         for book, row in rows.items()
-        if is_bettable(book)
+        if book in BETTABLE_BOOKS
     }
     assert closes == _K_CLOSES
     assert all(row["line_type"] == "closing" for row in rows.values())
@@ -144,7 +144,7 @@ def test_closing_prop_is_one_row_per_book():
 def test_closing_sugarhouse_row_is_its_own_book():
     # SugarHouse (15) prices DET at 125 / SEA at -148.
     rows = _FixtureProvider().get_odds_by_book(746437, line_type="closing", market_type="moneyline")
-    (odds,) = [r for r in rows if r["book"] == "bp:15"]
+    (odds,) = [r for r in rows if r["book"] == "sugarhouse"]
     assert odds["home_ml"] == 125
     assert odds["away_ml"] == -148
 
@@ -212,7 +212,7 @@ async def test_the_loader_line_types_store_the_opener_and_every_closing_row():
     assert {row[4] for _sql, rows in game for row in rows} == {"opening", "closing"}
     assert {row[5] for _sql, rows in game for row in rows} == {"moneyline", "runline", "total"}
     openers = [row for _sql, rows in game for row in rows if row[4] == "opening"]
-    assert {row[3] for row in openers} == {"bp:10"}
+    assert {row[3] for row in openers} == {"fanduel"}
 
 
 @pytest.mark.asyncio

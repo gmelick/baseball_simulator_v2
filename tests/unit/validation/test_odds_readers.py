@@ -5,7 +5,7 @@ The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555:
 ``docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md`` §5.5, §7).
 
 In plain words: the odds store holds one row per book,
-labelled ``book = 'bp:<id>'``. The accuracy comparison
+named in ``book``. The accuracy comparison
 (``validation/accuracy/accuracy_comparison.py``) grades each market against
 ONE book: the first book on the preference list that has a row for the market,
 the same list on every game. The vendor's blend, the daily-fantasy apps, the exchanges and the
@@ -36,9 +36,8 @@ import pytest
 from tests.script_loader import load_script
 
 from betting.markets import (
-    BETTABLE_BOOK_LABELS,
+    BETTABLE_BOOKS,
     BOOK_NAMES,
-    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
     ODDS_ROW_VERSION,
 )
@@ -86,20 +85,20 @@ from validation.accuracy.report import (
 from validation.props.ground_truth import GROUND_TRUTH_OFFICIAL
 
 # The book ids the tests use (BettingPros' ids).
-BLEND = "bp:0"
-FANDUEL = "bp:10"
-DRAFTKINGS = "bp:12"
-CAESARS = "bp:13"
-BETMGM = "bp:19"
-BET365 = "bp:24"
-UNDERDOG = "bp:36"  # a daily-fantasy app
-POLYMARKET = "bp:73"  # a prediction market
+BLEND = "bettingprosconsensus"
+FANDUEL = "fanduel"
+DRAFTKINGS = "draftkings"
+CAESARS = "caesars"
+BETMGM = "betmgm"
+BET365 = "bet365"
+UNDERDOG = "underdog"  # a daily-fantasy app
+POLYMARKET = "polymarket"  # a prediction market
 
 # The first four books on the graded-book preference list, by position. A test
 # whose point is "the first book on the list with a row is graded" gives its
 # books these ROLES, so a reorder of the list never changes what it checks.
 # On the list today they are DraftKings, BetMGM, FanDuel and theScore.
-FIRST_LISTED, SECOND_LISTED, THIRD_LISTED, FOURTH_LISTED = GRADED_BOOK_LABELS[:4]
+FIRST_LISTED, SECOND_LISTED, THIRD_LISTED, FOURTH_LISTED = GRADED_BOOK_PREFERENCE[:4]
 
 _GAME_COLUMNS = (
     "home_ml",
@@ -311,9 +310,9 @@ async def test_the_graded_row_read():
     # two reads: the graded rows, then every sportsbook's closing rows
     assert len(pool.calls) == 2
     graded_sql, graded_args = pool.calls[0]
-    assert graded_args == (1, BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
+    assert graded_args == (1, BETTABLE_BOOKS, GRADED_BOOK_PREFERENCE)
     assert "array_position($3::varchar[], book) NULLS LAST, fetched_at DESC" in graded_sql
-    assert pool.calls[1][1] == (1, BETTABLE_BOOK_LABELS)
+    assert pool.calls[1][1] == (1, BETTABLE_BOOKS)
 
 
 async def test_the_first_book_on_the_list_wins_over_a_newer_fetch():
@@ -330,15 +329,13 @@ async def test_a_book_off_the_list_is_graded_only_when_no_listed_book_quotes(mon
     # A sportsbook off the preference list, made bettable for the test: every
     # sportsbook the vocabulary lists is on the list.
     off_list = "bp:77"
-    assert off_list not in GRADED_BOOK_LABELS
-    monkeypatch.setattr(
-        "validation.accuracy.pricing.BETTABLE_BOOK_LABELS", (*BETTABLE_BOOK_LABELS, off_list)
-    )
+    assert off_list not in GRADED_BOOK_PREFERENCE
+    monkeypatch.setattr("validation.accuracy.pricing.BETTABLE_BOOKS", (*BETTABLE_BOOKS, off_list))
     rows = [_game_row("first_to_score", off_list, fetched_at=9, home_ml=-115, away_ml=-105)]
     odds = await fetch_graded_game_odds(_StubPool(game_rows=rows), 1)
     assert odds["first_to_score"]["closing"]["book"] == off_list
     # the last book on the list still wins over its newer fetch
-    last_listed = GRADED_BOOK_LABELS[-1]
+    last_listed = GRADED_BOOK_PREFERENCE[-1]
     rows.append(_game_row("first_to_score", last_listed, fetched_at=0, home_ml=-110, away_ml=-110))
     odds = await fetch_graded_game_odds(_StubPool(game_rows=rows), 1)
     assert odds["first_to_score"]["closing"]["book"] == last_listed
@@ -351,15 +348,15 @@ async def test_a_book_the_vocabulary_does_not_list_is_never_graded_or_offered():
     graded or named the best price."""
     rows = [
         _game_row("first_to_score", "bp:999", home_ml=-115, away_ml=-105),
-        _game_row("first_to_score", "bp:74", home_ml=-110, away_ml=-110),
-        _game_row("first_to_score", "bp:45", home_ml=-105, away_ml=-115),
+        _game_row("first_to_score", "draftkingspredictions", home_ml=-110, away_ml=-110),
+        _game_row("first_to_score", "betr", home_ml=-105, away_ml=-115),
     ]
     odds = await fetch_graded_game_odds(_StubPool(game_rows=rows), 1)
     assert "first_to_score" not in odds
     closes = await fetch_bettable_game_closes(_StubPool(game_rows=rows), 1)
     assert closes == {}
-    for label in ("bp:999", "bp:74", "bp:45"):
-        assert label not in BETTABLE_BOOK_LABELS
+    for label in ("bp:999", "draftkingspredictions", "betr"):
+        assert label not in BETTABLE_BOOKS
     assert best_bettable_price(rows, "home_ml") is None
 
 
@@ -838,7 +835,7 @@ async def test_the_probes_read_the_graded_strikeout_line(monkeypatch, probe):
     assert lines == {(1, 9): 5.5}
     ((sql, args),) = conn.calls
     assert sql == probe.K_LINES_SQL
-    assert args == ([1, 2], BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
+    assert args == ([1, 2], BETTABLE_BOOKS, GRADED_BOOK_PREFERENCE)
 
 
 async def _run_empty_slate(monkeypatch, tmp_path, *extra: str) -> dict[str, Any]:
@@ -877,13 +874,20 @@ async def test_the_report_carries_the_odds_row_stamp(monkeypatch, tmp_path):
     assert params["odds_row_version"] == ODDS_ROW_VERSION
     assert params["graded_book_preference"] == list(GRADED_BOOK_PREFERENCE)
     assert params["benchmark_book"] is None
-    params = await _run_empty_slate(monkeypatch, tmp_path, "--benchmark-book", "bp:0")
+    params = await _run_empty_slate(
+        monkeypatch, tmp_path, "--benchmark-book", "bettingprosconsensus"
+    )
     assert params["benchmark_book"] == BLEND
 
 
 def test_the_benchmark_book_takes_a_label_or_a_name():
     assert bt.parse_args(["--seasons", "2024"]).benchmark_book is None
-    assert bt.parse_args(["--seasons", "2024", "--benchmark-book", "bp:0"]).benchmark_book == BLEND
+    assert (
+        bt.parse_args(
+            ["--seasons", "2024", "--benchmark-book", "bettingprosconsensus"]
+        ).benchmark_book
+        == BLEND
+    )
     named = bt.parse_args(["--seasons", "2024", "--benchmark-book", "DraftKings"])
     assert named.benchmark_book == DRAFTKINGS
     with pytest.raises(SystemExit):
@@ -897,12 +901,12 @@ def test_the_table_header_names_the_graded_book():
     params = {"seasons": [2024], **odds_row_provenance()}
     text = format_accuracy_comparison(comparison, params=params)
     # every book on the list by its display name, in the list's order
-    names = ", ".join(BOOK_NAMES[book_id] for book_id in GRADED_BOOK_PREFERENCE)
+    names = ", ".join(BOOK_NAMES[book] for book in GRADED_BOOK_PREFERENCE)
     assert f"in this order: {names} (odds rows {ODDS_ROW_VERSION})" in text
     text = format_accuracy_comparison(
         comparison, params={"seasons": [2024], **odds_row_provenance(BLEND)}
     )
-    assert "BettingPros Consensus (bp:0)" in text
+    assert "BettingPros Consensus (bettingprosconsensus)" in text
     # params with no odds-row stamp: no line
     text = format_accuracy_comparison(comparison, params={"seasons": [2024]})
     assert "graded against" not in text

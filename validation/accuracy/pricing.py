@@ -4,15 +4,15 @@ bettor could take, and the margin that prices a one-sided bet.
 THE GRADED ROW (one graded book per market, SIM-555)
 ----------------------------------------------------
 The store holds one row per book for each (game, market, line type): every
-book's prices for every side, labelled ``book = 'bp:<id>'``. The rows labelled
+book's prices for every side, with our book name in ``book``. The rows labelled
 ``book = 'consensus'`` mix books inside one row, and no reader reads them. The
 comparison grades each market against ONE book: the GRADED ROW is the row of the
 first book on ``GRADED_BOOK_PREFERENCE`` that has a row for the market (the same
 list on every game), and a book off the list only when no listed book has one.
-Only the listed sportsbooks are graded (``betting.markets.BETTABLE_BOOK_LABELS``):
+Only the listed sportsbooks are graded (``betting.markets.BETTABLE_BOOKS``):
 never the vendor's blend, the daily-fantasy apps, the exchanges, the prediction
 markets or a book the vocabulary does not list. ``--benchmark-book`` grades
-against one named book instead; the blend ``bp:0`` serves as a second benchmark,
+against one named book instead; the vendor's blend (``bettingprosconsensus``) serves as a second benchmark,
 never the default.
 
 Beside the graded row, the readers keep every sportsbook's closing row of the
@@ -29,15 +29,12 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from betting.markets import (
-    BETTABLE_BOOK_LABELS,
+    BETTABLE_BOOKS,
     GAME_MARKET_KIND,
     GAME_MARKET_TYPES,
-    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
     ODDS_ROW_VERSION,
-    book_id_from_label,
     graded_row_order_sql,
-    is_bettable,
     resolve_book,
 )
 from betting.pricing import american_to_decimal, reference_margin_from_prices
@@ -63,10 +60,10 @@ def graded_book_filter_sql(param: str, *, benchmark: bool = False) -> str:
     """The WHERE tail that keeps the rows a reader may grade against.
 
     ``param`` names the query parameter that carries the books to keep (the
-    listed sportsbooks, :data:`betting.markets.BETTABLE_BOOK_LABELS`) or, with
+    listed sportsbooks, :data:`betting.markets.BETTABLE_BOOKS`) or, with
     ``benchmark``, the one book to keep. The default form lists what may be
     graded, so a book the vocabulary does not list is never graded. Both forms
-    name exact ``bp:<id>`` labels, so a ``consensus`` row never reaches a reader.
+    name the books, so a ``consensus`` row never reaches a reader.
     """
     if benchmark:
         return f"book = {param}"
@@ -82,7 +79,7 @@ def graded_query_args(benchmark_book: str | None = None) -> tuple[Any, ...]:
     """
     if benchmark_book is not None:
         return (benchmark_book,)
-    return (BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
+    return (BETTABLE_BOOKS, GRADED_BOOK_PREFERENCE)
 
 
 def _graded_order_sql(benchmark: bool) -> str:
@@ -179,17 +176,16 @@ def odds_row_provenance(benchmark_book: str | None = None) -> dict[str, Any]:
 
 
 def resolve_benchmark_book(value: str) -> str:
-    """``--benchmark-book``: a stored label or a short name → the label.
+    """``--benchmark-book``: the book the name stands for.
 
-    ``'bp:0'`` → ``'bp:0'``; ``'draftkings'`` → ``'bp:12'``. An unknown name is an
-    error: a benchmark that names no book would grade nothing.
+    An unknown name is an error: a benchmark that names no book would grade nothing.
     """
-    book_id = resolve_book(value)
-    if book_id is None:
+    book = resolve_book(value)
+    if book is None:
         raise argparse.ArgumentTypeError(
-            f"unknown book {value!r}: give a stored label such as bp:0 or a name such as draftkings"
+            f"unknown book {value!r}: give a book name such as draftkings"
         )
-    return f"bp:{book_id}"
+    return book
 
 
 async def fetch_graded_game_odds(
@@ -236,7 +232,7 @@ async def fetch_graded_prop_odds(
 async def fetch_bettable_game_closes(pool: Any, game_pk: int) -> dict[str, list[dict[str, Any]]]:
     """``{market_type: [row, ...]}``, every sportsbook's latest closing row of each
     game market of one game."""
-    rows = await pool.fetch(BETTABLE_GAME_CLOSES_SQL, int(game_pk), BETTABLE_BOOK_LABELS)
+    rows = await pool.fetch(BETTABLE_GAME_CLOSES_SQL, int(game_pk), BETTABLE_BOOKS)
     out: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         out.setdefault(str(r["market_type"]), []).append(dict(r))
@@ -248,7 +244,7 @@ async def fetch_bettable_prop_closes(
 ) -> dict[tuple[int, str], list[dict[str, Any]]]:
     """``{(player_id, prop_stat): [row, ...]}``, every sportsbook's latest closing
     row of each player prop of one game."""
-    rows = await pool.fetch(BETTABLE_PROP_CLOSES_SQL, int(game_pk), BETTABLE_BOOK_LABELS)
+    rows = await pool.fetch(BETTABLE_PROP_CLOSES_SQL, int(game_pk), BETTABLE_BOOKS)
     out: dict[tuple[int, str], list[dict[str, Any]]] = {}
     for r in rows:
         out.setdefault((int(r["player_id"]), str(r["prop_stat"])), []).append(dict(r))
@@ -307,7 +303,7 @@ def best_bettable_price(
     line_col: str | None = None,
     line: float | None = None,
     required: Sequence[str] = (),
-    preference: tuple[int, ...] = GRADED_BOOK_PREFERENCE,
+    preference: tuple[str, ...] = GRADED_BOOK_PREFERENCE,
 ) -> tuple[float, str] | None:
     """The highest-payout sportsbook price for one side (pure).
 
@@ -315,15 +311,15 @@ def best_bettable_price(
     when its book is bettable (a sportsbook), its ``price_col`` is set, its
     ``line_col`` equals ``line`` (the same bet: an over 8.5 is not an over 9), and
     every column in ``required`` is set. The payout is the decimal price. A tie
-    goes to the book earlier on ``preference``, then to the lower book id.
-    Returns ``(american price, book label)`` or ``None``.
+    goes to the book earlier on ``preference``, then by name.
+    Returns ``(american price, book)`` or ``None``.
     """
-    rank = {book_id: i for i, book_id in enumerate(preference)}
-    best: tuple[tuple[float, int, int], float, str] | None = None
+    rank = {book: i for i, book in enumerate(preference)}
+    best: tuple[tuple[float, int, str], float, str] | None = None
     for row in rows:
-        label = row.get("book")
+        book = row.get("book")
         price = row.get(price_col)
-        if not is_bettable(label) or price is None:
+        if book not in BETTABLE_BOOKS or price is None:
             continue
         if line_col is not None:
             row_line = row.get(line_col)
@@ -335,11 +331,9 @@ def best_bettable_price(
             payout = float(american_to_decimal(float(price)))
         except ValueError:
             continue  # a price of 0: no book posts one
-        book_id = book_id_from_label(label)
-        assert book_id is not None  # is_bettable accepts bp: labels only
-        order = (-payout, rank.get(book_id, len(rank)), book_id)
+        order = (-payout, rank.get(book, len(rank)), book)
         if best is None or order < best[0]:
-            best = (order, float(price), str(label))
+            best = (order, float(price), book)
     return None if best is None else (best[1], best[2])
 
 
@@ -380,7 +374,7 @@ def attach_best_prices(
     game_odds: dict[str, dict[str, Any]],
     prop_odds: dict[tuple[int, str], dict[str, Any]],
     *,
-    preference: tuple[int, ...] = GRADED_BOOK_PREFERENCE,
+    preference: tuple[str, ...] = GRADED_BOOK_PREFERENCE,
 ) -> list[AccuracyRecord]:
     """Each record with its best bettable closing price (pure).
 

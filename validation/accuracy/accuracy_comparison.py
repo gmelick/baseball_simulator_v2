@@ -120,7 +120,7 @@ USAGE
     python -m validation.accuracy.accuracy_comparison --seasons 2024 \\
         --report-hypothetical-return --edge-threshold 0.05
     # grade against the vendor's blend instead (a second benchmark):
-    python -m validation.accuracy.accuracy_comparison --seasons 2024 --benchmark-book bp:0
+    python -m validation.accuracy.accuracy_comparison --seasons 2024 --benchmark-book bettingprosconsensus
 """
 
 from __future__ import annotations
@@ -559,8 +559,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "SIM-555: grade against this ONE book instead of the preference list — a "
-            "second benchmark, never the default. A stored label (bp:0 = the vendor's "
-            "blend) or a short name (draftkings). The report records it; the skill table "
+            "second benchmark, never the default. A book name such as draftkings, "
+            "or bettingprosconsensus, the vendor's blend. The report records it; the skill table "
             "and the paired read never merge it with a preference-list run."
         ),
     )

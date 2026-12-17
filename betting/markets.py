@@ -1,4 +1,4 @@
-"""Our market names and our book labels: the vocabulary every odds reader and writer shares."""
+"""Our market names and our book names: the vocabulary every odds reader and writer shares."""
 
 from __future__ import annotations
 
@@ -176,95 +176,81 @@ GAME_ODDS_FIELDS: tuple[str, ...] = (
 # The books
 # ---------------------------------------------------------------------------
 
-#: Book id → display name. The ids are BettingPros' (``/v3/books``).
-BOOK_NAMES: dict[int, str] = {
-    0: "BettingPros Consensus",
-    10: "FanDuel",
-    12: "DraftKings",
-    13: "Caesars",
-    14: "Fanatics",
-    15: "SugarHouse",
-    18: "BetRivers",
-    19: "BetMGM",
-    24: "bet365",
-    27: "PartyCasino",
-    33: "theScore Bet",
-    36: "Underdog",
-    37: "PrizePicks",
-    38: "ProphetX",
-    39: "Fliff",
-    49: "Hard Rock",
-    60: "Novig",
-    63: "Sleeper",
-    68: "Kalshi",
-    73: "Polymarket",
-    75: "Polymarket US",
+#: Our book name → its display name. The name is what an odds row stores in ``book``:
+#: the display name in lower case with no spaces. Each odds source maps its own ids to
+#: these names in its fetcher.
+BOOK_NAMES: dict[str, str] = {
+    "bettingprosconsensus": "BettingPros Consensus",
+    "fanduel": "FanDuel",
+    "draftkings": "DraftKings",
+    "caesars": "Caesars",
+    "fanatics": "Fanatics",
+    "sugarhouse": "SugarHouse",
+    "betrivers": "BetRivers",
+    "betmgm": "BetMGM",
+    "bet365": "bet365",
+    "partycasino": "PartyCasino",
+    "thescorebet": "theScore Bet",
+    "underdog": "Underdog",
+    "prizepicks": "PrizePicks",
+    "prophetx": "ProphetX",
+    "fliff": "Fliff",
+    "hardrock": "Hard Rock",
+    "novig": "Novig",
+    "sleeper": "Sleeper",
+    "kalshi": "Kalshi",
+    "polymarket": "Polymarket",
+    "polymarketus": "Polymarket US",
     # The pick'em apps and prediction markets, so none passes as a sportsbook.
-    44: "ThriveFantasy",
-    45: "Betr",
-    53: "Dabble",
-    69: "FanDuel Picks",
-    70: "DraftKings Pick6",
-    74: "DraftKings Predictions",
-    76: "Underdog Predict",
-    78: "Plus500",
+    "thrivefantasy": "ThriveFantasy",
+    "betr": "Betr",
+    "dabble": "Dabble",
+    "fanduelpicks": "FanDuel Picks",
+    "draftkingspick6": "DraftKings Pick6",
+    "draftkingspredictions": "DraftKings Predictions",
+    "underdogpredict": "Underdog Predict",
+    "plus500": "Plus500",
 }
 
 
-#: Book id → what the book is. ``blend`` (id 0) is the vendor's mix of other
+#: Our book name → what the book is. ``blend`` is the vendor's mix of other
 #: books' prices; nobody can bet it. ``dfs`` is a daily-fantasy pick'em app.
-#: An id not listed here is ``unknown``, so a new book is never bettable
-#: until someone adds it.
-BOOK_KIND: dict[int, str] = {
-    0: "blend",
-    10: "sportsbook",
-    12: "sportsbook",
-    13: "sportsbook",
-    14: "sportsbook",
-    15: "sportsbook",
-    18: "sportsbook",
-    19: "sportsbook",
-    24: "sportsbook",
-    27: "sportsbook",
-    33: "sportsbook",
-    49: "sportsbook",
-    36: "dfs",
-    37: "dfs",
-    39: "dfs",
-    44: "dfs",
-    45: "dfs",
-    53: "dfs",
-    63: "dfs",
-    69: "dfs",
-    70: "dfs",
-    38: "exchange",
-    60: "exchange",
-    68: "prediction",
-    73: "prediction",
-    74: "prediction",
-    75: "prediction",
-    76: "prediction",
-    78: "prediction",
+BOOK_KIND: dict[str, str] = {
+    "bettingprosconsensus": "blend",
+    "fanduel": "sportsbook",
+    "draftkings": "sportsbook",
+    "caesars": "sportsbook",
+    "fanatics": "sportsbook",
+    "sugarhouse": "sportsbook",
+    "betrivers": "sportsbook",
+    "betmgm": "sportsbook",
+    "bet365": "sportsbook",
+    "partycasino": "sportsbook",
+    "thescorebet": "sportsbook",
+    "hardrock": "sportsbook",
+    "underdog": "dfs",
+    "prizepicks": "dfs",
+    "fliff": "dfs",
+    "thrivefantasy": "dfs",
+    "betr": "dfs",
+    "dabble": "dfs",
+    "sleeper": "dfs",
+    "fanduelpicks": "dfs",
+    "draftkingspick6": "dfs",
+    "prophetx": "exchange",
+    "novig": "exchange",
+    "kalshi": "prediction",
+    "polymarket": "prediction",
+    "draftkingspredictions": "prediction",
+    "polymarketus": "prediction",
+    "underdogpredict": "prediction",
+    "plus500": "prediction",
 }
 
 
-#: A book's short name (lower case, no spaces) → its id, for ``--book NAME``.
-#: Each sportsbook's display name, in that form, is a key too, so
-#: ``resolve_book(book_display_name(label))`` gives the id back.
-BOOK_IDS_BY_NAME: dict[str, int] = {
-    "fanduel": 10,
-    "draftkings": 12,
-    "caesars": 13,
-    "fanatics": 14,
-    "sugarhouse": 15,
-    "betrivers": 18,
-    "betmgm": 19,
-    "bet365": 24,
-    "partycasino": 27,
-    "thescore": 33,
-    "thescorebet": 33,
-    "hardrock": 49,
-}
+#: The books whose prices a bettor can take. A reader keeps only these rows for the
+#: graded row and the best price. A book not listed above is never bettable.
+BETTABLE_BOOKS: tuple[str, ...] = tuple(b for b, kind in BOOK_KIND.items() if kind == "sportsbook")
 
 
 #: The graded book, in order. A reader grades against the first book on the
@@ -274,21 +260,18 @@ BOOK_IDS_BY_NAME: dict[str, int] = {
 #: The books behind it are near-ties. SugarHouse and PartyCasino copy other
 #: books' lines, so they come last. The order was set on 2024-2025 and held on
 #: 2019-2026 (``docs/audit/records/sim705_book_order_all_seasons.txt``).
-GRADED_BOOK_PREFERENCE: tuple[int, ...] = (12, 19, 10, 33, 18, 24, 13, 49, 14, 15, 27)
-
-
-#: The same order as stored labels: ``('bp:12', 'bp:19', ...)``.
-GRADED_BOOK_LABELS: tuple[str, ...] = tuple(f"bp:{b}" for b in GRADED_BOOK_PREFERENCE)
-
-
-#: The book kinds whose prices a bettor can take.
-BETTABLE_KINDS: frozenset[str] = frozenset({"sportsbook"})
-
-
-#: The labels of the bettable books, sorted by id. A reader keeps only these
-#: rows for the graded row and the best price.
-BETTABLE_BOOK_LABELS: tuple[str, ...] = tuple(
-    f"bp:{book_id}" for book_id, kind in sorted(BOOK_KIND.items()) if kind in BETTABLE_KINDS
+GRADED_BOOK_PREFERENCE: tuple[str, ...] = (
+    "draftkings",
+    "betmgm",
+    "fanduel",
+    "thescorebet",
+    "betrivers",
+    "bet365",
+    "caesars",
+    "hardrock",
+    "fanatics",
+    "sugarhouse",
+    "partycasino",
 )
 
 
@@ -297,70 +280,27 @@ BETTABLE_BOOK_LABELS: tuple[str, ...] = tuple(
 ODDS_ROW_VERSION = "sim555.2"
 
 
-def book_id_from_label(label: str | None) -> int | None:
-    """The book id in a stored label: ``'bp:12'`` → ``12``.
+def book_display_name(book: str | None) -> str:
+    """The book's display name: ``'fanduel'`` → ``'FanDuel'``.
 
-    A label that is not ``bp:<digits>`` gives ``None``. The digits must be ASCII,
-    because ``str.isdigit`` also accepts ``'²'`` and other scripts' digits.
+    An unknown name comes back unchanged; ``None`` gives an empty string.
     """
-    if not isinstance(label, str) or not label.startswith("bp:"):
-        return None
-    digits = label.removeprefix("bp:")
-    if not (digits.isascii() and digits.isdigit()):
-        return None
-    return int(digits)
+    return "" if book is None else BOOK_NAMES.get(book, book)
 
 
-def book_display_name(label: str | None) -> str:
-    """The book's display name: ``'bp:10'`` → ``'FanDuel'``.
+def resolve_book(text: str) -> str | None:
+    """The book a person typed: ``'DraftKings'`` and ``'draft kings'`` → ``'draftkings'``.
 
-    An unknown label comes back unchanged; ``None`` gives an empty string.
-    """
-    if label is None:
-        return ""
-    book_id = book_id_from_label(label)
-    if book_id is not None and book_id in BOOK_NAMES:
-        return BOOK_NAMES[book_id]
-    return label
-
-
-def resolve_book(book: str | int | None) -> int | None:
-    """A book id from a label, a short name or an id.
-
-    ``'bp:12'``, ``'draftkings'``, ``'DraftKings'`` and ``12`` all give ``12``.
-    A name matches lower-cased with its spaces removed.
     An unknown book gives ``None``.
     """
-    if book is None or isinstance(book, bool):
-        return None
-    if isinstance(book, int):
-        return book
-    book_id = book_id_from_label(book)
-    if book_id is not None:
-        return book_id
-    return BOOK_IDS_BY_NAME.get(book.lower().replace(" ", ""))
-
-
-def book_kind(label: str | None) -> str:
-    """The kind of the book a label names: ``'bp:12'`` → ``'sportsbook'``.
-
-    An unlisted id or a label that is not ``bp:<id>`` gives ``'unknown'``.
-    """
-    book_id = book_id_from_label(label)
-    if book_id is None:
-        return "unknown"
-    return BOOK_KIND.get(book_id, "unknown")
-
-
-def is_bettable(label: str | None) -> bool:
-    """True when a bettor can take the book's prices."""
-    return book_kind(label) in BETTABLE_KINDS
+    name = text.lower().replace(" ", "")
+    return name if name in BOOK_NAMES else None
 
 
 def graded_row_order_sql(param: str) -> str:
     """The SQL ORDER BY tail that puts the graded book's row first.
 
-    ``param`` is the query parameter that holds :data:`GRADED_BOOK_LABELS`
+    ``param`` is the query parameter that holds :data:`GRADED_BOOK_PREFERENCE`
     (``'$3'``). A book not on the list sorts last.
     A tie goes to the newest fetch.
     """
@@ -381,16 +321,10 @@ __all__ = [
     "GAME_ODDS_FIELDS",
     "BOOK_NAMES",
     "BOOK_KIND",
-    "BOOK_IDS_BY_NAME",
     "GRADED_BOOK_PREFERENCE",
-    "GRADED_BOOK_LABELS",
-    "BETTABLE_KINDS",
-    "BETTABLE_BOOK_LABELS",
+    "BETTABLE_BOOKS",
     "ODDS_ROW_VERSION",
-    "book_id_from_label",
     "book_display_name",
     "resolve_book",
-    "book_kind",
-    "is_bettable",
     "graded_row_order_sql",
 ]

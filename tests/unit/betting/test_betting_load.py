@@ -195,22 +195,22 @@ class TestKeepRows:
     def test_the_book_filter_keeps_one_book(self) -> None:
         rows = recorded_game_rows("moneyline")
         tally = RefusalTally()
-        kept = keep_rows(rows, game_pk=GAME_92857, tally=tally, book_id=10)
-        assert [row["book"] for row in kept] == ["bp:10"]
+        kept = keep_rows(rows, game_pk=GAME_92857, tally=tally, book="fanduel")
+        assert [row["book"] for row in kept] == ["fanduel"]
         # The other books' rows never reach the guard.
         assert tally.n_offered == 1
 
     def test_a_refused_row_is_counted_and_logged(self, caplog) -> None:
-        # The recorded first-five moneyline: the blend (bp:0) and Caesars (bp:13)
+        # The recorded first-five moneyline: the blend (bettingprosconsensus) and Caesars (caesars)
         # post two-way team prices beside a tie price.
         rows = Recorded99026().get_odds_by_book(GAME_99026, market_type="f5_moneyline")
         tally = RefusalTally()
         caplog.set_level(logging.INFO, logger="betting.load_odds_to_db")
         kept = keep_rows(rows, game_pk=GAME_99026, tally=tally)
-        assert [row["book"] for row in kept] == ["bp:10"]
+        assert [row["book"] for row in kept] == ["fanduel"]
         assert tally.counts() == {
-            ("three_way_two_way_team_prices", "f5_moneyline", "bp:0"): 1,
-            ("three_way_two_way_team_prices", "f5_moneyline", "bp:13"): 1,
+            ("three_way_two_way_team_prices", "f5_moneyline", "bettingprosconsensus"): 1,
+            ("three_way_two_way_team_prices", "f5_moneyline", "caesars"): 1,
         }
         assert (tally.n_offered, tally.refused) == (3, 2)
         refused = [r for r in caplog.records if r.levelno == logging.INFO]
@@ -218,7 +218,7 @@ class TestKeepRows:
         assert (
             refused[0]
             .getMessage()
-            .startswith(f"refused game {GAME_99026} current/f5_moneyline bp:0: ")
+            .startswith(f"refused game {GAME_99026} current/f5_moneyline bettingprosconsensus: ")
         )
 
 
@@ -289,7 +289,7 @@ class TestWriteOffers:
             written_by_book=by_book,
         )
         assert sum(by_book.values()) == 20
-        assert by_book["bp:10"] == 2  # FanDuel posts both markets
+        assert by_book["fanduel"] == 2  # FanDuel posts both markets
 
     @pytest.mark.asyncio
     async def test_the_book_filter_and_the_guard_run_before_the_write(self) -> None:
@@ -299,7 +299,7 @@ class TestWriteOffers:
         # Caesars' only row is refused: nothing is written, no empty batch is sent.
         assert (
             await write_offers(
-                pool, GAME_99026, [("x", rows)], tally=tally, restamp=False, book_id=13
+                pool, GAME_99026, [("x", rows)], tally=tally, restamp=False, book="caesars"
             )
             == 0
         )

@@ -13,7 +13,7 @@ array files built from the analytics file; the workers load it (see
 [the bundle](bundle.md)). Redis caches simulation results (see
 [the API](api.md)).
 
-The current schema versions are Alembic head **0031** for Postgres and
+The current schema versions are Alembic head **0032** for Postgres and
 DuckDB schema **v32** for the analytics file.
 
 ## The stores at a glance
@@ -103,8 +103,8 @@ insert.
 
 ### Odds
 
-One odds row holds ONE book's prices and names the book (`book = 'bp:<id>'`). A reader
-keeps only those rows (by exact label, `betting.markets.BETTABLE_BOOK_LABELS`), because an old
+One odds row holds ONE book's prices and names the book (`book = 'draftkings'`, our name from `betting/markets.py`). A reader
+keeps only those rows (by exact name, `betting.markets.BETTABLE_BOOKS`), because an old
 `consensus` row can mix two books. A row is new only when its price set is new: the
 writer computes an odds hash and skips a duplicate. The code that writes both tables is on
 [betting.md](betting.md).
@@ -113,7 +113,7 @@ writer computes an odds hash and skips a duplicate. The code that writes both ta
 |---|---|---|---|
 | `raw.game_odds` | Game-market prices per snapshot: the moneyline (with `draw_ml` for a three-way segment moneyline), the run line, the total, and the twelve segment and team markets (`market_type`, fifteen values). `line_type` is `opening`, `current`, `closing` or `bet_placement`. `book_line_at` is the vendor's stamp; `last_seen_at` the last time the book still posted the price. | `betting/load_odds_to_db.py`, called by the live service (current rows, and the closing stamp at first pitch) and the game loader `betting/historical_loader.py` (opening and closing rows) | the betting routes, the accuracy comparison, the slate card, the game loader's resume |
 | `raw.prop_odds` | Player-prop prices: over / under at a line, per player and `prop_stat` (fifteen markets). | the same writers | the accuracy comparison, the game loader's resume, the probes |
-| `raw.game_odds_archive`, `raw.prop_odds_archive` | The retired `consensus` rows, copied out of the live tables season by season. Also the `bp:` rows found to hold another bet's price, moved out by one-off SQL files. A row archived before Alembic 0031 holds NULL `last_seen_at`. | no writer today | no reader today |
+| `raw.game_odds_archive`, `raw.prop_odds_archive` | The retired `consensus` rows, copied out of the live tables season by season. Also the one-book rows found to hold another bet's price, moved out by one-off SQL files. A row archived before Alembic 0031 holds NULL `last_seen_at`. | no writer today | no reader today |
 
 ### ETL bookkeeping
 
@@ -223,7 +223,7 @@ The file numbers its own runs (`next_replay_run_id`) and keeps the five newest p
 
 ### Postgres (Alembic)
 
-The current version is Alembic head **0031**. Each file is
+The current version is Alembic head **0032**. Each file is
 `NNNN_<ticket>_<subject>.py` with `revision = "NNNN"`. `db/migrations/env.py` reads `BASEBALL_DB_DSN`. Run another Alembic
 command through the owner's service: `docker compose run --rm migrate alembic current`.
 
@@ -260,6 +260,7 @@ command through the owner's service: `docker compose run --rm migrate alembic cu
 | 0029 | The live slate: the schedule columns on `raw.games`, `source` and `published_at` on `raw.game_lineups`, the run-job columns on `sim.sim_runs`, `last_seen_at` on both odds tables. |
 | 0030 | The what-if runs: `kind`, `start_at_bat` and `changes` on `sim.sim_runs`. Its downgrade DELETES the what-if runs. |
 | 0031 | `last_seen_at` on the two odds archives, so each archive holds every live column again. The column accepts NULL and has no default. |
+| 0032 | An odds row's `book` holds our name (`draftkings`), not the BettingPros id (`bp:12`), and its `odds_hash` matches the new name. |
 
 ### DuckDB (numbered SQL)
 

@@ -22,7 +22,7 @@ class EdgeReportModel(_ApiModel):
     SIM-555: when the betting routes price a market from the stored lines (the
     closing line; before the game starts, also the current line),
     ``price_book`` names the book whose price is ``offered_american`` (the best
-    price a bettor can take at this line, e.g. ``bp:10``) and
+    price a bettor can take at this line, e.g. ``fanduel``) and
     ``price_book_name`` its display name ("FanDuel"). Both are None for an
     injected price. The source dataclass carries no book, so the route
     sets them.
@@ -44,7 +44,7 @@ class EdgeReportModel(_ApiModel):
 
     positive_edge: bool
 
-    #: The stored book label of the offered price (None: an injected price).
+    #: The book of the offered price (None: an injected price).
     price_book: str | None = None
     #: That book's display name ("FanDuel").
     price_book_name: str | None = None
@@ -57,7 +57,7 @@ class EdgeReportModel(_ApiModel):
     def from_dataclass(cls, report: Any, *, price_book: str | None = None) -> EdgeReportModel:
         """Build from a :class:`betting.pricing.EdgeReport`.
 
-        ``price_book`` is the stored label of the offered price's book; the
+        ``price_book`` is the offered price's book; the
         display name follows from it.
         """
         side = report.side
@@ -104,7 +104,7 @@ class BetSignalModel(_ApiModel):
     #: The full source EdgeReport (sim_prob, market fair prob, sim_fair_american).
     report: EdgeReportModel
 
-    #: The stored book label of the offered price (None: an injected price).
+    #: The book of the offered price (None: an injected price).
     price_book: str | None = None
     #: That book's display name ("FanDuel").
     price_book_name: str | None = None
@@ -113,7 +113,7 @@ class BetSignalModel(_ApiModel):
     def from_dataclass(cls, signal: Any, *, price_book: str | None = None) -> BetSignalModel:
         """Build from a :class:`betting.pricing.BetSignal`.
 
-        ``price_book`` is the stored label of the offered price's book. The
+        ``price_book`` is the offered price's book. The
         nested report carries it too.
         """
         side = signal.side
