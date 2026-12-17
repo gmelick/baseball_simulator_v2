@@ -1,3 +1,29 @@
+# FIX — two weeks of DraftKings' 2024 hits lines held another bet's price — SIM-706, 2026-12-16
+
+**Why (Product Manager).** DraftKings is the graded book. From 2024-08-23 to 2024-09-05 its stored
+hits lines are hits + runs + RBIs lines, so the model's hits market was graded on the wrong bet.
+
+**The cause (Data Engineer).** The vendor's. We ask BettingPros for hits (market 287), and
+DraftKings' entry in the answer holds the other bet. On 09-04 and 09-05 real hits prices are mixed
+in, sometimes inside one player's entry. The SIM-705 entry says every closing row holds the wrong
+price; that is not true of those two days. No rule separates the rows, so the whole window goes.
+
+**What changed (Betting / Markets Analyst).**
+
+- `PROP_EXCLUDED_WINDOWS` and `prop_excluded_books` in `betting/bettingpros/fetch_odds.py`: the
+  provider gives no DraftKings hits row, closing, current or opening, on those official dates. The
+  graded row falls to the next book, mostly BetMGM.
+- `scripts/sim706_archive_draftkings_hits.sql` moves the 5,798 stored rows (3,372 closing, 2,426
+  opening) to `raw.prop_odds_archive`. **The owner runs it after the merge; it has not run on the
+  live database.** On a scratch copy it moved exactly those rows, and a second run moved none.
+
+**What it shows.** The wrong lines flattered the model. On the 2024 baseline the market beats the
+model on hits by 0.0050 of Brier score, not 0.0042. The other markets do not change. The re-score
+leaves out 195 of the 1,371 affected records, because their line changes and needs a new simulation.
+
+**Files.** Tests: `TestPropExclusions` in `tests/unit/betting/test_odds_one_book_per_row.py`. The
+record: `docs/audit/records/sim706_draftkings_hits_window.txt`.
+
 # MEASURE — the graded book order holds on all eight seasons; no change — SIM-705, 2026-12-16
 
 **Why (Product Manager).** The accuracy comparison grades the model against the first book on a

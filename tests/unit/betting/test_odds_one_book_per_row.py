@@ -41,6 +41,7 @@ from betting.bettingpros.fetch_odds import (
     _usable,
     f5_excluded_markets,
     is_f5_dated_excluded,
+    prop_excluded_books,
     twin_price_tolerance,
 )
 from betting.markets import (
@@ -1867,3 +1868,56 @@ class TestMigration0031:
         for table in ("game_odds_archive", "prop_odds_archive"):
             assert f"ALTER TABLE raw.{table} DROP COLUMN IF EXISTS last_seen_at;" in op.sql, table
         assert len(op.sql) == 2, op.sql
+
+
+class TestPropExclusions:
+    """SIM-706: BettingPros filed DraftKings' hits + runs + RBIs prices under hits (287)
+    on the official dates 2024-08-23 to 2024-09-05."""
+
+    class _Hits(_Synthetic):
+        def _resolve_player_name(self, player_id):  # type: ignore[override]
+            return "dylan crews"
+
+    def _provider(self, day: str, market_id: int = 287) -> _Synthetic:
+        stamp = f"{day} 19:06:36"
+        offer = {
+            "participants": [{"player": {"first_name": "Dylan", "last_name": "Crews"}}],
+            "selections": [
+                _sel(
+                    selection="over",
+                    opener=(12, 1.5, -105, stamp),
+                    books={12: _line(1.5, -105, stamp), 19: _line(0.5, -190, stamp)},
+                ),
+                _sel(
+                    selection="under",
+                    opener=(12, 1.5, -130, stamp),
+                    books={12: _line(1.5, -130, stamp), 19: _line(0.5, 145, stamp)},
+                ),
+            ],
+        }
+        return self._Hits({market_id: {"offers": [offer]}}, game_date=day)
+
+    @staticmethod
+    def _books(provider: _Synthetic, prop_stat: str, line_type: str) -> list[str]:
+        rows = provider.get_prop_odds_by_book(1, 2, prop_stat, line_type=line_type)
+        return [r["book"] for r in rows]
+
+    @pytest.mark.parametrize("day", ["2024-08-23", "2024-08-28", "2024-09-05"])
+    def test_draftkings_hits_drop_inside_the_window(self, day: str) -> None:
+        provider = self._provider(day)
+        assert self._books(provider, "hits", "closing") == ["bp:19"]
+        assert self._books(provider, "hits", "current") == ["bp:19"]
+        assert self._books(provider, "hits", "opening") == []  # DraftKings opened it
+
+    @pytest.mark.parametrize("day", ["2024-08-22", "2024-09-06"])
+    def test_the_days_beside_the_window_keep_draftkings(self, day: str) -> None:
+        provider = self._provider(day)
+        assert self._books(provider, "hits", "closing") == ["bp:12", "bp:19"]
+        assert self._books(provider, "hits", "opening") == ["bp:12"]
+
+    def test_the_other_props_of_the_window_keep_draftkings(self) -> None:
+        provider = self._provider("2024-08-28", market_id=293)
+        assert self._books(provider, "total_bases", "closing") == ["bp:12", "bp:19"]
+
+    def test_an_unknown_game_date_excludes_nothing(self) -> None:
+        assert prop_excluded_books(287, None) == frozenset()

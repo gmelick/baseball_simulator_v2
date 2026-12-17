@@ -1,4 +1,4 @@
-<!-- file-index-key: 5659ce12c311b676 -->
+<!-- file-index-key: c67633de0e32ebe8 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -19,14 +19,14 @@ Every source and config file in the repository, in the order of the [code review
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 84 | 16,804 |
 | [8. Running many games and reading the results](#stage-8) | 19 | 8,832 |
-| [9. Odds and betting](#stage-9) | 9 | 5,140 |
+| [9. Odds and betting](#stage-9) | 9 | 5,168 |
 | [10. The API](#stage-10) | 44 | 13,628 |
 | [11. Game day: the live service](#stage-11) | 6 | 1,549 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,928 |
-| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,353 |
-| [15. Tests and CI](#stage-15) | 324 | 124,498 |
-| **All** | **819** | **270,167** |
+| [14. Measurement and maintenance tools](#stage-14) | 61 | 26,392 |
+| [15. Tests and CI](#stage-15) | 324 | 124,552 |
+| **All** | **820** | **270,288** |
 
 <a id="stage-1"></a>
 
@@ -355,7 +355,7 @@ Where the bookmakers' prices come from, and how the model's numbers become edges
 |---|--:|---|---|
 | [`betting/markets.py`](../../betting/markets.py) | 418 | Our market names and our book labels: the vocabulary every odds reader and writer shares. | 15: `test_segment_markets.py`, `test_odds_game_markets.py`, `test_odds_matcher.py` +12 |
 | [`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py) | 215 | The rules that match a BettingPros event to an MLB game. | 2: `test_odds_matcher.py`, `test_bettingpros_provider.py` |
-| [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,511 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
+| [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,539 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
 | [`betting/validate_odds.py`](../../betting/validate_odds.py) | 426 | The load guard: it refuses an odds row that cannot be one bet. | 10: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +7 |
 | [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) | 801 | Load the odds into the database. | 15: `test_odds_hash.py`, `test_betting_load.py`, `test_odds_writers.py` +12 |
 | [`betting/load_current_odds.py`](../../betting/load_current_odds.py) | 340 | One game's current lines, every book: the live service's odds load. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
@@ -643,6 +643,7 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 857 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
 | [`scripts/export_openapi.py`](../../scripts/export_openapi.py) | 45 | Export the FastAPI OpenAPI schema to `frontend/openapi.json`. | — |
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
+| [`scripts/sim706_archive_draftkings_hits.sql`](../../scripts/sim706_archive_draftkings_hits.sql) | 39 | SIM-706: move DraftKings' hits rows of 2024-08-23 to 2024-09-05 into the archive, in one transaction. | — |
 | [`scripts/trace_game.py`](../../scripts/trace_game.py) | 183 | scripts/trace_game.py — a per-pitch trace of one simulated game. | — |
 | [`scripts/probes/fatigue_kernel_scan.py`](../../scripts/probes/fatigue_kernel_scan.py) | 743 | scripts/probes/fatigue_kernel_scan.py — SIM-518: the OFFLINE fatigue-kernel scan. | 1: `test_fatigue_kernel_scan.py` |
 | [`scripts/probes/fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) | 587 | scripts/probes/fatigue_probe.py — SIM-518: the IN-LOOP fatigue probe (plan §5.2). | 1: `test_odds_readers.py` |
@@ -703,7 +704,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/betting/test_odds_last_seen.py`](../../tests/unit/betting/test_odds_last_seen.py) | 122 | SIM-519 Part G — odds currency: the last-seen stamp. | — |
 | [`tests/unit/betting/test_odds_loader_retry.py`](../../tests/unit/betting/test_odds_loader_retry.py) | 604 | SIM-555 (2026-10-01) — the loader's retry option and its incomplete games. | — |
 | [`tests/unit/betting/test_odds_matcher.py`](../../tests/unit/betting/test_odds_matcher.py) | 1,236 | SIM-555 (2026-10-01) — the matcher reads the PLAYED schedule entry of a game. | — |
-| [`tests/unit/betting/test_odds_one_book_per_row.py`](../../tests/unit/betting/test_odds_one_book_per_row.py) | 1,869 | SIM-555 (2026-09-28) — every book's prices stored, one book per row, and a load guard. | — |
+| [`tests/unit/betting/test_odds_one_book_per_row.py`](../../tests/unit/betting/test_odds_one_book_per_row.py) | 1,923 | SIM-555 (2026-09-28) — every book's prices stored, one book per row, and a load guard. | — |
 | [`tests/unit/betting/test_odds_provider_ingestion.py`](../../tests/unit/betting/test_odds_provider_ingestion.py) | 419 | SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence) | — |
 | [`tests/unit/betting/test_odds_provider_pin.py`](../../tests/unit/betting/test_odds_provider_pin.py) | 88 | The test lane holds no vendor key (SIM-567, SIM-645). | — |
 | [`tests/unit/betting/test_odds_provider_retry.py`](../../tests/unit/betting/test_odds_provider_retry.py) | 696 | SIM-555 (2026-10-01) — the BettingPros provider retries a transient read failure and counts every failed read it catches. | — |
