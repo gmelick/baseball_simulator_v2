@@ -1,0 +1,38 @@
+SIM-706: DraftKings' hits lines of 2024-08-23 to 2024-09-05 (official dates). Read 2026-12-16, read-only.
+
+THE CAUSE. We ask BettingPros for market 287 (hits) and it answers market 287. DraftKings' entry inside
+holds its hits + runs + RBIs line. Game 744809 (2024-08-28), Dylan Crews: DraftKings 1.5 at -105 / -130,
+BetMGM 0.5 at -190 / +145. The hits + runs + RBIs market (403) has no offers for that game. Game 744807
+(2024-09-10) is normal. So the vendor filed the price wrongly; our request is right.
+
+THE EDGES. DraftKings has no prop rows from 08-13 to 08-22. p = the over's no-vig chance; the next two
+columns = how often the over came in on hits, and on hits + runs + RBIs. Closing rows.
+  official date     n      p   hits  H+R+RBI  mean line
+  2024-08-23      269  0.509  0.353    0.561       1.29   first day
+  2024-08-28      265  0.502  0.317    0.543       1.38
+  2024-09-03      227  0.501  0.304    0.507       1.24
+  2024-09-04      253  0.524  0.407    0.601       1.03   real hits prices mixed in
+  2024-09-05      152  0.537  0.447    0.520       0.91   real hits prices mixed in
+  2024-09-06      251  0.567  0.498    0.554       0.58   normal again
+  2024-09-07      283  0.570  0.583    0.661       0.60
+On 09-04 and 09-05 one player's entry can hold both bets (game 745369, Jackson Merrill: the over at 1.5 at
++195 and at -155), or an over from one bet and an under from the other (game 746990, James McCann). No rule
+on the row separates them, so the whole window is dropped. The opening rows show the same fault.
+Stored rows of the window: 3,372 closing and 2,426 opening, 5,798 in all.
+Moved to raw.prop_odds_archive on 2026-12-16. The graded closing hits rows of the window are now BetMGM's
+(2,523), Caesars' (732), theScore's (86) and BetRivers' (5).
+DraftKings' other batter props of the window are normal. No other book's hits lines are affected.
+The vendor's blend (bp:0) carries part of the fault (mean line 0.72, 0.60 after); nothing grades on it.
+
+THE 2024 ACCURACY BASELINE, HITS MARKET, RE-SCORED (990 games, 77 of them in the window).
+Brier score: lower is better. gap = model - market; a positive gap = the market is better.
+[95% range from resampling whole games]
+                                     n   games   model  market      gap
+  stored baseline                17600     990  0.2401  0.2358  +0.0042 [+0.0031, +0.0054]
+    its window records            1371      77  0.2251  0.2311  -0.0060 [-0.0125, +0.0012]
+  without the window             16229     913  0.2413  0.2362  +0.0051 [+0.0040, +0.0062]
+  window, next graded book        1176      77  0.2329  0.2296  +0.0033 [-0.0013, +0.0081]
+  re-scored baseline             17405     990  0.2408  0.2358  +0.0050 [+0.0039, +0.0061]
+A stored record keeps the model's probability at one line. 1,176 of the 1,371 window records have the same
+line at the next graded book (mostly BetMGM), so they take its price. The other 195 need a new simulation
+and are left out. The records outside the window keep their stored price.

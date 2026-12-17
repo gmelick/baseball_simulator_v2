@@ -54,27 +54,6 @@ PROP_STATS: tuple[str, ...] = (
 )
 
 
-#: prop_stat → the prop name the simulator emits
-#: (``simulation/outputs/prop_distributions.py``).
-PROP_STAT_TO_MODEL_PROP: dict[str, str] = {
-    "strikeouts": "K",
-    "walks": "BB",
-    "earned_runs": "ER",
-    "outs_recorded": "OUTS",
-    "hits_allowed": "H_ALLOWED",
-    "hits": "H",
-    "home_runs": "HR",
-    "total_bases": "TB",
-    "rbis": "RBI",
-    "singles": "1B",
-    "doubles": "2B",
-    "triples": "3B",
-    "runs": "R",
-    "stolen_bases": "SB",
-    "hits_runs_rbis": "HRR",
-}
-
-
 #: The role of a prop-eligible player. A pitcher is asked only for the pitcher
 #: markets and a hitter only for the batter markets. "both" is the safe default:
 #: a player whose role is unknown, or a two-way player, is asked for every market.
@@ -393,7 +372,6 @@ __all__ = [
     "PROP_STATS",
     "PITCHER_PROP_STATS",
     "BATTER_PROP_STATS",
-    "PROP_STAT_TO_MODEL_PROP",
     "GAME_MARKET_TYPES",
     "FULL_GAME_MARKET_TYPES",
     "GAME_MARKET_KIND",

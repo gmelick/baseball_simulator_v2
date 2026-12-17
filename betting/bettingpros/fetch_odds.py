@@ -147,6 +147,29 @@ def is_f5_dated_excluded(book_id: int, market_id: int, game_date: date | None) -
     return start <= game_date and int(market_id) in f5_excluded_markets(book_id)
 
 
+#: (book id, prop market id) -> the first and last official date, both included, on which
+#: BettingPros files another bet's prices under this book and prop. DraftKings' hits (287)
+#: of 2024-08-23 to 2024-09-05 hold hits + runs + RBIs prices. The last two days mix in
+#: real hits prices, sometimes inside one player's entry, so no row of the window is kept.
+PROP_EXCLUDED_WINDOWS: dict[tuple[int, int], tuple[date, date]] = {
+    (12, 287): (date(2024, 8, 23), date(2024, 9, 5)),
+}
+
+
+def prop_excluded_books(market_id: int, game_date: date | None) -> frozenset[int]:
+    """The books whose rows of this prop market are dropped on this date.
+
+    An unknown game date excludes nothing.
+    """
+    if game_date is None:
+        return frozenset()
+    return frozenset(
+        book_id
+        for (book_id, market), (first, last) in PROP_EXCLUDED_WINDOWS.items()
+        if market == market_id and first <= game_date <= last
+    )
+
+
 #: The largest implied-probability gap at which a first-five line counts as a
 #: copy of the same book's first-inning line.
 TWIN_PRICE_TOLERANCE = 0.03
@@ -1400,7 +1423,10 @@ class BettingProsOddsProvider:
     def _prop_market_rows(
         self, game_pk: int, player_id: int, prop_stat: str, line_type: str
     ) -> list[dict[str, Any]]:
-        """Return one row per book for one player's prop market."""
+        """Return one row per book for one player's prop market.
+
+        A book on :data:`PROP_EXCLUDED_WINDOWS` gets no row inside its dates.
+        """
         if prop_stat not in _PROP_MARKET_IDS:
             known = ", ".join(sorted(_PROP_MARKET_IDS))
             raise ValueError(f"Unknown prop_stat '{prop_stat}'. Known values: {known}")
@@ -1428,7 +1454,7 @@ class BettingProsOddsProvider:
         player_name = self._resolve_player_name(player_id)
         if event is None or player_name is None:
             return []
-        start, _official, date_str = self._game_meta_fields(game_pk, event)
+        start, official, date_str = self._game_meta_fields(game_pk, event)
         base.update(
             {
                 "scheduled_start": start,
@@ -1436,10 +1462,12 @@ class BettingProsOddsProvider:
                 "postponed_start": self._postponed_start(game_pk),
             }
         )
-        offer = self._find_player_offer(event["id"], _PROP_MARKET_IDS[prop_stat], player_name)
+        market_id = _PROP_MARKET_IDS[prop_stat]
+        offer = self._find_player_offer(event["id"], market_id, player_name)
         if offer is None:
             return []
-        return _rows(base, "prop", _prop_sides(offer), line_type)
+        excluded = prop_excluded_books(market_id, official)
+        return _rows(base, "prop", _prop_sides(offer), line_type, excluded=excluded)
 
     # --------------------------------------------------------------- the public methods
     def get_odds_by_book(

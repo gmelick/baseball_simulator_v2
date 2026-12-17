@@ -108,7 +108,6 @@ functions.
 | Name | What it does | Called from |
 |---|---|---|
 | `PROP_STATS` / `PITCHER_PROP_STATS` / `BATTER_PROP_STATS` | The fifteen prop markets: five pitcher markets and ten batter markets. `hits` is a batter market; `hits_allowed` is a pitcher market. | `fetch_odds.py`, `load_odds_to_db.py`, `historical_loader.py`, migration 0022 |
-| `PROP_STAT_TO_MODEL_PROP` | Each market's name in the simulator's prop output (`strikeouts` → `K`). | the tests |
 | `PropRole` | The type of a player's role: `pitcher`, `batter` or `both`. `both` is the safe default for an unknown role or a two-way player. | `historical_loader.py`, `load_current_odds.py`, `load_odds_to_db.py`, `live/follow_games.py` |
 | `GAME_MARKET_TYPES` / `FULL_GAME_MARKET_TYPES` | The fifteen game markets; the three full-game ones (`moneyline`, `runline`, `total`). | the routes, the loaders, `validation/accuracy/`, `simulation/outputs/game_market_prices.py` |
 | `GAME_MARKET_KIND` / `GAME_MARKET_SEGMENT` / `GAME_MARKET_SIDE` / `GAME_MARKET_NAMES` | Per market: the kind (`moneyline`, `three_way`, `runline`, `total`, `yes_no`), which says the columns it fills; the segment (full game, first inning, first five); the team of a team total; the display name. | the same, `validate_odds.py` |
@@ -180,6 +179,7 @@ through `self`. Every part logs as `betting.bettingpros`.
 | `_resolve_player_name` | MLB player id → the name key the vendor's offers carry. | `_prop_market_rows` |
 | `F5_TWIN_MARKETS` / `twin_price_tolerance` / `_f5_opener_is_twin` / `_f5_exclusions` | The twin rule: a book's first-five line that copies its own first-inning line is a first-inning bet, so its row is dropped. The gap is 0.03 implied, 0 for the moneyline. A failed first-inning read drops the first-five rows. | `_game_market_rows` |
 | `F5_EXCLUDED_BOOKS` / `F5_EXCLUDED_MARKETS` / `f5_excluded_markets` / `is_f5_dated_excluded` | The dated rule: DraftKings' first-five run line and total from 2025-03-01 are first-inning bets. | the same |
+| `PROP_EXCLUDED_WINDOWS` / `prop_excluded_books` | The dated prop rule: DraftKings' hits lines of 2024-08-23 to 2024-09-05 are hits + runs + RBIs lines, so they get no row. | `_prop_market_rows` |
 | `_game_sides` / `_prop_sides` | Functions: a market's selections keyed by side (home, away, draw, over, under, yes, no); a prop offer's over and under. | `_game_market_rows`, `_prop_market_rows` |
 | `_rows` / `_fill` | Functions: one row per book for a market's sides. `opening`: at most one row, the opener's; a tie joins only when the same book opened it. Another line type: a row for each book with a usable line on every required side. `_fill` writes one book's prices into the columns of the market kind. `book_line_at` is the newest stamp of the row's sides. | `_game_market_rows`, `_prop_market_rows` |
 | `_game_market_rows` / `_prop_market_rows` | The rows of one game market or one player's prop market, with `source = 'bettingpros'`, the scheduled start, the official date and the postponed start for the guard. | the three reads |
