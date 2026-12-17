@@ -66,6 +66,8 @@ strings, and functions to translations that fit on one line.
   exact `bp:<id>` labels, so the filter removed nothing. The historical loader's missing-odds
   query names no label, so it keeps the filter as a literal.
 - **`graded_row_order_sql` stays:** three queries share its rule for the graded row.
+- **`PROP_STAT_TO_MODEL_PROP`** is gone: only tests read it. The accuracy comparison uses its own map
+  in `validation/accuracy/records.py`.
 - Two stale comments in `markets.py` are fixed.
 
 **The proof (QA / DevOps).** The seven reader queries ran with and without the filter on 300

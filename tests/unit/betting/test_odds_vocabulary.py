@@ -67,7 +67,6 @@ from betting.load_odds_to_db import _prop_odds_hash, prop_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
     PITCHER_PROP_STATS,
-    PROP_STAT_TO_MODEL_PROP,
     PROP_STATS,
 )
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
@@ -104,23 +103,6 @@ _CONTRACT_MARKET_IDS = {
     "hits_runs_rbis": 403,
     "outs_recorded": 405,
     "hits_allowed": 404,
-}
-_CONTRACT_MODEL_MAP = {
-    "strikeouts": "K",
-    "walks": "BB",
-    "earned_runs": "ER",
-    "outs_recorded": "OUTS",
-    "hits_allowed": "H_ALLOWED",
-    "hits": "H",
-    "home_runs": "HR",
-    "total_bases": "TB",
-    "rbis": "RBI",
-    "singles": "1B",
-    "doubles": "2B",
-    "triples": "3B",
-    "runs": "R",
-    "stolen_bases": "SB",
-    "hits_runs_rbis": "HRR",
 }
 
 
@@ -164,11 +146,6 @@ class TestVocabularySingleSource:
     def test_hits_is_a_batter_market_and_hits_allowed_a_pitcher_market(self) -> None:
         assert "hits" in BATTER_PROP_STATS
         assert "hits_allowed" in PITCHER_PROP_STATS
-        assert PROP_STAT_TO_MODEL_PROP["hits"] != PROP_STAT_TO_MODEL_PROP["hits_allowed"]
-
-    def test_model_prop_map_matches_the_contract(self) -> None:
-        assert PROP_STAT_TO_MODEL_PROP == _CONTRACT_MODEL_MAP
-        assert set(PROP_STAT_TO_MODEL_PROP) == set(PROP_STATS)
 
     def test_bettingpros_market_ids_equal_the_vocabulary_and_the_contract(self) -> None:
         assert set(_PROP_MARKET_IDS) == set(PROP_STATS)
@@ -181,7 +158,6 @@ class TestVocabularySingleSource:
             "PROP_STATS",
             "PITCHER_PROP_STATS",
             "BATTER_PROP_STATS",
-            "PROP_STAT_TO_MODEL_PROP",
             "PropRole",
         ):
             assert name in odds_provider.__all__
