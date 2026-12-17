@@ -19,6 +19,8 @@ On 09-04 and 09-05 one player's entry can hold both bets (game 745369, Jackson M
 +195 and at -155), or an over from one bet and an under from the other (game 746990, James McCann). No rule
 on the row separates them, so the whole window is dropped. The opening rows show the same fault.
 Stored rows of the window: 3,372 closing and 2,426 opening, 5,798 in all.
+Moved to raw.prop_odds_archive on 2026-12-16. The graded closing hits rows of the window are now BetMGM's
+(2,523), Caesars' (732), theScore's (86) and BetRivers' (5).
 DraftKings' other batter props of the window are normal. No other book's hits lines are affected.
 The vendor's blend (bp:0) carries part of the fault (mean line 0.72, 0.60 after); nothing grades on it.
 

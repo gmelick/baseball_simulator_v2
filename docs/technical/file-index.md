@@ -1,4 +1,4 @@
-<!-- file-index-key: c67633de0e32ebe8 -->
+<!-- file-index-key: 5659ce12c311b676 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -24,9 +24,9 @@ Every source and config file in the repository, in the order of the [code review
 | [11. Game day: the live service](#stage-11) | 6 | 1,549 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,928 |
-| [14. Measurement and maintenance tools](#stage-14) | 61 | 26,392 |
+| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,353 |
 | [15. Tests and CI](#stage-15) | 324 | 124,552 |
-| **All** | **820** | **270,288** |
+| **All** | **819** | **270,249** |
 
 <a id="stage-1"></a>
 
@@ -643,7 +643,6 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 857 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
 | [`scripts/export_openapi.py`](../../scripts/export_openapi.py) | 45 | Export the FastAPI OpenAPI schema to `frontend/openapi.json`. | — |
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
-| [`scripts/sim706_archive_draftkings_hits.sql`](../../scripts/sim706_archive_draftkings_hits.sql) | 39 | SIM-706: move DraftKings' hits rows of 2024-08-23 to 2024-09-05 into the archive, in one transaction. | — |
 | [`scripts/trace_game.py`](../../scripts/trace_game.py) | 183 | scripts/trace_game.py — a per-pitch trace of one simulated game. | — |
 | [`scripts/probes/fatigue_kernel_scan.py`](../../scripts/probes/fatigue_kernel_scan.py) | 743 | scripts/probes/fatigue_kernel_scan.py — SIM-518: the OFFLINE fatigue-kernel scan. | 1: `test_fatigue_kernel_scan.py` |
 | [`scripts/probes/fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) | 587 | scripts/probes/fatigue_probe.py — SIM-518: the IN-LOOP fatigue probe (plan §5.2). | 1: `test_odds_readers.py` |

@@ -13,9 +13,10 @@ price; that is not true of those two days. No rule separates the rows, so the wh
 - `PROP_EXCLUDED_WINDOWS` and `prop_excluded_books` in `betting/bettingpros/fetch_odds.py`: the
   provider gives no DraftKings hits row, closing, current or opening, on those official dates. The
   graded row falls to the next book, mostly BetMGM.
-- `scripts/sim706_archive_draftkings_hits.sql` moves the 5,798 stored rows (3,372 closing, 2,426
-  opening) to `raw.prop_odds_archive`. **The owner runs it after the merge; it has not run on the
-  live database.** On a scratch copy it moved exactly those rows, and a second run moved none.
+- The 5,798 stored rows (3,372 closing, 2,426 opening) are in `raw.prop_odds_archive`. The move ran
+  on the live database on 2026-12-16, with the owner's approval, after a test on a scratch copy. The
+  187,026 other prop rows of those games did not change. The one-off SQL file,
+  `scripts/sim706_archive_draftkings_hits.sql`, is in this branch's git history only.
 
 **What it shows.** The wrong lines flattered the model. On the 2024 baseline the market beats the
 model on hits by 0.0050 of Brier score, not 0.0042. The other markets do not change. The re-score
