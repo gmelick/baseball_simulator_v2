@@ -603,8 +603,8 @@ off the machine.
 - Does no password have a default anywhere?
 
 **Tests.** `test_duckdb_bundle_backup.py`, `test_backup_offsite.py`,
-`test_backup_schedule.py`, `test_retry_wrapper.py`, `test_ingest_wait.py`,
-`test_no_default_password.py`, `test_nginx_resolve.py`.
+`test_backup_schedule.py`, `test_retry_wrapper.py`, `test_nightly_rebuild.py`,
+`test_ingest_wait.py`, `test_no_default_password.py`, `test_nginx_resolve.py`.
 
 **Reference.** [Operations](operations.md), [Architecture](architecture.md), the
 operator's manual ([WORKFLOW.md](../../WORKFLOW.md)) and [deploy/README.md](../../deploy/README.md).

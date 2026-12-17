@@ -1,3 +1,40 @@
+# FIX — the nightly rebuild runs a failed bundle build once more (SIM-709) — 2026-12-17
+
+**Why (Product Manager).** The image's random memory fault (`CLAUDE.md` section 2a) stopped the bundle
+step of the nightly rebuild on 2026-12-01 and again on 2026-12-17. Both times it looked like an ordinary
+exception with exit 1. `with_retry.sh` reruns a job only after a segmentation fault, so the job stopped,
+and the app kept the bundle of the day before. A plain rerun passed both times.
+
+**What changed (QA / DevOps).**
+
+- **A failed bundle build runs once more**, 30 seconds later, whatever its exit code
+  (`operations/jobs/nightly_rebuild.sh`). A real bug fails twice, and the job exits with the second code.
+- **The second build has a time limit.** The data backup waits 2 hours for the rebuild, then skips the
+  DuckDB copy. Nine published builds took 72 to 96 minutes. So the second build starts only until the
+  backup has waited 20 minutes: 10:20 UTC on a normal night. The script reads the wait from the backup's
+  running mark, so the limit also holds when the laptop wakes late and the jobs start together.
+- **`with_retry.sh` now wraps the profile step only.** Around the whole job, it would turn two tries
+  into six. A crash in the bundle step also no longer repeats the profile step (13 minutes).
+
+**The cost.** A real bug in the bundle step now costs a second build, at most 96 minutes. The rebuild
+then ends by about 11:40 UTC, and the backups and the deploy window move with it.
+
+**The proof.** Ten tests run the real script with a stand-in `python`
+(`tests/unit/operations/test_nightly_rebuild.py`); eight of them failed on the old script. One runs the
+command of `deploy/ofelia/config.ini` with a build that always crashes: the old job ran the profile and
+the bundle step three times each, and the new job runs them once and twice.
+
+Lint and type-check pass. The unit lane passes in the app image: 6,610 passed, 6 skipped. It ran one
+file per process, because the memory fault stopped nine of nine longer runs that day, each time inside
+Python's own library. One file crashed and passed on its rerun.
+
+**Not covered.** The same fault in the profile step, as an ordinary exception, still stops the job. Both
+nights above stopped in the bundle step. A crashed arsenal-fit worker is the ticket SIM-639.
+
+**To deploy.** Pull, then recreate `scheduler`, in the deploy window. No image rebuild. Until the
+scheduler is recreated, the old wrapper stays around the job and can multiply the tries. The next free
+ID is SIM-710.
+
 # REFACTOR — an odds row names its book in our words, not by a BettingPros id (SIM-708) — 2026-12-17
 
 **Why (Product Manager).** The owner asked why `betting/markets.py`, our shared vocabulary, holds

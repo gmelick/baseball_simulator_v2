@@ -575,12 +575,12 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 |---|---|
 | [test_duckdb_bundle_backup.py](../../tests/unit/operations/test_duckdb_bundle_backup.py), [test_backup_common.py](../../tests/unit/operations/test_backup_common.py), [test_backup_sets.py](../../tests/unit/operations/test_backup_sets.py), [test_backup_offsite.py](../../tests/unit/operations/test_backup_offsite.py) | The DuckDB and bundle backups, their shared helpers, the set listers, the manifest readers and the status, the off-site copy |
 | [test_backup_drill.py](../../tests/unit/operations/test_backup_drill.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_pg_backup_script.py](../../tests/unit/operations/test_pg_backup_script.py), [test_schedule_drill.py](../../tests/unit/operations/test_schedule_drill.py) | The restore drill; the scheduler wiring; the Postgres dump and restore scripts; the drill's two Windows scheduled tasks |
-| [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_retry_wrapper.py](../../tests/unit/operations/test_retry_wrapper.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py) | The rebuild waits for the finals; the crash-retry wrapper; the shell scripts need `BASEBALL_DB_DSN` |
+| [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_retry_wrapper.py](../../tests/unit/operations/test_retry_wrapper.py), [test_nightly_rebuild.py](../../tests/unit/operations/test_nightly_rebuild.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py) | The rebuild waits for the finals; the crash-retry wrapper; the second try of a failed bundle build and its time limit; the shell scripts need `BASEBALL_DB_DSN` |
 | [test_no_default_password.py](../../tests/unit/test_no_default_password.py), [test_secrets_baseline.py](../../tests/unit/ingest/test_secrets_baseline.py), [test_gen_secrets.py](../../tests/unit/operations/test_gen_secrets.py) | No default password; the secrets baseline; the secrets generator |
 | [test_nginx_resolve.py](../../tests/unit/test_nginx_resolve.py), [test_check_file_integrity.py](../../tests/unit/test_check_file_integrity.py) | nginx re-resolves the app; the file-integrity guard |
 
-**Watch out:** the five shell-script tests (`test_ingest_wait.py`, `test_retry_wrapper.py`,
-`test_shell_dsn_guards.py`, `test_pg_backup_script.py`, part of
+**Watch out:** the six shell-script tests (`test_ingest_wait.py`, `test_retry_wrapper.py`,
+`test_nightly_rebuild.py`, `test_shell_dsn_guards.py`, `test_pg_backup_script.py`, part of
 `test_backup_schedule.py`) skip on Windows or without a POSIX `sh`. They run in the
 container and in CI.
 

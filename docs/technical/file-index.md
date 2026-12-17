@@ -1,4 +1,4 @@
-<!-- file-index-key: b184d8257977b115 -->
+<!-- file-index-key: 62eb0b2b7540b62a -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -23,10 +23,10 @@ Every source and config file in the repository, in the order of the [code review
 | [10. The API](#stage-10) | 44 | 13,622 |
 | [11. Game day: the live service](#stage-11) | 6 | 1,549 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
-| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,928 |
+| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,974 |
 | [14. Measurement and maintenance tools](#stage-14) | 60 | 26,344 |
-| [15. Tests and CI](#stage-15) | 324 | 124,562 |
-| **All** | **819** | **270,309** |
+| [15. Tests and CI](#stage-15) | 325 | 124,738 |
+| **All** | **820** | **270,531** |
 
 <a id="stage-1"></a>
 
@@ -530,23 +530,23 @@ How the services run, what runs every night, and how the data is backed up. The 
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`docker-compose.yml`](../../docker-compose.yml) | 814 | MLB Baseball Simulation Platform — Docker Compose | — |
+| [`docker-compose.yml`](../../docker-compose.yml) | 815 | MLB Baseball Simulation Platform — Docker Compose | — |
 | [`Dockerfile`](../../Dockerfile) | 186 | MLB Baseball Simulation Platform — Dockerfile | — |
 | [`Makefile`](../../Makefile) | 329 | MLB Baseball Simulation Platform — Makefile | — |
 | [`.env.example`](../../.env.example) | 263 | MLB Baseball Simulation Platform — Environment Variables | — |
 | [`.env.staging.example`](../../.env.staging.example) | 132 | MLB Baseball Simulation Platform — STAGING environment template | — |
 | [`.env.production.example`](../../.env.production.example) | 126 | MLB Baseball Simulation Platform — PRODUCTION environment template | — |
 | [`deploy/nginx/nginx.conf`](../../deploy/nginx/nginx.conf) | 293 | MLB Baseball Simulation Platform — nginx reverse proxy | — |
-| [`deploy/ofelia/config.ini`](../../deploy/ofelia/config.ini) | 185 | Ofelia scheduler config — the nightly data jobs (docker-native cron). | — |
+| [`deploy/ofelia/config.ini`](../../deploy/ofelia/config.ini) | 187 | Ofelia scheduler config — the nightly data jobs (docker-native cron). | — |
 | [`operations/__init__.py`](../../operations/__init__.py) | 1 | operations — the nightly jobs, the backups and the secrets generator. | — |
 | [`operations/jobs/with_mark.sh`](../../operations/jobs/with_mark.sh) | 42 | operations/jobs/with_mark.sh — mark a job as running, run it, record its exit. | — |
 | [`operations/jobs/with_retry.sh`](../../operations/jobs/with_retry.sh) | 56 | operations/jobs/with_retry.sh — run a command again after a crash. | — |
 | [`operations/jobs/wait_for_ingest.sh`](../../operations/jobs/wait_for_ingest.sh) | 70 | operations/jobs/wait_for_ingest.sh — hold the rebuild until the night's raw-data loads end. | — |
 | [`operations/jobs/nightly_closing_lines.sh`](../../operations/jobs/nightly_closing_lines.sh) | 38 | operations/jobs/nightly_closing_lines.sh — load the odds of every finished game that is missing them. | — |
-| [`operations/jobs/nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) | 33 | operations/jobs/nightly_rebuild.sh — rebuild the current season's profiles and the engine bundle. | — |
+| [`operations/jobs/nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) | 76 | operations/jobs/nightly_rebuild.sh — rebuild the current season's profiles and the engine bundle. | — |
 | [`operations/backup/__init__.py`](../../operations/backup/__init__.py) | 25 | operations/backup — the backups of the three data stores and their off-site copy. | 5: `test_backup_sets.py`, `test_backup_common.py`, `test_backup_offsite.py` +2 |
 | [`operations/backup/check_roots.py`](../../operations/backup/check_roots.py) | 121 | operations/backup/check_roots.py — step 1: refuse before any write. | 2: `test_backup_offsite.py`, `test_duckdb_bundle_backup.py` |
-| [`operations/backup/common.py`](../../operations/backup/common.py) | 165 | operations/backup/common.py — what the two backup jobs share. | 4: `test_backup_common.py`, `test_backup_sets.py`, `test_backup_offsite.py` +1 |
+| [`operations/backup/common.py`](../../operations/backup/common.py) | 165 | operations/backup/common.py — what the two backup jobs share. | 5: `test_backup_common.py`, `test_backup_sets.py`, `test_backup_offsite.py` +2 |
 | [`operations/backup/copy_offsite.py`](../../operations/backup/copy_offsite.py) | 329 | operations/backup/copy_offsite.py — the off-site copy (10:30 UTC): the recipe and the command. | 2: `test_backup_common.py`, `test_backup_offsite.py` |
 | [`operations/backup/copy_stores.py`](../../operations/backup/copy_stores.py) | 204 | operations/backup/copy_stores.py — step 4 of the data backup: DuckDB and the bundle into /backups. | 1: `test_duckdb_bundle_backup.py` |
 | [`operations/backup/copy_to_offsite.py`](../../operations/backup/copy_to_offsite.py) | 91 | operations/backup/copy_to_offsite.py — step 4 of the off-site copy: one set into /offsite, file by file. | 1: `test_backup_offsite.py` |
@@ -783,6 +783,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/operations/test_gen_secrets.py`](../../tests/unit/operations/test_gen_secrets.py) | 147 | The secrets generator writes the eight secrets; `--append` and `--check` never print one. | — |
 | [`tests/unit/operations/test_ingest_wait.py`](../../tests/unit/operations/test_ingest_wait.py) | 187 | The nightly rebuild waits for the night's raw-data loads. | — |
 | [`tests/unit/operations/test_load_schedule.py`](../../tests/unit/operations/test_load_schedule.py) | 42 | The two 07:30 UTC load jobs in the scheduler file, and the rebuild that waits for them. | — |
+| [`tests/unit/operations/test_nightly_rebuild.py`](../../tests/unit/operations/test_nightly_rebuild.py) | 176 | The nightly rebuild runs a failed bundle build once more, and only when there is time. | — |
 | [`tests/unit/operations/test_pg_backup_script.py`](../../tests/unit/operations/test_pg_backup_script.py) | 549 | The scheduled Postgres backup and its restore (operations/backup/postgres). | — |
 | [`tests/unit/operations/test_retry_wrapper.py`](../../tests/unit/operations/test_retry_wrapper.py) | 84 | The crash-retry wrapper (`operations/jobs/with_retry.sh`). | — |
 | [`tests/unit/operations/test_schedule_drill.py`](../../tests/unit/operations/test_schedule_drill.py) | 197 | SIM-658 — the two monthly restore drills as Windows scheduled tasks. | — |

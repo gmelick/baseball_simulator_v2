@@ -766,8 +766,9 @@ services:
   # missing Final game of last season and this one, SIM-659) at 07:00 UTC, the
   # Savant load and the bullpen load (SIM-702) at 07:30 UTC and the
   # profile + bundle rebuild at 08:00 UTC, each run inside the `jobs` container
-  # through operations/jobs/with_retry.sh (SIM-443b); the SIM-546 closing pass
-  # inside the app container. SIM-525: the two backup jobs at 10:00 UTC, the
+  # through operations/jobs/with_retry.sh (SIM-443b; the rebuild wraps its own
+  # steps, SIM-709); the SIM-546 closing pass inside the app container.
+  # SIM-525: the two backup jobs at 10:00 UTC, the
   # Postgres dump in the db container and the DuckDB + bundle copy in the `jobs`
   # container. SIM-568: the off-site copy at 10:30 UTC in the `jobs` container. A
   # stopped `jobs` container fails its six jobs; Ofelia logs the exec error.

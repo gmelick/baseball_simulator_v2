@@ -86,8 +86,9 @@ bundle in memory for the tests.
 [`operations/jobs/nightly_rebuild.sh`](../../operations/jobs/nightly_rebuild.sh) at 08:00 UTC
 in the `jobs` container. The job waits for the raw-data loads first. Then it rebuilds the
 current season's profiles and pools (`python -m profiles.build_profiles`). Last, it runs
-`python -m bundle.build_bundle --what all`. `make engine-artifacts` runs the same command in
-a fresh `app` container.
+`python -m bundle.build_bundle --what all`, and runs it once more when it fails
+([the rule](operations.md#operationsjobsnightly_rebuildsh)). `make engine-artifacts` runs the
+same command in a fresh `app` container, once.
 
 1. `main` finds the link (`bundle_link`).
 2. With no `--out-dir`, `stage_bundle_version` copies the current version into a new folder.

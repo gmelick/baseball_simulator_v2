@@ -188,7 +188,7 @@ times are UTC; Eastern time is four hours earlier in summer and five in winter.
 | 07:00 daily | `nightly-finals` | `jobs`, `appuser` | `python -m ingest.games.load_games`: loads every Final game of last season and this season that is not loaded yet. A game that failed on three days is skipped and named in the log. Postgres only. | nothing |
 | 07:30 daily | `nightly-savant` | `jobs`, `appuser` | `python -m ingest.savant.load_nightly`: loads the Savant pitch tracking of each regular-season game that has fewer rows than pitches, the last three days again, and the season boards and sprint speeds until two days after the regular season ends. In the offseason it finds nothing to load. Postgres only. | nothing |
 | 07:30 daily | `nightly-bullpen` | `jobs`, `appuser` | `python -m ingest.bullpens.load_bullpen_availability --missing`: which pitchers each team could use, for each loaded game of last season and this one with no such rows. A game the finals load stores after 07:30 waits for the next night. Postgres only. | nothing |
-| 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. | the finals, Savant and bullpen loads (see below) |
+| 08:00 daily | `nightly-rebuild` | `jobs`, `appuser` | `operations/jobs/nightly_rebuild.sh`: rebuilds the current season's profiles and pools, then builds and publishes a new bundle version. Ends near 09:30. A failed bundle build runs once more; the job then ends by about 11:40. | the finals, Savant and bullpen loads (see below) |
 | after the rebuild | the app's restart | `app` | When the bundle link moves, the app waits for its running simulation jobs (at most 10 minutes) and for any DuckDB writer, then restarts itself to load the new data ([`api/app/bundle_watch.py`](api/app/bundle_watch.py)). It is down for a few minutes. | the run jobs |
 | 10:00 daily | `nightly-backup-postgres` | `db`, `postgres` | `operations/backup/postgres/pg_backup.sh`: dumps the statistics database. | its own lock |
 | 10:00 daily | `nightly-backup-data` | `jobs`, `appuser` | `python -m operations.backup.duckdb_bundle_backup`: copies the analytics file, the bundle and the small `/data` files. | the rebuild and finals marks |
@@ -199,7 +199,9 @@ Each data job runs inside two wrappers:
 
 - [`operations/jobs/with_retry.sh`](operations/jobs/with_retry.sh) reruns the command after a
   crash (exit 139, or "Fatal Python error" in its output), 30 seconds apart.
-  Any other failure stops it at once.
+  Any other failure stops it at once. The rebuild is different: the wrapper holds its
+  profile step only, and a failed bundle build runs once more whatever its exit code. The
+  second build does not start once the data backup has waited 20 minutes for it.
 - [`operations/jobs/with_mark.sh`](operations/jobs/with_mark.sh) writes
   `/data/ingest_marks/<job>.running` while the job runs, then
   `<job>.last` with one line: `<UTC date> <exit code> <UTC timestamp>`.
@@ -634,7 +636,7 @@ analytics set's `data_files\` folder into `/data` by hand.
 | `Could not set lock on file "/data/baseball_sim.duckdb"` | Another process holds the analytics file. The nightly rebuild runs 08:00 to about 09:30 UTC; a script with a read-only handle also blocks a writer. Wait, or close the other process. |
 | The app boots uncalibrated (identity win probabilities) | `/data/calibration.json` is missing, or `make calibrate` dropped the reliability curve. Section 6. |
 | The site answers 502 for a few seconds after an app recreate, or a few minutes near 09:30 UTC | nginx re-resolves the app's new address within 10 s. Near 09:30 UTC the app restarts itself on the new bundle. Both are expected. |
-| `Fatal Python error: Segmentation fault` (exit 139) in a container | A known, random crash of this image's Python. Treat it as a retry: the nightly jobs rerun by themselves (`with_retry.sh`), and the loaders resume. |
+| `Fatal Python error: Segmentation fault` (exit 139) in a container | A known, random crash of this image's Python. Treat it as a retry: the nightly jobs rerun by themselves (`with_retry.sh`), and the loaders resume. The same fault can look like an ordinary error that the code cannot raise (exit 1); the nightly rebuild runs a failed bundle build once more for that reason. |
 | Ofelia logs `No such container: baseball_simulator_v2-jobs-1` | The `jobs` container is stopped. Run `docker compose up -d jobs`; `docker compose ps jobs` shows it healthy. A stack under another project name needs its own `container =` lines in `deploy\ofelia\config.ini`. |
 | A backup set is missing this morning (`make backup-status` shows a store over 24 h old, or a gauge reads -1) | 1. `docker compose logs scheduler \| findstr nightly-backup` shows each job's exit; an exec error means the `db` or `jobs` container was down at 10:00 UTC. 2. Exit 2 is a refusal before any write: the root is missing or read-only, the disk is short, or another run holds the lock. 3. The data job's exit 1 can mean a writer mark stayed fresh for 2 hours, or a writer held the analytics file for 30 minutes, so it skipped that store. 4. A `.partial` folder is a dead run's; the next run deletes it. Then run `make backup`. |
 | The app fails to import after an `api/` edit | The edit imports a name from a folder the app does not mount, such as `scripts/`. Rebuild: `docker compose build app`, then `docker compose up -d app`. |

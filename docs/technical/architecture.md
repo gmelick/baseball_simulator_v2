@@ -280,14 +280,15 @@ listing.
 ## The nightly path
 
 The scheduler runs these jobs (UTC; `deploy/ofelia/config.ini`). Each data job runs
-inside `operations/jobs/with_mark.sh` and the crash wrapper `operations/jobs/with_retry.sh`.
+inside `operations/jobs/with_mark.sh` and the crash wrapper `operations/jobs/with_retry.sh`;
+the rebuild wraps its profile step only, and runs a failed bundle build once more.
 
 | Time (UTC) | Job | Container | What it does |
 |---|---|---|---|
 | 07:00 daily | `nightly-finals` | jobs | Loads every Final game of last season and this season that is not loaded yet into Postgres (`python -m ingest.games.load_games`). |
 | 07:30 daily | `nightly-savant` | jobs | Loads the Savant numbers Postgres lacks: the pitch tracking, the season boards and the sprint speeds (`python -m ingest.savant.load_nightly`). |
 | 07:30 daily | `nightly-bullpen` | jobs | Loads which pitchers each team could use, for each game with no such rows (`python -m ingest.bullpens.load_bullpen_availability --missing`). |
-| 08:00 daily | `nightly-rebuild` | jobs | Waits for the three loads, rebuilds the current season's profiles and pools into DuckDB, then builds and publishes a new bundle version (`operations/jobs/nightly_rebuild.sh`). |
+| 08:00 daily | `nightly-rebuild` | jobs | Waits for the three loads, rebuilds the current season's profiles and pools into DuckDB, then builds and publishes a new bundle version (`operations/jobs/nightly_rebuild.sh`). A failed bundle build runs once more. |
 | 10:00 daily | `nightly-backup-postgres` | db | Dumps Postgres into `/backups` (`operations/backup/postgres/pg_backup.sh`). |
 | 10:00 daily | `nightly-backup-data` | jobs | Copies the DuckDB file, the small `/data` files and the bundle version into `/backups` (`operations.backup.duckdb_bundle_backup`). It waits while a writer's mark is present. |
 | 10:30 daily | `nightly-backup-offsite` | jobs | Copies the newest complete sets into the OneDrive folder (`operations.backup.copy_offsite`). |
