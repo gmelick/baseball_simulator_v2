@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from betting.markets import book_display_name, book_label
+from betting.markets import book_display_name
 from validation.props.prop_validation import OUTCOME_PROB_EPS, binary_brier, binary_log_loss
 
 from .confidence import (
@@ -273,7 +273,7 @@ def _graded_book_line(params: dict[str, Any]) -> str:
             f"(odds rows {params.get('odds_row_version')})"
         )
     order = ", ".join(
-        book_display_name(book_label(b)) for b in params.get("graded_book_preference") or []
+        book_display_name(f"bp:{b}") for b in params.get("graded_book_preference") or []
     )
     return (
         f"graded against the first book with a row, in this order: {order} "

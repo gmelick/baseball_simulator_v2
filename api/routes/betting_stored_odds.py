@@ -55,14 +55,13 @@ from typing import Any
 from fastapi import Request
 
 from betting.markets import (
+    BETTABLE_BOOK_LABELS,
     FULL_GAME_MARKET_TYPES,
     GAME_MARKET_KIND,
     GAME_MARKET_SEGMENT,
     GAME_MARKET_SIDE,
     GAME_MARKET_TYPES,
     GRADED_BOOK_PREFERENCE,
-    STORED_BOOK_FILTER_SQL,
-    bettable_labels,
     book_id_from_label,
     is_bettable,
 )
@@ -113,11 +112,11 @@ _SQL_GAME_STATUS = "SELECT status FROM raw.games WHERE game_pk = $1"
 #: the blend, a daily-fantasy app, an exchange, a prediction market or a book
 #: the vocabulary does not list), the allowed line types only. ``$2`` is the
 #: market list (:func:`_stored_read_markets`), ``$3`` the sportsbook labels
-#: (:func:`betting.markets.bettable_labels`), ``$4`` the allowed line
+#: (:data:`betting.markets.BETTABLE_BOOK_LABELS`), ``$4`` the allowed line
 #: types (:func:`_usable_line_types`). A closing row sorts before any current
 #: row of the same book. ``draw_ml`` is the tie price of a three-way market.
 #: This read serves a database before Alembic 0029, which has no ``last_seen_at``.
-_SQL_STORED_GAME_ODDS = f"""
+_SQL_STORED_GAME_ODDS = """
     SELECT DISTINCT ON (market_type, book)
            market_type, book, line_type, fetched_at,
            home_ml, away_ml, draw_ml,
@@ -127,7 +126,6 @@ _SQL_STORED_GAME_ODDS = f"""
     WHERE game_pk = $1
       AND market_type = ANY($2::varchar[])
       AND line_type = ANY($4::varchar[])
-      AND {STORED_BOOK_FILTER_SQL}
       AND book = ANY($3::varchar[])
     ORDER BY market_type, book, (line_type = 'closing') DESC, fetched_at DESC
 """
@@ -135,7 +133,7 @@ _SQL_STORED_GAME_ODDS = f"""
 #: The same read with ``last_seen_at`` (Alembic 0029). A book's rows of one
 #: line type sort by when the price was last SEEN, so a price that moves
 #: A -> B -> A reads A (the third pass re-stamps A's row).
-_SQL_STORED_GAME_ODDS_SEEN = f"""
+_SQL_STORED_GAME_ODDS_SEEN = """
     SELECT DISTINCT ON (market_type, book)
            market_type, book, line_type, fetched_at, last_seen_at,
            home_ml, away_ml, draw_ml,
@@ -145,7 +143,6 @@ _SQL_STORED_GAME_ODDS_SEEN = f"""
     WHERE game_pk = $1
       AND market_type = ANY($2::varchar[])
       AND line_type = ANY($4::varchar[])
-      AND {STORED_BOOK_FILTER_SQL}
       AND book = ANY($3::varchar[])
     ORDER BY market_type, book, (line_type = 'closing') DESC,
              COALESCE(last_seen_at, fetched_at) DESC
@@ -447,7 +444,7 @@ async def _fetch_stored_rows(
     connection work alike."""
     status_rows = await conn.fetch(_SQL_GAME_STATUS, int(game_pk))
     line_types = _usable_line_types(_status_of(status_rows))
-    args = (int(game_pk), list(markets), bettable_labels(), list(line_types))
+    args = (int(game_pk), list(markets), BETTABLE_BOOK_LABELS, list(line_types))
     try:
         rows = await conn.fetch(_SQL_STORED_GAME_ODDS_SEEN, *args)
     except Exception as exc:  # noqa: BLE001 -- before Alembic 0029: the read without the stamp

@@ -100,7 +100,7 @@ The package docstring only: one line per module. Import every name from its own 
 
 ### `betting/markets.py`
 
-[Source](../../betting/markets.py) · 453 lines · Tests: [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/betting/test_odds_book_vocabulary.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
+[Source](../../betting/markets.py) · 417 lines · Tests: [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/betting/test_odds_book_vocabulary.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
 
 The names every odds reader and writer shares. The module is constants and small pure
 functions.
@@ -109,16 +109,14 @@ functions.
 |---|---|---|
 | `PROP_STATS` / `PITCHER_PROP_STATS` / `BATTER_PROP_STATS` | The fifteen prop markets: five pitcher markets and ten batter markets. `hits` is a batter market; `hits_allowed` is a pitcher market. | `fetch_odds.py`, `load_odds_to_db.py`, `historical_loader.py`, migration 0022 |
 | `PROP_STAT_TO_MODEL_PROP` | Each market's name in the simulator's prop output (`strikeouts` → `K`). | the tests |
-| `PROP_ROLE_PITCHER` / `PROP_ROLE_BATTER` / `PROP_ROLE_BOTH` | A player's role. `both` is the safe default for an unknown role or a two-way player. | `historical_loader.py`, `load_current_odds.py` |
-| `prop_markets_for(role, prop_stats)` | The markets a player in that role is asked for. | `load_odds_to_db.prop_offers` |
+| `PropRole` | The type of a player's role: `pitcher`, `batter` or `both`. `both` is the safe default for an unknown role or a two-way player. | `historical_loader.py`, `load_current_odds.py`, `load_odds_to_db.py`, `live/follow_games.py` |
 | `GAME_MARKET_TYPES` / `FULL_GAME_MARKET_TYPES` | The fifteen game markets; the three full-game ones (`moneyline`, `runline`, `total`). | the routes, the loaders, `validation/accuracy/`, `simulation/outputs/game_market_prices.py` |
 | `GAME_MARKET_KIND` / `GAME_MARKET_SEGMENT` / `GAME_MARKET_SIDE` / `GAME_MARKET_NAMES` | Per market: the kind (`moneyline`, `three_way`, `runline`, `total`, `yes_no`), which says the columns it fills; the segment (full game, first inning, first five); the team of a team total; the display name. | the same, `validate_odds.py` |
 | `GAME_ODDS_FIELDS` | The price and line columns of a game row. | `fetch_odds.py`, `load_odds_to_db.has_price`, `validate_odds.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `BOOK_IDS_BY_NAME` / `BETTABLE_KINDS` | The books by id, their kind (sportsbook, fantasy app, exchange, prediction market, blend) and their short names. Only a sportsbook is bettable. | the `book_*` helpers, `historical_loader.py` |
-| `book_label` / `book_id_from_label` / `book_kind` / `is_bettable` / `book_display_name` / `resolve_book` | Move between a book id, its stored label `bp:<id>`, its kind and its display name. `resolve_book` reads an id, a label or a short name (`draftkings`). | `fetch_odds.py`, `load_odds_to_db.py`, `historical_loader.py`, the betting routes, `validation/accuracy/`, the probes |
-| `GRADED_BOOK_PREFERENCE` / `graded_book_labels` / `graded_row_order_sql` | The graded book order (DraftKings first), as ids, as labels and as an SQL `ORDER BY` tail. | `fetch_odds.get_odds`, `api/routes/betting_stored_odds.py`, `betting_card.py`, `validation/accuracy/pricing.py`, the probes |
-| `bettable_labels` | The bettable books' labels. | `betting_stored_odds.py`, `validation/accuracy/pricing.py`, the probes |
-| `STORED_BOOK_FILTER_SQL` | `book LIKE 'bp:%'`: a reader keeps only one-book rows, because an old mixed `consensus` row may still exist. | `betting_stored_odds.py`, `historical_loader.py`, `validation/accuracy/pricing.py`, the probes |
+| `book_id_from_label` / `book_kind` / `is_bettable` / `book_display_name` / `resolve_book` | Move between a book id, its stored label `bp:<id>`, its kind and its display name. `resolve_book` reads an id, a label or a short name (`draftkings`). | `fetch_odds.py`, `load_odds_to_db.py`, `historical_loader.py`, the betting routes, `validation/accuracy/`, the probes |
+| `GRADED_BOOK_PREFERENCE` / `GRADED_BOOK_LABELS` / `graded_row_order_sql` | The graded book order (DraftKings first), as ids, as labels and as an SQL `ORDER BY` tail. | `fetch_odds.get_odds`, `api/routes/betting_stored_odds.py`, `betting_card.py`, `validation/accuracy/pricing.py`, the probes |
+| `BETTABLE_BOOK_LABELS` | The bettable books' labels. A reader keeps only these rows, so an old mixed `consensus` row never reaches it. | `betting_stored_odds.py`, `validation/accuracy/pricing.py`, the probes |
 | `ODDS_ROW_VERSION` | The stamp of the one-book-per-row format (`sim555.2`) that an accuracy report records. | `validation/accuracy/pricing.py` |
 
 **Watch out:** a new prop market goes in three places together: the tuples here, a
@@ -146,7 +144,7 @@ functions. The module logs as `betting.bettingpros`.
 
 ### `betting/bettingpros/fetch_odds.py`
 
-[Source](../../betting/bettingpros/fetch_odds.py) · 1,512 lines · Tests: [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
+[Source](../../betting/bettingpros/fetch_odds.py) · 1,511 lines · Tests: [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
 
 Gets BettingPros' odds for a game and builds one row per book. The module holds the
 market ids, the first-five rules, the pure functions that turn a market's selections into
@@ -220,7 +218,7 @@ formula. `zero_price` runs first, so the formula never sees a price of 0.
 
 ### `betting/load_odds_to_db.py`
 
-[Source](../../betting/load_odds_to_db.py) · 796 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py)
+[Source](../../betting/load_odds_to_db.py) · 801 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py)
 
 The one load path, the insert statements, the odds hash and the closing stamp.
 
@@ -244,7 +242,7 @@ that first posts in play) can take an in-play row on a later promotion.
 
 ### `betting/load_current_odds.py`
 
-[Source](../../betting/load_current_odds.py) · 342 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
+[Source](../../betting/load_current_odds.py) · 340 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
 
 One game's current lines, every book: what the live service adds to the load path. The
 live follower decides when (its one-minute and ten-minute clocks, [Live service](live.md));
@@ -267,7 +265,7 @@ these functions do the load when it calls them.
 
 ### `betting/historical_loader.py`
 
-[Source](../../betting/historical_loader.py) · 810 lines · Tests: [test_historical_odds_load.py](../../tests/unit/betting/test_historical_odds_load.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py)
+[Source](../../betting/historical_loader.py) · 806 lines · Tests: [test_historical_odds_load.py](../../tests/unit/betting/test_historical_odds_load.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py)
 
 Loads the odds of finished games. By default it picks only the Final games of the seasons
 that are missing odds: a game with no stored row at one of the run's line types. An

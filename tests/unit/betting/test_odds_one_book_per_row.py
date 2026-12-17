@@ -45,9 +45,9 @@ from betting.bettingpros.fetch_odds import (
 )
 from betting.markets import (
     GAME_ODDS_FIELDS,
+    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
     book_kind,
-    graded_book_labels,
     is_bettable,
 )
 from betting.pricing import implied_prob_from_american
@@ -393,7 +393,7 @@ class TestOneRowPerBook:
         # (on the 2026-09-29 list, theScore: DraftKings, BetMGM and FanDuel have none).
         provider = _Fixture99026()
         rows = _by_book(provider.get_odds_by_book(1, line_type="closing", market_type="f1_runline"))
-        graded = next(label for label in graded_book_labels() if label in rows)
+        graded = next(label for label in GRADED_BOOK_LABELS if label in rows)
         row = provider.get_odds(1, line_type="closing", market_type="f1_runline")
         assert row["book"] == graded
         # A sportsbook off the list answers when no listed book has a row. Every

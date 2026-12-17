@@ -19,14 +19,14 @@ Every source and config file in the repository, in the order of the [code review
 | [6. Profiles and pools: the DuckDB layer](#stage-6) | 73 | 11,743 |
 | [7. Getting data in: the raw tables](#stage-7) | 84 | 16,804 |
 | [8. Running many games and reading the results](#stage-8) | 19 | 8,832 |
-| [9. Odds and betting](#stage-9) | 9 | 5,177 |
-| [10. The API](#stage-10) | 44 | 13,631 |
-| [11. Game day: the live service](#stage-11) | 6 | 1,548 |
+| [9. Odds and betting](#stage-9) | 9 | 5,139 |
+| [10. The API](#stage-10) | 44 | 13,628 |
+| [11. Game day: the live service](#stage-11) | 6 | 1,549 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,928 |
-| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,359 |
-| [15. Tests and CI](#stage-15) | 324 | 124,533 |
-| **All** | **819** | **270,247** |
+| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,353 |
+| [15. Tests and CI](#stage-15) | 324 | 124,498 |
+| **All** | **819** | **270,166** |
 
 <a id="stage-1"></a>
 
@@ -353,13 +353,13 @@ Where the bookmakers' prices come from, and how the model's numbers become edges
 
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
-| [`betting/markets.py`](../../betting/markets.py) | 453 | Our market names and our book labels: the vocabulary every odds reader and writer shares. | 18: `test_segment_markets.py`, `test_odds_game_markets.py`, `test_betting_load.py` +15 |
+| [`betting/markets.py`](../../betting/markets.py) | 417 | Our market names and our book labels: the vocabulary every odds reader and writer shares. | 15: `test_segment_markets.py`, `test_odds_game_markets.py`, `test_odds_matcher.py` +12 |
 | [`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py) | 215 | The rules that match a BettingPros event to an MLB game. | 2: `test_odds_matcher.py`, `test_bettingpros_provider.py` |
-| [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,512 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
+| [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) | 1,511 | Get BettingPros' odds for an MLB game and build one row per book. | 12: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +9 |
 | [`betting/validate_odds.py`](../../betting/validate_odds.py) | 426 | The load guard: it refuses an odds row that cannot be one bet. | 10: `test_betting_load.py`, `test_odds_matcher.py`, `test_odds_writers.py` +7 |
-| [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) | 796 | Load the odds into the database. | 15: `test_odds_hash.py`, `test_betting_load.py`, `test_odds_writers.py` +12 |
-| [`betting/load_current_odds.py`](../../betting/load_current_odds.py) | 342 | One game's current lines, every book: the live service's odds load. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
-| [`betting/historical_loader.py`](../../betting/historical_loader.py) | 810 | Load the odds of finished games: the nightly pass and the backfills. | 7: `test_betting_load.py`, `test_odds_writers.py`, `test_odds_vocabulary.py` +4 |
+| [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) | 801 | Load the odds into the database. | 15: `test_odds_hash.py`, `test_betting_load.py`, `test_odds_writers.py` +12 |
+| [`betting/load_current_odds.py`](../../betting/load_current_odds.py) | 340 | One game's current lines, every book: the live service's odds load. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
+| [`betting/historical_loader.py`](../../betting/historical_loader.py) | 806 | Load the odds of finished games: the nightly pass and the backfills. | 7: `test_betting_load.py`, `test_odds_writers.py`, `test_odds_vocabulary.py` +4 |
 | [`betting/pricing.py`](../../betting/pricing.py) | 611 | The betting layer: compare the simulator's probabilities with the market's prices. | 11: `test_bet_signal_pricing.py`, `test_bet_signal.py`, `test_api_schemas.py` +8 |
 | [`betting/__init__.py`](../../betting/__init__.py) | 12 | The betting layer: the odds from BettingPros, their checks and load, and the pricing. | 2: `test_odds_vocabulary.py`, `test_odds_book_vocabulary.py` |
 
@@ -390,7 +390,7 @@ The FastAPI app: its boot, the login, the routes the frontend calls and the run 
 | [`api/routes/game_models.py`](../../api/routes/game_models.py) | 592 | The request and response models of the game routes (`/api/games`). | 4: `test_game_feed.py`, `test_api_games.py`, `test_inning_grid.py` +1 |
 | [`api/routes/betting.py`](../../api/routes/betting.py) | 606 | The betting routes (prefix `/api/betting`). | 8: `test_api_betting.py`, `test_segment_edges.py`, `test_api_end_to_end.py` +5 |
 | [`api/routes/betting_pricing.py`](../../api/routes/betting_pricing.py) | 875 | The edge math of /edges and /signals: the prices of each market and the edge report of each side. | 2: `test_segment_edges.py`, `test_odds_live_pages.py` |
-| [`api/routes/betting_stored_odds.py`](../../api/routes/betting_stored_odds.py) | 466 | The stored price source of the betting routes: every book's stored line for a game. | 3: `test_segment_edges.py`, `test_odds_last_seen.py`, `test_odds_live_pages.py` |
+| [`api/routes/betting_stored_odds.py`](../../api/routes/betting_stored_odds.py) | 463 | The stored price source of the betting routes: every book's stored line for a game. | 3: `test_segment_edges.py`, `test_odds_last_seen.py`, `test_odds_live_pages.py` |
 | [`api/routes/betting_card.py`](../../api/routes/betting_card.py) | 177 | The book's pregame lines for a slate card. | 1: `test_slate_card_odds.py` |
 | [`api/routes/auth.py`](../../api/routes/auth.py) | 181 | The browser session's login, status and logout. | 1: `test_route_auth_coverage.py` |
 | [`api/routes/metrics.py`](../../api/routes/metrics.py) | 633 | The Prometheus metrics endpoint. | 3: `test_metrics_endpoint.py`, `test_backup_age_gauge.py`, `test_route_auth_coverage.py` |
@@ -425,7 +425,7 @@ The service that follows today's games, writes the posted lineups and pushes upd
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`live/run_live.py`](../../live/run_live.py) | 71 | The live service's entry point (the live slate, SIM-519; decision D2). | — |
-| [`live/follow_games.py`](../../live/follow_games.py) | 880 | The game follower: every 30 seconds, act on each game's status. | 15: `test_live_bridge.py`, `test_odds_writers.py`, `test_live_pipeline.py` +12 |
+| [`live/follow_games.py`](../../live/follow_games.py) | 881 | The game follower: every 30 seconds, act on each game's status. | 15: `test_live_bridge.py`, `test_odds_writers.py`, `test_live_pipeline.py` +12 |
 | [`live/app.py`](../../live/app.py) | 178 | The live service's own small web app, and the browser socket route. | 6: `test_live_bridge.py`, `test_live_pipeline.py`, `test_api_end_to_end.py` +3 |
 | [`live/settings.py`](../../live/settings.py) | 72 | The live service's settings: the MLB socket address, the poll and reconnect intervals, the cache lifetimes, the re-simulation cooldown and the odds cadences. | 4: `test_odds_writers.py`, `test_live_pipeline.py`, `test_odds_vocabulary.py` +1 |
 | [`live/mlb_socket.py`](../../live/mlb_socket.py) | 86 | The league's change signal: the client of MLB's push socket for one live game. | — |
@@ -599,7 +599,7 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`validation/accuracy/hypothetical_return.py`](../../validation/accuracy/hypothetical_return.py) | 369 | The hypothetical dollar return: an opt-in companion table (`--report-hypothetical-return`) that shows a probability disagreement in money. | 1: `test_accuracy_hypothetical_return.py` |
 | [`validation/accuracy/market_skill.py`](../../validation/accuracy/market_skill.py) | 629 | The per-market SKILL table of one production read, and the composite objective between two reads (SIM-548 §5.1). | 3: `test_odds_readers.py`, `test_market_calibration.py`, `test_accuracy_fit_instruments.py` |
 | [`validation/accuracy/pair_accuracy.py`](../../validation/accuracy/pair_accuracy.py) | 396 | Pair two accuracy-comparison reports (SIM-518). | 3: `test_pair_accuracy.py`, `test_odds_readers.py`, `test_accuracy_fit_instruments.py` |
-| [`validation/accuracy/pricing.py`](../../validation/accuracy/pricing.py) | 573 | The closing prices: the graded book's row of each market, the best price a bettor could take, and the margin that prices a one-sided bet. | 3: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` |
+| [`validation/accuracy/pricing.py`](../../validation/accuracy/pricing.py) | 571 | The closing prices: the graded book's row of each market, the best price a bettor could take, and the margin that prices a one-sided bet. | 3: `test_odds_readers.py`, `test_segment_markets.py`, `test_accuracy_comparison.py` |
 | [`validation/accuracy/records.py`](../../validation/accuracy/records.py) | 257 | The accuracy record, and the market vocabulary every stage shares. | 8: `test_odds_readers.py`, `test_segment_markets.py`, `test_prop_ground_truth.py` +5 |
 | [`validation/accuracy/replay.py`](../../validation/accuracy/replay.py) | 785 | Each game's replay and scoring, in one process or across a pool of worker processes. | 5: `test_sim_kwargs.py`, `test_odds_readers.py`, `test_prop_ground_truth.py` +2 |
 | [`validation/accuracy/report.py`](../../validation/accuracy/report.py) | 368 | The accuracy table: the records rolled into one row per market, and the text table the run prints. | 4: `test_odds_readers.py`, `test_accuracy_comparison.py`, `test_accuracy_minimum_sample.py` +1 |
@@ -645,8 +645,8 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
 | [`scripts/trace_game.py`](../../scripts/trace_game.py) | 183 | scripts/trace_game.py — a per-pitch trace of one simulated game. | — |
 | [`scripts/probes/fatigue_kernel_scan.py`](../../scripts/probes/fatigue_kernel_scan.py) | 743 | scripts/probes/fatigue_kernel_scan.py — SIM-518: the OFFLINE fatigue-kernel scan. | 1: `test_fatigue_kernel_scan.py` |
-| [`scripts/probes/fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) | 589 | scripts/probes/fatigue_probe.py — SIM-518: the IN-LOOP fatigue probe (plan §5.2). | 1: `test_odds_readers.py` |
-| [`scripts/probes/manager_probe.py`](../../scripts/probes/manager_probe.py) | 922 | scripts/probes/manager_probe.py — SIM-427: the manager probe (plan part 4f). | 1: `test_odds_readers.py` |
+| [`scripts/probes/fatigue_probe.py`](../../scripts/probes/fatigue_probe.py) | 587 | scripts/probes/fatigue_probe.py — SIM-518: the IN-LOOP fatigue probe (plan §5.2). | 1: `test_odds_readers.py` |
+| [`scripts/probes/manager_probe.py`](../../scripts/probes/manager_probe.py) | 920 | scripts/probes/manager_probe.py — SIM-427: the manager probe (plan part 4f). | 1: `test_odds_readers.py` |
 | [`scripts/probes/steal_weight_volume_probe.py`](../../scripts/probes/steal_weight_volume_probe.py) | 1,164 | scripts/probes/steal_weight_volume_probe.py — why the steal draw's look-alike weights lower the number of steal attempts, and what restores it. | 1: `test_steal_weight_volume_probe.py` |
 
 <a id="stage-15"></a>
@@ -679,7 +679,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/api/test_api_state.py`](../../tests/unit/api/test_api_state.py) | 313 | The boot-time builders in api/app/state.py that the lifespan attaches to `app.state`. | — |
 | [`tests/unit/api/test_game_type_filter.py`](../../tests/unit/api/test_game_type_filter.py) | 492 | The Data Lab reads the regular season alone by default (the Data Lab game-type filter, SIM-572). | — |
 | [`tests/unit/api/test_metrics_endpoint.py`](../../tests/unit/api/test_metrics_endpoint.py) | 216 | The Prometheus metrics route (`api/routes/metrics.py`) and the monitoring config. | — |
-| [`tests/unit/api/test_odds_live_pages.py`](../../tests/unit/api/test_odds_live_pages.py) | 742 | The live betting pages read one book per odds row and name the book. | — |
+| [`tests/unit/api/test_odds_live_pages.py`](../../tests/unit/api/test_odds_live_pages.py) | 741 | The live betting pages read one book per odds row and name the book. | — |
 | [`tests/unit/api/test_openapi_snapshot.py`](../../tests/unit/api/test_openapi_snapshot.py) | 188 | The frontend's API snapshot matches the API (the API snapshot rule, SIM-573). | — |
 | [`tests/unit/api/test_pitch_result_vocabulary.py`](../../tests/unit/api/test_pitch_result_vocabulary.py) | 784 | The Data Lab reads each pitch result from the pitch-result code (the Data Lab vocabulary fix, SIM-571). | — |
 | [`tests/unit/api/test_read_only_routes.py`](../../tests/unit/api/test_read_only_routes.py) | 450 | The Data Lab read routes run only on the read-only pool. | — |
@@ -692,23 +692,23 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/api/test_trusted_proxy.py`](../../tests/unit/api/test_trusted_proxy.py) | 167 | The rate limiter behind nginx counts a request against the real client's address. | — |
 | [`tests/unit/betting/test_bet_signal.py`](../../tests/unit/betting/test_bet_signal.py) | 340 | The bet-signal module: which edges become +EV bets, and how much to stake. | — |
 | [`tests/unit/betting/test_bet_signal_run_line.py`](../../tests/unit/betting/test_bet_signal_run_line.py) | 226 | The run line (spread) EdgeReport of :mod:`betting.pricing`. | — |
-| [`tests/unit/betting/test_betting_load.py`](../../tests/unit/betting/test_betting_load.py) | 431 | The one load path (SIM-645): `betting/load_odds_to_db.py` fetches, keeps, checks and writes. | — |
+| [`tests/unit/betting/test_betting_load.py`](../../tests/unit/betting/test_betting_load.py) | 424 | The one load path (SIM-645): `betting/load_odds_to_db.py` fetches, keeps, checks and writes. | — |
 | [`tests/unit/betting/test_bettingpros_provider.py`](../../tests/unit/betting/test_bettingpros_provider.py) | 534 | Unit tests for the SIM-405 BettingPros odds provider. | — |
-| [`tests/unit/betting/test_historical_odds_load.py`](../../tests/unit/betting/test_historical_odds_load.py) | 242 | SIM-435 — unit tests for (1) the BettingPros provider's CLOSING-line parsing and (2) the historical-odds loader (betting/historical_loader.py). | — |
-| [`tests/unit/betting/test_odds_book_vocabulary.py`](../../tests/unit/betting/test_odds_book_vocabulary.py) | 184 | The odds book vocabulary: the stored book labels, the kinds, the bettable books and the graded-book order. | — |
+| [`tests/unit/betting/test_historical_odds_load.py`](../../tests/unit/betting/test_historical_odds_load.py) | 240 | SIM-435 — unit tests for (1) the BettingPros provider's CLOSING-line parsing and (2) the historical-odds loader (betting/historical_loader.py). | — |
+| [`tests/unit/betting/test_odds_book_vocabulary.py`](../../tests/unit/betting/test_odds_book_vocabulary.py) | 175 | The odds book vocabulary: the stored book labels, the kinds, the bettable books and the graded-book order. | — |
 | [`tests/unit/betting/test_odds_closing_rows.py`](../../tests/unit/betting/test_odds_closing_rows.py) | 989 | Every live game's closing rows (the segment-market work, SIM-546). | — |
 | [`tests/unit/betting/test_odds_game_markets.py`](../../tests/unit/betting/test_odds_game_markets.py) | 462 | Every game market the book posts (the prop-market work, SIM-421, owner ruling 2026-09-12). | — |
 | [`tests/unit/betting/test_odds_hash.py`](../../tests/unit/betting/test_odds_hash.py) | 87 | Unit tests for the odds hash and its migration (SIM-157). | — |
 | [`tests/unit/betting/test_odds_hash_dedup.py`](../../tests/unit/betting/test_odds_hash_dedup.py) | 200 | The live pipeline stores a game-odds quote once: `raw.game_odds` carries an `odds_hash` (SHA-256 of the quote) and a partial unique index on (game_pk, source, odds_hash), and `betting.load_odds_to_db.insert_game_odds_... | — |
 | [`tests/unit/betting/test_odds_last_seen.py`](../../tests/unit/betting/test_odds_last_seen.py) | 122 | SIM-519 Part G — odds currency: the last-seen stamp. | — |
-| [`tests/unit/betting/test_odds_loader_retry.py`](../../tests/unit/betting/test_odds_loader_retry.py) | 605 | SIM-555 (2026-10-01) — the loader's retry option and its incomplete games. | — |
+| [`tests/unit/betting/test_odds_loader_retry.py`](../../tests/unit/betting/test_odds_loader_retry.py) | 604 | SIM-555 (2026-10-01) — the loader's retry option and its incomplete games. | — |
 | [`tests/unit/betting/test_odds_matcher.py`](../../tests/unit/betting/test_odds_matcher.py) | 1,236 | SIM-555 (2026-10-01) — the matcher reads the PLAYED schedule entry of a game. | — |
 | [`tests/unit/betting/test_odds_one_book_per_row.py`](../../tests/unit/betting/test_odds_one_book_per_row.py) | 1,869 | SIM-555 (2026-09-28) — every book's prices stored, one book per row, and a load guard. | — |
 | [`tests/unit/betting/test_odds_provider_ingestion.py`](../../tests/unit/betting/test_odds_provider_ingestion.py) | 419 | SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence) | — |
 | [`tests/unit/betting/test_odds_provider_pin.py`](../../tests/unit/betting/test_odds_provider_pin.py) | 88 | The test lane holds no vendor key (SIM-567, SIM-645). | — |
 | [`tests/unit/betting/test_odds_provider_retry.py`](../../tests/unit/betting/test_odds_provider_retry.py) | 696 | SIM-555 (2026-10-01) — the BettingPros provider retries a transient read failure and counts every failed read it catches. | — |
-| [`tests/unit/betting/test_odds_vocabulary.py`](../../tests/unit/betting/test_odds_vocabulary.py) | 802 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
-| [`tests/unit/betting/test_odds_writers.py`](../../tests/unit/betting/test_odds_writers.py) | 1,030 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
+| [`tests/unit/betting/test_odds_vocabulary.py`](../../tests/unit/betting/test_odds_vocabulary.py) | 794 | SIM-421 — the prop-bet types the market already offers but the platform did not price: the odds vocabulary, the BettingPros provider cache, the loaders and the CHECK-constraint migration. | — |
+| [`tests/unit/betting/test_odds_writers.py`](../../tests/unit/betting/test_odds_writers.py) | 1,027 | SIM-555 (2026-09-28), SIM-645 — the writers store every book's row, guarded and batched. | — |
 | [`tests/unit/betting/test_segment_markets.py`](../../tests/unit/betting/test_segment_markets.py) | 602 | The simulator prices every game market the book posts. | — |
 | [`tests/unit/bundle/test_actor_powers.py`](../../tests/unit/bundle/test_actor_powers.py) | 446 | SIM-523 part F — the FIT's knobs (plan: docs/audit/2026-09-08-sim523-play-picker- redesign-plan.md, part F). | — |
 | [`tests/unit/bundle/test_bundle_no_pickle.py`](../../tests/unit/bundle/test_bundle_no_pickle.py) | 135 | The engine-artifact bundle loads without a pickle (SIM-565). | — |
@@ -769,7 +769,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/ingest/test_venue_resolution.py`](../../tests/unit/ingest/test_venue_resolution.py) | 162 | SIM-447: venue resolution for games whose feed omits `gameData.venue`. | — |
 | [`tests/unit/live/test_live_bridge.py`](../../tests/unit/live/test_live_bridge.py) | 273 | SIM-519 Part C — the live service: the Redis bridge, the heartbeat, the poll window, the Preview-to-Live hook and the vendor reads off the loop. | — |
 | [`tests/unit/live/test_live_connection_manager.py`](../../tests/unit/live/test_live_connection_manager.py) | 51 | The live service's WebSocket connection manager: `broadcast` iterates a snapshot of a game's subscribers, so a client that connects during a send cannot break the loop. | — |
-| [`tests/unit/live/test_live_pipeline.py`](../../tests/unit/live/test_live_pipeline.py) | 939 | SIM-348 — Live-ingestion-pipeline coverage. | — |
+| [`tests/unit/live/test_live_pipeline.py`](../../tests/unit/live/test_live_pipeline.py) | 938 | SIM-348 — Live-ingestion-pipeline coverage. | — |
 | [`tests/unit/live/test_live_pipeline_setup.py`](../../tests/unit/live/test_live_pipeline_setup.py) | 66 | What the live ingestion pipeline sets up at construction: the set of completed games a poll skips (hydrated from `raw.games` at boot), and a simulation callback that must be an async function. | — |
 | [`tests/unit/live/test_live_resimulate_cooldown.py`](../../tests/unit/live/test_live_resimulate_cooldown.py) | 37 | The live service's manual resimulate endpoint is rate limited: a Redis cooldown key per game, and an HTTP 429 envelope with `retry_after_seconds` while the key lives. | — |
 | [`tests/unit/live/test_published_lineup_writer.py`](../../tests/unit/live/test_published_lineup_writer.py) | 403 | SIM-519 Part B — the published-lineup load (`ingest.lineups.load_posted_lineups`). | — |
@@ -955,7 +955,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/validation/test_fence_counters.py`](../../tests/unit/validation/test_fence_counters.py) | 221 | The fence counters in the harness and the acceptance lane's JSON record. | — |
 | [`tests/unit/validation/test_filter_cells.py`](../../tests/unit/validation/test_filter_cells.py) | 1,048 | Unit tests for the filter-cell measurement (`validation/measure_filter_cells.py`). | — |
 | [`tests/unit/validation/test_market_calibration.py`](../../tests/unit/validation/test_market_calibration.py) | 253 | The calibration layer's fit and the composite objective (no DB, no bundle): | — |
-| [`tests/unit/validation/test_odds_readers.py`](../../tests/unit/validation/test_odds_readers.py) | 1,062 | The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555: `docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md` §5.5, §7). | — |
+| [`tests/unit/validation/test_odds_readers.py`](../../tests/unit/validation/test_odds_readers.py) | 1,059 | The odds readers (tests 15 and 16 of the one-book-per-row plan, SIM-555: `docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md` §5.5, §7). | — |
 | [`tests/unit/validation/test_pair_accuracy.py`](../../tests/unit/validation/test_pair_accuracy.py) | 173 | Pairing two accuracy-comparison reports (validation/accuracy/pair_accuracy.py). | — |
 | [`tests/unit/validation/test_probabilistic_backtester.py`](../../tests/unit/validation/test_probabilistic_backtester.py) | 324 | The calibration and accuracy metrics of the probabilistic backtester. | — |
 | [`tests/unit/validation/test_prop_ground_truth.py`](../../tests/unit/validation/test_prop_ground_truth.py) | 146 | The one copy of the prop ground-truth readers (SIM-618) and of the strikeout labels. | — |

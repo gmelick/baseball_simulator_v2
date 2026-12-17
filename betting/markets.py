@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 # ---------------------------------------------------------------------------
 # The prop markets
 # ---------------------------------------------------------------------------
@@ -53,7 +55,7 @@ PROP_STATS: tuple[str, ...] = (
 
 
 #: prop_stat → the prop name the simulator emits
-#: (``simulation/prop_distributions.py``).
+#: (``simulation/outputs/prop_distributions.py``).
 PROP_STAT_TO_MODEL_PROP: dict[str, str] = {
     "strikeouts": "K",
     "walks": "BB",
@@ -76,22 +78,7 @@ PROP_STAT_TO_MODEL_PROP: dict[str, str] = {
 #: The role of a prop-eligible player. A pitcher is asked only for the pitcher
 #: markets and a hitter only for the batter markets. "both" is the safe default:
 #: a player whose role is unknown, or a two-way player, is asked for every market.
-PROP_ROLE_PITCHER = "pitcher"
-PROP_ROLE_BATTER = "batter"
-PROP_ROLE_BOTH = "both"
-
-
-def prop_markets_for(role: str, prop_stats: tuple[str, ...] = PROP_STATS) -> tuple[str, ...]:
-    """The markets of ``prop_stats`` a player in ``role`` is asked for.
-
-    A pitcher gets the pitcher markets and a hitter the batter markets, so ``hits``
-    (batter) and ``hits_allowed`` (pitcher) never cross. Any other role gets every market.
-    """
-    if role == PROP_ROLE_PITCHER:
-        return tuple(s for s in prop_stats if s in PITCHER_PROP_STATS)
-    if role == PROP_ROLE_BATTER:
-        return tuple(s for s in prop_stats if s in BATTER_PROP_STATS)
-    return prop_stats
+PropRole = Literal["pitcher", "batter", "both"]
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +109,7 @@ GAME_MARKET_TYPES: tuple[str, ...] = (
 )
 
 
-#: market_type → the columns it fills (the module docstring lists the kinds).
+#: market_type → its kind, which says the columns it fills.
 GAME_MARKET_KIND: dict[str, str] = {
     "moneyline": "moneyline",
     "runline": "runline",
@@ -301,14 +288,6 @@ BOOK_IDS_BY_NAME: dict[str, int] = {
 }
 
 
-#: The prefix of every stored book label (``'bp:12'``).
-BOOK_LABEL_PREFIX = "bp:"
-
-
-#: The SQL filter every reader appends, so it grades only a book's row.
-STORED_BOOK_FILTER_SQL = "book LIKE 'bp:%'"
-
-
 #: The graded book, in order. A reader grades against the first book on the
 #: list with a row for the market, the same list on every game. The order
 #: ranks the books by how sharp their closing line is; DraftKings is first.
@@ -318,18 +297,24 @@ STORED_BOOK_FILTER_SQL = "book LIKE 'bp:%'"
 GRADED_BOOK_PREFERENCE: tuple[int, ...] = (12, 19, 10, 33, 18, 24, 13, 49, 14, 15, 27)
 
 
+#: The same order as stored labels: ``('bp:12', 'bp:19', ...)``.
+GRADED_BOOK_LABELS: tuple[str, ...] = tuple(f"bp:{b}" for b in GRADED_BOOK_PREFERENCE)
+
+
 #: The book kinds whose prices a bettor can take.
 BETTABLE_KINDS: frozenset[str] = frozenset({"sportsbook"})
+
+
+#: The labels of the bettable books, sorted by id. A reader keeps only these
+#: rows for the graded row and the best price.
+BETTABLE_BOOK_LABELS: tuple[str, ...] = tuple(
+    f"bp:{book_id}" for book_id, kind in sorted(BOOK_KIND.items()) if kind in BETTABLE_KINDS
+)
 
 
 #: The stamp of this row scheme. The readers write it into each report;
 #: the skill table refuses to merge reports with different stamps.
 ODDS_ROW_VERSION = "sim555.2"
-
-
-def book_label(book_id: int) -> str:
-    """The stored label of a book id: ``12`` → ``'bp:12'``."""
-    return f"{BOOK_LABEL_PREFIX}{int(book_id)}"
 
 
 def book_id_from_label(label: str | None) -> int | None:
@@ -338,9 +323,9 @@ def book_id_from_label(label: str | None) -> int | None:
     A label that is not ``bp:<digits>`` gives ``None``. The digits must be ASCII,
     because ``str.isdigit`` also accepts ``'²'`` and other scripts' digits.
     """
-    if not isinstance(label, str) or not label.startswith(BOOK_LABEL_PREFIX):
+    if not isinstance(label, str) or not label.startswith("bp:"):
         return None
-    digits = label[len(BOOK_LABEL_PREFIX) :]
+    digits = label.removeprefix("bp:")
     if not (digits.isascii() and digits.isdigit()):
         return None
     return int(digits)
@@ -392,25 +377,10 @@ def resolve_book(book: str | int | None) -> int | None:
     return BOOK_IDS_BY_NAME.get(book.lower().replace(" ", ""))
 
 
-def graded_book_labels(preference: tuple[int, ...] = GRADED_BOOK_PREFERENCE) -> list[str]:
-    """The preference list as stored labels: ``['bp:12', 'bp:19', ...]``."""
-    return [book_label(book_id) for book_id in preference]
-
-
-def bettable_labels() -> list[str]:
-    """The labels of the bettable books, sorted by id.
-
-    A reader keeps only these rows for the graded row and the best price.
-    """
-    return [
-        book_label(book_id) for book_id, kind in sorted(BOOK_KIND.items()) if kind in BETTABLE_KINDS
-    ]
-
-
 def graded_row_order_sql(param: str) -> str:
     """The SQL ORDER BY tail that puts the graded book's row first.
 
-    ``param`` is the query parameter that holds :func:`graded_book_labels`
+    ``param`` is the query parameter that holds :data:`GRADED_BOOK_LABELS`
     (``'$3'``). A book not on the list sorts last.
     A tie goes to the newest fetch.
     """
@@ -418,10 +388,7 @@ def graded_row_order_sql(param: str) -> str:
 
 
 __all__ = [
-    "PROP_ROLE_PITCHER",
-    "PROP_ROLE_BATTER",
-    "PROP_ROLE_BOTH",
-    "prop_markets_for",
+    "PropRole",
     "PROP_STATS",
     "PITCHER_PROP_STATS",
     "BATTER_PROP_STATS",
@@ -436,18 +403,15 @@ __all__ = [
     "BOOK_NAMES",
     "BOOK_KIND",
     "BOOK_IDS_BY_NAME",
-    "BOOK_LABEL_PREFIX",
-    "STORED_BOOK_FILTER_SQL",
     "GRADED_BOOK_PREFERENCE",
+    "GRADED_BOOK_LABELS",
     "BETTABLE_KINDS",
+    "BETTABLE_BOOK_LABELS",
     "ODDS_ROW_VERSION",
-    "book_label",
     "book_id_from_label",
     "book_kind",
     "is_bettable",
     "book_display_name",
     "resolve_book",
-    "graded_book_labels",
-    "bettable_labels",
     "graded_row_order_sql",
 ]

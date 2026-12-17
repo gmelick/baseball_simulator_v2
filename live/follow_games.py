@@ -34,6 +34,7 @@ from betting.load_current_odds import (
     scheduled_start_of,
 )
 from betting.load_odds_to_db import odds_source
+from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
 from db.introspect import pg_column_exists_async
 from ingest.games.parse_live_state import PlayHistory, build_live_state
@@ -650,8 +651,8 @@ class LiveIngestionPipeline:
         """
         return await self._persist_prop_roles_cycle(game_pk, prop_roles_from_game_state(game_state))
 
-    async def _persist_prop_roles_cycle(self, game_pk: int, roles: Mapping[int, str]) -> int:
-        """The prop cycle for a given role map (player_id → PROP_ROLE_*).
+    async def _persist_prop_roles_cycle(self, game_pk: int, roles: Mapping[int, PropRole]) -> int:
+        """The prop cycle for a given role map (player_id → role).
 
         Shared by the live refresh and the pre-game cycle (:meth:`_persist_pregame_odds`),
         whose roles come from the schedule. One per-game clock (``_last_prop_fetch``)

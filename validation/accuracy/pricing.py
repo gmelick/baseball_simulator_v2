@@ -9,7 +9,7 @@ book's prices for every side, labelled ``book = 'bp:<id>'``. The rows labelled
 comparison grades each market against ONE book: the GRADED ROW is the row of the
 first book on ``GRADED_BOOK_PREFERENCE`` that has a row for the market (the same
 list on every game), and a book off the list only when no listed book has one.
-Only the listed sportsbooks are graded (``betting.markets.bettable_labels``):
+Only the listed sportsbooks are graded (``betting.markets.BETTABLE_BOOK_LABELS``):
 never the vendor's blend, the daily-fantasy apps, the exchanges, the prediction
 markets or a book the vocabulary does not list. ``--benchmark-book`` grades
 against one named book instead; the blend ``bp:0`` serves as a second benchmark,
@@ -29,15 +29,13 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from betting.markets import (
+    BETTABLE_BOOK_LABELS,
     GAME_MARKET_KIND,
     GAME_MARKET_TYPES,
+    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
     ODDS_ROW_VERSION,
-    STORED_BOOK_FILTER_SQL,
-    bettable_labels,
     book_id_from_label,
-    book_label,
-    graded_book_labels,
     graded_row_order_sql,
     is_bettable,
     resolve_book,
@@ -65,14 +63,14 @@ def graded_book_filter_sql(param: str, *, benchmark: bool = False) -> str:
     """The WHERE tail that keeps the rows a reader may grade against.
 
     ``param`` names the query parameter that carries the books to keep (the
-    listed sportsbooks, :func:`betting.markets.bettable_labels`) or, with
+    listed sportsbooks, :data:`betting.markets.BETTABLE_BOOK_LABELS`) or, with
     ``benchmark``, the one book to keep. The default form lists what may be
     graded, so a book the vocabulary does not list is never graded. Both forms
-    keep the stored label filter, so a ``consensus`` row never reaches a reader.
+    name exact ``bp:<id>`` labels, so a ``consensus`` row never reaches a reader.
     """
     if benchmark:
-        return f"{STORED_BOOK_FILTER_SQL} AND book = {param}"
-    return f"{STORED_BOOK_FILTER_SQL} AND book = ANY({param}::varchar[])"
+        return f"book = {param}"
+    return f"book = ANY({param}::varchar[])"
 
 
 def graded_query_args(benchmark_book: str | None = None) -> tuple[Any, ...]:
@@ -84,7 +82,7 @@ def graded_query_args(benchmark_book: str | None = None) -> tuple[Any, ...]:
     """
     if benchmark_book is not None:
         return (benchmark_book,)
-    return (bettable_labels(), graded_book_labels())
+    return (BETTABLE_BOOK_LABELS, GRADED_BOOK_LABELS)
 
 
 def _graded_order_sql(benchmark: bool) -> str:
@@ -191,7 +189,7 @@ def resolve_benchmark_book(value: str) -> str:
         raise argparse.ArgumentTypeError(
             f"unknown book {value!r}: give a stored label such as bp:0 or a name such as draftkings"
         )
-    return book_label(book_id)
+    return f"bp:{book_id}"
 
 
 async def fetch_graded_game_odds(
@@ -238,7 +236,7 @@ async def fetch_graded_prop_odds(
 async def fetch_bettable_game_closes(pool: Any, game_pk: int) -> dict[str, list[dict[str, Any]]]:
     """``{market_type: [row, ...]}``, every sportsbook's latest closing row of each
     game market of one game."""
-    rows = await pool.fetch(BETTABLE_GAME_CLOSES_SQL, int(game_pk), bettable_labels())
+    rows = await pool.fetch(BETTABLE_GAME_CLOSES_SQL, int(game_pk), BETTABLE_BOOK_LABELS)
     out: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         out.setdefault(str(r["market_type"]), []).append(dict(r))
@@ -250,7 +248,7 @@ async def fetch_bettable_prop_closes(
 ) -> dict[tuple[int, str], list[dict[str, Any]]]:
     """``{(player_id, prop_stat): [row, ...]}``, every sportsbook's latest closing
     row of each player prop of one game."""
-    rows = await pool.fetch(BETTABLE_PROP_CLOSES_SQL, int(game_pk), bettable_labels())
+    rows = await pool.fetch(BETTABLE_PROP_CLOSES_SQL, int(game_pk), BETTABLE_BOOK_LABELS)
     out: dict[tuple[int, str], list[dict[str, Any]]] = {}
     for r in rows:
         out.setdefault((int(r["player_id"]), str(r["prop_stat"])), []).append(dict(r))

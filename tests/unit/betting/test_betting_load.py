@@ -54,11 +54,6 @@ from betting.load_odds_to_db import (
     prop_offers,
     write_offers,
 )
-from betting.markets import (
-    PROP_ROLE_BATTER,
-    PROP_ROLE_BOTH,
-    PROP_ROLE_PITCHER,
-)
 from betting.validate_odds import RefusalTally
 
 
@@ -159,7 +154,7 @@ class TestPropOffers:
         offers = prop_offers(
             provider,
             GAME_92857,
-            {BRYCE_MILLER: PROP_ROLE_PITCHER, JULIO_RODRIGUEZ: PROP_ROLE_BATTER},
+            {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"},
         )
         assert [label for label, _rows in offers] == [
             f"current/strikeouts (player {BRYCE_MILLER})",
@@ -176,9 +171,7 @@ class TestPropOffers:
                 return super().get_prop_odds_by_book(game_pk, player_id, prop_stat, **kw)
 
         failures: Counter[str] = Counter()
-        offers = prop_offers(
-            _Raising(), GAME_92857, {BRYCE_MILLER: PROP_ROLE_PITCHER}, failures=failures
-        )
+        offers = prop_offers(_Raising(), GAME_92857, {BRYCE_MILLER: "pitcher"}, failures=failures)
         assert [label for label, _rows in offers] == [
             f"current/hits_allowed (player {BRYCE_MILLER})"
         ]
@@ -329,7 +322,7 @@ class TestLoadOdds:
             GAME_92857,
             tally=RefusalTally(),
             restamp=False,
-            roles={BRYCE_MILLER: PROP_ROLE_PITCHER},
+            roles={BRYCE_MILLER: "pitcher"},
         )
         assert written == 30 + 10
         sqls = [sql for sql, _params in pool.batches]
@@ -347,7 +340,7 @@ class TestLoadOdds:
             tally=RefusalTally(),
             restamp=False,
             game_markets=None,
-            roles={BRYCE_MILLER: PROP_ROLE_PITCHER},
+            roles={BRYCE_MILLER: "pitcher"},
         )
         assert written == 10
         assert {sql for sql, _params in pool.batches} == {_PROP_ODDS_INSERT_SQL}
@@ -404,12 +397,12 @@ class TestFetchLineupRoles:
         ]
         roles = await history._fetch_lineup_roles(pool, GAME_92857)
         assert roles == {
-            1: PROP_ROLE_PITCHER,
-            2: PROP_ROLE_PITCHER,
-            3: PROP_ROLE_BATTER,
-            4: PROP_ROLE_BATTER,
-            5: PROP_ROLE_BOTH,
-            6: PROP_ROLE_PITCHER,
+            1: "pitcher",
+            2: "pitcher",
+            3: "batter",
+            4: "batter",
+            5: "both",
+            6: "pitcher",
         }
         sql, game_pk = pool.fetch.await_args.args
         assert "raw.game_lineups" in sql and game_pk == GAME_92857
@@ -422,7 +415,7 @@ class TestFetchLineupRoles:
             {"player_id": 5, "position_code": "P"},
             {"player_id": 5, "position_code": "1B"},
         ]
-        assert await history._fetch_lineup_roles(pool, 1) == {5: PROP_ROLE_BOTH}
+        assert await history._fetch_lineup_roles(pool, 1) == {5: "both"}
 
     @pytest.mark.asyncio
     async def test_no_lineup_rows_give_no_roles(self) -> None:

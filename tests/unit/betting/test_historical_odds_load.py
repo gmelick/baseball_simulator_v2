@@ -179,8 +179,6 @@ from betting.load_odds_to_db import load_odds  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
     PITCHER_PROP_STATS,
-    PROP_ROLE_BATTER,
-    PROP_ROLE_PITCHER,
 )
 from betting.validate_odds import RefusalTally  # noqa: E402
 
@@ -221,7 +219,7 @@ async def test_the_loader_line_types_store_the_opener_and_every_closing_row():
 async def test_the_loader_asks_a_pitcher_and_a_batter_only_their_own_markets():
     pool = _RecordingPool()
     provider = Recorded92857()
-    roles = {BRYCE_MILLER: PROP_ROLE_PITCHER, JULIO_RODRIGUEZ: PROP_ROLE_BATTER}
+    roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
     await load_odds(
         pool,
         provider,

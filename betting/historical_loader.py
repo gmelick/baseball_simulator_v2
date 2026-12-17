@@ -12,7 +12,7 @@ What it writes. Each book's prices go to their own row, labelled ``book = 'bp:<i
 written for every book that prices every side of the market. An opening row is
 written only for the opener, the one book that opened every side. The loader asks a
 pitcher for the pitcher markets and every other player for the batter markets
-(:func:`betting.markets.prop_markets_for`); the roles come from ``raw.game_lineups``.
+(:func:`betting.load_odds_to_db.prop_offers`); the roles come from ``raw.game_lineups``.
 The load guard (:mod:`betting.validate_odds`) checks each row before the write, and the
 odds hash makes a rerun write nothing new. The run ends with the guard's summary,
 the rows written per book, and a warning when the guard refused more than 5% of
@@ -73,13 +73,9 @@ from betting.load_odds_to_db import load_odds, odds_source
 from betting.markets import (
     BOOK_IDS_BY_NAME,
     GAME_MARKET_TYPES,
-    PROP_ROLE_BATTER,
-    PROP_ROLE_BOTH,
-    PROP_ROLE_PITCHER,
     PROP_STATS,
-    STORED_BOOK_FILTER_SQL,
+    PropRole,
     book_display_name,
-    book_label,
     resolve_book,
 )
 
@@ -360,9 +356,9 @@ def _missing_odds_clause(
         return f"${len(params)}"
 
     if book_id is None:
-        book_sql = f"t.{STORED_BOOK_FILTER_SQL}"
+        book_sql = "t.book LIKE 'bp:%'"
     else:
-        book_sql = f"t.book = {bind(book_label(book_id))}"
+        book_sql = f"t.book = {bind(f'bp:{book_id}')}"
     market_sql = {"raw.game_odds": "", "raw.prop_odds": ""}
     if game_markets and set(game_markets) != set(GAME_MARKET_TYPES):
         market_sql["raw.game_odds"] = f" AND t.market_type = ANY({bind(list(game_markets))})"
@@ -470,8 +466,8 @@ async def _fetch_final_games(
     return [{"game_pk": int(r["game_pk"])} for r in rows]
 
 
-async def _fetch_lineup_roles(pool, game_pk: int) -> dict[int, str]:
-    """Return ``player_id -> PROP_ROLE_*`` for every player in ``game_pk``'s lineup.
+async def _fetch_lineup_roles(pool, game_pk: int) -> dict[int, PropRole]:
+    """Return ``player_id -> role`` for every player in ``game_pk``'s lineup.
 
     Reads ``raw.game_lineups``. A player listed at a pitcher position is a pitcher, any
     other a batter; a player listed at both (a two-way player) is both.
@@ -484,12 +480,12 @@ async def _fetch_lineup_roles(pool, game_pk: int) -> dict[int, str]:
         """,
         int(game_pk),
     )
-    roles: dict[int, str] = {}
+    roles: dict[int, PropRole] = {}
     for r in rows:
         pos = str(r["position_code"] or "").upper()
-        role = PROP_ROLE_PITCHER if pos in _PITCHER_POSITIONS else PROP_ROLE_BATTER
+        role: PropRole = "pitcher" if pos in _PITCHER_POSITIONS else "batter"
         pid = int(r["player_id"])
-        roles[pid] = PROP_ROLE_BOTH if roles.get(pid, role) != role else role
+        roles[pid] = "both" if roles.get(pid, role) != role else role
     return roles
 
 
@@ -536,7 +532,7 @@ async def run(args: argparse.Namespace) -> int:
         list(game_markets),
         list(prop_stats),
         list(line_types),
-        "every book" if book_id is None else book_display_name(book_label(book_id)),
+        "every book" if book_id is None else book_display_name(f"bp:{book_id}"),
         cache_ttl,
     )
     _hand_over_retry_policy(provider, retries, retry_wait_s)

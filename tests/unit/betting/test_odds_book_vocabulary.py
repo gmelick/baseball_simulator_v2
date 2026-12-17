@@ -9,21 +9,18 @@ in which the accuracy comparison picks its graded book.
 from __future__ import annotations
 
 from betting.markets import (
+    BETTABLE_BOOK_LABELS,
     BETTABLE_KINDS,
     BOOK_IDS_BY_NAME,
     BOOK_KIND,
-    BOOK_LABEL_PREFIX,
     BOOK_NAMES,
     FULL_GAME_MARKET_TYPES,
+    GRADED_BOOK_LABELS,
     GRADED_BOOK_PREFERENCE,
     ODDS_ROW_VERSION,
-    STORED_BOOK_FILTER_SQL,
-    bettable_labels,
     book_display_name,
     book_id_from_label,
     book_kind,
-    book_label,
-    graded_book_labels,
     graded_row_order_sql,
     is_bettable,
     resolve_book,
@@ -36,8 +33,6 @@ from betting.markets import (
 
 class TestBookVocabulary:
     def test_labels_round_trip(self) -> None:
-        assert BOOK_LABEL_PREFIX == "bp:"
-        assert book_label(12) == "bp:12"
         assert book_id_from_label("bp:12") == 12
         assert book_id_from_label("bp:0") == 0
         for label in ("consensus", None, "bp:", "bp:x1", "pinnacle", "BP:12", "bp:-1", "bp: 12"):
@@ -67,7 +62,7 @@ class TestBookVocabulary:
         the vendor adds could become a best price or a graded row."""
         assert book_kind("bp:999") == "unknown"
         assert not is_bettable("bp:999")
-        assert "bp:999" not in bettable_labels()
+        assert "bp:999" not in BETTABLE_BOOK_LABELS
 
     def test_the_catalogue_s_pickem_apps_and_prediction_markets_are_not_bettable(self) -> None:
         """The vendor's /v3/books catalogue (read 2026-09-28): 74 DraftKings
@@ -80,13 +75,13 @@ class TestBookVocabulary:
         for book_id in (44, 45, 53, 69, 70):
             assert BOOK_KIND[book_id] == "dfs", book_id
         for book_id in (44, 45, 53, 69, 70, 74, 76, 78):
-            label = book_label(book_id)
+            label = f"bp:{book_id}"
             assert not is_bettable(label), label
-            assert label not in bettable_labels()
+            assert label not in BETTABLE_BOOK_LABELS
             assert book_display_name(label) == BOOK_NAMES[book_id]
 
     def test_the_bettable_labels_are_the_listed_sportsbooks(self) -> None:
-        assert bettable_labels() == [
+        assert BETTABLE_BOOK_LABELS == (
             "bp:10",
             "bp:12",
             "bp:13",
@@ -98,11 +93,11 @@ class TestBookVocabulary:
             "bp:27",
             "bp:33",
             "bp:49",
-        ]
-        assert set(graded_book_labels()) <= set(bettable_labels())
-        labels = {book_label(b) for b in BOOK_KIND}
-        assert set(bettable_labels()) <= labels
-        assert all(not is_bettable(label) for label in labels - set(bettable_labels()))
+        )
+        assert set(GRADED_BOOK_LABELS) <= set(BETTABLE_BOOK_LABELS)
+        labels = {f"bp:{b}" for b in BOOK_KIND}
+        assert set(BETTABLE_BOOK_LABELS) <= labels
+        assert all(not is_bettable(label) for label in labels - set(BETTABLE_BOOK_LABELS))
 
     def test_display_names(self) -> None:
         assert book_display_name("bp:10") == "FanDuel"
@@ -133,7 +128,7 @@ class TestBookVocabulary:
         sportsbooks = [b for b in BOOK_NAMES if BOOK_KIND[b] == "sportsbook"]
         assert 33 in sportsbooks and len(sportsbooks) == 11
         for book_id in sportsbooks:
-            label = book_label(book_id)
+            label = f"bp:{book_id}"
             assert resolve_book(book_display_name(label)) == book_id, label
             assert resolve_book(book_display_name(label).upper()) == book_id, label
             assert resolve_book(label) == book_id, label
@@ -142,12 +137,11 @@ class TestBookVocabulary:
         # Set 2026-09-29 from the sharpness read (the plan's §12).
         assert GRADED_BOOK_PREFERENCE == (12, 19, 10, 33, 18, 24, 13, 49, 14, 15, 27)
         assert GRADED_BOOK_PREFERENCE[0] == 12  # DraftKings leads until the sharpness read
-        assert all(book_kind(book_label(b)) == "sportsbook" for b in GRADED_BOOK_PREFERENCE)
-        assert graded_book_labels() == [f"bp:{b}" for b in GRADED_BOOK_PREFERENCE]
-        assert graded_book_labels((10, 12)) == ["bp:10", "bp:12"]
+        assert all(book_kind(f"bp:{b}") == "sportsbook" for b in GRADED_BOOK_PREFERENCE)
+        assert GRADED_BOOK_LABELS[:3] == ("bp:12", "bp:19", "bp:10")
+        assert len(GRADED_BOOK_LABELS) == len(GRADED_BOOK_PREFERENCE)
 
-    def test_the_sql_helpers(self) -> None:
-        assert STORED_BOOK_FILTER_SQL == "book LIKE 'bp:%'"
+    def test_the_graded_row_order(self) -> None:
         assert graded_row_order_sql("$3") == (
             "array_position($3::varchar[], book) NULLS LAST, fetched_at DESC"
         )
@@ -163,20 +157,17 @@ class TestBookVocabulary:
             "BOOK_NAMES",
             "BOOK_KIND",
             "BOOK_IDS_BY_NAME",
-            "BOOK_LABEL_PREFIX",
-            "STORED_BOOK_FILTER_SQL",
             "GRADED_BOOK_PREFERENCE",
+            "GRADED_BOOK_LABELS",
+            "BETTABLE_BOOK_LABELS",
             "BETTABLE_KINDS",
             "ODDS_ROW_VERSION",
             "FULL_GAME_MARKET_TYPES",
-            "book_label",
             "book_id_from_label",
             "book_kind",
             "is_bettable",
             "book_display_name",
             "resolve_book",
-            "graded_book_labels",
-            "bettable_labels",
             "graded_row_order_sql",
         ):
             assert name in markets.__all__, name
