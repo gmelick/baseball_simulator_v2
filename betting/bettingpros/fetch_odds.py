@@ -1,7 +1,8 @@
 """Get BettingPros' odds for an MLB game and build one row per book.
 
 The module holds BettingPros' market ids, the first-five rules, the pure functions that
-turn a market's selections into rows, and the provider class. The class holds every step
+turn a market's selections into rows, the pure functions that match a game to its
+BettingPros event, and the provider class. The class holds every step
 that reads its settings, its caches or the network: the reads, the caches, the game
 match, the offers and the first-five checks. The API root and the error text of a failed
 read sit beside the class.
@@ -12,22 +13,12 @@ from __future__ import annotations
 import logging
 import os
 import time
+import unicodedata
 import urllib.parse
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
-from betting.bettingpros.match_games import (
-    _MAX_EVENT_TIME_DELTA,
-    _MAX_SINGLE_EVENT_DELTA,
-    _lone_schedule,
-    _match_game_two,
-    _normalize_name,
-    _parse_schedule,
-    _parse_utc,
-    _same_team_events,
-    _ScheduleInfo,
-)
 from betting.markets import (
     GAME_MARKET_KIND,
     GAME_MARKET_SIDE,
@@ -40,6 +31,7 @@ from betting.markets import (
 from betting.pricing import implied_prob_from_american
 from ingest.mlb import client as mlb_client
 from ingest.mlb.client import RetryPolicy
+from ingest.mlb.schedule import is_postponed, played_index, schedule_entries
 
 log = logging.getLogger("betting.bettingpros")
 
@@ -518,6 +510,179 @@ def _rows(
     return rows
 
 
+# ---------------------------------------------------------------------------
+# The game match
+#
+# BettingPros has its own event id for each game, so a game is found by its
+# date, its two teams and its start time.
+# ---------------------------------------------------------------------------
+
+#: The largest gap between a game's start and its BettingPros event.
+#: A larger gap is no match, so the game never takes another game's prices.
+_MAX_EVENT_TIME_DELTA = timedelta(hours=2)
+
+
+#: The largest gap when the event is the two teams' only one that day. The
+#: vendor sometimes keeps a game's first start time after MLB moves it: game
+#: 745169 started 2024-06-07 18:15Z, and the vendor's event stayed at
+#: 2024-06-08 00:15Z, the evening of the same day in St. Louis.
+_MAX_SINGLE_EVENT_DELTA = timedelta(hours=12)
+
+
+class _Game(NamedTuple):
+    """What the MLB schedule says about one game. Most games fill only the first four.
+
+    Every time is naive UTC, as :func:`_parse_utc` gives it.
+    """
+
+    #: The local date of play (``officialDate``), the date BettingPros lists the game
+    #: under. A night game's UTC start often falls on the next day.
+    official_date: str
+    home_name: str
+    away_name: str
+    start: datetime | None
+    #: A suspended game's later dates and starts. The vendor may list it there.
+    resumption_dates: tuple[str, ...] = ()
+    resumption_starts: tuple[datetime, ...] = ()
+    #: The last start the game was postponed from, or ``None``.
+    postponed_start: datetime | None = None
+    #: MLB's code: ``'N'`` no double-header, ``'Y'`` a straight one (game 2 follows
+    #: game 1), ``'S'`` a split one (each game has its own start).
+    double_header: str | None = None
+    #: True for game 2 of a straight double-header with no listed start. MLB then
+    #: gives game 1's start plus 5 minutes, so ``start`` points at the wrong game.
+    start_is_placeholder: bool = False
+
+
+def _parse_utc(value: str) -> datetime | None:
+    """Parse a UTC timestamp from either source as a naive datetime, or return ``None``.
+
+    The MLB schedule writes ``"2026-09-08T22:35:00Z"``.
+    BettingPros writes ``"2026-09-08 22:35:00"``, with no zone, but also in UTC.
+    So the naive datetimes from the two sources compare directly.
+    """
+    v = value.strip()
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(v, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _normalize_name(name: str) -> str:
+    """Return the name key: lower case, no accents or punctuation, single spaces."""
+    decomposed = unicodedata.normalize("NFKD", name)
+    ascii_only = "".join(c for c in decomposed if not unicodedata.combining(c))
+    kept = "".join(c if c.isalnum() or c.isspace() else " " for c in ascii_only)
+    return " ".join(kept.lower().split())
+
+
+def _parse_game(data: Mapping[str, Any]) -> _Game:
+    """One game's facts from its ``schedule?gamePk=`` answer.
+
+    MLB lists a game once per date it touched. A made-up game has a postponed
+    entry, then a played one. A suspended game has two "Final" entries: the
+    first pitch and the resumption. The facts come from the PLAYED entry: the
+    first that is not postponed, or the first when every entry is postponed.
+
+    Raises ``LookupError`` when the answer lists no entry, and ``KeyError``
+    when the played entry lacks its date or a team.
+    """
+    entries = schedule_entries(data)
+    if not entries:
+        raise LookupError("the schedule lists no entry for the game")
+    played_i = played_index(entries)
+    played = entries[played_i][1]
+    official_date = str(played["officialDate"])
+    start = _parse_utc(str(played.get("gameDate", "")))
+
+    dates: list[str] = []
+    starts: list[datetime] = []
+    for day_date, entry in entries[played_i + 1 :]:
+        if is_postponed(entry):
+            continue
+        for value in (day_date, entry.get("officialDate")):
+            if value and str(value) not in (official_date, *dates):
+                dates.append(str(value))
+        resumed = _parse_utc(str(entry.get("gameDate", "")))
+        if resumed is not None and resumed != start and resumed not in starts:
+            starts.append(resumed)
+
+    earlier = [_parse_utc(str(entry.get("gameDate", ""))) for _, entry in entries[:played_i]]
+    postponed = [t for t in earlier if t is not None]
+    double_header = played.get("doubleHeader")
+    return _Game(
+        official_date=official_date,
+        home_name=str(played["teams"]["home"]["team"]["name"]),
+        away_name=str(played["teams"]["away"]["team"]["name"]),
+        start=start,
+        resumption_dates=tuple(dates),
+        resumption_starts=tuple(starts),
+        postponed_start=postponed[-1] if postponed else None,
+        double_header=None if double_header is None else str(double_header),
+        start_is_placeholder=(
+            double_header == "Y"
+            and played.get("gameNumber") == 2
+            and (played.get("status") or {}).get("startTimeTBD") is True
+        ),
+    )
+
+
+def _same_team_events(slate: list[dict[str, Any]], game: _Game) -> list[dict[str, Any]]:
+    """The slate's events between the game's two teams, with the same home team.
+
+    The vendor's nickname matches the end of the MLB name ("Tigers" in
+    "Detroit Tigers"). A participant without an id raises ``KeyError``, and
+    the caller treats it as no match.
+    """
+    home, away = _normalize_name(game.home_name), _normalize_name(game.away_name)
+    events = []
+    for e in slate:
+        parts = {p["id"]: _normalize_name(p["name"]) for p in e.get("participants", [])}
+        home_nick = parts.get(e.get("home"), "")
+        away_nick = parts.get(e.get("visitor"), "")
+        if home.endswith(home_nick) and away.endswith(away_nick) and home_nick:
+            events.append(e)
+    return events
+
+
+def _match_game_two(
+    game_pk: int, played: list[dict[str, Any]], game: _Game
+) -> dict[str, Any] | None:
+    """The vendor event of game 2 of a straight double-header with no listed start.
+
+    The placeholder start sits nearest game 1's event. So the function takes
+    the LATER of exactly two same-team events on the played slate. Any
+    other count, or two events at one time, is no match (a WARNING).
+    """
+    starts = [(_parse_utc(str(e.get("scheduled", ""))), e) for e in played]
+    timed = [(start, e) for start, e in starts if start is not None]
+    if len(played) != 2 or len(timed) != 2 or timed[0][0] == timed[1][0]:
+        log.warning(
+            "BettingPros: game_pk %s is game 2 of a straight double-header with no "
+            "listed start; the played slate holds %d same-team events (%s), not two at "
+            "two times, so treating it as unmatched rather than take game 1's event",
+            game_pk,
+            len(played),
+            ", ".join(str(e.get("scheduled")) for e in played) or "none",
+        )
+        return None
+    event = max(timed, key=lambda pair: pair[0])[1]
+    made_up = ""
+    if game.postponed_start is not None:
+        made_up = f"; the game was postponed from {game.postponed_start} and made up"
+    log.info(
+        "BettingPros: game_pk %s matched event %s (scheduled=%s): game 2 of a straight "
+        "double-header with no listed start, the later of the two events%s",
+        game_pk,
+        event.get("id"),
+        event.get("scheduled"),
+        made_up,
+    )
+    return event
+
+
 #: The most ``/offers`` pages read for one (event, market). The API pages
 #: at 10 offers, and a batter market fills two to three pages. The cap only
 #: stops a pager that never ends.
@@ -603,8 +768,7 @@ class BettingProsOddsProvider:
 
         # Found lookups, kept for the process lifetime.
         self._event_cache: dict[int, dict[str, Any]] = {}
-        self._game_meta_cache: dict[int, tuple[str, str, str, datetime | None]] = {}
-        self._game_schedule_cache: dict[int, _ScheduleInfo] = {}
+        self._game_cache: dict[int, _Game] = {}
         self._player_name_cache: dict[int, str] = {}
         # Failed lookups and payloads, kept for one time-to-live: (stored_at, payload).
         self._failed_lookups: dict[tuple[str, int], tuple[float, None]] = {}
@@ -711,51 +875,37 @@ class BettingProsOddsProvider:
         start and event. The live pipeline calls this for such a game.
         """
         key = int(game_pk)
-        self._game_meta_cache.pop(key, None)
-        self._game_schedule_cache.pop(key, None)
+        self._game_cache.pop(key, None)
         self._event_cache.pop(key, None)
         self._failed_lookups.pop(("game", key), None)
         self._failed_lookups.pop(("event", key), None)
 
     # ------------------------------------------------------------------- the game match
-    def _resolve_game_meta(self, game_pk: int) -> tuple[str, str, str, datetime | None] | None:
-        """``game_pk`` → (official local date, home name, away name, UTC start).
+    def _resolve_game(self, game_pk: int) -> _Game | None:
+        """``game_pk`` → what the MLB schedule says about the game, or ``None``.
 
-        The date comes from ``officialDate``, never from the UTC ``gameDate``.
-        A West-Coast night game passes midnight UTC, so ``gameDate`` names the
-        next day's slate.
-
-        The meta comes from the played schedule entry (:func:`_parse_schedule`).
-        The same parse fills ``_game_schedule_cache``. A found game stays
-        cached for the process lifetime. A failure returns ``None`` and stays
+        A found game stays cached for the process lifetime. A failure stays
         for one time-to-live. A read that raised counts in ``read_failures``.
         """
-        if game_pk in self._game_meta_cache:
-            return self._game_meta_cache[game_pk]
+        if game_pk in self._game_cache:
+            return self._game_cache[game_pk]
         if self._failed_recently("game", game_pk):
             return None
-        meta: tuple[str, str, str, datetime | None] | None = None
+        game: _Game | None = None
         read_done = False
         try:
             data = self._mlb_get("schedule", {"sportId": 1, "gamePk": game_pk})
             read_done = True
-            meta, info = _parse_schedule(data)
-            self._game_schedule_cache[game_pk] = info
-            if info.never_played:
-                log.info(
-                    "BettingPros: every schedule entry of game_pk %s is postponed "
-                    "(the game was not played); matching on its first entry",
-                    game_pk,
-                )
+            game = _parse_game(data)
         except Exception as exc:  # noqa: BLE001
             log.warning("BettingPros: could not resolve game_pk %s: %s", game_pk, exc)
             if not read_done:
                 self.read_failures += 1  # the schedule read failed
-        if meta is not None:
-            self._game_meta_cache[game_pk] = meta
-        else:
+        if game is None:
             self._note_failed_lookup("game", game_pk)
-        return meta
+        else:
+            self._game_cache[game_pk] = game
+        return game
 
     def _events_for_date(self, date_str: str) -> list[dict[str, Any]]:
         """The BettingPros events of one date, from the per-date cache while fresh.
@@ -785,22 +935,15 @@ class BettingProsOddsProvider:
         if self._failed_recently("event", game_pk):
             return None
         event: dict[str, Any] | None = None
-        meta = self._resolve_game_meta(game_pk)
-        if meta is not None:
-            date_str, home_name, away_name, game_dt = meta
-            home_n, away_n = _normalize_name(home_name), _normalize_name(away_name)
+        game = self._resolve_game(game_pk)
+        if game is not None:
             read_done = False
             try:
-                slate = self._events_for_date(date_str)
+                slate = self._events_for_date(game.official_date)
                 read_done = True
-                candidates = _same_team_events(slate, home_n, away_n)
-                if game_dt is not None:
-                    info = self._game_schedule_cache.get(game_pk) or _lone_schedule(
-                        date_str, game_dt
-                    )
-                    event = self._match_by_start(
-                        game_pk, candidates, info, date_str, game_dt, home_n, away_n
-                    )
+                candidates = _same_team_events(slate, game)
+                if game.start is not None:
+                    event = self._match_by_start(game_pk, candidates, game, game.start)
                 elif len(candidates) == 1:
                     # No start to check against, but only one team match: take it.
                     event = candidates[0]
@@ -826,22 +969,20 @@ class BettingProsOddsProvider:
         self,
         game_pk: int,
         played: list[dict[str, Any]],
-        info: _ScheduleInfo,
-        date_str: str,
-        game_dt: datetime,
-        home_n: str,
-        away_n: str,
+        game: _Game,
+        start: datetime,
     ) -> dict[str, Any] | None:
         """The vendor event of a game with a known start, or ``None``.
 
-        ``played`` holds the same-team events of the played date's slate. The
-        method adds the same-team events of each later slate in
-        ``info.slate_dates``. The event with the smallest gap to any start of
-        the game wins; the played slate wins a tie.
+        ``played`` holds the same-team events of the official date's slate.
+        ``start`` is ``game.start``, known to be set. The method adds the
+        same-team events of a suspended game's resumption dates. The event with
+        the smallest gap to any start of the game wins; the official date's
+        slate wins a tie.
 
         * A gap of 2 hours or less is a match.
         * The single-event rule takes a gap of up to 12 hours (a WARNING).
-          The event must be the only same-team event on the played slate, and
+          The event must be the only same-team event on the official date, and
           the game is not a double-header.
         * Any other gap is no match (a WARNING).
 
@@ -849,15 +990,13 @@ class BettingProsOddsProvider:
         :func:`_match_game_two`. When a later slate fails to read, the method
         counts the failure and uses the 2-hour rule only.
         """
-        if info.start_unknown:
-            return _match_game_two(game_pk, played, info)
+        if game.start_is_placeholder:
+            return _match_game_two(game_pk, played, game)
         candidates = list(played)
-        slate_of = {id(e): date_str for e in played}
+        slate_of = {id(e): game.official_date for e in played}
         seen = {e.get("id") for e in played if e.get("id") is not None}
         extra_failed = False
-        for extra_date in info.slate_dates[1:]:
-            if extra_date == date_str:
-                continue
+        for extra_date in game.resumption_dates:
             try:
                 extra = self._events_for_date(extra_date)
             except Exception as exc:  # noqa: BLE001
@@ -871,7 +1010,7 @@ class BettingProsOddsProvider:
                 self.read_failures += 1  # a later date's slate read failed
                 extra_failed = True
                 continue
-            for e in _same_team_events(extra, home_n, away_n):
+            for e in _same_team_events(extra, game):
                 key = e.get("id")
                 if key is not None and key in seen:
                     continue
@@ -881,20 +1020,20 @@ class BettingProsOddsProvider:
                 slate_of[id(e)] = extra_date
         if not candidates:
             return None
-        anchors = (game_dt, *(a for a in info.anchor_starts if a != game_dt))
+        starts = (start, *game.resumption_starts)
 
         def _gap(candidate: dict[str, Any]) -> tuple[timedelta, int]:
             """(the smallest gap to a start, the index of that start)."""
             c_dt = _parse_utc(str(candidate.get("scheduled", "")))
             if c_dt is None:
                 return timedelta.max, 0
-            gaps = [abs(c_dt - a) for a in anchors]
+            gaps = [abs(c_dt - s) for s in starts]
             nearest = min(range(len(gaps)), key=gaps.__getitem__)
             return gaps[nearest], nearest
 
         best = min(candidates, key=lambda c: _gap(c)[0])
-        best_gap, anchor_i = _gap(best)
-        from_played = slate_of[id(best)] == date_str
+        best_gap, start_i = _gap(best)
+        on_official_date = slate_of[id(best)] == game.official_date
         event: dict[str, Any] | None = None
         if best_gap <= _MAX_EVENT_TIME_DELTA:
             event = best
@@ -909,11 +1048,11 @@ class BettingProsOddsProvider:
                 )
         else:
             best_dt = _parse_utc(str(best.get("scheduled", "")))
-            played_gap = None if best_dt is None else abs(best_dt - game_dt)
+            played_gap = None if best_dt is None else abs(best_dt - start)
             if (
-                from_played
+                on_official_date
                 and len(played) == 1
-                and info.double_header in (None, "N")
+                and game.double_header in (None, "N")
                 and not extra_failed
                 and played_gap is not None
                 and played_gap <= _MAX_SINGLE_EVENT_DELTA
@@ -929,7 +1068,7 @@ class BettingProsOddsProvider:
                     best.get("id"),
                     best.get("scheduled"),
                     played_gap,
-                    game_dt,
+                    start,
                     _MAX_EVENT_TIME_DELTA,
                 )
             else:
@@ -942,17 +1081,14 @@ class BettingProsOddsProvider:
                     best_gap,
                     _MAX_EVENT_TIME_DELTA,
                 )
-        if event is not None and (info.played_entry > 0 or not from_played or anchor_i > 0):
-            notes = []
-            if info.played_entry > 0:
-                notes.append(
-                    f"the game was postponed from {info.postponed_start} and made up "
-                    f"(schedule entry {info.played_entry + 1} of {info.n_entries})"
-                )
-            if anchor_i > 0:
-                notes.append(f"the event matches the resumption at {anchors[anchor_i]}")
-            if not from_played:
-                notes.append(f"the event sits on a later date's slate, not on {date_str}'s")
+        notes = []
+        if game.postponed_start is not None:
+            notes.append(f"the game was postponed from {game.postponed_start} and made up")
+        if start_i > 0:
+            notes.append(f"the event matches the resumption at {starts[start_i]}")
+        if not on_official_date:
+            notes.append(f"the event sits on a later date's slate, not on {game.official_date}'s")
+        if event is not None and notes:
             log.info(
                 "BettingPros: game_pk %s matched event %s (scheduled=%s) on the %s slate: %s",
                 game_pk,
@@ -973,21 +1109,21 @@ class BettingProsOddsProvider:
         placeholder. The vendor's start is an estimate, so an early game 2
         can let an in-play price pass the guard.
         """
-        meta = self._resolve_game_meta(game_pk)
-        if meta is None:
+        game = self._resolve_game(game_pk)
+        if game is None:
             return None, None, None
-        date_str, _home, _away, game_dt = meta
-        info = self._game_schedule_cache.get(game_pk)
-        if event is not None and info is not None and info.start_unknown:
-            vendor_start = _parse_utc(str(event.get("scheduled", "")))
-            if vendor_start is not None:
-                game_dt = vendor_start
-        start = None if game_dt is None else game_dt.replace(tzinfo=UTC)
+        start = game.start
+        if event is not None and game.start_is_placeholder:
+            start = _parse_utc(str(event.get("scheduled", ""))) or start
         try:
-            official = date.fromisoformat(date_str)
+            official = date.fromisoformat(game.official_date)
         except (TypeError, ValueError):
             official = None
-        return start, official, date_str
+        return (
+            None if start is None else start.replace(tzinfo=UTC),
+            official,
+            game.official_date,
+        )
 
     def _postponed_start(self, game_pk: int) -> datetime | None:
         """The original start of a game postponed and made up later, as aware UTC.
@@ -996,10 +1132,10 @@ class BettingProsOddsProvider:
         facts are missing. The load guard refuses a price stamped no later
         than 15 minutes after this start.
         """
-        info = self._game_schedule_cache.get(game_pk)
-        if info is None or info.postponed_start is None:
+        game = self._resolve_game(game_pk)
+        if game is None or game.postponed_start is None:
             return None
-        return info.postponed_start.replace(tzinfo=UTC)
+        return game.postponed_start.replace(tzinfo=UTC)
 
     # ----------------------------------------------------------------------- the offers
     def _offers(self, event_id: int, market_id: int) -> list[dict[str, Any]]:

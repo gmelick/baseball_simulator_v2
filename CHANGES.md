@@ -1,3 +1,28 @@
+# REFACTOR — the game match moves into `fetch_odds.py` and reads one game record (SIM-707) — 2026-12-17
+
+**Why (Product Manager).** The owner's review of `betting/bettingpros/match_games.py` asked why the
+file exists, what its schedule class is for, and why a game's date and start sit in two places.
+Only `fetch_odds.py` used the file, and the main matching method already lived there.
+
+**What changed (Betting / Markets Analyst).** The matching rules are the same.
+
+- **`match_games.py` is gone.** Its code is the "game match" section of `fetch_odds.py`.
+- **One record, `_Game`,** replaces the 4-tuple of date, teams and start and the class
+  `_ScheduleInfo`. Most games fill only the date, the two teams and the start. A suspended game adds
+  its resumption dates and starts, and a made-up game its postponed start.
+- **One flag, `start_is_placeholder`,** replaces the game number and the start-to-be-decided flag.
+- **`_lone_schedule` is gone.** Only a test that replaced the schedule read reached it.
+- **Three fields that only fed log lines are gone.** The log no longer gives a made-up game's entry
+  number, nor a line for a game whose every entry is postponed.
+- The comment on the 12-hour limit gives the example's dates: the gap is 6 hours.
+
+**The proof (QA / DevOps).** The old and new code read the same live answers of MLB and BettingPros.
+All 768 finished games of 2019-2026 that were in a double-header, postponed or suspended, and 1,500
+random other games, give the same event, start and postponed start. The parsed schedule facts of all
+18,248 finished games are equal. The betting tests, the live tests, ruff and mypy pass.
+
+**After the merge.** Restart `app`, `live` and `jobs`. The next free ID is SIM-708.
+
 # FIX — two weeks of DraftKings' 2024 hits lines held another bet's price — SIM-706, 2026-12-16
 
 **Why (Product Manager).** DraftKings is the graded book. From 2024-08-23 to 2024-09-05 its stored

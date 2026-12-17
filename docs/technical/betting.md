@@ -7,11 +7,10 @@ probabilities with the stored prices. Each step of the work has one file.
 | Step | File |
 |---|---|
 | Our market names and book labels | [`betting/markets.py`](../../betting/markets.py) |
-| 1. The rules that match an MLB game to its BettingPros event | [`betting/bettingpros/match_games.py`](../../betting/bettingpros/match_games.py) |
-| 2. The provider: read the vendor, match the game, fetch the odds, build one row per book | [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) |
-| 3. Validate each row (the load guard) | [`betting/validate_odds.py`](../../betting/validate_odds.py) |
-| 4. Load the kept rows, and stamp the closing line | [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) |
-| 4a. One game's current lines now, every book: the live service's load | [`betting/load_current_odds.py`](../../betting/load_current_odds.py) |
+| 1. The provider: read the vendor, match the game, fetch the odds, build one row per book | [`betting/bettingpros/fetch_odds.py`](../../betting/bettingpros/fetch_odds.py) |
+| 2. Validate each row (the load guard) | [`betting/validate_odds.py`](../../betting/validate_odds.py) |
+| 3. Load the kept rows, and stamp the closing line | [`betting/load_odds_to_db.py`](../../betting/load_odds_to_db.py) |
+| 3a. One game's current lines now, every book: the live service's load | [`betting/load_current_odds.py`](../../betting/load_current_odds.py) |
 | 5. Load the finished games (the nightly pass and the backfills) | [`betting/historical_loader.py`](../../betting/historical_loader.py) |
 | 6. Price the markets: no-vig probability, edge, expected value, bet signal | [`betting/pricing.py`](../../betting/pricing.py) |
 
@@ -48,10 +47,9 @@ closing price). The model is not judged by it (owner ruling 2026-09-28).
    reads the vendor key from `ODDS_API_KEY`. Without the key, every BettingPros read fails
    with one plain message; the provider logs it, counts it in `read_failures` and returns
    no rows.
-2. The provider matches the MLB game to its BettingPros event. Its methods in
-   `fetch_odds.py` read the MLB schedule for the official date, the teams and the start.
-   They then read the vendor's events of that date and pick one. The pure rules of
-   `match_games.py` parse the schedule and match the teams and the start.
+2. The provider matches the MLB game to its BettingPros event. It reads the MLB schedule
+   for the official date, the teams and the start. It then reads the vendor's events of that
+   date and picks the one with the same teams and the nearest start.
 3. For one market and line type, the provider reads the event's offers and builds one row
    per book (`fetch_odds.py`). A closing or current row is written for each book that prices
    every side. An opening row is written only for the opener: the one book that opened
@@ -100,7 +98,7 @@ The package docstring only: one line per module. Import every name from its own 
 
 ### `betting/markets.py`
 
-[Source](../../betting/markets.py) · 418 lines · Tests: [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/betting/test_odds_book_vocabulary.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
+[Source](../../betting/markets.py) · 396 lines · Tests: [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_book_vocabulary.py](../../tests/unit/betting/test_odds_book_vocabulary.py), [test_odds_readers.py](../../tests/unit/validation/test_odds_readers.py)
 
 The names every odds reader and writer shares. The module is constants and small pure
 functions.
@@ -123,27 +121,9 @@ migration that widens the `raw.prop_odds` CHECK, and the BettingPros market id i
 `fetch_odds.py`. An import-time guard in `fetch_odds.py` and the vocabulary test fail when
 one is missing.
 
-### `betting/bettingpros/match_games.py`
-
-[Source](../../betting/bettingpros/match_games.py) · 215 lines · Tests: [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py)
-
-The rules that match a BettingPros event to an MLB game. Every name here is a constant, a
-record or a function of its arguments only: none reads the network or a cache. The
-provider class in `fetch_odds.py` makes the reads, keeps the caches and calls these
-functions. The module logs as `betting.bettingpros`.
-
-| Name | What it does | Called from |
-|---|---|---|
-| `_parse_schedule` / `_ScheduleInfo` | The meta 4-tuple (official date, home name, away name, start) and the schedule facts of one `schedule?gamePk=` answer: the slates to search, the starts, the double-header code and game number, the postponed start. The played entry wins over a postponed one (`ingest.mlb.schedule.played_index`, shared with the bullpen load). An answer with no entry raises `LookupError`. | `BettingProsOddsProvider._resolve_game_meta` |
-| `_lone_schedule` | The schedule facts of a game with one entry, for a game the schedule cache does not hold. | `_resolve_event` |
-| `_same_team_events` | The events of a slate whose home and visitor nicknames match the two MLB teams. A participant without an id raises `KeyError`, and the caller counts it as no match. | `_resolve_event`, `_match_by_start` |
-| `_match_game_two` | Game 2 of a straight double-header with no listed start: the later of exactly two same-team events. Any other count is no match (a WARNING). | `_match_by_start` |
-| `_MAX_EVENT_TIME_DELTA` / `_MAX_SINGLE_EVENT_DELTA` | The largest gap between a game's start and its event: 2 hours, or 12 hours under the single-event rule. | `_match_by_start` |
-| `_parse_utc` / `_normalize_name` | Parse a timestamp from either source; the name key (lower case, no accents or punctuation). | this module, `fetch_odds.py` |
-
 ### `betting/bettingpros/fetch_odds.py`
 
-[Source](../../betting/bettingpros/fetch_odds.py) · 1,511 lines · Tests: [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
+[Source](../../betting/bettingpros/fetch_odds.py) · 1,675 lines · Tests: [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
 
 Gets BettingPros' odds for a game and builds one row per book. The module holds the
 market ids, the first-five rules, the pure functions that turn a market's selections into
@@ -154,7 +134,7 @@ The class keeps every step that reads its settings, its caches or the network. T
 groups its methods by step: the settings and the constructor, the reads, the caches, the
 game match, the offers, the first-five checks, the rows, the public methods. The tests
 subclass the class and replace `_bp_get`, `_mlb_get`, `_resolve_event` and
-`_resolve_game_meta` ([bp_recorded.py](../../tests/bp_recorded.py)), so every read goes
+`_resolve_game` ([bp_recorded.py](../../tests/bp_recorded.py)), so every read goes
 through `self`. Every part logs as `betting.bettingpros`.
 
 | Name | What it does | Called from |
@@ -170,9 +150,14 @@ through `self`. Every part logs as `betting.bettingpros`.
 | `_BP_BASE` | The BettingPros v3 API root, beside the class. | `_bp_get` |
 | `_is_fresh` / `_store` / `_failed_recently` / `_note_failed_lookup` | The time-to-live caches: a stored entry stays fresh for `ODDS_OFFERS_CACHE_TTL_S`; a store first drops the stale entries. | the lookups and the cached reads |
 | `forget_game` / `forget_failed_lookups` | Drop one game's cached facts; drop every stored failed lookup. | `load_current_odds.forget_odds_game`; `historical_loader.py` before each game |
-| `_resolve_game_meta` | Game → (official date, home name, away name, UTC start). The date is `officialDate`, never the UTC `gameDate`. | `_resolve_event`, `_game_meta_fields` |
+| `_Game` / `_parse_game` | What the MLB schedule says about one game, from one `schedule?gamePk=` answer: the official date, the two teams and the start; for a special game, a suspended game's resumption dates and starts, the postponed start, the double-header code, and whether the start is a placeholder. The played entry wins over a postponed one (`ingest.mlb.schedule.played_index`, shared with the bullpen load). An answer with no entry raises `LookupError`. | `_resolve_game` |
+| `_resolve_game` | Game → its `_Game`, cached. The date is `officialDate`, never the UTC `gameDate`. | `_resolve_event`, `_game_meta_fields`, `_postponed_start` |
 | `_events_for_date` | The vendor's events of one date, from the per-date cache while fresh. | `_resolve_event`, `_match_by_start` |
-| `_resolve_event` / `_match_by_start` | Game → its BettingPros event. With a known start, the nearest same-team event wins. Game 2 of a straight double-header with no listed start goes to `match_games._match_game_two`. | the row builders |
+| `_resolve_event` / `_match_by_start` | Game → its BettingPros event. With a known start, the nearest same-team event wins. Game 2 of a straight double-header with no listed start goes to `_match_game_two`. | the row builders |
+| `_same_team_events` | The events of a slate between the game's two teams. A participant without an id raises `KeyError`, and the caller counts it as no match. | `_resolve_event`, `_match_by_start` |
+| `_match_game_two` | Game 2 of a straight double-header with no listed start: the later of exactly two same-team events. Any other count is no match (a WARNING). | `_match_by_start` |
+| `_MAX_EVENT_TIME_DELTA` / `_MAX_SINGLE_EVENT_DELTA` | The largest gap between a game's start and its event: 2 hours, or 12 hours when the event is the two teams' only one that day. | `_match_by_start` |
+| `_parse_utc` / `_normalize_name` | Parse a timestamp from either source; the name key of a team or a player (lower case, no accents or punctuation). | the match, `_stamp`, `_find_player_offer` |
 | `_game_meta_fields` / `_postponed_start` | The start, the official date and a made-up game's original start, for each row. The guard refuses a row that priced the game not played. | the row builders |
 | `_offers` / `_fetch_offers_all_pages` | Every offer of one (event, market), every page; only a complete market is cached. | `_selections`, `_team_offer_selections`, `_find_player_offer`, `_f1_selections` |
 | `_selections` / `_team_offer_selections` / `_find_player_offer` | The selections of a game market's one offer; the selections of one team's offer in a team-total market; the prop offer of one player, by name. A failed read logs, counts in `read_failures` and gives no rows. | the row builders |

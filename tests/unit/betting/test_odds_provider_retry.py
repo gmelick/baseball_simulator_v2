@@ -278,7 +278,7 @@ class TestRetry:
         schedule = _load("mlb_schedule_746437.json")
         fake = urlopen(_http_error(503), schedule)
         provider, waits = _provider(max_retries=1, retry_wait_s=2.0)
-        assert provider._resolve_game_meta(746437) is not None
+        assert provider._resolve_game(746437) is not None
         assert waits == [2.0]
         assert fake.requests[0].full_url.startswith("https://statsapi.mlb.com/api/v1/schedule?")
         assert provider.read_failures == 0
@@ -511,7 +511,7 @@ class TestReadFailures:
         # The failure is cached for one time-to-live: no new read, no new count.
         assert provider.get_odds_by_book(746437, market_type="total") == []
         assert provider.get_prop_odds_by_book(746437, 1, "strikeouts") == []
-        assert provider._resolve_game_meta(746437) is None
+        assert provider._resolve_game(746437) is None
         assert provider.reads.count("schedule") == 1
         assert provider.read_failures == 1
         # After the time-to-live the schedule is read again; a new failure counts again.
@@ -686,11 +686,11 @@ class TestRetryKeepsTheCountAtZero:
     def test_a_retried_schedule_read_is_not_a_failure(self, urlopen) -> None:
         urlopen(_http_error(503), _load("mlb_schedule_746437.json"))
         provider, waits = _provider(max_retries=1)
-        assert provider._resolve_game_meta(746437) is not None
+        assert provider._resolve_game(746437) is not None
         assert waits == [2.0] and provider.read_failures == 0
 
     def test_without_a_retry_the_same_burst_is_a_counted_failure(self, urlopen) -> None:
         urlopen(_http_error(503), _load("mlb_schedule_746437.json"))
         provider, waits = _provider(max_retries=0)
-        assert provider._resolve_game_meta(746437) is None
+        assert provider._resolve_game(746437) is None
         assert waits == [] and provider.read_failures == 1

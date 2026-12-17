@@ -455,17 +455,15 @@ the edge and the expected value. The files follow the steps of the work.
 **Read in this order.**
 
 1. [betting/markets.py](../../betting/markets.py): our market names and book labels.
-2. [betting/bettingpros/match_games.py](../../betting/bettingpros/match_games.py): the
-   schedule parse and the pure rules that match an MLB game to its BettingPros event.
-3. [betting/bettingpros/fetch_odds.py](../../betting/bettingpros/fetch_odds.py): the
+2. [betting/bettingpros/fetch_odds.py](../../betting/bettingpros/fetch_odds.py): the
    provider (the HTTP client, the caches, the match), the vendor's market ids, the
    first-five rules and one row per book.
-4. [betting/validate_odds.py](../../betting/validate_odds.py): the load guard.
-5. [betting/load_odds_to_db.py](../../betting/load_odds_to_db.py): the one load path, the odds hash and the
+3. [betting/validate_odds.py](../../betting/validate_odds.py): the load guard.
+4. [betting/load_odds_to_db.py](../../betting/load_odds_to_db.py): the one load path, the odds hash and the
    closing stamp.
-6. [betting/historical_loader.py](../../betting/historical_loader.py): the loader of finished games, which
+5. [betting/historical_loader.py](../../betting/historical_loader.py): the loader of finished games, which
    the nightly pass runs for the opening and closing lines.
-7. [betting/pricing.py](../../betting/pricing.py): implied probability, margin removal,
+6. [betting/pricing.py](../../betting/pricing.py): implied probability, margin removal,
    edge and expected value, then the bet signal's gate, stake and rank.
 
 **Check.**

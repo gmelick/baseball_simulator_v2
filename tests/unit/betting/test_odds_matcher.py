@@ -42,11 +42,12 @@ from typing import Any
 
 import pytest
 
-from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.bettingpros.match_games import (
+from betting.bettingpros.fetch_odds import (
     _MAX_EVENT_TIME_DELTA,
     _MAX_SINGLE_EVENT_DELTA,
-    _parse_schedule,
+    BettingProsOddsProvider,
+    _Game,
+    _parse_game,
 )
 from betting.markets import GAME_MARKET_TYPES
 from betting.validate_odds import RULES, RefusalTally, check_row
@@ -383,35 +384,27 @@ class TestThePlayedEntry:
         assert not is_postponed({})  # a stub without a status
 
     def test_a_made_up_game_reads_its_played_entry(self) -> None:
-        meta, info = _parse_schedule(_745175)
-        assert meta == (
+        assert _parse_game(_745175) == _Game(
             "2024-07-13",
             "St. Louis Cardinals",
             "Chicago Cubs",
             datetime(2024, 7, 14, 0, 15),
+            postponed_start=datetime(2024, 5, 25, 0, 15),
+            double_header="S",
         )
-        assert info.slate_dates == ("2024-07-13",)
-        assert info.anchor_starts == (datetime(2024, 7, 14, 0, 15),)
-        assert info.double_header == "S"
-        assert info.postponed_start == datetime(2024, 5, 25, 0, 15)
-        assert (info.played_entry, info.n_entries, info.never_played) == (1, 2, False)
 
     def test_a_suspended_game_keeps_its_original_first_pitch(self) -> None:
-        meta, info = _parse_schedule(_746755)
-        assert meta == (
+        assert _parse_game(_746755) == _Game(
             "2024-08-27",
             "Chicago White Sox",
             "Texas Rangers",
             datetime(2024, 8, 28, 0, 10),
+            resumption_dates=("2024-08-28",),
+            resumption_starts=(datetime(2024, 8, 28, 21, 10),),
+            double_header="N",
         )
-        assert info.slate_dates == ("2024-08-27", "2024-08-28")
-        assert info.anchor_starts == (datetime(2024, 8, 28, 0, 10), datetime(2024, 8, 28, 21, 10))
-        assert info.double_header == "N"
-        assert info.postponed_start is None
-        assert info.played_entry == 0
 
-    def test_a_game_never_played_falls_back_to_its_first_entry(self, caplog) -> None:
-        caplog.set_level(logging.INFO, logger=_LOGGER)
+    def test_a_game_never_played_falls_back_to_its_first_entry(self) -> None:
         schedule = _schedule(
             (
                 "2024-09-01",
@@ -436,40 +429,34 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        meta, info = _parse_schedule(schedule)
-        assert meta == (
+        assert _parse_game(schedule) == _Game(
             "2024-09-02",
             "St. Louis Cardinals",
             "Chicago Cubs",
             datetime(2024, 9, 1, 18, 15),
+            double_header="N",
         )
-        assert info.played_entry == 0 and info.never_played is True
-        assert info.postponed_start is None
-        assert info.slate_dates == ("2024-09-02",)
         # Today's behaviour: the matcher measures the vendor's events from the first entry.
         provider = _Stub(
             schedule, {"2024-09-02": _slate(_event(7, "STL", "CHC", "2024-09-01 18:15:00"))}
         )
         event = provider._resolve_event(700001)
         assert event is not None and event["id"] == 7
-        assert "every schedule entry of game_pk 700001 is postponed" in caplog.text
 
     def test_a_game_with_one_entry_reads_as_before(self) -> None:
-        meta, info = _parse_schedule(_745169)
-        assert meta == (
+        assert _parse_game(_745169) == _Game(
             "2024-06-07",
             "St. Louis Cardinals",
             "Colorado Rockies",
             datetime(2024, 6, 7, 18, 15),
+            double_header="N",
         )
-        assert info.slate_dates == ("2024-06-07",)
-        assert (info.double_header, info.postponed_start, info.played_entry) == ("N", None, 0)
 
     def test_an_answer_without_the_game_raises(self) -> None:
         with pytest.raises(LookupError):
-            _parse_schedule({"dates": []})
+            _parse_game({"dates": []})
         with pytest.raises(LookupError):
-            _parse_schedule({"dates": [{"date": "2024-06-07", "games": []}]})
+            _parse_game({"dates": [{"date": "2024-06-07", "games": []}]})
 
     def test_a_game_postponed_twice_keeps_the_later_postponed_start(self) -> None:
         """A price stamped between the two postponed starts is a price of an unplayed game too."""
@@ -507,12 +494,10 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        meta, info = _parse_schedule(schedule)
-        assert meta[0] == "2024-05-03" and meta[3] == datetime(2024, 5, 3, 23, 15)
-        assert info.postponed_start == datetime(2024, 5, 2, 23, 15)
-        assert (info.played_entry, info.n_entries) == (2, 3)
-        assert info.slate_dates == ("2024-05-03",)
-        assert info.anchor_starts == (datetime(2024, 5, 3, 23, 15),)
+        game = _parse_game(schedule)
+        assert game.official_date == "2024-05-03" and game.start == datetime(2024, 5, 3, 23, 15)
+        assert game.postponed_start == datetime(2024, 5, 2, 23, 15)
+        assert (game.resumption_dates, game.resumption_starts) == ((), ())
 
     def test_a_postponed_entry_after_the_played_one_is_not_searched(self) -> None:
         """A suspended game whose first resumption date was postponed: the postponed
@@ -550,14 +535,14 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        _meta, info = _parse_schedule(schedule)
-        assert info.slate_dates == ("2024-08-27", "2024-08-30")
-        assert info.anchor_starts == (datetime(2024, 8, 28, 0, 10), datetime(2024, 8, 30, 18, 10))
-        assert info.postponed_start is None
-        assert info.played_entry == 0
+        game = _parse_game(schedule)
+        assert game.start == datetime(2024, 8, 28, 0, 10)
+        assert game.resumption_dates == ("2024-08-30",)
+        assert game.resumption_starts == (datetime(2024, 8, 30, 18, 10),)
+        assert game.postponed_start is None
 
     @pytest.mark.parametrize(
-        ("double_header", "game_number", "tbd", "unknown"),
+        ("double_header", "game_number", "tbd", "placeholder"),
         [
             ("Y", 2, True, True),  # game 2 of a straight double-header: a placeholder start
             ("Y", 1, False, False),  # game 1 has a real start
@@ -566,7 +551,9 @@ class TestThePlayedEntry:
             ("N", 1, True, False),
         ],
     )
-    def test_the_unknown_start_of_game_two(self, double_header, game_number, tbd, unknown) -> None:
+    def test_the_placeholder_start_of_game_two(
+        self, double_header, game_number, tbd, placeholder
+    ) -> None:
         schedule = _schedule(
             (
                 "2024-07-10",
@@ -582,9 +569,7 @@ class TestThePlayedEntry:
                 ),
             ),
         )
-        _meta, info = _parse_schedule(schedule)
-        assert (info.game_number, info.start_tbd) == (game_number, tbd)
-        assert info.start_unknown is unknown
+        assert _parse_game(schedule).start_is_placeholder is placeholder
 
 
 # --------------------------------------------------------------------------- the match
@@ -901,7 +886,7 @@ class TestReadFailures:
     )
     def test_an_answer_without_the_game_counts_nothing(self, schedule) -> None:
         provider = _Stub(schedule, _745169_EVENTS)
-        assert provider._resolve_game_meta(745169) is None
+        assert provider._resolve_game(745169) is None
         assert provider._resolve_event(745169) is None
         assert provider.queried_dates == []
         assert provider.read_failures == 0
@@ -1030,20 +1015,6 @@ class TestPostponedStartOnTheRows:
         offers = {122: _ml_offers("STL", "COL", {10: (-140, 118, "2024-06-07 18:10:00")})}
         provider = _Stub(_745169, _745169_EVENTS, offers=offers)
         rows = provider.get_odds_by_book(745169, line_type="closing")
-        assert rows and all(r["postponed_start"] is None for r in rows)
-
-    def test_a_subclass_that_resolves_the_meta_itself_carries_none(self) -> None:
-        class _OwnMeta(_Stub):
-            def _resolve_game_meta(self, game_pk):  # type: ignore[override]
-                return (
-                    "2024-07-13",
-                    "St. Louis Cardinals",
-                    "Chicago Cubs",
-                    datetime(2024, 7, 14, 0, 15),
-                )
-
-        provider = _OwnMeta(_745175, _745175_EVENTS, offers=_745175_OFFERS)
-        rows = provider.get_odds_by_book(745175, line_type="closing")
         assert rows and all(r["postponed_start"] is None for r in rows)
 
 

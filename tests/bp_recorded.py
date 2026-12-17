@@ -4,7 +4,7 @@ The owner's ruling (SIM-645): no test invents a price. A test that needs odds ro
 runs the real :class:`BettingProsOddsProvider` over the responses recorded in
 ``tests/fixtures/bettingpros/``. The two network seams (``_bp_get`` and
 ``_mlb_get``) are replaced; :class:`Recorded99026` also answers the event and the
-game lookups (``_resolve_event``, ``_resolve_game_meta``), because its recording
+game lookups (``_resolve_event``, ``_resolve_game``), because its recording
 holds no schedule. Every price comes from a recorded response.
 
 Two recorded games:
@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from betting.bettingpros.fetch_odds import BettingProsOddsProvider
+from betting.bettingpros.fetch_odds import BettingProsOddsProvider, _Game
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "bettingpros"
 
@@ -134,10 +134,10 @@ class Recorded99026(BettingProsOddsProvider):
     def _resolve_event(self, game_pk):  # type: ignore[override]
         return {"id": 99026, "home": "ATL", "visitor": "TB", "scheduled": "2026-09-10 16:15:00"}
 
-    def _resolve_game_meta(self, game_pk):  # type: ignore[override]
+    def _resolve_game(self, game_pk):  # type: ignore[override]
         if self._game_date is None:
             return None
-        return (
+        return _Game(
             self._game_date,
             "Atlanta Braves",
             "Tampa Bay Rays",
