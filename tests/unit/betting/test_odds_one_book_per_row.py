@@ -33,8 +33,8 @@ from betting.bettingpros.fetch_odds import (
     _BOOK_NAME_BY_ID,
     F5_EXCLUDED_BOOKS,
     F5_EXCLUDED_MARKETS,
+    F5_MARKETS,
     F5_TWIN_MARKETS,
-    TWIN_MONEYLINE_PRICE_TOLERANCE,
     TWIN_PRICE_TOLERANCE,
     BettingProsOddsProvider,
     _book_line,
@@ -44,7 +44,6 @@ from betting.bettingpros.fetch_odds import (
     f5_excluded_markets,
     is_f5_dated_excluded,
     prop_excluded_books,
-    twin_price_tolerance,
 )
 from betting.markets import (
     BETTABLE_BOOKS,
@@ -55,6 +54,7 @@ from betting.markets import (
 from betting.pricing import implied_prob_from_american
 from betting.validate_odds import (
     CLOSING_STAMP_GRACE,
+    F5_TEAM_SUM_MIN,
     F5_TIE_IMPLIED_MAX,
     F5_TOTAL_LINE_MAX,
     F5_WIN_OR_TIE_SUM_MAX,
@@ -661,6 +661,7 @@ class TestGuard:
     def test_the_constants(self) -> None:
         assert PAIR_PRICE_BAND == (1.00, 1.10)
         assert F5_TIE_IMPLIED_MAX == 0.35
+        assert F5_TEAM_SUM_MIN == 0.75
         assert F5_WIN_OR_TIE_SUM_MAX == 1.40
         assert THREE_WAY_SUM_MIN == 0.98
         assert THREE_WAY_SUM_MAX == 1.18
@@ -677,6 +678,7 @@ class TestGuard:
             "total_line_mismatch",
             "f5_total_first_inning_line",
             "team_total_placeholder_line",
+            "f5_first_inning_team_prices",
             "f5_tie_price",
             "three_way_sum_below_one",
             "three_way_two_way_team_prices",
@@ -865,9 +867,40 @@ class TestSameLineZero:
         # A book's usual row adds above 1.00: kept.
         assert check_row(three_way(125, 150, 380)) is None  # 0.444 + 0.400 + 0.208 = 1.053
         # A row without a tie is two-way: the rule needs all three prices.
-        assert check_row(three_way(300, 400, None)) is None
+        assert check_row(three_way(300, 400, None, market="f1_moneyline")) is None
         # A full-game moneyline is never a three-way row.
         assert check_row({**three_way(300, 400, None), "market_type": "moneyline"}) is None
+
+    def test_a_first_five_moneyline_with_first_inning_team_prices_is_refused(self) -> None:
+        """SIM-710: a first-five moneyline with no tie price whose two team prices add
+        below 0.75. Polymarket US on 2026-09-23 (MIN at SF): +1329 / +127, 0.511."""
+
+        def moneyline(home, away, market="f5_moneyline"):
+            return {
+                "market_type": market,
+                "home_ml": home,
+                "away_ml": away,
+                "draw_ml": None,
+                "line_type": "closing",
+            }
+
+        refusal = check_row(moneyline(1329, 127))
+        assert refusal is not None and refusal.rule == "f5_first_inning_team_prices"
+        assert "0.511" in refusal.message
+        # +250 / +280, the team prices of a first-inning three-way bet (0.549).
+        assert check_row(moneyline(250, 280)).rule == "f5_first_inning_team_prices"
+        # The same prices are a real first-inning row.
+        assert check_row(moneyline(250, 280, market="f1_moneyline")) is None
+        # A first-five three-way pair whose tie price is missing adds to about 0.87: kept.
+        assert check_row(moneyline(125, 150)) is None  # 0.444 + 0.400 = 0.844
+        # +170 / +170 adds to 0.741; +165 / +165 adds to 0.755.
+        assert check_row(moneyline(170, 170)).rule == "f5_first_inning_team_prices"
+        assert check_row(moneyline(165, 165)) is None
+        # A tie-refunded pair adds above 1.00: kept.
+        assert check_row(moneyline(-180, 140)) is None
+        # With a tie price the three-way rules decide, as before.
+        with_tie = {**moneyline(250, 280), "draw_ml": -120}
+        assert check_row(with_tie).rule == "f5_tie_price"
 
     def test_the_fanduel_2025_07_03_first_five_row_is_refused(self) -> None:
         """The census row: FanDuel's (fanduel) first-five moneyline on 2025-07-03 carried
@@ -1200,10 +1233,11 @@ def _dk_f5_payloads() -> dict[int, dict[str, Any]]:
 
 class TestFirstFiveExclusions:
     def test_the_constants(self) -> None:
-        assert F5_TWIN_MARKETS == {283: 282, 281: 280, 279: 278}
+        assert F5_TWIN_MARKETS == {283: 282, 281: 280}
+        assert frozenset({283, 281, 279}) == F5_MARKETS
         assert {12: datetime(2025, 3, 1).date()} == F5_EXCLUDED_BOOKS
         assert {12: frozenset({283, 281})} == F5_EXCLUDED_MARKETS
-        assert TWIN_PRICE_TOLERANCE == 0.03
+        assert TWIN_PRICE_TOLERANCE == 0.10
 
     def test_the_dated_exclusion_applies_per_market(self) -> None:
         """SIM-555 census fix: DraftKings' dated exclusion covers its first-five run
@@ -1211,7 +1245,7 @@ class TestFirstFiveExclusions:
         with no F5_EXCLUDED_MARKETS entry covers all three."""
         on, before = datetime(2025, 3, 1).date(), datetime(2025, 2, 28).date()
         assert f5_excluded_markets(12) == frozenset({283, 281})
-        assert f5_excluded_markets(99) == frozenset(F5_TWIN_MARKETS)
+        assert f5_excluded_markets(99) == F5_MARKETS
         assert is_f5_dated_excluded(12, 283, on) and is_f5_dated_excluded(12, 281, on)
         assert not is_f5_dated_excluded(12, 279, on)
         assert not is_f5_dated_excluded(12, 283, before)
@@ -1425,27 +1459,28 @@ class TestFirstFiveExclusions:
         flaky.fail = True
         assert flaky.get_odds_by_book(1, line_type="closing", market_type="f5_runline") == []
 
-    def test_the_tie_decides_the_three_way_twin(self) -> None:
-        """Review fix: on the first-five moneyline the tie counts. Caesars (captured)
-        prices ATL -135 / TB +105 with a tie at +460; its first-inning entry is a
-        two-way -125 / -105 with no tie. The team sides sit within the tolerance
-        (0.019 / 0.024), but a first-five tie the first-inning entry lacks is not a
-        copy: Caesars' row stays."""
-        captured = _Fixture99026(game_date="2024-08-14")
+    def test_the_moneyline_has_no_twin_rule(self) -> None:
+        """SIM-710: the provider compares no first-five moneyline with the first-inning
+        moneyline. A book that refunds a tie in both markets prices the two within a
+        few points, so equal prices are chance (Hard Rock -180 / +140 in both markets
+        on 2026-06-30). The load guard refuses a first-inning price by its shape."""
+        captured = _Fixture99026(game_date="2024-08-14", offers_cache_ttl_s=600)
         rows = captured.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
         assert [r["book"] for r in rows] == ["bettingprosconsensus", "fanduel", "caesars"]
         caesars = _by_book(rows)["caesars"]
         assert (caesars["home_ml"], caesars["away_ml"], caesars["draw_ml"]) == (-135, 105, 460)
         opening = captured.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
         assert [(r["book"], r["draw_ml"]) for r in opening] == [("caesars", 460)]
+        # The provider does not read the first-inning moneyline for the first-five one.
+        assert 278 not in captured.offers_calls
 
-        # Synthetic: SD home, BAL away, each book's first-five against its first-inning entry.
+        # Synthetic: SD home, BAL away, each book's first-five beside its first-inning entry.
         f5 = _offers(
             _sel(
                 participant="SD",
                 books={
                     24: _line(1, 250, _F5_DAY),
-                    19: _line(1, -120, _F5_DAY),
+                    19: _line(1, -110, _F5_DAY),
                     13: _line(1, -135, _F5_DAY),
                     10: _line(1, 250, _F5_DAY),
                 },
@@ -1454,7 +1489,7 @@ class TestFirstFiveExclusions:
                 participant="BAL",
                 books={
                     24: _line(1, 280, _F5_DAY),
-                    19: _line(1, 100, _F5_DAY),
+                    19: _line(1, -110, _F5_DAY),
                     13: _line(1, 105, _F5_DAY),
                     10: _line(1, 280, _F5_DAY),
                 },
@@ -1469,7 +1504,7 @@ class TestFirstFiveExclusions:
                 participant="SD",
                 books={
                     24: _line(1, 255, _F5_DAY),
-                    19: _line(1, -125, _F5_DAY),
+                    19: _line(1, -110, _F5_DAY),
                     13: _line(1, -125, _F5_DAY),
                     10: _line(1, 250, _F5_DAY),
                 },
@@ -1478,7 +1513,7 @@ class TestFirstFiveExclusions:
                 participant="BAL",
                 books={
                     24: _line(1, 275, _F5_DAY),
-                    19: _line(1, 105, _F5_DAY),
+                    19: _line(1, -110, _F5_DAY),
                     13: _line(1, -105, _F5_DAY),
                     10: _line(1, 280, _F5_DAY),
                 },
@@ -1492,172 +1527,66 @@ class TestFirstFiveExclusions:
         kept = _by_book(
             provider.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
         )
-        # Review fix (2026-09-28): on the moneyline a twin needs IDENTICAL prices.
-        # FanDuel (10): a copy that dropped the first-inning tie, every team price
-        #   equal: out (the team sides decide).
-        # bet365 (24): a near copy, the tie included (-120 against -125): not a twin
-        #   at identical prices, so the provider keeps it; its tie (implied 0.55) is
-        #   the first-inning shape the guard refuses, so the loader never stores it.
-        # BetMGM (19): two two-way entries within 0.03 but not equal: kept. The old
-        #   0.03 rule dropped this real near-even line (the census found Caesars
-        #   -120 / +100 dropped against its -110 / -110 first-inning line).
-        # Caesars (13): a first-five tie the first-inning entry lacks: not a twin, so
-        #   the provider keeps it. Its team prices (-135 / +105) add to 1.062: the
-        #   tie-refunded two-way pair beside a separate tie, which the guard refuses
-        #   (three_way_two_way_team_prices, the book-order read of 2026-09-29).
-        assert list(kept) == ["bet365", "betmgm", "caesars"]
-        assert kept["caesars"]["draw_ml"] == 460
+        # The provider keeps every book; the guard decides.
+        assert list(kept) == ["bet365", "betmgm", "caesars", "fanduel"]
+        # BetMGM (19): a tie-refunded pair with the prices of its first-inning pair: kept.
+        assert (kept["betmgm"]["home_ml"], kept["betmgm"]["away_ml"]) == (-110, -110)
+        assert check_row(kept["betmgm"]) is None
+        # FanDuel (10): first-inning three-way team prices with no tie (they add to
+        #   0.549): the guard refuses them by their sum.
+        refused = check_row(kept["fanduel"])
+        assert refused is not None and refused.rule == "f5_first_inning_team_prices"
+        assert "0.549" in refused.message
+        # bet365 (24): the same team prices beside a first-inning tie (implied 0.55).
         refused = check_row(kept["bet365"])
         assert refused is not None and refused.rule == "f5_tie_price"
-        assert check_row(kept["betmgm"]) is None
+        # Caesars (13): a tie-refunded pair beside a separate tie price.
         refused = check_row(kept["caesars"])
         assert refused is not None and refused.rule == "three_way_two_way_team_prices"
 
-    def test_the_moneyline_twin_needs_identical_prices(self) -> None:
-        """Review fix (2026-09-28, finding F5-1): the two moneylines share the line 1,
-        so the line test cannot tell them apart. The live probe dropped Caesars'
-        real two-way first-five line on game 634368 (-120 / +100) as a copy of its
-        first-inning line (-110 / -110): gaps 0.021 and 0.024, inside the 0.03 run-line
-        tolerance. A moneyline twin now needs identical prices; the run line and
-        the total keep 0.03."""
-        assert twin_price_tolerance(279) == TWIN_MONEYLINE_PRICE_TOLERANCE == 0.0
-        assert twin_price_tolerance(283) == twin_price_tolerance(281) == TWIN_PRICE_TOLERANCE
-
-        def moneylines(f5_caesars: tuple[float, float]) -> dict[int, dict[str, Any]]:
-            f5 = _offers(
-                _sel(
-                    participant="SD",
-                    books={13: _line(1, f5_caesars[0], _F5_DAY), 19: _line(1, -110, _F5_DAY)},
-                ),
-                _sel(
-                    participant="BAL",
-                    books={13: _line(1, f5_caesars[1], _F5_DAY), 19: _line(1, -110, _F5_DAY)},
-                ),
-            )
-            f1 = _offers(
-                _sel(participant="SD", books={13: _line(1, -110, _F5_DAY)}),
-                _sel(participant="BAL", books={13: _line(1, -110, _F5_DAY)}),
-            )
-            return {279: f5, 278: f1}
-
-        near = _Synthetic(moneylines((-120, 100)), game_date="2021-04-27")
-        rows = near.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
-        assert [(r["book"], r["home_ml"], r["away_ml"]) for r in rows] == [
-            ("caesars", -120, 100),
-            ("betmgm", -110, -110),
-        ]
-        copy = _Synthetic(moneylines((-110, -110)), game_date="2021-04-27")
-        rows = copy.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
-        assert [r["book"] for r in rows] == ["betmgm"]
-
-        # The same gap on the first-five run line is still a twin (0.03 there).
-        def runlines(f5_home: float) -> dict[int, dict[str, Any]]:
-            f5 = _offers(
-                _sel(participant="SD", books={13: _line(-0.5, f5_home, _F5_DAY)}),
-                _sel(participant="BAL", books={13: _line(0.5, 100, _F5_DAY)}),
-            )
-            f1 = _offers(
-                _sel(participant="SD", books={13: _line(-0.5, -110, _F5_DAY)}),
-                _sel(participant="BAL", books={13: _line(0.5, -110, _F5_DAY)}),
-            )
-            return {283: f5, 282: f1}
-
-        rl = _Synthetic(runlines(-120), game_date="2021-04-27")
-        assert rl.get_odds_by_book(1, line_type="closing", market_type="f5_runline") == []
-
-    def test_the_moneyline_opener_twin_needs_identical_prices(self) -> None:
+    def test_a_moneyline_opener_equal_to_its_first_inning_opener_keeps_its_row(self) -> None:
         opened = "2021-04-26 18:00:00"
-
-        def payloads(f5_open: tuple[float, float]) -> dict[int, dict[str, Any]]:
-            f5 = _offers(
-                _sel(
-                    participant="SD",
-                    opener=(13, 1, f5_open[0], opened),
-                    books={13: _line(1, -125, _F5_DAY)},
-                ),
-                _sel(
-                    participant="BAL",
-                    opener=(13, 1, f5_open[1], opened),
-                    books={13: _line(1, 105, _F5_DAY)},
-                ),
-            )
-            f1 = _offers(
-                _sel(
-                    participant="SD",
-                    opener=(13, 1, -110, opened),
-                    books={13: _line(1, -110, _F5_DAY)},
-                ),
-                _sel(
-                    participant="BAL",
-                    opener=(13, 1, -110, opened),
-                    books={13: _line(1, -110, _F5_DAY)},
-                ),
-            )
-            return {279: f5, 278: f1}
-
-        near = _Synthetic(payloads((-120, 100)), game_date="2021-04-27")
-        opening = near.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
+        f5 = _offers(
+            _sel(
+                participant="SD", opener=(13, 1, -110, opened), books={13: _line(1, -125, _F5_DAY)}
+            ),
+            _sel(
+                participant="BAL", opener=(13, 1, -110, opened), books={13: _line(1, 105, _F5_DAY)}
+            ),
+        )
+        f1 = _offers(
+            _sel(
+                participant="SD", opener=(13, 1, -110, opened), books={13: _line(1, -110, _F5_DAY)}
+            ),
+            _sel(
+                participant="BAL", opener=(13, 1, -110, opened), books={13: _line(1, -110, _F5_DAY)}
+            ),
+        )
+        provider = _Synthetic({279: f5, 278: f1}, game_date="2021-04-27")
+        opening = provider.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
         assert [(r["book"], r["home_ml"], r["away_ml"]) for r in opening] == [
-            ("caesars", -120, 100)
+            ("caesars", -110, -110)
         ]
-        copy = _Synthetic(payloads((-110, -110)), game_date="2021-04-27")
-        assert copy.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline") == []
 
-    def test_the_tie_decides_the_three_way_opener_twin(self) -> None:
-        """Review fix: the opening row's tie is the tie the same book opened. The team
-        openers copy the first-inning openers; a first-five tie from the same opener
-        that the first-inning opening row lacks clears the opener."""
-
-        def payloads(f5_tie_opener: int) -> dict[int, dict[str, Any]]:
-            opened = "2025-05-31 18:00:00"
-            f5 = _offers(
-                _sel(
-                    participant="SD",
-                    opener=(13, 1, 112, opened),
-                    books={13: _line(1, -135, _F5_DAY)},
-                ),
-                _sel(
-                    participant="BAL",
-                    opener=(13, 1, 120, opened),
-                    books={13: _line(1, 105, _F5_DAY)},
-                ),
-                _sel(
-                    selection="draw",
-                    opener=(f5_tie_opener, 1, 460, opened),
-                    books={13: _line(1, 460, _F5_DAY)},
-                ),
-            )
-            f1 = _offers(
-                _sel(
-                    participant="SD",
-                    opener=(13, 1, 112, opened),
-                    books={13: _line(1, -125, _F5_DAY)},
-                ),
-                _sel(
-                    participant="BAL",
-                    opener=(13, 1, 120, opened),
-                    books={13: _line(1, -105, _F5_DAY)},
-                ),
-                _sel(
-                    selection="draw",
-                    opener=(10, 1, -120, opened),
-                    books={10: _line(1, -125, _F5_DAY)},
-                ),
-            )
-            return {279: f5, 278: f1}
-
-        same = _Synthetic(payloads(13), game_date="2024-08-14")
-        opening = same.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline")
-        assert [(r["book"], r["home_ml"], r["away_ml"], r["draw_ml"]) for r in opening] == [
-            ("caesars", 112, 120, 460)
-        ]
-        # The tie opened elsewhere: the opening row has no tie, the team openers copy.
-        other = _Synthetic(payloads(10), game_date="2024-08-14")
-        assert other.get_odds_by_book(1, line_type="opening", market_type="f5_moneyline") == []
-        # Caesars' closing row stays in both: its first-five tie has no first-inning match.
-        for provider in (same, other):
-            closing = provider.get_odds_by_book(1, line_type="closing", market_type="f5_moneyline")
-            assert [r["book"] for r in closing] == ["caesars"]
+    @pytest.mark.parametrize(
+        ("f5_home", "is_twin"),
+        [(-110, True), (-120, True), (-160, True), (-175, False)],
+    )
+    def test_a_run_line_twin_sits_within_0_10(self, f5_home: float, is_twin: bool) -> None:
+        """A first-five run line at the first-inning line is a copy when every price sits
+        within 0.10 implied of the first-inning price (SIM-710; the gap was 0.03).
+        -160 against -110 is a gap of 0.092; -175 against -110 is 0.113."""
+        f5 = _offers(
+            _sel(participant="SD", books={13: _line(-0.5, f5_home, _F5_DAY)}),
+            _sel(participant="BAL", books={13: _line(0.5, 100, _F5_DAY)}),
+        )
+        f1 = _offers(
+            _sel(participant="SD", books={13: _line(-0.5, -110, _F5_DAY)}),
+            _sel(participant="BAL", books={13: _line(0.5, -110, _F5_DAY)}),
+        )
+        provider = _Synthetic({283: f5, 282: f1}, game_date="2021-04-27")
+        rows = provider.get_odds_by_book(1, line_type="closing", market_type="f5_runline")
+        assert [r["book"] for r in rows] == ([] if is_twin else ["caesars"])
 
     def test_an_opener_that_copies_at_close_gives_no_opening_row(self) -> None:
         """Review fix (plan section 5.2: no opening row when "the opener is excluded"):

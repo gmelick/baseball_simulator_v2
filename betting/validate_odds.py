@@ -25,6 +25,9 @@ The rules (the audit docs ``docs/audit/2026-09-25-sim555-*.md`` hold the evidenc
 * ``team_total_placeholder_line``: a full-game team total at 1 or below. That
   is a placeholder in the vendor's opener field, which has no off flag to
   catch it. A line of 1.5 is a real alternate line.
+* ``f5_first_inning_team_prices``: a first-five moneyline with no tie price whose two
+  team prices add below 0.75. They are the team prices of a first-inning three-way
+  bet (about 0.51); a real first-five pair adds to 0.75 or more.
 * ``f5_tie_price``: a first-five tie above 0.35 implied. That is a first-inning tie price.
 * ``three_way_sum_below_one``: a three-way row whose three prices add below 0.98.
   No book sells every outcome for less than the stake; 0.02 spares the exchanges.
@@ -69,6 +72,11 @@ F5_TIE_IMPLIED_MAX = 0.35
 #: Above this sum, the pair implies a first-inning tie.
 F5_WIN_OR_TIE_SUM_MAX = 1.40
 
+#: The lowest sum of the two team prices of a first-five moneyline with no tie price.
+#: A first-five three-way pair adds to about 0.92 and a tie-refunded pair to about 1.06.
+#: The team prices of a first-inning three-way bet add to about 0.51.
+F5_TEAM_SUM_MIN = 0.75
+
 #: The lowest sum of a three-way row. The 0.02 below 1.00 spares the near-fair
 #: prices of the exchanges and the prediction markets.
 THREE_WAY_SUM_MIN = 0.98
@@ -99,6 +107,7 @@ RULES = (
     "total_line_mismatch",
     "f5_total_first_inning_line",
     "team_total_placeholder_line",
+    "f5_first_inning_team_prices",
     "f5_tie_price",
     "three_way_sum_below_one",
     "three_way_two_way_team_prices",
@@ -232,8 +241,15 @@ def _check_three_way(row: Mapping[str, Any], segment: str | None) -> Refusal | N
     home, away = row.get("home_ml"), row.get("away_ml")
     if home is None or away is None:
         return Refusal("missing_side", "a side of the moneyline is missing")
+    teams = implied_prob_from_american(home) + implied_prob_from_american(away)
     draw = row.get("draw_ml")
     if draw is None:
+        if segment == "f5" and teams < F5_TEAM_SUM_MIN:
+            return Refusal(
+                "f5_first_inning_team_prices",
+                f"a first-five moneyline whose two team prices add to {teams:.3f}: "
+                "the team prices of a first-inning three-way bet",
+            )
         return None
     if segment == "f5":
         p_draw = implied_prob_from_american(draw)
@@ -243,7 +259,6 @@ def _check_three_way(row: Mapping[str, Any], segment: str | None) -> Refusal | N
                 f"a first-five tie at {float(draw):+g} implies {p_draw:.3f}: "
                 "a first-inning tie price",
             )
-    teams = implied_prob_from_american(home) + implied_prob_from_american(away)
     total = teams + implied_prob_from_american(draw)
     if total < THREE_WAY_SUM_MIN:
         return Refusal(
@@ -411,6 +426,7 @@ class RefusalTally:
 
 __all__ = [
     "CLOSING_STAMP_GRACE",
+    "F5_TEAM_SUM_MIN",
     "F5_TIE_IMPLIED_MAX",
     "F5_TOTAL_LINE_MAX",
     "TEAM_TOTAL_LINE_MAX",
