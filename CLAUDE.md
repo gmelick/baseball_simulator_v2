@@ -163,8 +163,12 @@
   **The shape of the code is NOT the trigger**: `scripts/genexpr_crash_probe.py` ran every
   synthetic shape clean over 6.7 million evaluations. A sweep that rewrote the hot-path
   generators fixes nothing proven and was not landed (owner decision 2026-10-07). Treat a
-  segfault as a retry, not a failure; `operations/jobs/with_retry.sh` reruns a data job after one. On
-  the day it recurs, run the probe first. The root cause is open, and no ticket tracks it.
+  segfault as a retry, not a failure; `operations/jobs/with_retry.sh` reruns a data job after one.
+  **The fault can also surface as an ordinary exception the code cannot raise, with exit 1**
+  (the nightly bundle build, 2026-12-01 and 2026-12-17). `with_retry.sh` does not see that form,
+  so `operations/jobs/nightly_rebuild.sh` runs a failed bundle build once more after any failure,
+  until the data backup has waited 20 minutes for it (SIM-709). On the day it recurs, run the
+  probe first. The root cause is open, and no ticket tracks it.
 - Canonical git repo: this directory. Primary shell: **Windows Command Prompt (cmd.exe)**;
   development and tests run through Docker (`docker compose run --rm app ...`).
 

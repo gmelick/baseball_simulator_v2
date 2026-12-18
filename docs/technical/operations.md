@@ -87,7 +87,8 @@ mounted copy at its next start.
 **The nightly order (UTC).** Ofelia has no job dependencies, so the jobs order themselves
 through marks. Every scheduled job in `jobs` runs inside `with_mark.sh`. That wrapper
 writes `/data/ingest_marks/<job>.running` while the job runs, and `<job>.last` when it
-ends. `with_retry.sh` reruns a job after a crash.
+ends. `with_retry.sh` reruns a job after a crash; the rebuild reruns each of its two steps
+by its own rule.
 
 1. **07:00** — `nightly-finals` runs `python -m ingest.games.load_games`: every Final game
    of last season and this season that is not loaded yet, into Postgres. A night with no
@@ -101,7 +102,7 @@ ends. `with_retry.sh` reruns a job after a crash.
 3. **08:00** — `nightly-rebuild` runs `nightly_rebuild.sh`. It waits for the three loads
    (`wait_for_ingest.sh`), rebuilds the current season's profiles and pools, then builds
    and publishes a new engine-artifact bundle. The app sees the new bundle and restarts
-   itself.
+   itself. A failed bundle build runs once more.
 4. **10:00** — the backups. `nightly-backup-postgres` runs
    `operations/backup/postgres/pg_backup.sh` in the `db` container. `nightly-backup-data`
    runs `python -m operations.backup.duckdb_bundle_backup` in `jobs`; it waits while the
@@ -150,20 +151,36 @@ same for `nightly-savant` and `nightly-bullpen`. Each command stops at once with
 
 ### `operations/jobs/nightly_rebuild.sh`
 
-[Source](../../operations/jobs/nightly_rebuild.sh) · 33 lines · Tests: [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
+[Source](../../operations/jobs/nightly_rebuild.sh) · 76 lines · Tests: [test_nightly_rebuild.py](../../tests/unit/operations/test_nightly_rebuild.py), [test_ingest_wait.py](../../tests/unit/operations/test_ingest_wait.py), [test_backup_schedule.py](../../tests/unit/operations/test_backup_schedule.py), [test_shell_dsn_guards.py](../../tests/unit/operations/test_shell_dsn_guards.py)
 
 Rebuilds the current season's profiles and the engine-artifact bundle, in three steps:
 
 1. `wait_for_ingest.sh`.
-2. `python -m profiles.build_profiles --seasons <year>`.
-3. `python -m bundle.build_bundle --what all`.
+2. `python -m profiles.build_profiles --seasons <year>`, inside `with_retry.sh 3`: it runs
+   again only after a crash.
+3. `python -m bundle.build_bundle --what all`: it runs once more after any failure.
 
 The profile step writes DuckDB and needs its write lock; the bundle step opens it
 read-only. The app holds no handle on that file, so the job runs beside the app. The
 bundle step publishes a new bundle version, and the app restarts itself on the new
 version (`api/app/bundle_watch.py`).
 
-Run: the scheduler at 08:00 UTC, through `with_mark.sh nightly-rebuild` and `with_retry.sh 3`. By hand: `docker compose run --rm app sh /app/operations/jobs/nightly_rebuild.sh`.
+**The second bundle build (SIM-709).** The image's random memory fault can surface as an
+ordinary exception with exit 1 (CLAUDE.md §2a), which `with_retry.sh` does not read as a
+crash. So the script runs a failed bundle build once more, 30 seconds later
+(`RETRY_SLEEP_S`), whatever its exit code. A real bug fails twice, and the job exits with
+the second code. The profile step never runs again for a bundle failure.
+
+A second build must not outlast the data backup, which waits 2 hours for this job and then
+skips the DuckDB copy. The longest of nine published builds took 96 minutes. So the second
+build starts only until the backup has waited 20 minutes (`REBUILD_RETRY_LIMIT_S`, 1200):
+10:20 UTC on a normal night. The script reads that wait from the `nightly-backup.running`
+mark, so the limit also holds when the laptop wakes late and the jobs start together.
+Before the backup starts, there is always time. A second build can publish during the
+10:30 closing pass; the app's restart then stops that pass, and the next night loads the
+games it missed.
+
+Run: the scheduler at 08:00 UTC, through `with_mark.sh nightly-rebuild`. The scheduler puts no `with_retry.sh` around the script, because that would multiply the tries. By hand: `docker compose run --rm app sh /app/operations/jobs/nightly_rebuild.sh`.
 
 ### `operations/jobs/nightly_closing_lines.sh`
 
@@ -189,7 +206,8 @@ Run: the scheduler at 10:30 UTC, inside the running `app` container (`sh /app/op
 segmentation fault) or output that holds "Fatal Python error". That is the stochastic
 interpreter crash of the app image (the SIM-445 crash class, CLAUDE.md §2a). Any other
 non-zero exit stops the wrapper at once with that code. The loaders are idempotent per
-game, so a rerun resumes where the crash stopped.
+game, so a rerun resumes where the crash stopped. The wrapper cannot see a memory fault
+that surfaces as an ordinary exception; `nightly_rebuild.sh` has its own rule for that.
 
 ### `operations/jobs/with_mark.sh`
 

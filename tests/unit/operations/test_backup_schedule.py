@@ -163,7 +163,7 @@ def test_the_rebuild_leaves_a_mark_the_backup_waits_on() -> None:
     commands = [line for line in lines if line.startswith("command = ")]
     assert commands == [
         "command = sh /app/operations/jobs/with_mark.sh nightly-rebuild "
-        "sh /app/operations/jobs/with_retry.sh 3 sh /app/operations/jobs/nightly_rebuild.sh"
+        "sh /app/operations/jobs/nightly_rebuild.sh"
     ]
 
 
