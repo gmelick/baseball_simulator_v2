@@ -1,3 +1,47 @@
+# FIX — a first-five moneyline is checked by its shape, and the twin gap is 0.10 (SIM-710) — 2026-12-18
+
+**Why (Betting / Markets Analyst).** The twin rule drops a book's first-five line that copies its own
+first-inning line. The owner asked why its gaps were so small: 0.03 implied on the run line and the
+total, and identical prices on the moneyline. A refetch of 400 random games of 2023 to 2026 gave two
+answers.
+
+- **On the moneyline the rule dropped real rows.** Caesars, Hard Rock and ProphetX refund a tie in both
+  markets, and they price the two markets within a few points (median gap 0.025 on 13,297 stored
+  pairs). In decided first innings the favourite won 56% to 57%, the same as over five innings, so the
+  prices are right. Identical prices are then chance: the count of identical pairs sits between the
+  counts one point either side (Hard Rock 27 / 37 / 44, Caesars 26 / 30 / 46). The rule dropped 60 such
+  rows in the sample, about 13% of these books' first-five moneylines.
+- **The real mislabel has another shape.** A first-inning three-way price under the first-five label has
+  two team prices that add to about 0.51. A real first-five pair adds to about 0.92 (three-way) or 1.06
+  (tie refunded). The load guard already refused such an entry when it had a tie price. It kept one
+  with no tie price.
+
+**What changed (Betting / Markets Analyst, Backend Developer).**
+
+- **A new guard rule, `f5_first_inning_team_prices`** (`betting/validate_odds.py`): the guard refuses
+  a first-five moneyline with no tie price whose two team prices add below 0.75 (`F5_TEAM_SUM_MIN`).
+  The guard has 15 rules now.
+- **The moneyline leaves the twin rule** (`betting/bettingpros/fetch_odds.py`). `F5_TWIN_MARKETS`
+  holds the run line and the total. `TWIN_MONEYLINE_PRICE_TOLERANCE`, `twin_price_tolerance` and
+  `_tie_rules_out_twin` are deleted. The provider no longer reads the first-inning moneyline to build
+  the first-five one: one request fewer per game and line type.
+- **`TWIN_PRICE_TOLERANCE` is 0.10**, up from 0.03 (owner decision). The dated rule still covers all
+  three first-five markets (`F5_MARKETS`).
+
+**The proof.** The 400-game sample, replayed through the old and the new rules: 60 moneyline rows come
+back, all Caesars and Hard Rock; the new guard rule refuses 11 entries, all Polymarket US; the run
+line and the total drop no row under either gap, because the closest real pair at one line sits 0.148
+apart (0.106 on the 5,355 stored pairs). The 0.10 gap is close to that 0.106: a real pair inside it
+would be dropped. Unit tests: the betting, validation and live folders pass.
+
+**Not done.** The stored rows are not reloaded: the Caesars and Hard Rock rows the old rule dropped come
+back only for games loaded from now on. The API's read of stored odds runs the guard, so it already
+refuses the stored rows of the new shape (about 200). Opening lines and seasons before 2023 are not in
+the sample.
+
+**To deploy.** Pull, then restart `app`, `live` and `jobs`. No migration, no image rebuild. The next
+free ID is SIM-711.
+
 # FIX — the nightly rebuild runs a failed bundle build once more (SIM-709) — 2026-12-17
 
 **Why (Product Manager).** The image's random memory fault (`CLAUDE.md` section 2a) stopped the bundle

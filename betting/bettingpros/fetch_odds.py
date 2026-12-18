@@ -155,11 +155,20 @@ def _book_name(book_id: int) -> str:
 #
 # Some books post first-inning prices under a first-five label. Two rules drop
 # those entries: a dated rule for a known book, and the "twin" rule for a book
-# whose first-five line copies its own first-inning line.
+# whose first-five run line or total copies its own first-inning line.
+# The moneyline has no twin rule: the load guard refuses a first-five moneyline
+# with first-inning prices by the sum of its two team prices
+# (``betting/validate_odds.py``, ``f5_first_inning_team_prices``).
 # ---------------------------------------------------------------------------
 
+#: The three first-five markets: the run line, the total and the moneyline.
+F5_MARKETS: frozenset[int] = frozenset({283, 281, 279})
+
+
 #: A first-five market id -> the first-inning market it may copy.
-F5_TWIN_MARKETS: dict[int, int] = {283: 282, 281: 280, 279: 278}
+#: The moneyline is not here. A book that refunds a tie in both markets prices
+#: the two within a few points, so equal prices there are chance, not a copy.
+F5_TWIN_MARKETS: dict[int, int] = {283: 282, 281: 280}
 
 
 #: A book whose first-five entries are first-inning bets from this date on.
@@ -180,7 +189,7 @@ def f5_excluded_markets(book_id: int) -> frozenset[int]:
     It does not say whether the book is excluded at all;
     :func:`is_f5_dated_excluded` does.
     """
-    return F5_EXCLUDED_MARKETS.get(int(book_id), frozenset(F5_TWIN_MARKETS))
+    return F5_EXCLUDED_MARKETS.get(int(book_id), F5_MARKETS)
 
 
 def is_f5_dated_excluded(book_id: int, market_id: int, game_date: date | None) -> bool:
@@ -217,27 +226,11 @@ def prop_excluded_books(market_id: int, game_date: date | None) -> frozenset[int
     )
 
 
-#: The largest implied-probability gap at which a first-five line counts as a
-#: copy of the same book's first-inning line.
-TWIN_PRICE_TOLERANCE = 0.03
-
-
-#: The gap for the moneyline. Both moneylines sit at the line 1, and a
-#: near-even game's real first-five price can sit within 0.03 of the
-#: first-inning price. The evidence for copies is run lines only, so a
-#: moneyline is a copy only at identical prices.
-TWIN_MONEYLINE_PRICE_TOLERANCE = 0.0
-
-
-#: The first-five markets whose twin test needs identical prices.
-_EXACT_TWIN_MARKETS: frozenset[int] = frozenset({279})
-
-
-def twin_price_tolerance(market_id: int) -> float:
-    """The twin rule's price gap for a first-five market id."""
-    if int(market_id) in _EXACT_TWIN_MARKETS:
-        return TWIN_MONEYLINE_PRICE_TOLERANCE
-    return TWIN_PRICE_TOLERANCE
+#: The largest implied-probability gap at which a first-five run line or total
+#: counts as a copy of the same book's first-inning line. The two lines must also
+#: be equal. No real pair sits this close: on 5,355 stored pairs at one line the
+#: smallest gap is 0.106.
+TWIN_PRICE_TOLERANCE = 0.10
 
 
 #: The sides a row of each market kind must price.
@@ -368,25 +361,6 @@ def _same_line(
         return cost_a == cost_b
     gap = implied_prob_from_american(cost_a) - implied_prob_from_american(cost_b)
     return abs(gap) <= tolerance
-
-
-def _tie_rules_out_twin(
-    f5_tie: Mapping[str, Any] | None,
-    f1_tie: Mapping[str, Any] | None,
-    tolerance: float = TWIN_PRICE_TOLERANCE,
-) -> bool:
-    """Return True when the ties show that a first-five entry is not a first-inning copy.
-
-    A first-five tie that the first-inning entry lacks rules out a copy.
-    A first-five tie beyond ``tolerance`` of the first-inning tie also rules out a copy.
-    A first-five entry with no tie decides nothing; the team sides decide.
-    On a near-even game the team sides match within the tolerance, so the tie must decide.
-    """
-    if f5_tie is None:
-        return False
-    if f1_tie is None:
-        return True
-    return not _same_line(f5_tie, f1_tie, tolerance)
 
 
 def _opt_float(value: Any) -> float | None:
@@ -1354,7 +1328,6 @@ class BettingProsOddsProvider:
         """Return the first-inning selections that match a first-five market's sides.
 
         A team side matches by ``participant``; an over or under side matches by label.
-        The first-inning tie, when the market lists one, comes back under ``'draw'``.
         The method returns ``None`` when the first-inning market lacks a required side.
         A failed first-inning read raises :class:`_FirstInningReadError`.
         """
@@ -1373,10 +1346,6 @@ class BettingProsOddsProvider:
                     break
             else:
                 return None
-        for sel in f1_selections:
-            if str(sel.get("selection") or sel.get("label") or "").lower() == "draw":
-                matched["draw"] = sel
-                break
         return matched
 
     def _log_f5_exclusion(self, event_id: int, market_id: int, who: str, why: str) -> None:
@@ -1408,7 +1377,7 @@ class BettingProsOddsProvider:
         An unknown game date excludes nothing.
         The method logs an exclusion only when the book quoted the market or opened it.
         """
-        if market_id not in F5_TWIN_MARKETS or game_date is None:
+        if market_id not in F5_MARKETS or game_date is None:
             return frozenset()
         excluded: set[int] = set()
         opener = _shared_opener(required_sides)
@@ -1430,28 +1399,23 @@ class BettingProsOddsProvider:
         market_id: int,
         required_sides: Mapping[str, Mapping[str, Any]],
         game_date: date | None,
-        *,
-        tie: Mapping[str, Any] | None = None,
     ) -> frozenset[int]:
         """Return the books whose first-five entry is really a first-inning bet.
 
         The method applies two rules, to the three first-five markets only.
         Rule 1 is the dated list (:meth:`_f5_dated_exclusions`).
-        Rule 2 is the twin: a first-five line that copies the same book's first-inning line.
-        A twin has the same line on every required side, and prices within the tolerance.
-        The tolerance is :func:`twin_price_tolerance`, a gap in implied probability.
-        The moneyline asks for identical prices, so a near-even game is not taken for a copy.
-        ``tie`` is a three-way market's first-five tie; :func:`_tie_rules_out_twin` checks it.
+        Rule 2 is the twin, on the run line and the total only.
+        A twin is a first-five line that copies the same book's first-inning line.
+        It has the same line on every required side, and prices within the tolerance.
+        The tolerance is :data:`TWIN_PRICE_TOLERANCE`, a gap in implied probability.
         A failed first-inning read raises :class:`_FirstInningReadError`.
         """
-        if market_id not in F5_TWIN_MARKETS:
-            return frozenset()
         excluded = set(self._f5_dated_exclusions(event_id, market_id, required_sides, game_date))
+        if market_id not in F5_TWIN_MARKETS:
+            return frozenset(excluded)
         f1_sides = self._f1_twin_sides(event_id, market_id, required_sides)
         if f1_sides is None:
             return frozenset(excluded)
-        f1_tie = f1_sides.get("draw")
-        tolerance = twin_price_tolerance(market_id)
         for book_id in _books_on(required_sides):
             if book_id in excluded:
                 continue
@@ -1459,19 +1423,9 @@ class BettingProsOddsProvider:
             for key, f5_sel in required_sides.items():
                 f5_line = _book_line(f5_sel, book_id)
                 f1_line = _book_line(f1_sides[key], book_id)
-                if (
-                    f5_line is None
-                    or f1_line is None
-                    or not _same_line(f5_line, f1_line, tolerance)
-                ):
+                if f5_line is None or f1_line is None or not _same_line(f5_line, f1_line):
                     twin = False
                     break
-            if twin and _tie_rules_out_twin(
-                None if tie is None else _book_line(tie, book_id),
-                None if f1_tie is None else _book_line(f1_tie, book_id),
-                tolerance,
-            ):
-                twin = False
             if twin:
                 excluded.add(book_id)
                 self._log_f5_exclusion(
@@ -1487,15 +1441,12 @@ class BettingProsOddsProvider:
         event_id: int,
         market_id: int,
         required_sides: Mapping[str, Mapping[str, Any]],
-        *,
-        tie: Mapping[str, Any] | None = None,
     ) -> bool:
         """Return True when the first-five opener copies the first-inning opener.
 
+        The method checks the run line and the total only.
         A copy has the same opening book on every required side.
-        Each side also has the same line, and prices within :func:`twin_price_tolerance`.
-        On a three-way market, only a tie that the same book opened counts.
-        A first-five opening tie that rules out a copy clears the opener.
+        Each side also has the same line, and prices within :data:`TWIN_PRICE_TOLERANCE`.
         A market with a copied opener gets no opening row.
         A failed first-inning read raises :class:`_FirstInningReadError`.
         """
@@ -1504,26 +1455,14 @@ class BettingProsOddsProvider:
         f1_sides = self._f1_twin_sides(event_id, market_id, required_sides)
         if f1_sides is None:
             return False
-        tolerance = twin_price_tolerance(market_id)
-        opener: int | None = None
         for key, f5_sel in required_sides.items():
             f5_open = f5_sel.get("opening_line") or {}
             f1_open = f1_sides[key].get("opening_line") or {}
             f5_book = _opt_int(f5_open.get("book_id"))
             if f5_book is None or f5_book != _opt_int(f1_open.get("book_id")):
                 return False
-            if not _same_line(f5_open, f1_open, tolerance):
+            if not _same_line(f5_open, f1_open):
                 return False
-            opener = f5_book
-
-        def opening_tie(sel: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-            ol = None if sel is None else sel.get("opening_line")
-            if not ol or _opt_int(ol.get("book_id")) != opener or ol.get("cost") is None:
-                return None
-            return ol
-
-        if _tie_rules_out_twin(opening_tie(tie), opening_tie(f1_sides.get("draw")), tolerance):
-            return False
         self._log_f5_exclusion(
             event_id,
             market_id,
@@ -1588,13 +1527,12 @@ class BettingProsOddsProvider:
         if any(k not in sides for k in required):
             return []
         required_sides = {k: sides[k] for k in required}
-        tie = sides.get("draw")
         try:
             # The opening row drops when either rule excludes its opener.
             # It also drops when the opener copies its own first-inning opener.
-            excluded = self._f5_exclusions(event_id, market_id, required_sides, official, tie=tie)
+            excluded = self._f5_exclusions(event_id, market_id, required_sides, official)
             opener_is_twin = line_type == "opening" and self._f5_opener_is_twin(
-                event_id, market_id, required_sides, tie=tie
+                event_id, market_id, required_sides
             )
         except _FirstInningReadError as exc:
             log.warning(
