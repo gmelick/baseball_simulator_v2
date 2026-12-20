@@ -1,3 +1,32 @@
+# DATA — the first-five moneylines are reloaded, and 208 refused rows are archived (SIM-710) — 2026-12-20
+
+**Why (Betting / Markets Analyst).** The entry below left the stored rows as they were. The owner asked
+for a reload after the deploy, and then for the archive of the stored rows that the new guard rule
+refuses.
+
+**The deploy (QA / DevOps).** The shape rule (SIM-710) and the rerun of a failed nightly bundle build
+(SIM-709) went live on 2026-12-18 at 18:56 UTC: a pull, a restart of `app`, `live` and `jobs`, and a
+recreated `scheduler`.
+
+**The reload (Data Engineer).** `python -m betting.historical_loader --seasons 2021 ... 2026 --reload
+--no-props --game-markets f5_moneyline` read 14,805 games in 1 hour 45 minutes. No game was incomplete.
+
+- **The rows that came back.** Caesars: closing 9,869 to 11,867, opening 4,216 to 5,131. Hard Rock:
+  closing 3,300 to 4,340. theScore Bet: closing 5,629 to 5,965. FanDuel: closing 6,829 to 7,007. Every
+  other book moved by fewer than 70 rows.
+- **The vendor's blended line** gained a second closing row for many games (3,530 to 6,478), because
+  the vendor's blend has changed since the first load. No grade reads the blend.
+- **The guard refused 26,176 of 141,723 rows (18.5%)**, nearly all by the two tie-price rules that
+  existed before. The new rule refused 205: Polymarket US 203, BetMGM 1, BetRivers 1.
+- **No other market changed.** The count and the hash sum of the 1,435,510 rows of the other game
+  markets are equal before and after.
+
+**The archive (Data Engineer).** A reload adds rows and removes none. 208 stored rows had first-inning
+team prices under the first-five label (no tie price, team prices adding below 0.75): Polymarket US
+203 closing and 2 current, and one closing row each of BetMGM, BetRivers and SugarHouse. One
+transaction moved them from `raw.game_odds` to `raw.game_odds_archive` on 2026-12-20 (owner approved).
+The live table holds none now, and the guard refuses such a row on any later load.
+
 # FIX — a first-five moneyline is checked by its shape, and the twin gap is 0.10 (SIM-710) — 2026-12-18
 
 **Why (Betting / Markets Analyst).** The twin rule drops a book's first-five line that copies its own
