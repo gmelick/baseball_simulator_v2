@@ -18,8 +18,8 @@ The small helpers that several route modules share.
   * :func:`_get_sim_cache` — the optional ``app.state.sim_cache`` accessor.
   * :func:`_row_get` — one column read over an asyncpg ``Record`` OR a plain
     dict (the unit-test stub shape), with a default for a missing or NULL value.
-  * :func:`_opt_str`, :func:`_opt_int` and :func:`_iso` — a column as text, as
-    an integer or as an ISO-8601 string, or None.
+  * :func:`_opt_str` and :func:`_iso` — a column as text or as an ISO-8601
+    string, or None.
 """
 
 from __future__ import annotations
@@ -97,12 +97,6 @@ def _opt_str(row: Any, key: str) -> str | None:
     """``str(row[key])``, or ``None`` when the column is absent or NULL."""
     v = _row_get(row, key)
     return None if v is None else str(v)
-
-
-def _opt_int(row: Any, key: str) -> int | None:
-    """``int(row[key])``, or ``None`` when the column is absent or NULL."""
-    v = _row_get(row, key)
-    return None if v is None else int(v)
 
 
 def _iso(v: Any) -> str | None:

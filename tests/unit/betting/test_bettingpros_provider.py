@@ -111,13 +111,6 @@ def test_get_odds_runline():
     assert odds["away_spread_ml"] == 120
 
 
-def test_get_odds_opening_line_type_uses_opening_line():
-    odds = _FixtureProvider().get_odds(746437, line_type="opening", market_type="moneyline")
-    assert odds["book"] == "fanduel"  # FanDuel opened both sides
-    assert odds["home_ml"] == 126  # opening_line cost (vs 120 current)
-    assert odds["away_ml"] == -148
-
-
 def test_get_odds_by_book_carries_each_book_and_echoes_line_type():
     rows = _FixtureProvider().get_odds_by_book(746437, line_type="closing")
     odds = next(row for row in rows if row["book"] == "fanduel")  # FanDuel
@@ -498,7 +491,7 @@ class _CountingFailures(BettingProsOddsProvider):
 def _one_loader_game(provider: BettingProsOddsProvider, players: int = 20) -> None:
     from betting.markets import BATTER_PROP_STATS, GAME_MARKET_TYPES
 
-    for line_type in ("opening", "closing"):
+    for line_type in ("current", "closing"):
         for market in GAME_MARKET_TYPES:
             provider.get_odds_by_book(999005, line_type=line_type, market_type=market)
         for player in range(players):

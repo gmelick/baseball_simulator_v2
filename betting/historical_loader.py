@@ -3,14 +3,11 @@
 
 The loader walks the Final games in ``raw.games`` and loads each game's odds into
 ``raw.game_odds`` and ``raw.prop_odds`` through :func:`betting.load_odds_to_db.load_odds`. It
-loads the opening and the closing line by default (``--line-types``). BettingPros
-returns each market's opener with every offer, so the loader recovers an opening
-line at any time.
+loads the closing line by default (``--line-types``). No loader writes an opening line.
 
 What it writes. Each book's prices go to their own row, with our book name in ``book``
 (the vendor's blended line too, stored and never graded). A closing row is
-written for every book that prices every side of the market. An opening row is
-written only for the opener, the one book that opened every side. The loader asks a
+written for every book that prices every side of the market. The loader asks a
 pitcher for the pitcher markets and every other player for the batter markets
 (:func:`betting.load_odds_to_db.prop_offers`); the roles come from ``raw.game_lineups``.
 The load guard (:mod:`betting.validate_odds`) checks each row before the write, and the
@@ -73,6 +70,7 @@ from betting.load_odds_to_db import load_odds, odds_source
 from betting.markets import (
     BOOK_NAMES,
     GAME_MARKET_TYPES,
+    LOADED_LINE_TYPES,
     PROP_STATS,
     PropRole,
     book_display_name,
@@ -90,10 +88,9 @@ log = logging.getLogger("betting.historical_loader")
 #: db.dsn.require_dsn, which names the missing variable.
 DEFAULT_DSN = os.environ.get("BASEBALL_DB_DSN", "")
 
-#: The line types a run loads by default: the opening and the closing line.
-#: ``--line-types`` overrides it with any subset of KNOWN_LINE_TYPES.
-LINE_TYPES: tuple[str, ...] = ("opening", "closing")
-KNOWN_LINE_TYPES: tuple[str, ...] = ("opening", "current", "closing")
+#: The line type a run loads by default: the closing line.
+#: ``--line-types`` overrides it with any subset of ``LOADED_LINE_TYPES``.
+LINE_TYPES: tuple[str, ...] = ("closing",)
 
 #: Every game market the book posts is persisted per line_type (one row each;
 #: owner ruling 2026-09-12, SIM-421): the three full-game markets plus the
@@ -130,7 +127,7 @@ EXIT_INCOMPLETE = 1
 
 #: A game counts as tried once one of its rows was fetched or seen again this many
 #: days after the game date. The nightly pass runs each morning, so a game gets two
-#: nightly tries: a game the book posts no opener for is not read again every night.
+#: nightly tries: a game no book priced is not read again every night.
 TRIED_AFTER_DAYS = 2
 
 #: The end-of-run summary names at most this many incomplete games.
@@ -174,20 +171,20 @@ def _select_game_markets(requested: list[str] | None) -> tuple[str, ...]:
 
 
 def _select_line_types(requested: list[str] | None) -> tuple[str, ...]:
-    """The line types this run fetches (default: opening + closing).
+    """The line types this run fetches (default: the closing line).
 
     An unknown value raises ``ValueError`` (the raw.prop_odds CHECK constraint
     would reject it anyway; failing here is earlier and clearer).
     """
     if not requested:
         return LINE_TYPES
-    unknown = sorted({lt for lt in requested if lt not in KNOWN_LINE_TYPES})
+    unknown = sorted({lt for lt in requested if lt not in LOADED_LINE_TYPES})
     if unknown:
         raise ValueError(
-            f"Unknown line_type value(s) {unknown}. Known values: {', '.join(KNOWN_LINE_TYPES)}"
+            f"Unknown line_type value(s) {unknown}. Known values: {', '.join(LOADED_LINE_TYPES)}"
         )
     wanted = set(requested)
-    return tuple(lt for lt in KNOWN_LINE_TYPES if lt in wanted)
+    return tuple(lt for lt in LOADED_LINE_TYPES if lt in wanted)
 
 
 def _select_book(requested: str | None) -> str | None:
@@ -333,9 +330,7 @@ def _missing_odds_clause(
     A game is missing odds when, for one of the run's line types, it has no
     stored row in a table the run writes: ``raw.game_odds`` for the game
     markets, ``raw.prop_odds`` for the props of a game with lineup rows (the
-    loader loads no props without them). For the opening line a row in either
-    table counts: only the opener book writes one, so a game whose game markets
-    had no opener gains nothing from a reload. A ``consensus`` row, which mixes books,
+    loader loads no props without them). A ``consensus`` row, which mixes books,
     does not count; a ``--book`` run counts that book's rows only. A market
     subset (``--game-markets``, ``--prop-stats``) counts only its markets.
 
@@ -372,11 +367,6 @@ def _missing_odds_clause(
     has_lineup = "EXISTS (SELECT 1 FROM raw.game_lineups l WHERE l.game_pk = raw.games.game_pk)"
     missing: list[str] = []
     for line_type in line_types:
-        if line_type == "opening" and game_odds and props:
-            game_row = stored("raw.game_odds", line_type)
-            prop_row = stored("raw.prop_odds", line_type)
-            missing.append(f"NOT ({game_row} OR {prop_row})")
-            continue
         if game_odds:
             missing.append(f"NOT {stored('raw.game_odds', line_type)}")
         if props:
@@ -697,9 +687,7 @@ async def run(args: argparse.Namespace) -> int:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(
-        description="Backfill opening+closing odds for completed games (SIM-435)."
-    )
+    p = argparse.ArgumentParser(description="Load the closing odds of completed games (SIM-435).")
     p.add_argument("--dsn", default=DEFAULT_DSN, help="Postgres DSN (completed games + writes).")
     p.add_argument("--seasons", type=int, nargs="+", required=True, help="Seasons to backfill.")
     p.add_argument("--max-games", type=int, default=None, help="Cap games (smoke run).")
@@ -735,7 +723,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         nargs="+",
         default=None,
         metavar="LINE_TYPE",
-        help=f"Line types to fetch (any subset of: {', '.join(KNOWN_LINE_TYPES)}). "
+        help=f"Line types to fetch (any subset of: {', '.join(LOADED_LINE_TYPES)}). "
         f"Default: {' '.join(LINE_TYPES)}.",
     )
     p.add_argument(

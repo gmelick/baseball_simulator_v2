@@ -462,7 +462,7 @@ the edge and the expected value. The files follow the steps of the work.
 4. [betting/load_odds_to_db.py](../../betting/load_odds_to_db.py): the one load path, the odds hash and the
    closing stamp.
 5. [betting/historical_loader.py](../../betting/historical_loader.py): the loader of finished games, which
-   the nightly pass runs for the opening and closing lines.
+   the nightly pass runs for the closing lines.
 6. [betting/pricing.py](../../betting/pricing.py): implied probability, margin removal,
    edge and expected value, then the bet signal's gate, stake and rank.
 

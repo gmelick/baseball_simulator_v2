@@ -22,7 +22,7 @@ the [API page](api.md#the-betting-routes).
 | Term | Meaning |
 |---|---|
 | **Book** | A sportsbook, a fantasy app, an exchange or a prediction market that posts prices. A stored row holds our name of the book: its display name in lower case with no spaces (`draftkings`, `hardrock`). `bettingprosconsensus` is the vendor's blend of every book: it is stored and never graded. A BettingPros book with no name here is stored as `bp:<id>`, and no reader grades or bets it. The BettingPros ids live in `bettingpros/fetch_odds.py` only. |
-| **Line type** | `opening` (the first price a book posted), `current` (the price now) or `closing` (the last price before first pitch). |
+| **Line type** | `current` (the price now) or `closing` (the last price before first pitch). The odds tables also hold `opening` rows (the first price a book posted) from loads before 2026-12-23; no loader writes that line type now. |
 | **American odds** | The book's price. `-110` means stake 110 to win 100. `+150` means stake 100 to win 150. |
 | **Decimal odds** | The total return per unit staked. `+150` is 2.50. |
 | **Implied probability** | The probability a price stands for, with the book's margin still in it. `-110` implies 0.5238. |
@@ -51,9 +51,7 @@ closing price). The model is not judged by it (owner ruling 2026-09-28).
    for the official date, the teams and the start. It then reads the vendor's events of that
    date and picks the one with the same teams and the nearest start.
 3. For one market and line type, the provider reads the event's offers and builds one row
-   per book (`fetch_odds.py`). A closing or current row is written for each book that prices
-   every side. An opening row is written only for the opener: the one book that opened
-   every side.
+   per book (`fetch_odds.py`). A row is written for each book that prices every side.
 4. `betting.load_odds_to_db` drops a row with no price (`has_price`), runs the load guard on the rest
    (`validate_odds.check_row`), logs and counts each refusal, and writes the kept rows of one
    offer in one `executemany`. The odds hash skips a row already stored.
@@ -67,8 +65,8 @@ closing price). The model is not judged by it (owner ruling 2026-09-28).
    * The historical loader (`python -m betting.historical_loader`) calls `load_odds` for each Final
      game. The scheduler's `nightly-closing-lines` job
      ([`operations/jobs/nightly_closing_lines.sh`](../../operations/jobs/nightly_closing_lines.sh)) runs it
-     at 10:30 UTC over last season and this one; it loads only the games missing an
-     opening or a closing line. Nothing else stores an opening line.
+     at 10:30 UTC over last season and this one; it loads only the games missing a
+     closing line.
 
 **Pricing.**
 
@@ -108,7 +106,7 @@ functions.
 | `PROP_STATS` / `PITCHER_PROP_STATS` / `BATTER_PROP_STATS` | The fifteen prop markets: five pitcher markets and ten batter markets. `hits` is a batter market; `hits_allowed` is a pitcher market. | `fetch_odds.py`, `load_odds_to_db.py`, `historical_loader.py`, migration 0022 |
 | `PropRole` | The type of a player's role: `pitcher`, `batter` or `both`. `both` is the safe default for an unknown role or a two-way player. | `historical_loader.py`, `load_current_odds.py`, `load_odds_to_db.py`, `live/follow_games.py` |
 | `GAME_MARKET_TYPES` / `FULL_GAME_MARKET_TYPES` | The fifteen game markets; the three full-game ones (`moneyline`, `runline`, `total`). | the routes, the loaders, `validation/accuracy/`, `simulation/outputs/game_market_prices.py` |
-| `GAME_MARKET_KIND` / `GAME_MARKET_SEGMENT` / `GAME_MARKET_SIDE` / `GAME_MARKET_NAMES` | Per market: the kind (`moneyline`, `three_way`, `runline`, `total`, `yes_no`), which says the columns it fills; the segment (full game, first inning, first five); the team of a team total; the display name. | the same, `validate_odds.py` |
+| `GAME_MARKET_KIND` / `GAME_MARKET_SEGMENT` / `GAME_MARKET_SIDE` / `GAME_MARKET_NAMES` | Per market: the kind (`moneyline`, `three_way`, `runline`, `total`, `yes_no`), which says the columns it fills. A `three_way` market is a first-inning or first-five moneyline; a book that refunds a tie posts two prices under it, and its row has no `draw_ml`. `LOADED_LINE_TYPES` holds the two line types a loader writes; the segment (full game, first inning, first five); the team of a team total; the display name. | the same, `validate_odds.py` |
 | `GAME_ODDS_FIELDS` | The price and line columns of a game row. | `fetch_odds.py`, `load_odds_to_db.has_price`, `validate_odds.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `BOOK_IDS_BY_NAME` / `BETTABLE_KINDS` | The books by id, their kind (sportsbook, fantasy app, exchange, prediction market, blend) and their short names. Only a sportsbook is bettable. | the `book_*` helpers, `historical_loader.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `book_display_name` / `resolve_book` | Each book's display name and its kind. `resolve_book` gives the book for a name a person typed (`Draft Kings`). To rename a book, migrate its stored rows too. | `fetch_odds.py`, `historical_loader.py`, the betting routes, `validation/accuracy/`, the probes |
@@ -162,11 +160,11 @@ through `self`. Every part logs as `betting.bettingpros`.
 | `_offers` / `_fetch_offers_all_pages` | Every offer of one (event, market), every page; only a complete market is cached. | `_selections`, `_team_offer_selections`, `_find_player_offer`, `_f1_selections` |
 | `_selections` / `_team_offer_selections` / `_find_player_offer` | The selections of a game market's one offer; the selections of one team's offer in a team-total market; the prop offer of one player, by name. A failed read logs, counts in `read_failures` and gives no rows. | the row builders |
 | `_resolve_player_name` | MLB player id → the name key the vendor's offers carry. | `_prop_market_rows` |
-| `F5_TWIN_MARKETS` / `TWIN_PRICE_TOLERANCE` / `_f5_opener_is_twin` / `_f5_exclusions` | The twin rule, on the first-five run line and total: a book's first-five line that copies its own first-inning line is a first-inning bet, so its row is dropped. A copy has the same line and prices within 0.10 implied. A failed first-inning read drops the first-five rows. The moneyline has no twin rule: the load guard refuses a first-inning price there by its shape (`f5_first_inning_team_prices`). | `_game_market_rows` |
-| `F5_EXCLUDED_BOOKS` / `F5_EXCLUDED_MARKETS` / `f5_excluded_markets` / `is_f5_dated_excluded` | The dated rule: DraftKings' first-five run line and total from 2025-03-01 are first-inning bets. | the same |
+| `F5_TWIN_MARKETS` / `TWIN_PRICE_TOLERANCE` / `_f5_exclusions` | The twin rule, on the first-five run line and total: a book's first-five line that copies its own first-inning line is a first-inning bet, so its row is dropped. A copy has the same line and prices within 0.10 implied. A failed first-inning read drops the first-five rows. The moneyline has no twin rule: the load guard refuses a first-inning price there by its shape (`f5_first_inning_team_prices`). | `_game_market_rows` |
+| `F5_EXCLUDED_FROM` / `f5_excluded_books` | The dated rule, one table keyed by book and market: DraftKings' first-five run line and total from 2025-03-01 are first-inning bets. | `_f5_exclusions` |
 | `PROP_EXCLUDED_WINDOWS` / `prop_excluded_books` | The dated prop rule: DraftKings' hits lines of 2024-08-23 to 2024-09-05 are hits + runs + RBIs lines, so they get no row. | `_prop_market_rows` |
-| `_game_sides` / `_prop_sides` | Functions: a market's selections keyed by side (home, away, draw, over, under, yes, no); a prop offer's over and under. | `_game_market_rows`, `_prop_market_rows` |
-| `_rows` / `_fill` | Functions: one row per book for a market's sides. `opening`: at most one row, the opener's; a tie joins only when the same book opened it. Another line type: a row for each book with a usable line on every required side. `_fill` writes one book's prices into the columns of the market kind. `book_line_at` is the newest stamp of the row's sides. | `_game_market_rows`, `_prop_market_rows` |
+| `_sides` | Function: a market's selections keyed by side (home, away, draw, over, under, yes, no). A total and a prop share the over and under rule. | `_game_market_rows`, `_prop_market_rows` |
+| `_rows` / `_fill` | Functions: one row per book for a market's sides: a row for each book with a usable line on every required side. A three-way row takes the tie price when the book quotes one. The provider refuses a line type outside `LOADED_LINE_TYPES` (`_check_line_type`). `_fill` writes one book's prices into the columns of the market kind. `book_line_at` is the newest stamp of the row's sides. | `_game_market_rows`, `_prop_market_rows` |
 | `_game_market_rows` / `_prop_market_rows` | The rows of one game market or one player's prop market, with `source = 'bettingpros'`, the scheduled start, the official date and the postponed start for the guard. | the three reads |
 
 A found game, event or player stays cached for the process lifetime. A failed lookup stays
@@ -253,8 +251,7 @@ these functions do the load when it calls them.
 [Source](../../betting/historical_loader.py) · 803 lines · Tests: [test_historical_odds_load.py](../../tests/unit/betting/test_historical_odds_load.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py)
 
 Loads the odds of finished games. By default it picks only the Final games of the seasons
-that are missing odds: a game with no stored row at one of the run's line types. An
-opening row in either odds table counts, because only the opener book writes one. Props
+that are missing odds: a game with no stored row at one of the run's line types. Props
 count only for a game with lineup rows. A game the loader already tried is skipped: one
 of its rows was fetched or seen again two or more days after the game date. So each game
 gets two nightly tries. `--reload` picks every Final game. For each game
@@ -266,7 +263,7 @@ markets).
 |---|---|
 | `--seasons`, `--max-games` | Select the games. |
 | `--reload` | Load every Final game of the seasons, not only the games missing odds. |
-| `--line-types` | Any of `opening`, `current`, `closing`; default `opening closing`. |
+| `--line-types` | Any of `current`, `closing`; default `closing`. |
 | `--prop-stats`, `--game-markets`, `--no-props`, `--no-game-odds` | Narrow the markets. An unknown value stops the run before any fetch. |
 | `--book NAME` | Load one book's rows (a smoke run or a top-up). |
 | `--done-file PATH` | Skip the games the file lists; add each complete game to it. |

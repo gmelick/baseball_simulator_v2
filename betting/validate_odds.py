@@ -301,7 +301,7 @@ def _check_postponement(row: Mapping[str, Any]) -> Refusal | None:
     """Refuse a made-up game's row stamped up to 15 minutes after its postponed start.
 
     The 15 minutes cover the vendor's snapshot at the original start time.
-    The rule checks opening and closing rows. A row without a stamp is not checked.
+    The rule checks every row. A row without a stamp is not checked.
     """
     postponed = _aware(row.get("postponed_start"))
     stamp = _aware(row.get("book_line_at"))

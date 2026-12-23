@@ -13,8 +13,9 @@ Two integer converters exist, because two kinds of source exist:
   box score and the bullpen load use it. :func:`int_or_zero` is the same
   converter with 0 for a missing value.
 
-``_opt_float`` in ``betting/bettingpros/fetch_odds.py`` stays apart: it keeps a
-``NaN`` float, which :func:`to_float` reads as missing.
+Every part of the program imports its number converters from here: the loaders,
+the odds provider, the replay store, the simulation set-up and the API. The module
+imports only the standard library.
 """
 
 from __future__ import annotations

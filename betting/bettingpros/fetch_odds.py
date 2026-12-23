@@ -27,9 +27,11 @@ from betting.markets import (
     GAME_MARKET_TYPES,
     GAME_ODDS_FIELDS,
     GRADED_BOOK_PREFERENCE,
+    LOADED_LINE_TYPES,
     PROP_STATS,
 )
 from betting.pricing import implied_prob_from_american
+from ingest.convert_values import int_or_none, to_float
 from ingest.mlb import client as mlb_client
 from ingest.mlb.client import RetryPolicy
 from ingest.mlb.schedule import is_postponed, played_index, schedule_entries
@@ -161,46 +163,35 @@ def _book_name(book_id: int) -> str:
 # (``betting/validate_odds.py``, ``f5_first_inning_team_prices``).
 # ---------------------------------------------------------------------------
 
-#: The three first-five markets: the run line, the total and the moneyline.
-F5_MARKETS: frozenset[int] = frozenset({283, 281, 279})
-
-
 #: A first-five market id -> the first-inning market it may copy.
 #: The moneyline is not here. A book that refunds a tie in both markets prices
 #: the two within a few points, so equal prices there are chance, not a copy.
 F5_TWIN_MARKETS: dict[int, int] = {283: 282, 281: 280}
 
 
-#: A book whose first-five entries are first-inning bets from this date on.
-#: DraftKings (12) from 2025-03-01, found by the 300-game census.
-F5_EXCLUDED_BOOKS: dict[int, date] = {12: date(2025, 3, 1)}
+#: (book id, first-five market id) -> the first official date on which the book's
+#: entry is a first-inning bet. DraftKings (12) on the run line (283) and the total
+#: (281) from 2025-03-01, found by the 300-game census. DraftKings' first-five
+#: moneyline (279) is kept: only 5 of its 71 rows are first-inning bets, and the
+#: load guard refuses all 5.
+F5_EXCLUDED_FROM: dict[tuple[int, int], date] = {
+    (12, 283): date(2025, 3, 1),
+    (12, 281): date(2025, 3, 1),
+}
 
 
-#: The first-five markets each dated exclusion covers. A listed book with no
-#: entry here is excluded on all three. DraftKings' first-five moneyline is
-#: kept: only 5 of its 71 rows are first-inning bets, and the load guard
-#: refuses all 5.
-F5_EXCLUDED_MARKETS: dict[int, frozenset[int]] = {12: frozenset({283, 281})}
-
-
-def f5_excluded_markets(book_id: int) -> frozenset[int]:
-    """The first-five markets a book's dated exclusion covers.
-
-    It does not say whether the book is excluded at all;
-    :func:`is_f5_dated_excluded` does.
-    """
-    return F5_EXCLUDED_MARKETS.get(int(book_id), F5_MARKETS)
-
-
-def is_f5_dated_excluded(book_id: int, market_id: int, game_date: date | None) -> bool:
-    """True when the dated rule drops this book's row of this market on this date.
+def f5_excluded_books(market_id: int, game_date: date | None) -> frozenset[int]:
+    """The books whose rows of this first-five market are dropped on this date.
 
     An unknown game date excludes nothing.
     """
-    start = F5_EXCLUDED_BOOKS.get(int(book_id))
-    if start is None or game_date is None:
-        return False
-    return start <= game_date and int(market_id) in f5_excluded_markets(book_id)
+    if game_date is None:
+        return frozenset()
+    return frozenset(
+        book_id
+        for (book_id, market), start in F5_EXCLUDED_FROM.items()
+        if market == market_id and start <= game_date
+    )
 
 
 #: (book id, prop market id) -> the first and last official date, both included, on which
@@ -235,6 +226,10 @@ TWIN_PRICE_TOLERANCE = 0.10
 
 #: The sides a row of each market kind must price.
 #: A market that lacks a required side gets no row for any book.
+#: A ``three_way`` market is a first-inning or first-five moneyline. The vendor files
+#: two bets under it: a real three-way bet (home, away and a tie price) and a two-way
+#: bet that refunds a tie (home and away only). So the tie is not required: a row
+#: takes the ``draw`` side when the book prices it, and has no ``draw_ml`` otherwise.
 _REQUIRED_SIDES: dict[str, tuple[str, ...]] = {
     "moneyline": ("home", "away"),
     "three_way": ("home", "away"),
@@ -243,10 +238,6 @@ _REQUIRED_SIDES: dict[str, tuple[str, ...]] = {
     "yes_no": ("yes", "no"),
     "prop": ("over", "under"),
 }
-
-
-#: The sides a row prices only when the book quotes them: a three-way market's tie.
-_OPTIONAL_SIDES: dict[str, tuple[str, ...]] = {"three_way": ("draw",)}
 
 
 #: A side's price, line and vendor stamp, read from one book's line.
@@ -261,21 +252,23 @@ class _FirstInningReadError(RuntimeError):
     """
 
 
+def _check_line_type(line_type: str) -> None:
+    """Raise ``ValueError`` for a line type the provider does not build.
+
+    Every row holds the book's line as the vendor shows it now. A row labelled with
+    another line type, ``opening`` included, would hold the wrong price.
+    """
+    if line_type not in LOADED_LINE_TYPES:
+        known = ", ".join(LOADED_LINE_TYPES)
+        raise ValueError(f"Unknown line_type '{line_type}'. Known values: {known}")
+
+
 def _usable(ln: Mapping[str, Any]) -> bool:
     """Return True when a line is a price the book takes.
 
     A line flagged ``is_off`` or inactive, or a line without a price, is not a quote.
     """
     return not ln.get("is_off") and ln.get("active") is not False and ln.get("cost") is not None
-
-
-def _opt_int(value: Any) -> int | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _book_line(sel: Mapping[str, Any], book_id: int) -> dict[str, Any] | None:
@@ -287,7 +280,7 @@ def _book_line(sel: Mapping[str, Any], book_id: int) -> dict[str, Any] | None:
     usable = [
         ln
         for book in sel.get("books") or []
-        if _opt_int(book.get("id")) == book_id
+        if int_or_none(book.get("id")) == book_id
         for ln in book.get("lines") or []
         if _usable(ln)
     ]
@@ -303,23 +296,6 @@ def _book_line(sel: Mapping[str, Any], book_id: int) -> dict[str, Any] | None:
             if ln.get("main"):
                 return ln
     return usable[0]
-
-
-def _shared_opener(sides: Mapping[str, Mapping[str, Any]]) -> int | None:
-    """Return the one book that opened every side, or ``None``.
-
-    The rule matches the opening row's rule.
-    Every side's ``opening_line`` must name a ``book_id`` and a ``cost``.
-    All sides must name the same book.
-    """
-    openers: set[int] = set()
-    for sel in sides.values():
-        ol = sel.get("opening_line") or {}
-        opener_id = _opt_int(ol.get("book_id"))
-        if opener_id is None or _opt_float(ol.get("cost")) is None:
-            return None
-        openers.add(opener_id)
-    return openers.pop() if len(openers) == 1 else None
 
 
 def _stamp(value: Any) -> datetime | None:
@@ -338,7 +314,7 @@ def _books_on(sides: Mapping[str, Mapping[str, Any]]) -> list[int]:
     seen: list[int] = []
     for sel in sides.values():
         for book in sel.get("books") or []:
-            book_id = _opt_int(book.get("id"))
+            book_id = int_or_none(book.get("id"))
             if book_id is not None and book_id not in seen:
                 seen.append(book_id)
     return seen
@@ -351,10 +327,10 @@ def _same_line(
 
     ``tolerance`` is a gap in implied probability; ``0.0`` asks for identical prices.
     """
-    cost_a, cost_b = _opt_float(a.get("cost")), _opt_float(b.get("cost"))
+    cost_a, cost_b = to_float(a.get("cost")), to_float(b.get("cost"))
     if cost_a is None or cost_b is None:
         return False
-    if _opt_float(a.get("line")) != _opt_float(b.get("line")):
+    if to_float(a.get("line")) != to_float(b.get("line")):
         return False
     if cost_a == 0 or cost_b == 0:
         # 0 is the vendor's placeholder for no price: two placeholders match.
@@ -363,25 +339,16 @@ def _same_line(
     return abs(gap) <= tolerance
 
 
-def _opt_float(value: Any) -> float | None:
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 # ---------------------------------------------------------------------------
 # The sides and the rows: pure functions of one market's selections
 # ---------------------------------------------------------------------------
 
 
-def _game_sides(
+def _sides(
     kind: str,
     selections: list[dict[str, Any]],
-    home_abbrev: Any,
-    away_abbrev: Any,
+    home_abbrev: Any = None,
+    away_abbrev: Any = None,
 ) -> dict[str, dict[str, Any]]:
     """Return the market's selections keyed by side; the first selection of a side wins.
 
@@ -389,7 +356,7 @@ def _game_sides(
     The tie of a three-way moneyline carries ``selection == 'draw'``.
     The vendor sometimes adds an unrelated yes / no pair to the first-five moneyline.
     Those selections have no participant and no ``draw``, so the function skips them.
-    A total has an over and an under side; a yes / no market has a yes and a no side.
+    A total or a prop has an over and an under side; a yes / no market has a yes and a no side.
     """
     sides: dict[str, dict[str, Any]] = {}
     for sel in selections:
@@ -403,23 +370,12 @@ def _game_sides(
             elif kind == "three_way":
                 name = str(sel.get("selection") or sel.get("label") or "").lower()
                 key = "draw" if name == "draw" else None
-        elif kind == "total":
+        elif kind in ("total", "prop"):
             label = str(sel.get("label") or sel.get("selection") or "").lower()
             key = "over" if "over" in label else "under" if "under" in label else None
         elif kind == "yes_no":
             name = str(sel.get("selection") or sel.get("label") or "").lower()
             key = name if name in ("yes", "no") else None
-        if key is not None and key not in sides:
-            sides[key] = sel
-    return sides
-
-
-def _prop_sides(offer: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """Return a prop offer's over and under selections, keyed ``over`` / ``under``."""
-    sides: dict[str, dict[str, Any]] = {}
-    for sel in offer.get("selections", []):
-        label = str(sel.get("label") or sel.get("selection") or "").lower()
-        key = "over" if "over" in label else "under" if "under" in label else None
         if key is not None and key not in sides:
             sides[key] = sel
     return sides
@@ -446,95 +402,59 @@ def _fill(kind: str, row: dict[str, Any], quote: Mapping[str, _Quote]) -> None:
     elif kind == "runline":
         row["home_spread"], row["home_spread_ml"] = line("home"), cost("home")
         row["away_spread"], row["away_spread_ml"] = line("away"), cost("away")
-    elif kind == "total":
+    elif kind in ("total", "prop"):
         row["over_ml"], row["under_ml"] = cost("over"), cost("under")
         row["over_line"], row["under_line"] = line("over"), line("under")
-        row["total_line"] = line("over")
+        if kind == "total":
+            row["total_line"] = line("over")
+        else:
+            row["line"] = line("over") if line("over") is not None else line("under")
     elif kind == "yes_no":
         # "A run in the first inning: yes" is "over 0.5 first-inning runs".
         row["over_ml"], row["under_ml"] = cost("yes"), cost("no")
         row["over_line"], row["under_line"] = line("yes"), line("no")
         priced = row["over_ml"] is not None or row["under_ml"] is not None
         row["total_line"] = 0.5 if priced else None
-    elif kind == "prop":
-        row["over_ml"], row["under_ml"] = cost("over"), cost("under")
-        row["over_line"], row["under_line"] = line("over"), line("under")
-        row["line"] = line("over") if line("over") is not None else line("under")
 
 
 def _rows(
     base: Mapping[str, Any],
     kind: str,
     sides: Mapping[str, dict[str, Any]],
-    line_type: str,
     *,
     excluded: frozenset[int] = frozenset(),
-    opener_is_twin: bool = False,
 ) -> list[dict[str, Any]]:
     """Return one row per book for a market's sides.
 
     Each row is a copy of ``base`` with one book's prices and our name of the book.
     A market that lacks a required side gets no rows.
-
-    On ``'opening'`` the function returns at most one row, the opener's.
-    Every required side must name the same opening book, or the market gets no row.
-    A three-way tie joins the row only when the same book opened the tie.
-    An excluded opener, or an opener that copies its first-inning opener, gets no row.
-    The stamp ``book_line_at`` is the newest ``created`` of the row's sides.
-
-    On another line type, each book with a usable line on every required side gets a row.
+    Each book with a usable line on every required side gets a row, unless it is excluded.
+    A three-way row takes the tie price when the book quotes one.
     The rows keep the payload's book order; the vendor's blend is one of them.
-    The stamp is the newest ``updated`` of the row's sides.
+    The stamp ``book_line_at`` is the newest ``updated`` of the row's sides.
     """
     required = _REQUIRED_SIDES[kind]
-    optional = tuple(k for k in _OPTIONAL_SIDES.get(kind, ()) if k in sides)
     if any(k not in sides for k in required):
         return []
-
-    def make_row(book_id: int, quote: Mapping[str, _Quote]) -> dict[str, Any]:
+    priced = (*required, "draw") if "draw" in sides else required
+    rows: list[dict[str, Any]] = []
+    for book_id in _books_on({k: sides[k] for k in required}):
+        if book_id in excluded:
+            continue
+        lines = {k: _book_line(sides[k], book_id) for k in priced}
+        if any(lines[k] is None for k in required):
+            continue
+        quote: dict[str, _Quote] = {
+            k: (to_float(ln.get("cost")), to_float(ln.get("line")), ln.get("updated"))
+            for k, ln in lines.items()
+            if ln is not None
+        }
         row = dict(base)
         row["book"] = _book_name(book_id)
         _fill(kind, row, quote)
         stamps = [s for s in (_stamp(q[2]) for q in quote.values()) if s is not None]
         row["book_line_at"] = max(stamps) if stamps else None
-        return row
-
-    if line_type == "opening":
-        quote: dict[str, _Quote] = {}
-        openers: set[int] = set()
-        for key in required:
-            ol = sides[key].get("opening_line") or {}
-            opener_id, cost = _opt_int(ol.get("book_id")), _opt_float(ol.get("cost"))
-            if opener_id is None or cost is None:
-                return []
-            openers.add(opener_id)
-            quote[key] = (cost, _opt_float(ol.get("line")), ol.get("created"))
-        if len(openers) != 1:
-            return []  # two openers: no one book opened the market
-        opener = openers.pop()
-        if opener in excluded or opener_is_twin:
-            return []
-        for key in optional:
-            ol = sides[key].get("opening_line") or {}
-            cost = _opt_float(ol.get("cost"))
-            if _opt_int(ol.get("book_id")) == opener and cost is not None:
-                quote[key] = (cost, _opt_float(ol.get("line")), ol.get("created"))
-        return [make_row(opener, quote)]
-
-    book_ids = _books_on({k: sides[k] for k in required})
-    rows: list[dict[str, Any]] = []
-    for book_id in book_ids:
-        if book_id in excluded:
-            continue
-        lines = {k: _book_line(sides[k], book_id) for k in (*required, *optional)}
-        if any(lines[k] is None for k in required):
-            continue
-        quote = {
-            k: (_opt_float(ln.get("cost")), _opt_float(ln.get("line")), ln.get("updated"))
-            for k, ln in lines.items()
-            if ln is not None
-        }
-        rows.append(make_row(book_id, quote))
+        rows.append(row)
     return rows
 
 
@@ -1362,37 +1282,6 @@ class BettingProsOddsProvider:
             why,
         )
 
-    def _f5_dated_exclusions(
-        self,
-        event_id: int,
-        market_id: int,
-        required_sides: Mapping[str, Mapping[str, Any]],
-        game_date: date | None,
-    ) -> frozenset[int]:
-        """Return the books that the dated list excludes from this first-five market.
-
-        A book on :data:`F5_EXCLUDED_BOOKS` drops from its start date on.
-        The exclusion covers only the markets :data:`F5_EXCLUDED_MARKETS` lists for the book.
-        Example: DraftKings drops from 2025-03-01 on the run line and the total.
-        An unknown game date excludes nothing.
-        The method logs an exclusion only when the book quoted the market or opened it.
-        """
-        if market_id not in F5_MARKETS or game_date is None:
-            return frozenset()
-        excluded: set[int] = set()
-        opener = _shared_opener(required_sides)
-        for book_id, start in F5_EXCLUDED_BOOKS.items():
-            if is_f5_dated_excluded(book_id, market_id, game_date):
-                excluded.add(book_id)
-                quoted = all(
-                    _book_line(sel, book_id) is not None for sel in required_sides.values()
-                )
-                if quoted or opener == book_id:
-                    self._log_f5_exclusion(
-                        event_id, market_id, _book_name(book_id), f"excluded from {start}"
-                    )
-        return frozenset(excluded)
-
     def _f5_exclusions(
         self,
         event_id: int,
@@ -1402,15 +1291,23 @@ class BettingProsOddsProvider:
     ) -> frozenset[int]:
         """Return the books whose first-five entry is really a first-inning bet.
 
-        The method applies two rules, to the three first-five markets only.
-        Rule 1 is the dated list (:meth:`_f5_dated_exclusions`).
+        Rule 1 is the dated table (:func:`f5_excluded_books`).
+        Example: DraftKings drops from 2025-03-01 on the run line and the total.
         Rule 2 is the twin, on the run line and the total only.
         A twin is a first-five line that copies the same book's first-inning line.
         It has the same line on every required side, and prices within the tolerance.
         The tolerance is :data:`TWIN_PRICE_TOLERANCE`, a gap in implied probability.
+        A market that is not a first-five market excludes no book.
+        The method logs a dated exclusion only when the book quoted the market.
         A failed first-inning read raises :class:`_FirstInningReadError`.
         """
-        excluded = set(self._f5_dated_exclusions(event_id, market_id, required_sides, game_date))
+        excluded = set(f5_excluded_books(market_id, game_date))
+        for book_id in sorted(excluded):
+            if all(_book_line(sel, book_id) is not None for sel in required_sides.values()):
+                start = F5_EXCLUDED_FROM[(book_id, market_id)]
+                self._log_f5_exclusion(
+                    event_id, market_id, _book_name(book_id), f"excluded from {start}"
+                )
         if market_id not in F5_TWIN_MARKETS:
             return frozenset(excluded)
         f1_sides = self._f1_twin_sides(event_id, market_id, required_sides)
@@ -1436,41 +1333,6 @@ class BettingProsOddsProvider:
                 )
         return frozenset(excluded)
 
-    def _f5_opener_is_twin(
-        self,
-        event_id: int,
-        market_id: int,
-        required_sides: Mapping[str, Mapping[str, Any]],
-    ) -> bool:
-        """Return True when the first-five opener copies the first-inning opener.
-
-        The method checks the run line and the total only.
-        A copy has the same opening book on every required side.
-        Each side also has the same line, and prices within :data:`TWIN_PRICE_TOLERANCE`.
-        A market with a copied opener gets no opening row.
-        A failed first-inning read raises :class:`_FirstInningReadError`.
-        """
-        if market_id not in F5_TWIN_MARKETS:
-            return False
-        f1_sides = self._f1_twin_sides(event_id, market_id, required_sides)
-        if f1_sides is None:
-            return False
-        for key, f5_sel in required_sides.items():
-            f5_open = f5_sel.get("opening_line") or {}
-            f1_open = f1_sides[key].get("opening_line") or {}
-            f5_book = _opt_int(f5_open.get("book_id"))
-            if f5_book is None or f5_book != _opt_int(f1_open.get("book_id")):
-                return False
-            if not _same_line(f5_open, f1_open):
-                return False
-        self._log_f5_exclusion(
-            event_id,
-            market_id,
-            "opener",
-            "the first-five opener copies the first-inning opener; no opening row",
-        )
-        return True
-
     # ------------------------------------------------------------------------- the rows
     def _game_market_rows(
         self, game_pk: int, line_type: str, market_type: str
@@ -1485,6 +1347,7 @@ class BettingProsOddsProvider:
         if market_type not in GAME_MARKET_KIND:
             known = ", ".join(GAME_MARKET_TYPES)
             raise ValueError(f"Unknown market_type '{market_type}'. Known values: {known}")
+        _check_line_type(line_type)
         kind = GAME_MARKET_KIND[market_type]
         base: dict[str, Any] = {
             "game_pk": game_pk,
@@ -1522,18 +1385,13 @@ class BettingProsOddsProvider:
             selections = self._team_offer_selections(event_id, market_id, team_abbrev)
         else:
             selections = self._selections(event_id, market_id)
-        sides = _game_sides(kind, selections, home_abbrev, away_abbrev)
+        sides = _sides(kind, selections, home_abbrev, away_abbrev)
         required = _REQUIRED_SIDES[kind]
         if any(k not in sides for k in required):
             return []
         required_sides = {k: sides[k] for k in required}
         try:
-            # The opening row drops when either rule excludes its opener.
-            # It also drops when the opener copies its own first-inning opener.
             excluded = self._f5_exclusions(event_id, market_id, required_sides, official)
-            opener_is_twin = line_type == "opening" and self._f5_opener_is_twin(
-                event_id, market_id, required_sides
-            )
         except _FirstInningReadError as exc:
             log.warning(
                 "BettingPros: game_pk %s %s/%s: no first-five rows, the twin check "
@@ -1545,8 +1403,7 @@ class BettingProsOddsProvider:
             )
             self.read_failures += 1  # The first-inning read failed
             return []
-        rows = _rows(base, kind, sides, line_type, excluded=excluded, opener_is_twin=opener_is_twin)
-        return rows
+        return _rows(base, kind, sides, excluded=excluded)
 
     def _prop_market_rows(
         self, game_pk: int, player_id: int, prop_stat: str, line_type: str
@@ -1558,6 +1415,7 @@ class BettingProsOddsProvider:
         if prop_stat not in _PROP_MARKET_IDS:
             known = ", ".join(sorted(_PROP_MARKET_IDS))
             raise ValueError(f"Unknown prop_stat '{prop_stat}'. Known values: {known}")
+        _check_line_type(line_type)
         base: dict[str, Any] = {
             "game_pk": game_pk,
             "player_id": player_id,
@@ -1594,7 +1452,8 @@ class BettingProsOddsProvider:
         if offer is None:
             return []
         excluded = prop_excluded_books(market_id, official)
-        return _rows(base, "prop", _prop_sides(offer), line_type, excluded=excluded)
+        sides = _sides("prop", offer.get("selections", []))
+        return _rows(base, "prop", sides, excluded=excluded)
 
     # --------------------------------------------------------------- the public methods
     def get_odds_by_book(

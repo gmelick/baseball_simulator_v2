@@ -194,7 +194,7 @@ calibrate: _require_env_file
 validate-props: _require_env_file
 	docker compose run --rm app python -m validation.props.validate_props $(FLAGS)
 
-## Offline (SIM-435): backfill OPENING + CLOSING odds for Final games into
+## Offline (SIM-435): load the CLOSING odds of Final games into
 ## raw.game_odds / raw.prop_odds so the accuracy comparison has closing lines
 ## to score against.  SIM-555: one row per book (`bp:<id>`), guarded, batched.
 ## Network-bound.  The app container reads ODDS_API_KEY from .env.

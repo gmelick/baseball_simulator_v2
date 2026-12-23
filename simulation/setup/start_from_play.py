@@ -30,6 +30,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ingest.convert_values import int_or_none
 from simulation.game_state import GameState, Half, Team
 
 SIDES = ("away", "home")
@@ -54,9 +55,9 @@ def apply_start_state(state: GameState, ss: Mapping[str, Any]) -> None:
     state.home_score = int(ss.get("home_score", 0))
 
     runners = ss.get("runners") or {}
-    state.bases.first = _opt_int(runners.get("first"))
-    state.bases.second = _opt_int(runners.get("second"))
-    state.bases.third = _opt_int(runners.get("third"))
+    state.bases.first = int_or_none(runners.get("first"))
+    state.bases.second = int_or_none(runners.get("second"))
+    state.bases.third = int_or_none(runners.get("third"))
 
     state.away_lineup = [int(p) for p in ss["away_lineup"]]
     state.home_lineup = [int(p) for p in ss["home_lineup"]]
@@ -68,8 +69,8 @@ def apply_start_state(state: GameState, ss: Mapping[str, Any]) -> None:
 
     state.away_pitcher_id = int(ss["away_pitcher"])
     state.home_pitcher_id = int(ss["home_pitcher"])
-    state.away_starter_id = _opt_int(ss.get("away_starter")) or state.away_pitcher_id
-    state.home_starter_id = _opt_int(ss.get("home_starter")) or state.home_pitcher_id
+    state.away_starter_id = int_or_none(ss.get("away_starter")) or state.away_pitcher_id
+    state.home_starter_id = int_or_none(ss.get("home_starter")) or state.home_pitcher_id
 
     for side in SIDES:
         defense = _defense(ss.get(f"{side}_defense"))
@@ -125,7 +126,3 @@ def start_grid(ss: Mapping[str, Any]) -> tuple[list[int | None], list[int | None
         int(ss.get("half_start_away", ss.get("away_score", 0))),
         int(ss.get("half_start_home", ss.get("home_score", 0))),
     )
-
-
-def _opt_int(v: Any) -> int | None:
-    return None if v is None else int(v)

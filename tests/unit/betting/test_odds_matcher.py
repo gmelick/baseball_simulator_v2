@@ -25,7 +25,7 @@ These tests pin the fix:
     two same-team events, or over 12 hours;
   * ``read_failures`` counts a failed extra-slate read, not an answer without the game;
   * every row of a made-up game carries ``postponed_start``; the load guard refuses a
-    row stamped at or before it (opening and closing, game and prop rows) and keeps a
+    row stamped at or before it (every line type, game and prop rows) and keeps a
     row stamped after it;
   * ``forget_game`` drops a game's cached facts, so a long-lived provider that looked
     a game up before its postponement reads the new schedule.
@@ -915,9 +915,8 @@ def _ml_offers(
     home: str,
     away: str,
     books: dict[int, tuple[int, int, str]],
-    opener: tuple[int, int, int, str] | None = None,
 ) -> dict[str, Any]:
-    """A moneyline offer: ``books`` maps id → (home, away, stamp); ``opener`` (id, home, away, created)."""
+    """A moneyline offer: ``books`` maps id → (home, away, stamp)."""
     sides = []
     for i, team in enumerate((home, away)):
         sel: dict[str, Any] = {
@@ -929,20 +928,11 @@ def _ml_offers(
                 for book_id, prices in books.items()
             ],
         }
-        if opener is not None:
-            sel["opening_line"] = {
-                "cost": opener[1 + i],
-                "line": None,
-                "book_id": opener[0],
-                "created": opener[3],
-            }
         sides.append(sel)
     return {"offers": [{"selections": sides, "participants": []}]}
 
 
-def _k_offers(
-    books: dict[int, tuple[int, int, str]], opener: tuple[int, int, int, str]
-) -> dict[str, Any]:
+def _k_offers(books: dict[int, tuple[int, int, str]]) -> dict[str, Any]:
     """A strikeout prop offer for Sonny Gray at 6.5 (same shapes as :func:`_ml_offers`)."""
     sides = []
     for i, label in enumerate(("Over", "Under")):
@@ -954,12 +944,6 @@ def _k_offers(
                     {"id": book_id, "lines": [_line(prices[i], prices[2], line=6.5)]}
                     for book_id, prices in books.items()
                 ],
-                "opening_line": {
-                    "cost": opener[1 + i],
-                    "line": 6.5,
-                    "book_id": opener[0],
-                    "created": opener[3],
-                },
             }
         )
     participant = {"name": "Sonny Gray", "player": {"first_name": "Sonny", "last_name": "Gray"}}
@@ -978,14 +962,12 @@ _745175_OFFERS = {
             10: (-140, 118, "2024-07-14 00:12:00"),
             12: (-130, 110, "2024-05-25 00:15:00"),
         },
-        opener=(10, -120, 100, "2024-05-23 16:00:00"),
     ),
     285: _k_offers(
         {
             24: (-115, -105, "2024-05-24 23:46:00"),
             10: (-110, -110, "2024-07-14 00:12:00"),
         },
-        opener=(10, -105, -115, "2024-07-12 15:00:00"),
     ),
 }
 
@@ -994,7 +976,7 @@ class TestPostponedStartOnTheRows:
     def test_every_row_of_a_made_up_game_carries_it(self) -> None:
         provider = _Stub(_745175, _745175_EVENTS, offers=_745175_OFFERS)
         postponed = _utc("2024-05-25 00:15:00")
-        for line_type in ("opening", "closing"):
+        for line_type in ("current", "closing"):
             moneyline = provider.get_odds_by_book(
                 745175, line_type=line_type, market_type="moneyline"
             )
@@ -1042,12 +1024,18 @@ class TestTheGuardRule:
         # FanDuel's close of the real game is kept.
         assert check_row(rows["fanduel"]) is None
 
-    def test_opening_game_rows(self) -> None:
+    def test_a_stored_opening_row_is_checked_too(self) -> None:
+        """The rule reads every line type. The odds tables still hold opening rows."""
         provider = _Stub(_745175, _745175_EVENTS, offers=_745175_OFFERS)
-        (opening,) = provider.get_odds_by_book(745175, line_type="opening", market_type="moneyline")
-        assert opening["book"] == "fanduel"
-        assert opening["book_line_at"] == _utc("2024-05-23 16:00:00")
-        refusal = check_row(opening)
+        fanduel = next(
+            r
+            for r in provider.get_odds_by_book(745175, line_type="closing", market_type="moneyline")
+            if r["book"] == "fanduel"
+        )
+        opening = {**fanduel, "line_type": "opening"}
+        assert check_row(opening) is None
+        early = {**opening, "book_line_at": _utc("2024-05-23 16:00:00")}
+        refusal = check_row(early)
         assert refusal is not None and refusal.rule == "stamped_before_postponement"
 
     def test_prop_rows(self) -> None:
@@ -1061,10 +1049,8 @@ class TestTheGuardRule:
         refused = check_row(closing["bet365"])
         assert refused is not None and refused.rule == "stamped_before_postponement"
         assert check_row(closing["fanduel"]) is None
-        # The opener was set for the made-up game (2024-07-12): kept.
-        (opening,) = provider.get_prop_odds_by_book(
-            745175, 543243, "strikeouts", line_type="opening"
-        )
+        # A stored opening row stamped before the original start is refused too.
+        opening = {**closing["fanduel"], "line_type": "opening"}
         assert check_row(opening) is None
         assert check_row({**opening, "book_line_at": _utc("2024-05-24 12:00:00")}) is not None
 

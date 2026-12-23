@@ -292,7 +292,7 @@ the rebuild wraps its profile step only, and runs a failed bundle build once mor
 | 10:00 daily | `nightly-backup-postgres` | db | Dumps Postgres into `/backups` (`operations/backup/postgres/pg_backup.sh`). |
 | 10:00 daily | `nightly-backup-data` | jobs | Copies the DuckDB file, the small `/data` files and the bundle version into `/backups` (`operations.backup.duckdb_bundle_backup`). It waits while a writer's mark is present. |
 | 10:30 daily | `nightly-backup-offsite` | jobs | Copies the newest complete sets into the OneDrive folder (`operations.backup.copy_offsite`). |
-| 10:30 daily | `nightly-closing-lines` | app | Loads the opening and closing lines of the finished games missing them, last season and this one; the closing lines are the fallback to the live promotion (`operations/jobs/nightly_closing_lines.sh`). |
+| 10:30 daily | `nightly-closing-lines` | app | Loads the closing lines of the finished games missing them, last season and this one: the fallback to the live promotion (`operations/jobs/nightly_closing_lines.sh`). |
 
 Two Windows scheduled tasks on the host, outside Docker, run the restore drill
 (`operations/backup/backup_drill.py --scheduled`) once a month: the local folder on the

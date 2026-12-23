@@ -524,7 +524,7 @@ class TestReadFailures:
         provider = _Counted(fail={"events"})
         assert provider.get_odds_by_book(746437, line_type="closing") == []
         assert provider.read_failures == 1
-        assert provider.get_odds_by_book(746437, line_type="opening") == []
+        assert provider.get_odds_by_book(746437, line_type="current") == []
         assert provider.reads.count("events") == 1
         assert provider.read_failures == 1
 
@@ -533,7 +533,7 @@ class TestReadFailures:
         assert provider.get_odds_by_book(746437, line_type="closing") == []
         assert provider.read_failures == 1
         # A failed offers read is not cached: the next call reads again and counts again.
-        assert provider.get_odds_by_book(746437, line_type="opening") == []
+        assert provider.get_odds_by_book(746437, line_type="current") == []
         assert provider.read_failures == 2
         # The other markets of the game are untouched.
         assert provider.get_odds_by_book(746437, line_type="closing", market_type="total")
@@ -568,7 +568,7 @@ class TestReadFailures:
         provider = _Counted(fail={"people"})
         assert provider.get_prop_odds_by_book(746437, 1, "strikeouts") == []
         assert provider.read_failures == 1
-        assert provider.get_prop_odds_by_book(746437, 1, "strikeouts", line_type="opening") == []
+        assert provider.get_prop_odds_by_book(746437, 1, "strikeouts", line_type="current") == []
         assert provider.reads.count("people") == 1
         assert provider.read_failures == 1
         # The game reads stayed clean: one schedule read, one events read.

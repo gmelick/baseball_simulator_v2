@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import Field
 
 from api.schemas._base import _ApiModel
+from ingest.convert_values import int_or_none
 
 
 class PlayerRefModel(_ApiModel):
@@ -142,18 +143,14 @@ class PlayByPlayEntryModel(_ApiModel):
             spray_angle=(None if entry.spray_angle is None else float(entry.spray_angle)),
             runs=float(entry.runs),
             canonical_event=(None if entry.canonical_event is None else str(entry.canonical_event)),
-            inning=_opt_int(getattr(entry, "inning", None)),
+            inning=int_or_none(getattr(entry, "inning", None)),
             half=_opt_str(getattr(entry, "half", None)),
-            outs_before=_opt_int(getattr(entry, "outs_before", None)),
-            batter_id=_opt_int(getattr(entry, "batter_id", None)),
-            pitcher_id=_opt_int(getattr(entry, "pitcher_id", None)),
-            away_score=_opt_int(getattr(entry, "away_score", None)),
-            home_score=_opt_int(getattr(entry, "home_score", None)),
+            outs_before=int_or_none(getattr(entry, "outs_before", None)),
+            batter_id=int_or_none(getattr(entry, "batter_id", None)),
+            pitcher_id=int_or_none(getattr(entry, "pitcher_id", None)),
+            away_score=int_or_none(getattr(entry, "away_score", None)),
+            home_score=int_or_none(getattr(entry, "home_score", None)),
         )
-
-
-def _opt_int(value: Any) -> int | None:
-    return None if value is None else int(value)
 
 
 def _opt_str(value: Any) -> str | None:

@@ -88,7 +88,15 @@ GAME_MARKET_TYPES: tuple[str, ...] = (
 )
 
 
-#: market_type → its kind, which says the columns it fills.
+#: The line types a loader writes: ``current`` (the price now) and ``closing`` (the
+#: last price before first pitch). The odds tables also hold ``opening`` rows from
+#: loads before 2026-12-23; no loader writes that line type now.
+LOADED_LINE_TYPES: tuple[str, ...] = ("current", "closing")
+
+
+#: market_type → its kind, which says the columns it fills. A ``three_way`` market
+#: is a first-inning or first-five moneyline: a bet with three results. A book that
+#: refunds a tie posts two prices under it, and its row then has no ``draw_ml``.
 GAME_MARKET_KIND: dict[str, str] = {
     "moneyline": "moneyline",
     "runline": "runline",

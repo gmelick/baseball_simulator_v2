@@ -238,21 +238,21 @@ class TestMissingOddsQueryRuns:
         game_rows = {
             1: full,  # a full load
             # 2: nothing stored
-            3: [("closing", "draftkings")],  # the live service's closing row, no opening
+            3: [("closing", "draftkings")],  # the live service's closing row
             4: [("current", "draftkings")],  # the live service's current rows only
             5: [("closing", "consensus"), ("opening", "consensus")],  # old consensus rows
             6: full,
             7: full,
             8: full,
             9: [("closing", "fanduel"), ("opening", "fanduel")],  # FanDuel only
-            10: [("closing", "draftkings")],  # no opener; the loader tried it (below)
+            10: [("closing", "draftkings")],  # no prop rows; the loader tried it (below)
         }
         prop_rows = {
             1: full,
             3: [("closing", "draftkings")],
             4: [("current", "draftkings")],
             5: [("closing", "consensus"), ("opening", "consensus")],
-            6: [("closing", "draftkings")],  # the opener sat in the game markets only
+            6: [("closing", "draftkings")],
             # 7: no lineup, so no props; 8: lineup but no prop rows
             9: [("closing", "fanduel"), ("opening", "fanduel")],
         }
@@ -285,7 +285,7 @@ class TestMissingOddsQueryRuns:
         return con
 
     async def _pks(self, **kw: Any) -> list[int]:
-        opts = {"line_types": ("opening", "closing"), "game_odds": True, "props": True, **kw}
+        opts = {"line_types": ("closing",), "game_odds": True, "props": True, **kw}
         sql, params = loader._missing_odds_clause(**opts)
         games = await loader._fetch_final_games(
             "dsn", [2026], None, missing_sql=sql, missing_params=params
@@ -294,24 +294,21 @@ class TestMissingOddsQueryRuns:
 
     @pytest.mark.asyncio
     async def test_an_every_book_run_picks_the_games_missing_a_row(self, duck) -> None:
-        # 1 is loaded; 6's opening sits in one table, which counts; 7 has no
-        # lineup, so it needs no prop rows. 8 lacks its prop rows. 10 lacks its
-        # opening and its props, but the loader already tried it.
-        assert await self._pks() == [2, 3, 4, 5, 8]
-
-    @pytest.mark.asyncio
-    async def test_a_closing_only_run_skips_the_games_missing_only_an_opening(self, duck) -> None:
-        assert await self._pks(line_types=("closing",)) == [2, 4, 5, 8]
+        # 1, 3, 6 and 9 hold a book's closing row in both tables. 4 holds current
+        # rows only, and 5 the old consensus rows only. 7 has no lineup, so it needs
+        # no prop rows. 8 lacks its prop rows. 10 lacks its props, but the loader
+        # already tried it.
+        assert await self._pks() == [2, 4, 5, 8]
 
     @pytest.mark.asyncio
     async def test_a_book_run_counts_that_books_rows(self, duck) -> None:
         # Game 10 was tried for DraftKings only, so a FanDuel run picks it.
         assert await self._pks(book="fanduel") == [1, 2, 3, 4, 5, 6, 7, 8, 10]
-        assert await self._pks(book="draftkings") == [2, 3, 4, 5, 8, 9]
+        assert await self._pks(book="draftkings") == [2, 4, 5, 8, 9]
 
     @pytest.mark.asyncio
     async def test_a_no_props_run_reads_the_game_rows_only(self, duck) -> None:
-        assert await self._pks(props=False) == [2, 3, 4, 5]
+        assert await self._pks(props=False) == [2, 4, 5]
 
     @pytest.mark.asyncio
     async def test_run_passes_its_line_types_and_the_no_props_switch(self, monkeypatch) -> None:
@@ -327,7 +324,7 @@ class TestMissingOddsQueryRuns:
         base = ["--seasons", "2019"]
         assert await loader.run(loader.parse_args([*base, "--no-props"])) == 0
         assert "raw.prop_odds" not in seen[-1]["missing_sql"]
-        assert seen[-1]["missing_params"] == ["opening", "closing"]
+        assert seen[-1]["missing_params"] == ["closing"]
         assert await loader.run(loader.parse_args([*base, "--line-types", "closing"])) == 0
         assert "raw.prop_odds" in seen[-1]["missing_sql"]
         assert seen[-1]["missing_params"] == ["closing", "closing"]

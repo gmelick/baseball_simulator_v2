@@ -9,7 +9,7 @@ No network and no live DB:
     fixtures (tests/fixtures/bettingpros/) — same pattern as the SIM-405 tests;
   * the loader's load path (betting.load_odds_to_db.load_odds) runs the real provider over
     the recorded responses (tests/bp_recorded.py) into a recording pool, so the
-    opening and closing writes are asserted without Postgres.
+    closing writes are asserted without Postgres.
 
 Closing line (SIM-555, 2026-09-28): one row per book, each side from that book;
 the one-row ``get_odds`` returns the first book on ``GRADED_BOOK_PREFERENCE``.
@@ -101,13 +101,11 @@ def test_closing_total_and_runline():
     assert runline["away_spread_ml"] == 120
 
 
-def test_closing_and_current_read_the_same_book_and_opening_reads_the_opener():
+def test_closing_and_current_read_the_same_book():
     prov = _FixtureProvider()
-    opening = prov.get_odds(746437, line_type="opening", market_type="moneyline")
     current = prov.get_odds(746437, line_type="current", market_type="moneyline")
     closing = prov.get_odds(746437, line_type="closing", market_type="moneyline")
-    # The opener's row (FanDuel, 126); current and closing are DraftKings' one line (120).
-    assert (opening["book"], opening["home_ml"]) == ("fanduel", 126)
+    # Current and closing are DraftKings' one line (120).
     assert (current["book"], current["home_ml"]) == ("draftkings", 120)
     assert (closing["book"], closing["home_ml"]) == ("draftkings", 120)
 
@@ -194,7 +192,7 @@ class _RecordingPool:
 
 
 @pytest.mark.asyncio
-async def test_the_loader_line_types_store_the_opener_and_every_closing_row():
+async def test_the_loader_line_types_store_every_closing_row():
     pool = _RecordingPool()
     written = await load_odds(
         pool,
@@ -205,14 +203,13 @@ async def test_the_loader_line_types_store_the_opener_and_every_closing_row():
         line_types=loader.LINE_TYPES,
     )
     game = [(sql, rows) for sql, rows in pool.batches if "INSERT INTO raw.game_odds" in sql]
-    # The opener (FanDuel) on each full-game market, then ten books' closing rows.
-    assert written == 3 * (1 + 10)
-    assert len(game) == len(pool.batches) == 6
+    # The loader's default is the closing line: ten books' rows on each full-game market.
+    assert loader.LINE_TYPES == ("closing",)
+    assert written == 3 * 10
+    assert len(game) == len(pool.batches) == 3
     assert all("ON CONFLICT" in sql for sql, _rows in game)  # idempotent dedup
-    assert {row[4] for _sql, rows in game for row in rows} == {"opening", "closing"}
+    assert {row[4] for _sql, rows in game for row in rows} == {"closing"}
     assert {row[5] for _sql, rows in game for row in rows} == {"moneyline", "runline", "total"}
-    openers = [row for _sql, rows in game for row in rows if row[4] == "opening"]
-    assert {row[3] for row in openers} == {"fanduel"}
 
 
 @pytest.mark.asyncio

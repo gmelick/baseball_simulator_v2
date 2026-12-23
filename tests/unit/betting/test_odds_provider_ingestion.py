@@ -413,7 +413,13 @@ class TestDedupHash:
 
     def test_different_line_type_different_hash(self) -> None:
         current = {r["book"]: r for r in recorded_prop_rows()}
-        (opening,) = recorded_prop_rows(line_type="opening")
-        same_book = current[opening["book"]]
-        assert _prop_odds_hash({**same_book, "line_type": "opening"}) != _prop_odds_hash(same_book)
-        assert _prop_odds_hash(opening) != _prop_odds_hash(same_book)
+        closing = recorded_prop_rows(line_type="closing")
+        assert {r["book"] for r in closing} == set(current)
+        for row in closing:
+            same_book = current[row["book"]]
+            assert _prop_odds_hash(row) != _prop_odds_hash(same_book)
+            # A stored opening row of the same prices has its own hash too.
+            assert _prop_odds_hash({**same_book, "line_type": "opening"}) not in (
+                _prop_odds_hash(row),
+                _prop_odds_hash(same_book),
+            )

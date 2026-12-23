@@ -84,6 +84,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from ingest.convert_values import int_or_none, to_float
+
 # ---------------------------------------------------------------------------
 # Play-row schema (the single source of truth shared by writer + reader)
 # ---------------------------------------------------------------------------
@@ -181,9 +183,9 @@ def _normalize_play_row(entry: Mapping[str, Any]) -> dict[str, Any]:
     row["event"] = None if _event is None else str(_event)
     row["runs_scored"] = int(entry.get("runs_scored", _PLAY_ROW_DEFAULTS["runs_scored"]))
     row["outs_recorded"] = int(entry.get("outs_recorded", _PLAY_ROW_DEFAULTS["outs_recorded"]))
-    row["exit_velo"] = _opt_float(entry.get("exit_velo", _PLAY_ROW_DEFAULTS["exit_velo"]))
-    row["launch_angle"] = _opt_float(entry.get("launch_angle", _PLAY_ROW_DEFAULTS["launch_angle"]))
-    row["spray_angle"] = _opt_float(entry.get("spray_angle", _PLAY_ROW_DEFAULTS["spray_angle"]))
+    row["exit_velo"] = to_float(entry.get("exit_velo", _PLAY_ROW_DEFAULTS["exit_velo"]))
+    row["launch_angle"] = to_float(entry.get("launch_angle", _PLAY_ROW_DEFAULTS["launch_angle"]))
+    row["spray_angle"] = to_float(entry.get("spray_angle", _PLAY_ROW_DEFAULTS["spray_angle"]))
     row["runs"] = float(entry.get("runs", _PLAY_ROW_DEFAULTS["runs"]))
     _canon = entry.get("canonical_event", _PLAY_ROW_DEFAULTS["canonical_event"])
     row["canonical_event"] = None if _canon is None else str(_canon)
@@ -194,19 +196,9 @@ def _normalize_play_row(entry: Mapping[str, Any]) -> dict[str, Any]:
 def _fill_context(row: dict[str, Any], source: Mapping[str, Any]) -> None:
     """Copy the pitch-context fields onto ``row``, each nullable and cast."""
     for f in _PLAY_CONTEXT_INT_FIELDS:
-        row[f] = _opt_int(source.get(f))
+        row[f] = int_or_none(source.get(f))
     _half = source.get("half")
     row["half"] = None if _half is None else str(_half)
-
-
-def _opt_float(value: Any) -> float | None:
-    """Cast to float, preserving None (the 'no batted-ball stat' sentinel)."""
-    return None if value is None else float(value)
-
-
-def _opt_int(value: Any) -> int | None:
-    """Cast to int, preserving None (a context field an older writer left empty)."""
-    return None if value is None else int(value)
 
 
 #: Rows per multi-row INSERT.
@@ -489,9 +481,9 @@ def load_play_stream(
         row["event"] = None if row["event"] is None else str(row["event"])
         row["runs_scored"] = int(row["runs_scored"])
         row["outs_recorded"] = int(row["outs_recorded"])
-        row["exit_velo"] = _opt_float(row["exit_velo"])
-        row["launch_angle"] = _opt_float(row["launch_angle"])
-        row["spray_angle"] = _opt_float(row["spray_angle"])
+        row["exit_velo"] = to_float(row["exit_velo"])
+        row["launch_angle"] = to_float(row["launch_angle"])
+        row["spray_angle"] = to_float(row["spray_angle"])
         row["runs"] = float(row["runs"])
         row["canonical_event"] = (
             None if row["canonical_event"] is None else str(row["canonical_event"])
