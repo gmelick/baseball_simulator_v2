@@ -1,3 +1,52 @@
+# CLEAN-UP — the odds provider shares its repeated steps; the opening rows are archived (SIM-712) — 2026-12-23
+
+**Why (owner decision).** After the first clean-up of `betting/bettingpros/fetch_odds.py` (SIM-711,
+the entry below) I proposed nine more changes, A to I. The owner approved all nine.
+
+**What changed in the provider (Backend Developer).**
+
+- **A. Two methods fewer.** `get_odds_by_book` and `get_prop_odds_by_book` hold the code of
+  `_game_market_rows` and `_prop_market_rows`, which are deleted.
+- **B. One read that may fail.** `_offers_or_empty` holds the "read the offers; on a failure log,
+  count and return nothing" step of `_selections`, `_team_offer_selections` and
+  `_find_player_offer`. `_f1_selections` stays apart: its failure drops the first-five rows.
+- **C. One lookup with memory.** `_lookup` holds the cache and the recent-failure steps of the
+  game, event and player lookups. `_read_then_parse` holds their rule that only a failed read
+  counts in `read_failures`. The event match moved to `_find_event`.
+- **D. One method for the guard's fields.** `_guard_fields` replaces `_game_meta_fields` and
+  `_postponed_start`.
+- **E. One empty game row.** `_base_game_row` builds it for the row builder and for `get_odds`.
+  The empty row of `get_odds` now also has `book_line_at`, and `over_line` / `under_line` on a
+  total. The prop row lost its `book` default, which every row overwrote.
+- **F. Leftovers.** `_same_line` lost a tolerance parameter that no caller passed. `__all__` lists
+  the seven public names.
+
+**What changed elsewhere (Betting / Markets Analyst).**
+
+- **G. The kind `three_way` is `segment_moneyline`** in `betting/markets.py` and its fourteen
+  readers. The name says what the market is: a first-inning or first-five moneyline, whose row
+  may or may not carry a tie price. The name is internal: no table, file or API answer holds it.
+  The guard's rule names (`three_way_*`) and `three_way_edge_report` keep their names: they
+  describe the three-way bet itself.
+- **H. The accuracy comparison reads the closing line only.** Its two queries selected
+  `line_type IN ('opening', 'closing')`, and no code used the opening rows.
+
+**The data move (Data Engineer; I, owner approved).** Two checked transactions on the live
+database, 2026-12-23 06:15 UTC, moved every stored opening row to its archive table: 172,496 rows
+from `raw.game_odds` to `raw.game_odds_archive`, and 2,129,124 rows from `raw.prop_odds` to
+`raw.prop_odds_archive`. The count and the hash sum of the rows that stay are equal before and
+after (1,396,101 game rows, 13,714,197 prop rows). The deployed nightly pass still asks for
+opening lines until this branch is deployed; it reloads none, because every game of 2025 and 2026
+is already marked as tried.
+
+**The proof.** The deployed code read the same 300 games as the entry below (50 with every prop)
+and saved the vendor's 6,387 answers. The new code replayed them: 84,810 closing rows, identical
+byte for byte to the deployed code's rows. Unit lane in the image: 6,606 passed; one folder hit
+the random memory fault and passed on a rerun. `ruff` and `mypy` pass. `fetch_odds.py` is 1,500
+lines (1,728 before the two clean-ups).
+
+**Not done.** The slow tests and the regression lane did not run (no engine changed).
+
 # CLEAN-UP — the odds provider is simpler, and no loader writes an opening line (SIM-711) — 2026-12-23
 
 **Why (Betting / Markets Analyst, owner review).** The owner reviewed
