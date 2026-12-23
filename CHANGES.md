@@ -1,3 +1,46 @@
+# CLEAN-UP — the odds provider is simpler, and no loader writes an opening line (SIM-711) — 2026-12-23
+
+**Why (Betting / Markets Analyst, owner review).** The owner reviewed
+`betting/bettingpros/fetch_odds.py` and asked for five simplifications. The owner also ruled that
+the opening line is no longer loaded: no grade reads it.
+
+**What changed (Backend Developer, Data Engineer).**
+
+- **One table for the dated first-five rule.** `F5_EXCLUDED_FROM` maps (book, market) to the first
+  excluded date, and `f5_excluded_books(market_id, game_date)` reads it. They replace two
+  dictionaries (`F5_EXCLUDED_BOOKS`, `F5_EXCLUDED_MARKETS`), `F5_MARKETS` and two functions
+  (`f5_excluded_markets`, `is_f5_dated_excluded`). `_f5_dated_exclusions` is folded into
+  `_f5_exclusions`.
+- **`_OPTIONAL_SIDES` is deleted.** A row takes the tie price when the market has a `draw` side.
+  The tie is not a required side: the vendor files two bets under a first-inning or first-five
+  moneyline, a three-way bet and a two-way bet that refunds a tie, and about 70% of the first-five
+  rows are the two-way bet. The comment on `GAME_MARKET_KIND` now says so. The kind keeps its
+  name `three_way`: ten files read it.
+- **One module of number converters.** `ingest/convert_values.py` (`int_or_none`, `to_float`)
+  replaces the private `_opt_int` / `_opt_float` of `fetch_odds.py`, `api/routes/_common.py`,
+  `api/schemas/snapshots.py`, `simulation/setup/start_from_play.py` and `db/sim_store.py`, and the
+  `_opt_i` closure of `api/routes/game_feed.py`. Two differences from the old copies: a value
+  that is not a number now reads as missing where four of the old copies raised an error, and
+  the replay store writes a NaN batted-ball value as missing.
+- **One sides function.** `_sides` (was `_game_sides`) serves a prop with the rule of a total;
+  `_prop_sides` is deleted. `_fill` writes a total and a prop in one branch.
+- **No opening line.** `_rows` builds no opening row, and `_shared_opener` and
+  `_f5_opener_is_twin` are deleted. The provider raises `ValueError` for a line type outside
+  `LOADED_LINE_TYPES` (`current`, `closing`; `betting/markets.py`), so a row can never carry
+  today's price under the label `opening`. The loader's default is the closing line, and
+  `--line-types opening` is a usage error. The nightly odds pass loads the closing line only.
+  `fetch_odds.py` goes from 1,728 lines to 1,525.
+
+**The proof.** The old code read 300 random games of 2023 to 2026, 50 of them with every prop of
+every lineup player, and saved the vendor's 6,387 answers. Both versions then replayed the saved
+answers: 84,810 closing rows (28,986 game rows and 55,824 prop rows, 22 books), identical byte for
+byte. Unit lane in the image: 6,606 passed; three folders hit the random memory fault and passed
+on a rerun. `ruff check`, `ruff format --check` and `mypy` pass.
+
+**Not done.** The 172,496 opening game rows and 2,129,124 opening prop rows stay in the tables. The
+accuracy comparison's query still reads them, and nothing uses what it reads. The slow tests and
+the regression lane did not run (no engine changed).
+
 # DATA — the first-five moneylines are reloaded, and 208 refused rows are archived (SIM-710) — 2026-12-20
 
 **Why (Betting / Markets Analyst).** The entry below left the stored rows as they were. The owner asked

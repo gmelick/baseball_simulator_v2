@@ -206,7 +206,7 @@ part. Import every name from its own module.
 
 ### `ingest/convert_values.py`
 
-[Source](../../ingest/convert_values.py) · 69 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
+[Source](../../ingest/convert_values.py) · 70 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
 
 A part of the check step: a feed value becomes a typed value. An empty string, None and a
 NaN float all read as None.
