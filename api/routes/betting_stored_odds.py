@@ -160,7 +160,7 @@ SideColumns = tuple[tuple[MarketSide, str, str | None], ...]
 #: run in the first inning") is stored as over / under at line 0.5.
 _KIND_SIDE_COLUMNS: dict[str, SideColumns] = {
     "moneyline": ((MarketSide.HOME, "home_ml", None), (MarketSide.AWAY, "away_ml", None)),
-    "three_way": (
+    "segment_moneyline": (
         (MarketSide.HOME, "home_ml", None),
         (MarketSide.AWAY, "away_ml", None),
         (MarketSide.DRAW, "draw_ml", None),

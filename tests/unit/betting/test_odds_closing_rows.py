@@ -87,7 +87,7 @@ def _prices(market: str, step: int) -> dict[str, Any]:
     kind = GAME_MARKET_KIND[market]
     if kind == "moneyline":
         return {"home_ml": -120 - step, "away_ml": 110 + step}
-    if kind == "three_way":
+    if kind == "segment_moneyline":
         if market.startswith("f5"):
             return {"home_ml": 130 + step, "away_ml": 160 + step, "draw_ml": 450}
         return {"home_ml": 250 + step, "away_ml": 280 + step, "draw_ml": -105}

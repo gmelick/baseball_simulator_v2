@@ -111,7 +111,7 @@ class TestVocabulary:
 
     def test_every_market_has_a_kind_a_segment_and_a_side(self):
         for m in GAME_MARKET_TYPES:
-            assert GAME_MARKET_KIND[m] in {"moneyline", "three_way", "runline", "total", "yes_no"}
+            assert GAME_MARKET_KIND[m] in {"moneyline", "segment_moneyline", "runline", "total", "yes_no"}
             assert GAME_MARKET_SEGMENT[m] in {"game", "f1", "f5"}
             assert GAME_MARKET_SIDE[m] in {None, "home", "away"}
         assert set(GAME_MARKET_KIND) == set(GAME_MARKET_TYPES)
@@ -312,7 +312,7 @@ class TestProviderSegmentMarkets:
             filled = {f for f in GAME_ODDS_FIELDS if odds[f] is not None}
             allowed = {
                 "moneyline": {"home_ml", "away_ml"},
-                "three_way": {"home_ml", "away_ml", "draw_ml"},
+                "segment_moneyline": {"home_ml", "away_ml", "draw_ml"},
                 "runline": {"home_spread", "home_spread_ml", "away_spread", "away_spread_ml"},
                 "total": {"total_line", "over_ml", "under_ml"},
                 "yes_no": {"total_line", "over_ml", "under_ml"},

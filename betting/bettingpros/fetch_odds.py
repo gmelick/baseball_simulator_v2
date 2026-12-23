@@ -226,13 +226,13 @@ TWIN_PRICE_TOLERANCE = 0.10
 
 #: The sides a row of each market kind must price.
 #: A market that lacks a required side gets no row for any book.
-#: A ``three_way`` market is a first-inning or first-five moneyline. The vendor files
+#: A ``segment_moneyline`` market is a first-inning or first-five moneyline. The vendor files
 #: two bets under it: a real three-way bet (home, away and a tie price) and a two-way
 #: bet that refunds a tie (home and away only). So the tie is not required: a row
 #: takes the ``draw`` side when the book prices it, and has no ``draw_ml`` otherwise.
 _REQUIRED_SIDES: dict[str, tuple[str, ...]] = {
     "moneyline": ("home", "away"),
-    "three_way": ("home", "away"),
+    "segment_moneyline": ("home", "away"),
     "runline": ("home", "away"),
     "total": ("over", "under"),
     "yes_no": ("yes", "no"),
@@ -359,13 +359,13 @@ def _sides(
     sides: dict[str, dict[str, Any]] = {}
     for sel in selections:
         key: str | None = None
-        if kind in ("moneyline", "three_way", "runline"):
+        if kind in ("moneyline", "segment_moneyline", "runline"):
             participant = sel.get("participant")
             if participant and participant == home_abbrev:
                 key = "home"
             elif participant and participant == away_abbrev:
                 key = "away"
-            elif kind == "three_way":
+            elif kind == "segment_moneyline":
                 name = str(sel.get("selection") or sel.get("label") or "").lower()
                 key = "draw" if name == "draw" else None
         elif kind in ("total", "prop"):
@@ -393,9 +393,9 @@ def _fill(kind: str, row: dict[str, Any], quote: Mapping[str, _Quote]) -> None:
     def line(key: str) -> float | None:
         return quote[key][1] if key in quote else None
 
-    if kind in ("moneyline", "three_way"):
+    if kind in ("moneyline", "segment_moneyline"):
         row["home_ml"], row["away_ml"] = cost("home"), cost("away")
-        if kind == "three_way":
+        if kind == "segment_moneyline":
             row["draw_ml"] = cost("draw")
     elif kind == "runline":
         row["home_spread"], row["home_spread_ml"] = line("home"), cost("home")

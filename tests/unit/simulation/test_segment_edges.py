@@ -287,7 +287,7 @@ def test_edges_default_prices_fifteen_markets_from_the_stored_rows(client_for):
         counts[e["label"]] = counts.get(e["label"], 0) + 1
     assert set(counts) == set(labels)
     for market in GAME_MARKET_TYPES:
-        expected = 3 if GAME_MARKET_KIND[market] == "three_way" else 2
+        expected = 3 if GAME_MARKET_KIND[market] == "segment_moneyline" else 2
         assert counts[pricing._report_label(market)] == expected, market
     # The three full-game labels stay; the run line keeps its source key.
     assert {"moneyline", "total", "run_line"} <= set(counts)
