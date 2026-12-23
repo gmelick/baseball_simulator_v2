@@ -25,8 +25,8 @@ Every source and config file in the repository, in the order of the [code review
 | [12. The frontend](#stage-12) | 82 | 26,173 |
 | [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,974 |
 | [14. Measurement and maintenance tools](#stage-14) | 60 | 26,344 |
-| [15. Tests and CI](#stage-15) | 325 | 124,536 |
-| **All** | **820** | **270,092** |
+| [15. Tests and CI](#stage-15) | 325 | 124,542 |
+| **All** | **820** | **270,098** |
 
 <a id="stage-1"></a>
 
@@ -697,7 +697,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/betting/test_historical_odds_load.py`](../../tests/unit/betting/test_historical_odds_load.py) | 237 | SIM-435 — unit tests for (1) the BettingPros provider's CLOSING-line parsing and (2) the historical-odds loader (betting/historical_loader.py). | — |
 | [`tests/unit/betting/test_odds_book_vocabulary.py`](../../tests/unit/betting/test_odds_book_vocabulary.py) | 121 | The book vocabulary: our book names, their kinds, the bettable books and the graded-book order. | — |
 | [`tests/unit/betting/test_odds_closing_rows.py`](../../tests/unit/betting/test_odds_closing_rows.py) | 996 | Every live game's closing rows (the segment-market work, SIM-546). | — |
-| [`tests/unit/betting/test_odds_game_markets.py`](../../tests/unit/betting/test_odds_game_markets.py) | 502 | Every game market the book posts (the prop-market work, SIM-421, owner ruling 2026-09-12). | — |
+| [`tests/unit/betting/test_odds_game_markets.py`](../../tests/unit/betting/test_odds_game_markets.py) | 508 | Every game market the book posts (the prop-market work, SIM-421, owner ruling 2026-09-12). | — |
 | [`tests/unit/betting/test_odds_hash.py`](../../tests/unit/betting/test_odds_hash.py) | 87 | Unit tests for the odds hash and its migration (SIM-157). | — |
 | [`tests/unit/betting/test_odds_hash_dedup.py`](../../tests/unit/betting/test_odds_hash_dedup.py) | 200 | The live pipeline stores a game-odds quote once: `raw.game_odds` carries an `odds_hash` (SHA-256 of the quote) and a partial unique index on (game_pk, source, odds_hash), and `betting.load_odds_to_db.insert_game_odds_... | — |
 | [`tests/unit/betting/test_odds_last_seen.py`](../../tests/unit/betting/test_odds_last_seen.py) | 122 | SIM-519 Part G — odds currency: the last-seen stamp. | — |

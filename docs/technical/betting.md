@@ -121,7 +121,7 @@ one is missing.
 
 ### `betting/bettingpros/fetch_odds.py`
 
-[Source](../../betting/bettingpros/fetch_odds.py) · 1,517 lines · Tests: [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
+[Source](../../betting/bettingpros/fetch_odds.py) · 1,500 lines · Tests: [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
 
 Gets BettingPros' odds for a game and builds one row per book. The module holds the
 market ids, the first-five rules, the pure functions that turn a market's selections into
