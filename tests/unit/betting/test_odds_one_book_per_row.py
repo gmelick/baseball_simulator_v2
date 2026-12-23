@@ -789,15 +789,18 @@ class TestSameLineZero:
     """``_same_line`` compares a first-five entry with its first-inning twin."""
 
     def test_two_zero_prices_match(self) -> None:
-        assert _same_line({"line": 0.5, "cost": 0}, {"line": 0.5, "cost": 0}, 0.0)
+        assert _same_line({"line": 0.5, "cost": 0}, {"line": 0.5, "cost": 0})
 
     def test_a_zero_and_a_real_price_do_not_match(self) -> None:
-        assert not _same_line({"line": 0.5, "cost": 0}, {"line": 0.5, "cost": -110}, 1.0)
-        assert not _same_line({"line": 0.5, "cost": -110}, {"line": 0.5, "cost": 0}, 1.0)
+        assert not _same_line({"line": 0.5, "cost": 0}, {"line": 0.5, "cost": -110})
+        assert not _same_line({"line": 0.5, "cost": -110}, {"line": 0.5, "cost": 0})
 
-    def test_real_prices_still_match_inside_the_tolerance(self) -> None:
-        assert _same_line({"line": 0.5, "cost": -110}, {"line": 0.5, "cost": -110}, 0.0)
-        assert not _same_line({"line": 0.5, "cost": -110}, {"line": 0.5, "cost": -150}, 0.01)
+    def test_real_prices_match_inside_the_twin_gap_only(self) -> None:
+        assert _same_line({"line": 0.5, "cost": -110}, {"line": 0.5, "cost": -110})
+        # -110 is 0.524 implied; -160 is 0.615 (0.092 away) and -175 is 0.636 (0.113 away).
+        assert _same_line({"line": 0.5, "cost": -110}, {"line": 0.5, "cost": -160})
+        assert not _same_line({"line": 0.5, "cost": -110}, {"line": 0.5, "cost": -175})
+        assert not _same_line({"line": 0.5, "cost": -110}, {"line": 1.5, "cost": -110})
 
     def test_the_first_five_rules(self) -> None:
         """Plan test 10 (the guard's two first-five rules)."""

@@ -320,12 +320,10 @@ def _books_on(sides: Mapping[str, Mapping[str, Any]]) -> list[int]:
     return seen
 
 
-def _same_line(
-    a: Mapping[str, Any], b: Mapping[str, Any], tolerance: float = TWIN_PRICE_TOLERANCE
-) -> bool:
-    """Return True when two lines have the same line and prices within ``tolerance``.
+def _same_line(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Return True when two lines have the same line and prices within the twin gap.
 
-    ``tolerance`` is a gap in implied probability; ``0.0`` asks for identical prices.
+    The gap is :data:`TWIN_PRICE_TOLERANCE`, in implied probability.
     """
     cost_a, cost_b = to_float(a.get("cost")), to_float(b.get("cost"))
     if cost_a is None or cost_b is None:
@@ -336,7 +334,7 @@ def _same_line(
         # 0 is the vendor's placeholder for no price: two placeholders match.
         return cost_a == cost_b
     gap = implied_prob_from_american(cost_a) - implied_prob_from_american(cost_b)
-    return abs(gap) <= tolerance
+    return abs(gap) <= TWIN_PRICE_TOLERANCE
 
 
 # ---------------------------------------------------------------------------
@@ -415,6 +413,29 @@ def _fill(kind: str, row: dict[str, Any], quote: Mapping[str, _Quote]) -> None:
         row["over_line"], row["under_line"] = line("yes"), line("no")
         priced = row["over_ml"] is not None or row["under_ml"] is not None
         row["total_line"] = 0.5 if priced else None
+
+
+def _base_game_row(game_pk: int, line_type: str, market_type: str) -> dict[str, Any]:
+    """Return a game market's row with no book's prices: every price and line is ``None``.
+
+    ``book`` is ``'consensus'`` until a book's prices fill the row.
+    A total or yes / no row also has ``over_line`` and ``under_line``, which the load guard reads.
+    """
+    row: dict[str, Any] = {
+        "game_pk": game_pk,
+        "source": "bettingpros",
+        "is_mock": False,
+        "book": "consensus",
+        "line_type": line_type,
+        "market_type": market_type,
+        "is_sharp_book": False,
+    }
+    row.update(dict.fromkeys(GAME_ODDS_FIELDS))
+    if GAME_MARKET_KIND[market_type] in ("total", "yes_no"):
+        row["over_line"] = None
+        row["under_line"] = None
+    row["book_line_at"] = None
+    return row
 
 
 def _rows(
@@ -807,6 +828,47 @@ class BettingProsOddsProvider:
             del cache[k]
         cache[key] = (self._clock(), payload)
 
+    def _lookup(
+        self, kind: str, key: int, cache: dict[int, _V], find: Callable[[], _V | None]
+    ) -> _V | None:
+        """Return a cached lookup, or run ``find`` and remember what it gives.
+
+        A found value stays in ``cache`` for the process lifetime.
+        A ``None`` stays for one time-to-live, so a failed lookup is not read again at once.
+        ``kind`` is ``'game'``, ``'event'`` or ``'player'``.
+        """
+        if key in cache:
+            return cache[key]
+        if self._failed_recently(kind, key):
+            return None
+        value = find()
+        if value is None:
+            self._note_failed_lookup(kind, key)
+        else:
+            cache[key] = value
+        return value
+
+    def _read_then_parse(
+        self, what: str, read: Callable[[], _K], parse: Callable[[_K], _V | None]
+    ) -> _V | None:
+        """Run ``read``, then ``parse`` on its answer; return ``None`` when either fails.
+
+        A failure logs one WARNING that starts with ``what``.
+        Only a failed read counts in ``read_failures``: a failed parse is an answer the
+        vendor or MLB gave, not a read to try again.
+        """
+        try:
+            answer = read()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BettingPros: %s: %s", what, exc)
+            self.read_failures += 1
+            return None
+        try:
+            return parse(answer)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("BettingPros: %s: %s", what, exc)
+            return None
+
     def forget_failed_lookups(self) -> None:
         """Drop every stored failed lookup, so the next call reads again.
 
@@ -835,25 +897,16 @@ class BettingProsOddsProvider:
         A found game stays cached for the process lifetime. A failure stays
         for one time-to-live. A read that raised counts in ``read_failures``.
         """
-        if game_pk in self._game_cache:
-            return self._game_cache[game_pk]
-        if self._failed_recently("game", game_pk):
-            return None
-        game: _Game | None = None
-        read_done = False
-        try:
-            data = self._mlb_get("schedule", {"sportId": 1, "gamePk": game_pk})
-            read_done = True
-            game = _parse_game(data)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: could not resolve game_pk %s: %s", game_pk, exc)
-            if not read_done:
-                self.read_failures += 1  # the schedule read failed
-        if game is None:
-            self._note_failed_lookup("game", game_pk)
-        else:
-            self._game_cache[game_pk] = game
-        return game
+        return self._lookup(
+            "game",
+            game_pk,
+            self._game_cache,
+            lambda: self._read_then_parse(
+                f"could not resolve game_pk {game_pk}",
+                lambda: self._mlb_get("schedule", {"sportId": 1, "gamePk": game_pk}),
+                _parse_game,
+            ),
+        )
 
     def _events_for_date(self, date_str: str) -> list[dict[str, Any]]:
         """The BettingPros events of one date, from the per-date cache while fresh.
@@ -878,40 +931,35 @@ class BettingProsOddsProvider:
         for one time-to-live. A failed slate read counts in ``read_failures``;
         no match does not.
         """
-        if game_pk in self._event_cache:
-            return self._event_cache[game_pk]
-        if self._failed_recently("event", game_pk):
-            return None
-        event: dict[str, Any] | None = None
+        return self._lookup("event", game_pk, self._event_cache, lambda: self._find_event(game_pk))
+
+    def _find_event(self, game_pk: int) -> dict[str, Any] | None:
+        """Read the game's slate and pick its event; ``None`` when no event matches."""
         game = self._resolve_game(game_pk)
-        if game is not None:
-            read_done = False
-            try:
-                slate = self._events_for_date(game.official_date)
-                read_done = True
-                candidates = _same_team_events(slate, game)
-                if game.start is not None:
-                    event = self._match_by_start(game_pk, candidates, game, game.start)
-                elif len(candidates) == 1:
-                    # No start to check against, but only one team match: take it.
-                    event = candidates[0]
-                elif len(candidates) > 1:
-                    # Two or more matches and no start to tell them apart: refuse.
-                    log.warning(
-                        "BettingPros: %d events matched game_pk %s (double-header) but "
-                        "the game's own start time is unknown — refusing to guess which",
-                        len(candidates),
-                        game_pk,
-                    )
-            except Exception as exc:  # noqa: BLE001
-                log.warning("BettingPros: event lookup failed for game_pk %s: %s", game_pk, exc)
-                if not read_done:
-                    self.read_failures += 1  # the events read failed
-        if event is not None:
-            self._event_cache[game_pk] = event
-        else:
-            self._note_failed_lookup("event", game_pk)
-        return event
+        if game is None:
+            return None
+
+        def pick(slate: list[dict[str, Any]]) -> dict[str, Any] | None:
+            candidates = _same_team_events(slate, game)
+            if game.start is not None:
+                return self._match_by_start(game_pk, candidates, game, game.start)
+            if len(candidates) > 1:
+                # Two or more matches and no start to tell them apart: refuse.
+                log.warning(
+                    "BettingPros: %d events matched game_pk %s (double-header) but "
+                    "the game's own start time is unknown — refusing to guess which",
+                    len(candidates),
+                    game_pk,
+                )
+                return None
+            # No start to check against: take the one team match, if any.
+            return candidates[0] if candidates else None
+
+        return self._read_then_parse(
+            f"event lookup failed for game_pk {game_pk}",
+            lambda: self._events_for_date(game.official_date),
+            pick,
+        )
 
     def _match_by_start(
         self,
@@ -1047,43 +1095,37 @@ class BettingProsOddsProvider:
             )
         return event
 
-    def _game_meta_fields(
-        self, game_pk: int, event: Mapping[str, Any] | None = None
-    ) -> tuple[datetime | None, date | None, str | None]:
-        """(start as aware UTC, official date, official date text) for a game.
+    def _guard_fields(
+        self, game_pk: int, event: Mapping[str, Any]
+    ) -> tuple[date | None, dict[str, Any]]:
+        """Return the game's official date and the three fields the load guard reads.
 
-        The load guard reads the start. Game 2 of a straight double-header
-        with no listed start takes ``event``'s start instead of MLB's
-        placeholder. The vendor's start is an estimate, so an early game 2
-        can let an in-play price pass the guard.
+        ``scheduled_start`` is the start as aware UTC. Game 2 of a straight
+        double-header with no listed start takes ``event``'s start instead of MLB's
+        placeholder. The vendor's start is an estimate, so an early game 2 can let an
+        in-play price pass the guard.
+        ``game_date`` is the official date as text.
+        ``postponed_start`` is the original start of a game postponed and made up
+        later, as aware UTC, else ``None``. The guard refuses a price stamped no later
+        than 15 minutes after it.
+        Every value is ``None`` when the schedule facts are missing.
         """
         game = self._resolve_game(game_pk)
         if game is None:
-            return None, None, None
+            return None, {"scheduled_start": None, "game_date": None, "postponed_start": None}
         start = game.start
-        if event is not None and game.start_is_placeholder:
+        if game.start_is_placeholder:
             start = _parse_utc(str(event.get("scheduled", ""))) or start
         try:
             official = date.fromisoformat(game.official_date)
         except (TypeError, ValueError):
             official = None
-        return (
-            None if start is None else start.replace(tzinfo=UTC),
-            official,
-            game.official_date,
-        )
-
-    def _postponed_start(self, game_pk: int) -> datetime | None:
-        """The original start of a game postponed and made up later, as aware UTC.
-
-        The method gives ``None`` for any other game, or when the schedule
-        facts are missing. The load guard refuses a price stamped no later
-        than 15 minutes after this start.
-        """
-        game = self._resolve_game(game_pk)
-        if game is None or game.postponed_start is None:
-            return None
-        return game.postponed_start.replace(tzinfo=UTC)
+        postponed = game.postponed_start
+        return official, {
+            "scheduled_start": None if start is None else start.replace(tzinfo=UTC),
+            "game_date": game.official_date,
+            "postponed_start": None if postponed is None else postponed.replace(tzinfo=UTC),
+        }
 
     # ----------------------------------------------------------------------- the offers
     def _offers(self, event_id: int, market_id: int) -> list[dict[str, Any]]:
@@ -1140,14 +1182,21 @@ class BettingProsOddsProvider:
             offers.extend(more.get("offers", []))
         return offers, True
 
-    def _selections(self, event_id: int, market_id: int) -> list[dict[str, Any]]:
-        """Return the selections of the one offer of a game market."""
+    def _offers_or_empty(self, event_id: int, market_id: int, what: str) -> list[dict[str, Any]]:
+        """Return the market's offers, or ``[]`` when the read fails.
+
+        A failed read logs one WARNING that names ``what`` and counts in ``read_failures``.
+        """
         try:
-            offers = self._offers(event_id, market_id)  # Cached per (event, market)
+            return self._offers(event_id, market_id)  # Cached per (event, market)
         except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: offers fetch failed (market %s): %s", market_id, exc)
+            log.warning("BettingPros: %s fetch failed (market %s): %s", what, market_id, exc)
             self.read_failures += 1
             return []
+
+    def _selections(self, event_id: int, market_id: int) -> list[dict[str, Any]]:
+        """Return the selections of the one offer of a game market."""
+        offers = self._offers_or_empty(event_id, market_id, "offers")
         return offers[0].get("selections", []) if offers else []
 
     def _team_offer_selections(
@@ -1160,12 +1209,7 @@ class BettingProsOddsProvider:
         The name is the abbreviation the event uses for ``home`` or ``visitor``.
         The method returns ``[]`` when the team has no offer.
         """
-        try:
-            offers = self._offers(event_id, market_id)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: team offers fetch failed (market %s): %s", market_id, exc)
-            self.read_failures += 1
-            return []
+        offers = self._offers_or_empty(event_id, market_id, "team offers")
         if not team_abbrev:
             return []
         for offer in offers:
@@ -1182,38 +1226,22 @@ class BettingProsOddsProvider:
         A found name stays cached for the process lifetime. A failure stays
         for one time-to-live. A read that raised counts in ``read_failures``.
         """
-        if player_id in self._player_name_cache:
-            return self._player_name_cache[player_id]
-        if self._failed_recently("player", player_id):
-            return None
-        name: str | None = None
-        read_done = False
-        try:
-            data = self._mlb_get(f"people/{player_id}", {})
-            read_done = True
-            full = data["people"][0]["fullName"]
-            name = _normalize_name(str(full))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: could not resolve player_id %s: %s", player_id, exc)
-            if not read_done:
-                self.read_failures += 1  # the player read failed
-        if name is None:
-            self._note_failed_lookup("player", player_id)
-        else:
-            self._player_name_cache[player_id] = name
-        return name
+        return self._lookup(
+            "player",
+            player_id,
+            self._player_name_cache,
+            lambda: self._read_then_parse(
+                f"could not resolve player_id {player_id}",
+                lambda: self._mlb_get(f"people/{player_id}", {}),
+                lambda data: _normalize_name(str(data["people"][0]["fullName"])),
+            ),
+        )
 
     def _find_player_offer(
         self, event_id: int, market_id: int, player_name: str
     ) -> dict[str, Any] | None:
         """Return the prop offer whose participant matches ``player_name``, or ``None``."""
-        try:
-            offers = self._offers(event_id, market_id)  # Cached per (event, market)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("BettingPros: prop offers fetch failed (market %s): %s", market_id, exc)
-            self.read_failures += 1
-            return None
-        for offer in offers:
+        for offer in self._offers_or_empty(event_id, market_id, "prop offers"):
             for part in offer.get("participants", []):
                 player = part.get("player") or {}
                 first = player.get("first_name", "")
@@ -1334,11 +1362,18 @@ class BettingProsOddsProvider:
         return frozenset(excluded)
 
     # ------------------------------------------------------------------------- the rows
-    def _game_market_rows(
-        self, game_pk: int, line_type: str, market_type: str
+    def get_odds_by_book(
+        self,
+        game_pk: int,
+        *,
+        line_type: str = "current",
+        market_type: str = "moneyline",
     ) -> list[dict[str, Any]]:
         """Return one row per book for one game market and line type.
 
+        ``market_type`` is a value of ``GAME_MARKET_TYPES``, and ``line_type`` a value of
+        ``LOADED_LINE_TYPES``; another value raises ``ValueError``.
+        A game with no match gives an empty list.
         Each row carries ``scheduled_start``, ``game_date`` and ``postponed_start``.
         The load guard and the logs read those fields; the database never stores them.
         When the first-inning read fails, a first-five market gets no rows at all.
@@ -1348,34 +1383,13 @@ class BettingProsOddsProvider:
             known = ", ".join(GAME_MARKET_TYPES)
             raise ValueError(f"Unknown market_type '{market_type}'. Known values: {known}")
         _check_line_type(line_type)
-        kind = GAME_MARKET_KIND[market_type]
-        base: dict[str, Any] = {
-            "game_pk": game_pk,
-            "source": "bettingpros",
-            "is_mock": False,
-            "book": "consensus",
-            "line_type": line_type,
-            "market_type": market_type,
-            "is_sharp_book": False,
-        }
-        for field in GAME_ODDS_FIELDS:
-            base[field] = None
-        if kind in ("total", "yes_no"):
-            base["over_line"] = None
-            base["under_line"] = None
-        base["book_line_at"] = None
         event = self._resolve_event(game_pk)
         if event is None:
             log.warning("BettingPros: no event for game_pk %s — returning empty odds", game_pk)
             return []
-        start, official, date_str = self._game_meta_fields(game_pk, event)
-        base.update(
-            {
-                "scheduled_start": start,
-                "game_date": date_str,
-                "postponed_start": self._postponed_start(game_pk),  # For the guard
-            }
-        )
+        official, guard_fields = self._guard_fields(game_pk, event)
+        base = {**_base_game_row(game_pk, line_type, market_type), **guard_fields}
+        kind = GAME_MARKET_KIND[market_type]
         event_id = event["id"]
         home_abbrev, away_abbrev = event.get("home"), event.get("visitor")
         market_id = _GAME_MARKET_IDS[market_type]
@@ -1405,71 +1419,6 @@ class BettingProsOddsProvider:
             return []
         return _rows(base, kind, sides, excluded=excluded)
 
-    def _prop_market_rows(
-        self, game_pk: int, player_id: int, prop_stat: str, line_type: str
-    ) -> list[dict[str, Any]]:
-        """Return one row per book for one player's prop market.
-
-        A book on :data:`PROP_EXCLUDED_WINDOWS` gets no row inside its dates.
-        """
-        if prop_stat not in _PROP_MARKET_IDS:
-            known = ", ".join(sorted(_PROP_MARKET_IDS))
-            raise ValueError(f"Unknown prop_stat '{prop_stat}'. Known values: {known}")
-        _check_line_type(line_type)
-        base: dict[str, Any] = {
-            "game_pk": game_pk,
-            "player_id": player_id,
-            "prop_stat": prop_stat,
-            "line": None,
-            "over_ml": None,
-            "under_ml": None,
-            "book": "consensus",
-            "line_type": line_type,
-            "is_sharp_book": False,
-            "source": "bettingpros",
-            "is_mock": False,
-            "book_line_at": None,
-            "scheduled_start": None,
-            "over_line": None,
-            "under_line": None,
-            "game_date": None,
-            "postponed_start": None,  # A made-up game's original start; the guard reads it
-        }
-        event = self._resolve_event(game_pk)
-        player_name = self._resolve_player_name(player_id)
-        if event is None or player_name is None:
-            return []
-        start, official, date_str = self._game_meta_fields(game_pk, event)
-        base.update(
-            {
-                "scheduled_start": start,
-                "game_date": date_str,
-                "postponed_start": self._postponed_start(game_pk),
-            }
-        )
-        market_id = _PROP_MARKET_IDS[prop_stat]
-        offer = self._find_player_offer(event["id"], market_id, player_name)
-        if offer is None:
-            return []
-        excluded = prop_excluded_books(market_id, official)
-        sides = _sides("prop", offer.get("selections", []))
-        return _rows(base, "prop", sides, excluded=excluded)
-
-    # --------------------------------------------------------------- the public methods
-    def get_odds_by_book(
-        self,
-        game_pk: int,
-        *,
-        line_type: str = "current",
-        market_type: str = "moneyline",
-    ) -> list[dict[str, Any]]:
-        """One row per book for one game market and line type.
-
-        ``market_type`` is a value of ``GAME_MARKET_TYPES``; another value
-        raises ``ValueError``. A game with no match gives an empty list.
-        """
-        return self._game_market_rows(game_pk, line_type, market_type)
-
     def get_odds(
         self,
         game_pk: int,
@@ -1483,7 +1432,7 @@ class BettingProsOddsProvider:
         row, else the first other sportsbook. The blend, the fantasy apps and
         the exchanges never count. With no such row, every price is ``None``.
         """
-        rows = self._game_market_rows(game_pk, line_type, market_type)
+        rows = self.get_odds_by_book(game_pk, line_type=line_type, market_type=market_type)
         by_book = {row["book"]: row for row in reversed(rows)}
         for book in GRADED_BOOK_PREFERENCE:
             if book in by_book:
@@ -1491,17 +1440,7 @@ class BettingProsOddsProvider:
         for row in rows:
             if row["book"] in BETTABLE_BOOKS:
                 return dict(row)
-        empty: dict[str, Any] = {
-            "game_pk": game_pk,
-            "source": "bettingpros",
-            "is_mock": False,
-            "book": "consensus",
-            "line_type": line_type,
-            "market_type": market_type,
-            "is_sharp_book": False,
-        }
-        empty.update(dict.fromkeys(GAME_ODDS_FIELDS))
-        return empty
+        return _base_game_row(game_pk, line_type, market_type)
 
     def get_prop_odds_by_book(
         self,
@@ -1511,15 +1450,51 @@ class BettingProsOddsProvider:
         *,
         line_type: str = "current",
     ) -> list[dict[str, Any]]:
-        """One row per book for one player's prop market.
+        """Return one row per book for one player's prop market.
 
         ``line`` is the over's line, or the under's when the over has none.
-        An unknown ``prop_stat`` raises ``ValueError``. A game or player with
-        no match, or a player with no offer, gives an empty list.
+        An unknown ``prop_stat`` or ``line_type`` raises ``ValueError``.
+        A game or player with no match, or a player with no offer, gives an empty list.
+        A book on :data:`PROP_EXCLUDED_WINDOWS` gets no row inside its dates.
         """
-        return self._prop_market_rows(game_pk, player_id, prop_stat, line_type)
+        if prop_stat not in _PROP_MARKET_IDS:
+            known = ", ".join(sorted(_PROP_MARKET_IDS))
+            raise ValueError(f"Unknown prop_stat '{prop_stat}'. Known values: {known}")
+        _check_line_type(line_type)
+        event = self._resolve_event(game_pk)
+        player_name = self._resolve_player_name(player_id)
+        if event is None or player_name is None:
+            return []
+        official, guard_fields = self._guard_fields(game_pk, event)
+        base: dict[str, Any] = {
+            "game_pk": game_pk,
+            "player_id": player_id,
+            "prop_stat": prop_stat,
+            "line": None,
+            "over_ml": None,
+            "under_ml": None,
+            "line_type": line_type,
+            "is_sharp_book": False,
+            "source": "bettingpros",
+            "is_mock": False,
+            "over_line": None,
+            "under_line": None,
+            **guard_fields,
+        }
+        market_id = _PROP_MARKET_IDS[prop_stat]
+        offer = self._find_player_offer(event["id"], market_id, player_name)
+        if offer is None:
+            return []
+        excluded = prop_excluded_books(market_id, official)
+        return _rows(base, "prop", _sides("prop", offer.get("selections", [])), excluded=excluded)
 
 
 __all__ = [
+    "F5_EXCLUDED_FROM",
+    "F5_TWIN_MARKETS",
+    "PROP_EXCLUDED_WINDOWS",
+    "TWIN_PRICE_TOLERANCE",
     "BettingProsOddsProvider",
+    "f5_excluded_books",
+    "prop_excluded_books",
 ]
