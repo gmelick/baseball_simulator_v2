@@ -111,7 +111,13 @@ class TestVocabulary:
 
     def test_every_market_has_a_kind_a_segment_and_a_side(self):
         for m in GAME_MARKET_TYPES:
-            assert GAME_MARKET_KIND[m] in {"moneyline", "segment_moneyline", "runline", "total", "yes_no"}
+            assert GAME_MARKET_KIND[m] in {
+                "moneyline",
+                "segment_moneyline",
+                "runline",
+                "total",
+                "yes_no",
+            }
             assert GAME_MARKET_SEGMENT[m] in {"game", "f1", "f5"}
             assert GAME_MARKET_SIDE[m] in {None, "home", "away"}
         assert set(GAME_MARKET_KIND) == set(GAME_MARKET_TYPES)

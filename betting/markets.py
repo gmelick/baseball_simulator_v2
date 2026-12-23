@@ -89,8 +89,8 @@ GAME_MARKET_TYPES: tuple[str, ...] = (
 
 
 #: The line types a loader writes: ``current`` (the price now) and ``closing`` (the
-#: last price before first pitch). The odds tables also hold ``opening`` rows from
-#: loads before 2026-12-23; no loader writes that line type now.
+#: last price before first pitch). No loader writes an ``opening`` row; the opening
+#: rows of the loads before 2026-12-23 are in the two archive tables.
 LOADED_LINE_TYPES: tuple[str, ...] = ("current", "closing")
 
 

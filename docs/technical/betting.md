@@ -22,7 +22,7 @@ the [API page](api.md#the-betting-routes).
 | Term | Meaning |
 |---|---|
 | **Book** | A sportsbook, a fantasy app, an exchange or a prediction market that posts prices. A stored row holds our name of the book: its display name in lower case with no spaces (`draftkings`, `hardrock`). `bettingprosconsensus` is the vendor's blend of every book: it is stored and never graded. A BettingPros book with no name here is stored as `bp:<id>`, and no reader grades or bets it. The BettingPros ids live in `bettingpros/fetch_odds.py` only. |
-| **Line type** | `current` (the price now) or `closing` (the last price before first pitch). The odds tables also hold `opening` rows (the first price a book posted) from loads before 2026-12-23; no loader writes that line type now. |
+| **Line type** | `current` (the price now) or `closing` (the last price before first pitch). No loader writes an `opening` row (the first price a book posted). The opening rows of the loads before 2026-12-23 are in the two archive tables. |
 | **American odds** | The book's price. `-110` means stake 110 to win 100. `+150` means stake 100 to win 150. |
 | **Decimal odds** | The total return per unit staked. `+150` is 2.50. |
 | **Implied probability** | The probability a price stands for, with the book's margin still in it. `-110` implies 0.5238. |
