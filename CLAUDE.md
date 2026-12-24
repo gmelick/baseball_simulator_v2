@@ -403,7 +403,8 @@ and the three paths (a simulation request, game day, the nightly builds).
 - `deploy/` — nginx, Prometheus + Grafana, the Ofelia schedule. `docs/` — see `docs/README.md`.
 
 **Import a name from its home module.** After the code clean-up (SIM-493) no module re-exports
-a moved name. `docs/technical/file-index.md` lists every source file with its purpose, and each
+a moved name. `docs/technical/file-index.md` lists every source file with its purpose,
+`docs/technical/function-index/` lists every function with its users and what it uses, and each
 area page in `docs/technical/` maps its modules' functions and callers.
 
 ## 6. The 9-agent team (see `agent_team.md` for full scopes)
@@ -487,7 +488,10 @@ consolidates; QA cross-validates and never self-certifies its own work.
   `python scripts/docs_file_index.py`; `tests/unit/test_docs_file_index.py` fails until the
   index matches, and it also holds the review path's stage headings equal to the script's
   `STAGES`. The file index shows each file's first docstring sentence, so fix a poor
-  description in the docstring. `docs/technical/README.md` says what to update when.
+  description in the docstring. A new, renamed or deleted function, or a new call, needs
+  `python scripts/docs_function_index.py`; `tests/unit/test_docs_function_index.py` fails
+  until `docs/technical/function-index/` matches. `docs/technical/README.md` says what to
+  update when.
 - **Secrets:** never commit credentials; the DSN is read from `BASEBALL_DB_DSN`, and no script
   has a default (`db/dsn.require_dsn`). There is a CI `secrets-check` job and a
   `file-integrity` guard (`scripts/check_file_integrity.py`, ast.parse + null-byte scan).
@@ -530,6 +534,7 @@ pytest tests/unit/ -m "not slow" --cov=similarity --cov=live --cov=simulation --
 ruff check .   &&   ruff format --check .
 mypy similarity/ ingest/ profiles/ pools/ bundle/ live/ api/ simulation/ betting/ operations/ db/ validation/   # CI scope; config in pyproject.toml
 python scripts/docs_file_index.py                      # regenerate the file index (stdlib + git)
+python scripts/docs_function_index.py                  # regenerate the function index (stdlib + git)
 ```
 
 ## 9. Testing & CI
@@ -549,7 +554,7 @@ python scripts/docs_file_index.py                      # regenerate the file ind
   `@pytest.mark.timeout(N)` overrides the CLI timeout.
 - **Doc guards.** `test_docs_alembic_head.py` and `test_docs_duckdb_version.py` hold the
   version phrases to the newest migrations; `test_docs_file_index.py` holds the file index to
-  the checkout; `test_openapi_snapshot.py` holds `frontend/openapi.json` to the API.
+  the checkout; `test_docs_function_index.py` holds the function index to the code; `test_openapi_snapshot.py` holds `frontend/openapi.json` to the API.
 - **Coverage tip:** measure with `coverage run --parallel-mode` + `coverage combine` (NOT
   `--cov-append` across processes, which under-counts).
 

@@ -51,6 +51,7 @@ nav:
   - Architecture: architecture.md
   - Code review path: code-review-path.md
   - File index: file-index.md
+  - Function index: function-index/README.md
   - Loop cheat sheet: sim-loop-cheat-sheet.md
   - Area pages:
       - Simulation: simulation.md

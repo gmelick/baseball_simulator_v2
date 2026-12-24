@@ -374,6 +374,7 @@ in the same commit as the change.
 | [test_docs_alembic_head.py](../../tests/unit/test_docs_alembic_head.py) | `CLAUDE.md`, `WORKFLOW.md`, `docs/technical/architecture.md` and `docs/technical/database.md` state the newest Alembic migration as `Alembic head **NNNN**`; `WORKFLOW.md`'s `alembic current` check shows it |
 | [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py) | The same four documents state the version in `db/schemas/duckdb_schema_version.txt` as `DuckDB schema **vNN**`, and the version file equals the newest DuckDB migration |
 | [test_docs_file_index.py](../../tests/unit/test_docs_file_index.py) | `docs/technical/file-index.md` lists every source file in its review stage; the fix is `python scripts/docs_file_index.py`. It skips without `git` (the app image has none), so CI runs it |
+| [test_docs_function_index.py](../../tests/unit/test_docs_function_index.py) | `docs/technical/function-index/` matches the code: every function, its first docstring sentence, its users and what it uses; the fix is `python scripts/docs_function_index.py`. It skips without `git`, so CI runs it |
 | [test_sim_kwargs.py](../../tests/unit/simulation/test_sim_kwargs.py) (`test_the_cited_section_still_says_it`) | `CLAUDE.md` §11 still says "Runs run ~7-8% low" |
 | [test_arm_angle_decision.py](../../tests/unit/similarity/test_arm_angle_decision.py) | `docs/technical/similarity.md` (inside the pitcher engine's section) and the loop cheat sheet carry the arm-angle decision (SIM-533) |
 | [test_openapi_snapshot.py](../../tests/unit/api/test_openapi_snapshot.py) | `frontend/openapi.json` equals the app's OpenAPI schema, and `schema.d.ts` covers its routes |
@@ -567,7 +568,7 @@ The tables group the 280 modules by the code they cover. "slow" marks a module w
 | [test_migration_chain.py](../../tests/unit/test_migration_chain.py), [test_schema_pitch_indexes.py](../../tests/unit/test_schema_pitch_indexes.py) | The Alembic chain; the `raw.pitches` indexes |
 | [test_pool_index_prune.py](../../tests/unit/test_pool_index_prune.py), [test_pool_index_reconcile.py](../../tests/unit/test_pool_index_reconcile.py) | DuckDB migrations 0005 and 0006 on the pool indexes |
 | [test_db_introspect.py](../../tests/unit/db/test_db_introspect.py) | The table and column existence probe |
-| [test_docs_alembic_head.py](../../tests/unit/test_docs_alembic_head.py), [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py), [test_docs_file_index.py](../../tests/unit/test_docs_file_index.py) | The documents cite the current schema versions; the file index is current |
+| [test_docs_alembic_head.py](../../tests/unit/test_docs_alembic_head.py), [test_docs_duckdb_version.py](../../tests/unit/test_docs_duckdb_version.py), [test_docs_file_index.py](../../tests/unit/test_docs_file_index.py), [test_docs_function_index.py](../../tests/unit/test_docs_function_index.py) | The documents cite the current schema versions; the file index and the function index are current |
 
 ### Operations, backups and deployment
 
