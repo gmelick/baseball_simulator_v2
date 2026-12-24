@@ -180,11 +180,8 @@ class _StubPool:
         keys = [k.strip() for k in match.group(1).split(",")]
         table = "raw.prop_odds" if "raw.prop_odds" in sql else "raw.game_odds"
         rows = [r for r in self.rows[table] if r["game_pk"] == args[0]]
-        if "line_type = 'closing'" in sql:
-            rows = [r for r in rows if r["line_type"] == "closing"]
-        else:
-            assert "line_type IN ('opening', 'closing')" in sql
-            rows = [r for r in rows if r["line_type"] in ("opening", "closing")]
+        assert "line_type = 'closing'" in sql, "a reader reads the closing line only"
+        rows = [r for r in rows if r["line_type"] == "closing"]
         assert "NOT (book = ANY(" not in sql, "a reader keeps a list of books, never a blacklist"
         if "book = ANY($2::varchar[])" in sql:
             rows = [r for r in rows if r["book"] in args[1]]
@@ -284,7 +281,7 @@ async def test_the_graded_row_read():
     # the first book on the list with a row, over the third's newer fetch
     assert closing["book"] == SECOND_LISTED
     assert (closing["home_ml"], closing["away_ml"]) == (-145, 125)  # the graded book's newest fetch
-    assert odds["moneyline"]["opening"]["book"] == SECOND_LISTED
+    assert "opening" not in odds["moneyline"]  # a stored opening row is never read
     assert odds["total"]["closing"]["book"] == SECOND_LISTED
     # the sportsbooks' closing rows ride beside the graded row; the blend,
     # the prediction market and the mixed 'consensus' row are not among them
@@ -410,7 +407,7 @@ async def test_the_prop_graded_row_and_best_price():
     pool = _StubPool(prop_rows=rows)
     odds = await replay_mod._fetch_prop_odds(pool, 1)
     assert odds[(7, "strikeouts")]["closing"]["book"] == DRAFTKINGS
-    assert odds[(7, "strikeouts")]["opening"]["book"] == FANDUEL
+    assert "opening" not in odds[(7, "strikeouts")]  # a stored opening row is never read
     rec = AccuracyRecord(
         game_pk=1,
         market="K",
@@ -501,7 +498,7 @@ def test_the_three_way_markets_are_the_two_segment_moneylines():
     from betting.markets import GAME_MARKET_KIND
 
     assert set(THREE_WAY_MARKET_TYPES) == {"f1_moneyline", "f5_moneyline"}
-    assert {m for m, k in GAME_MARKET_KIND.items() if k == "three_way"} == set(
+    assert {m for m, k in GAME_MARKET_KIND.items() if k == "segment_moneyline"} == set(
         THREE_WAY_MARKET_TYPES
     )
     assert INCOMPLETE_THREE_WAY_LAST_SQL == (

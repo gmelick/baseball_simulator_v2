@@ -337,7 +337,7 @@ def _grade(actual: Any, label: str, side: str, line: float | None) -> str | None
         return None
     kind = GAME_MARKET_KIND[market]
     try:
-        if kind == "three_way":
+        if kind == "segment_moneyline":
             margin = int(actual.segment_margin(GAME_MARKET_SEGMENT[market])[0])
             won = {"home": margin > 0, "away": margin < 0, "draw": margin == 0}.get(side)
             return None if won is None else ("won" if won else "lost")

@@ -529,7 +529,7 @@ SEGMENT_MARKET_TYPES: tuple[str, ...] = tuple(
 #: separate bets.
 _SEGMENT_COLUMNS: dict[str, tuple[str, str, str | None, str | None]] = {
     "moneyline": ("home_ml", "away_ml", None, None),
-    "three_way": ("home_ml", "away_ml", None, None),
+    "segment_moneyline": ("home_ml", "away_ml", None, None),
     "runline": ("home_spread_ml", "away_spread_ml", "home_spread", "away_spread"),
     "total": ("over_ml", "under_ml", "total_line", None),
     "yes_no": ("over_ml", "under_ml", "total_line", None),
@@ -586,7 +586,7 @@ def score_segment_market_accuracy(
             continue
         try:
             sim_prob = market_probability(runs, market_type, line=cp.line)
-            if kind == "three_way":
+            if kind == "segment_moneyline":
                 cl = odds[market_type]["closing"]
                 draw = cl.get("draw_ml")
                 if draw is None:

@@ -172,7 +172,7 @@ def _safe_report(reports: list[EdgeReport], builder: Any) -> None:
 #: stored-row column each one fills. Every field is required.
 _DOC_FIELDS: dict[str, dict[str, str]] = {
     "moneyline": {"home_ml": "home_ml", "away_ml": "away_ml"},
-    "three_way": {"home_ml": "home_ml", "away_ml": "away_ml", "draw_ml": "draw_ml"},
+    "segment_moneyline": {"home_ml": "home_ml", "away_ml": "away_ml", "draw_ml": "draw_ml"},
     "total": {"over_ml": "over_ml", "under_ml": "under_ml", "line": "total_line"},
     "yes_no": {"over_ml": "over_ml", "under_ml": "under_ml"},
     "runline": {
@@ -405,7 +405,7 @@ def _price_segment_market(
                 ),
             )
         return None
-    if kind == "three_way":
+    if kind == "segment_moneyline":
         home, away, draw = (float(quote[price]) for _, price, _ in sides)
         p_home, p_away, p_draw = side_probabilities(runs, market)
         for side, _price, _line in sides:

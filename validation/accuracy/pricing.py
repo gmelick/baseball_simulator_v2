@@ -46,8 +46,8 @@ from .records import PROP_VOCAB_MAP, AccuracyRecord, run_line_market_key
 # ---------------------------------------------------------------------------
 
 #: The key under which :func:`_fetch_game_odds` / :func:`_fetch_prop_odds` put
-#: every sportsbook's closing row of a market, beside the graded ``opening`` /
-#: ``closing`` rows: ``{market: {"closing": row, BETTABLE_CLOSING: [row, ...]}}``.
+#: every sportsbook's closing row of a market, beside the graded ``closing``
+#: row: ``{market: {"closing": row, BETTABLE_CLOSING: [row, ...]}}``.
 BETTABLE_CLOSING = "bettable_closing"
 
 #: The odds columns of a ``raw.game_odds`` row, in the table's order.
@@ -91,7 +91,7 @@ def _graded_order_sql(benchmark: bool) -> str:
 #: The three-way game markets (the first-inning and first-five moneylines). The
 #: tie is a priced outcome there.
 THREE_WAY_MARKET_TYPES: tuple[str, ...] = tuple(
-    m for m in GAME_MARKET_TYPES if GAME_MARKET_KIND[m] == "three_way"
+    m for m in GAME_MARKET_TYPES if GAME_MARKET_KIND[m] == "segment_moneyline"
 )
 
 #: The first ORDER BY term after the keys of a graded game-market read. It puts a
@@ -119,7 +119,7 @@ def graded_game_odds_sql(*, benchmark: bool = False) -> str:
                market_type, line_type, book,
                {_GAME_ODDS_COLUMNS}
         FROM raw.game_odds
-        WHERE game_pk = $1 AND line_type IN ('opening', 'closing')
+        WHERE game_pk = $1 AND line_type = 'closing'
           AND {graded_book_filter_sql("$2", benchmark=benchmark)}
         ORDER BY market_type, line_type, {INCOMPLETE_THREE_WAY_LAST_SQL},
                  {_graded_order_sql(benchmark)}
@@ -132,7 +132,7 @@ def graded_prop_odds_sql(*, benchmark: bool = False) -> str:
         SELECT DISTINCT ON (player_id, prop_stat, line_type)
                player_id, prop_stat, line_type, book, line, over_ml, under_ml
         FROM raw.prop_odds
-        WHERE game_pk = $1 AND line_type IN ('opening', 'closing')
+        WHERE game_pk = $1 AND line_type = 'closing'
           AND {graded_book_filter_sql("$2", benchmark=benchmark)}
         ORDER BY player_id, prop_stat, line_type, {_graded_order_sql(benchmark)}
         """
@@ -192,7 +192,7 @@ async def fetch_graded_game_odds(
     pool: Any, game_pk: int, *, benchmark_book: str | None = None
 ) -> dict[str, dict[str, dict[str, Any]]]:
     """``{market_type: {line_type: row}}``, the graded row of each game market of
-    one game, opening and closing.
+    one game. Only the closing line is read.
 
     Each row carries its ``book`` label beside the odds columns. A market with no
     stored book row is absent. ``benchmark_book`` (a label) grades against that
@@ -214,7 +214,7 @@ async def fetch_graded_prop_odds(
     pool: Any, game_pk: int, *, benchmark_book: str | None = None
 ) -> dict[tuple[int, str], dict[str, dict[str, Any]]]:
     """``{(player_id, prop_stat): {line_type: row}}``, the graded row of each
-    player prop of one game, opening and closing. The rule is
+    player prop of one game. Only the closing line is read. The rule is
     :func:`fetch_graded_game_odds`'s."""
     benchmark = benchmark_book is not None
     rows = await pool.fetch(
@@ -260,7 +260,7 @@ async def _fetch_game_odds(
     (:func:`fetch_graded_game_odds`), not the latest row of any book. Each market
     that has one also carries, under :data:`BETTABLE_CLOSING`, every sportsbook's
     closing row (one more read per game), for :func:`attach_best_prices`. Only the
-    opening and closing line types are read.
+    closing line type is read.
     """
     graded: dict[str, dict[str, Any]] = await fetch_graded_game_odds(
         pool, game_pk, benchmark_book=benchmark_book
@@ -362,7 +362,7 @@ def _best_price_side(record: AccuracyRecord) -> tuple[str, str | None, tuple[str
         return ("home_spread_ml", "home_spread", ())
     if kind in ("total", "yes_no"):
         return ("over_ml", "total_line", ())
-    if kind == "three_way":
+    if kind == "segment_moneyline":
         return ("home_ml", None, ("draw_ml",))
     if kind == "moneyline":
         return ("home_ml", None, ())

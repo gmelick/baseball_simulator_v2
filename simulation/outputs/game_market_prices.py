@@ -229,7 +229,7 @@ def side_probabilities(runs: SegmentRuns, market_type: str) -> tuple[float, floa
     share of games with no run.  The three always sum to one.
     """
     kind = _market_kind(market_type)
-    if kind not in ("moneyline", "three_way"):
+    if kind not in ("moneyline", "segment_moneyline"):
         raise ValueError(f"{market_type!r} is not a side market")
     if market_type == "first_to_score":
         first = runs.first_to_score
@@ -362,7 +362,7 @@ def market_outcome(
         return 1 if first == HOME_FIRST else 0
     margin = int(actual.segment_margin(GAME_MARKET_SEGMENT[market_type])[0])
     if margin == 0:
-        return 0 if kind == "three_way" else None
+        return 0 if kind == "segment_moneyline" else None
     return 1 if margin > 0 else 0
 
 

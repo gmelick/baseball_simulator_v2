@@ -343,7 +343,7 @@ def check_row(row: Mapping[str, Any]) -> Refusal | None:
         refusal = _check_runline(row, segment)
     elif kind in ("total", "yes_no"):
         refusal = _check_total(row, is_prop, canonical)
-    elif kind == "three_way":
+    elif kind == "segment_moneyline":
         refusal = _check_three_way(row, segment)
     elif kind == "moneyline" and (row.get("home_ml") is None or row.get("away_ml") is None):
         refusal = Refusal("missing_side", "a side of the moneyline is missing")
