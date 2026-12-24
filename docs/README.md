@@ -38,5 +38,6 @@ document and the code win.
 - **To understand the system:** [technical/architecture.md](technical/architecture.md).
 - **To review the code in order:** [technical/code-review-path.md](technical/code-review-path.md).
 - **To find a file:** [technical/file-index.md](technical/file-index.md).
+- **To find a function, its users and what it uses:** [technical/function-index/](technical/function-index/README.md).
 - **To run the stack:** [WORKFLOW.md](../WORKFLOW.md).
 - **To see the open work:** [BACKLOG.xlsx](../BACKLOG.xlsx).

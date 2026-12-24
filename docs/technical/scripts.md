@@ -15,7 +15,7 @@ and the secrets generator live in `operations/` ([Operations](operations.md)).
 | Kind | Files |
 |---|---|
 | The pool rebuilds | [`rebuild_pitch_pool.py`](#scriptsrebuild_pitch_poolpy-and-scriptspitch_pool_rebuild) with `pitch_pool_rebuild/`; [`rebuild_steal_pool.py`](#scriptsrebuild_steal_poolpy-and-scriptssteal_pool_rebuild) with `steal_pool_rebuild/` |
-| The repository tools | [`export_openapi.py`](#scriptsexport_openapipy), [`check_file_integrity.py`](#scriptscheck_file_integritypy), [`docs_file_index.py`](#scriptsdocs_file_indexpy), [`behaviour_fingerprint.py`](#scriptsbehaviour_fingerprintpy) |
+| The repository tools | [`export_openapi.py`](#scriptsexport_openapipy), [`check_file_integrity.py`](#scriptscheck_file_integritypy), [`docs_file_index.py`](#scriptsdocs_file_indexpy), [`docs_function_index.py`](#scriptsdocs_function_indexpy), [`behaviour_fingerprint.py`](#scriptsbehaviour_fingerprintpy) |
 | Debugging | [`trace_game.py`](#scriptstrace_gamepy), [`genexpr_crash_probe.py`](#scriptsgenexpr_crash_probepy) |
 | The probes | [`probes/`](#probes): three probes and the offline scan two of them load |
 
@@ -188,6 +188,22 @@ first sentence of its docstring or header comment, and the test files that impor
 
 Run on the host: `python scripts/docs_file_index.py` after you add, move or remove a file,
 or change a file's first docstring sentence.
+
+### `scripts/docs_function_index.py`
+
+[Source](../../scripts/docs_function_index.py) · Tests: [test_docs_function_index.py](../../tests/unit/test_docs_function_index.py)
+
+Writes the [function index](function-index/README.md): one page per stage of the review
+path, one table per Python program file, one row per function, class or method. A row
+holds the first sentence of the docstring, the functions that use the name and the
+functions it uses. The script reads the code with `ast` and follows each name through the
+file's imports; it never imports the code. It takes the files and the stages from
+`docs_file_index.py`. The index's first page lists what the script cannot see: a call on
+an object of unknown class is matched by the method's name only.
+
+`--check` exits 1 when a page is stale; the unit test does the same check. Run on the
+host: `python scripts/docs_function_index.py` after you add, rename or remove a function,
+change its first docstring sentence, or add or remove a call.
 
 ---
 

@@ -1,3 +1,30 @@
+# DOCS — a function index: every function, its users and what it uses (SIM-713) — 2026-12-24
+
+**Why (owner request).** The owner asked for one place that lists every file's functions, a
+one-sentence summary of each, where it is used and what it uses. The file index lists files
+only. The area pages describe the functions that hold a rule, by hand, with no "uses" column.
+
+**What changed (QA / DevOps).**
+
+- **A new script, `scripts/docs_function_index.py`,** writes `docs/technical/function-index/`:
+  one page per stage of the review path, one table per Python program file, one row per
+  function, class or method. A row holds the first sentence of the docstring, the functions
+  that use the name (and the count of test files), and the program's own functions it uses.
+  The index holds 2,975 names in 276 files.
+- **The script reads the code and never runs it.** It follows a name through the file's
+  imports. A call on an object of unknown class is matched by the method's name, when one
+  class alone defines it. The index's first page states the limits.
+- **A new guard, `tests/unit/test_docs_function_index.py`,** builds the pages again and fails
+  when a committed page differs. A function added, renamed or removed, or a call added or
+  removed, needs `python scripts/docs_function_index.py`.
+- **The pointers:** `docs/technical/README.md`, `docs/README.md`, `tests.md`, `scripts.md`,
+  `mkdocs.yml`, `CLAUDE.md` and the file index.
+
+**What the index shows, not acted on.** 596 names have no docstring. 65 names have no user
+the script can find; most are methods that only tests call.
+
+**Checks.** The guard and the file-index guard pass; `ruff` passes on the new files.
+
 # CLEAN-UP — the odds provider shares its repeated steps; the opening rows are archived (SIM-712) — 2026-12-23
 
 **Why (owner decision).** After the first clean-up of `betting/bettingpros/fetch_odds.py` (SIM-711,

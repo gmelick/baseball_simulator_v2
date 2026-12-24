@@ -1,4 +1,4 @@
-<!-- file-index-key: 62eb0b2b7540b62a -->
+<!-- file-index-key: 8fe11be5516ff195 -->
 # File index
 
 Every source and config file in the repository, in the order of the [code review path](code-review-path.md). Data files (test fixtures, script inputs, logos, fonts) and the documents are not listed.
@@ -23,10 +23,10 @@ Every source and config file in the repository, in the order of the [code review
 | [10. The API](#stage-10) | 44 | 13,611 |
 | [11. Game day: the live service](#stage-11) | 6 | 1,549 |
 | [12. The frontend](#stage-12) | 82 | 26,173 |
-| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,974 |
-| [14. Measurement and maintenance tools](#stage-14) | 60 | 26,344 |
-| [15. Tests and CI](#stage-15) | 325 | 124,542 |
-| **All** | **820** | **270,098** |
+| [13. Operations: the stack, the nightly jobs, the backups](#stage-13) | 49 | 7,975 |
+| [14. Measurement and maintenance tools](#stage-14) | 61 | 27,061 |
+| [15. Tests and CI](#stage-15) | 326 | 124,600 |
+| **All** | **822** | **270,874** |
 
 <a id="stage-1"></a>
 
@@ -574,7 +574,7 @@ How the services run, what runs every night, and how the data is backed up. The 
 | [`requirements.txt`](../../requirements.txt) | 111 | The Python packages the app image installs. | — |
 | [`requirements-dev.txt`](../../requirements-dev.txt) | 48 | The extra Python packages for tests, lint and type checks. | — |
 | [`requirements-docs.txt`](../../requirements-docs.txt) | 5 | The packages that build the technical reference website (MkDocs). | — |
-| [`mkdocs.yml`](../../mkdocs.yml) | 72 | The MkDocs settings that build the technical reference website from docs/technical/. | — |
+| [`mkdocs.yml`](../../mkdocs.yml) | 73 | The MkDocs settings that build the technical reference website from docs/technical/. | — |
 | [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) | 24 | pre-commit configuration | — |
 | [`.gitignore`](../../.gitignore) | 180 | MLB Baseball Simulation Platform — .gitignore | — |
 | [`.gitattributes`](../../.gitattributes) | 24 | Normalize all text files to LF in the git object store. | — |
@@ -641,6 +641,7 @@ The scripts that measure the simulator, rebuild the pools and backfill data. The
 | [`scripts/behaviour_fingerprint.py`](../../scripts/behaviour_fingerprint.py) | 546 | Prove that a refactor leaves the simulator's output unchanged. | — |
 | [`scripts/check_file_integrity.py`](../../scripts/check_file_integrity.py) | 176 | The file-integrity guard: it catches a `.py` file that a file bridge truncated or filled with NUL bytes. | 1: `test_check_file_integrity.py` |
 | [`scripts/docs_file_index.py`](../../scripts/docs_file_index.py) | 856 | Write the file index: every source file, in the order of the code review path. | 1: `test_docs_file_index.py` |
+| [`scripts/docs_function_index.py`](../../scripts/docs_function_index.py) | 717 | Write the function index: every function and class of every Python program file. | 1: `test_docs_function_index.py` |
 | [`scripts/export_openapi.py`](../../scripts/export_openapi.py) | 45 | Export the FastAPI OpenAPI schema to `frontend/openapi.json`. | — |
 | [`scripts/genexpr_crash_probe.py`](../../scripts/genexpr_crash_probe.py) | 434 | The SIM-445 crash class — a probe that re-runs the workload that segfaulted, with and without the database. | — |
 | [`scripts/trace_game.py`](../../scripts/trace_game.py) | 183 | scripts/trace_game.py — a per-pitch trace of one simulated game. | — |
@@ -658,7 +659,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | File | Lines | What it is | Tested by |
 |---|--:|---|---|
 | [`tests/conftest.py`](../../tests/conftest.py) | 373 | Root test configuration: shared fixtures and pytest hooks. | — |
-| [`tests/script_loader.py`](../../tests/script_loader.py) | 64 | Load a script from `scripts/` as a module, for a test. | 10: `test_filter_cells.py`, `test_odds_readers.py`, `test_boxscore_reader.py` +7 |
+| [`tests/script_loader.py`](../../tests/script_loader.py) | 64 | Load a script from `scripts/` as a module, for a test. | 11: `test_filter_cells.py`, `test_odds_readers.py`, `test_boxscore_reader.py` +8 |
 | [`tests/__init__.py`](../../tests/__init__.py) | 1 | Package marker. | — |
 | [`tests/regression/__init__.py`](../../tests/regression/__init__.py) | 10 | Package marker. | — |
 | [`tests/regression/conftest.py`](../../tests/regression/conftest.py) | 323 | Fixtures that build deterministic synthetic similarity engines for the regression gate (the engine invariant tests). | — |
@@ -940,6 +941,7 @@ How the code is tested, and what CI runs on every push. The [review path](code-r
 | [`tests/unit/test_docs_alembic_head.py`](../../tests/unit/test_docs_alembic_head.py) | 58 | Doc guard: the Alembic head the living docs cite is the newest migration on disk. | — |
 | [`tests/unit/test_docs_duckdb_version.py`](../../tests/unit/test_docs_duckdb_version.py) | 66 | Doc guard: the DuckDB schema version the living docs cite is the one on disk. | — |
 | [`tests/unit/test_docs_file_index.py`](../../tests/unit/test_docs_file_index.py) | 64 | Doc guard: the file index lists every source file in its review stage. | — |
+| [`tests/unit/test_docs_function_index.py`](../../tests/unit/test_docs_function_index.py) | 58 | Doc guard: the function index matches the code. | — |
 | [`tests/unit/test_migration_chain.py`](../../tests/unit/test_migration_chain.py) | 40 | The first eleven Alembic migrations form one unbroken chain: each names the one before it as its `down_revision`. | — |
 | [`tests/unit/test_nginx_resolve.py`](../../tests/unit/test_nginx_resolve.py) | 79 | nginx re-resolves the app's name while it runs. | — |
 | [`tests/unit/test_no_default_password.py`](../../tests/unit/test_no_default_password.py) | 270 | Text guards on the deployment configuration. | — |

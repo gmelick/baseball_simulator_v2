@@ -15,7 +15,10 @@ codebase.
    outward.
 3. **[File index](file-index.md)**: every source file, in the order of the review path,
    with its size, its purpose and the tests that import it. A script writes it.
-4. **[Loop cheat sheet](sim-loop-cheat-sheet.md)**: every draw the simulator makes, its
+4. **[Function index](function-index/README.md)**: every function, class and method of
+   every Python program file, with what it does, what uses it and what it uses. A script
+   writes it.
+5. **[Loop cheat sheet](sim-loop-cheat-sheet.md)**: every draw the simulator makes, its
    filters, its weights and their production values, on one page.
 
 ## The area pages
@@ -65,6 +68,9 @@ The pages describe the code as it is today. History belongs in `CHANGES.md`.
 - **A new, moved or deleted source file:** run `python scripts/docs_file_index.py`.
   The unit test `tests/unit/test_docs_file_index.py` fails until you do. If no stage
   claims the file, add a pattern to `STAGES` in that script.
+- **A new, renamed or deleted function, or a function with a new user:** run
+  `python scripts/docs_function_index.py`. The unit test
+  `tests/unit/test_docs_function_index.py` fails until you do.
 - **A file's purpose:** the file index shows the first sentence of the file's own
   docstring or header comment. Fix the docstring, then rerun the script.
 - **A new module or function that holds a rule:** add it to its area page, in the
