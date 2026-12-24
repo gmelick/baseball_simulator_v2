@@ -436,10 +436,8 @@ class TestBettingProsNewMarkets:
         assert quote["is_mock"] is False
         assert prov.offers_calls()[0]["market_id"] == 295
 
-    def test_singles_opening_and_closing_lines(self) -> None:
+    def test_singles_closing_lines(self) -> None:
         prov = _CountingProvider(offers_cache_ttl_s=0)
-        (opening,) = prov.get_prop_odds_by_book(746437, 61001, "singles", line_type="opening")
-        assert (opening["over_ml"], opening["under_ml"]) == (-145, 110)
         # SIM-555: one closing row per book; BetRivers (18) is one of them.
         rows = {
             r["book"]: r
@@ -485,7 +483,7 @@ class TestBettingProsOffersCache:
 
     def test_line_types_share_one_fetch(self) -> None:
         prov = _CountingProvider(clock=_FakeClock())
-        for line_type in ("opening", "current", "closing"):
+        for line_type in ("current", "closing"):
             prov.get_prop_odds_by_book(746437, 45184, "strikeouts", line_type=line_type)
         assert len(prov.offers_calls(285)) == 1
 
@@ -749,14 +747,20 @@ class TestLoaderSelection:
         assert args.no_game_odds is True
         assert loader._select_prop_stats(args.prop_stats) == _NEW_EIGHT
         assert args.line_types is None
-        assert loader._select_line_types(args.line_types) == ("opening", "closing")
+        assert loader._select_line_types(args.line_types) == ("closing",)
 
     def test_line_types_default_subset_and_unknown(self) -> None:
-        assert loader._select_line_types(None) == ("opening", "closing")
+        assert loader._select_line_types(None) == loader.LINE_TYPES == ("closing",)
         assert loader._select_line_types(["closing"]) == ("closing",)
-        assert loader._select_line_types(["closing", "opening"]) == ("opening", "closing")
+        assert loader._select_line_types(["closing", "current"]) == ("current", "closing")
         with pytest.raises(ValueError, match="Unknown line_type"):
             loader._select_line_types(["bet_placement"])
+        # No loader writes an opening line.
+        with pytest.raises(ValueError, match="Unknown line_type"):
+            loader._select_line_types(["opening"])
+        with pytest.raises(SystemExit) as exc:
+            loader.parse_args(["--seasons", "2024", "--line-types", "opening"])
+        assert exc.value.code == 2
         with pytest.raises(SystemExit):
             loader.parse_args(["--seasons", "2024", "--line-types", "nope"])
 

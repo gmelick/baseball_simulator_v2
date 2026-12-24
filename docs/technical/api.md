@@ -770,7 +770,7 @@ a hand-written writer with the same series names.
 | `_get_pool(request)` | The main pool, or 503. | The game and betting routes |
 | `_get_ro_pool(request)` / `RO_POOL_UNAVAILABLE_DETAIL` | The read-only pool, or 503 with the one shared message. No fallback to the main pool. | The Data Lab routes |
 | `_get_sim_cache(request)` | `app.state.sim_cache`, or None. | The game routes |
-| `_row_get` / `_opt_str` / `_opt_int` / `_iso` | One column from an asyncpg record or a dict, with a default for a missing or NULL value. | Most route modules |
+| `_row_get` / `_opt_str` / `_iso` | One column from an asyncpg record or a dict, with a default for a missing or NULL value. | Most route modules |
 
 **Watch out:** A new route that reads only `raw.*` uses `_get_ro_pool`, never `_get_pool`.
 

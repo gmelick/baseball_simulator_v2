@@ -855,20 +855,18 @@ class TestLoaderMissingOdds:
         assert "t.book <> 'consensus'" in sql
         assert params == ["closing", "closing"]
 
-    def test_an_opening_row_in_either_table_counts(self) -> None:
+    def test_a_tried_game_is_skipped(self) -> None:
         loader = _load_loader()
         sql, params = loader._missing_odds_clause(
-            line_types=("opening",), game_odds=True, props=True
+            line_types=("closing",), game_odds=True, props=False
         )
         assert sql.startswith(
-            "AND (NOT (EXISTS (SELECT 1 FROM raw.game_odds t WHERE t.game_pk = "
-            "raw.games.game_pk AND t.line_type = $1 AND t.book <> 'consensus') OR "
-            "EXISTS (SELECT 1 FROM raw.prop_odds t WHERE t.game_pk = raw.games.game_pk "
-            "AND t.line_type = $2 AND t.book <> 'consensus'))) AND NOT ("
+            "AND (NOT EXISTS (SELECT 1 FROM raw.game_odds t WHERE t.game_pk = "
+            "raw.games.game_pk AND t.line_type = $1 AND t.book <> 'consensus')) AND NOT ("
         )
         # A game the loader tried two or more days after the game date is skipped.
         assert "COALESCE(t.last_seen_at, t.fetched_at) >= raw.games.game_date + 2" in sql
-        assert params == ["opening", "opening"]
+        assert params == ["closing"]
 
     def test_a_book_and_a_market_subset_narrow_the_check(self) -> None:
         loader = _load_loader()
@@ -969,7 +967,7 @@ class TestNightlyScript:
         args = record.read_text(encoding="utf-8").split()
         year = int(args[-1])
         assert year in (datetime.now(UTC).year, datetime.now(UTC).year - 1)
-        # The loader's defaults: the games missing odds, opening and closing.
+        # The loader's defaults: the games missing a closing line.
         assert args == ["-m", "betting.historical_loader", "--seasons", str(year - 1), str(year)]
 
 

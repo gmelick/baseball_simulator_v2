@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 
-from api.routes._common import _get_pool, _get_sim_cache, _iso, _opt_int, _opt_str, _row_get
+from api.routes._common import _get_pool, _get_sim_cache, _iso, _opt_str, _row_get
 from api.routes.game_models import (
     GameCard,
     GameCardAggregateResponse,
@@ -38,6 +38,7 @@ from api.routes.game_models import (
 )
 from api.schemas import GameSimSummaryLite
 from db import sim_store
+from ingest.convert_values import int_or_none
 from simulation.run_batch import POOL_QUERY_TTL_S
 
 log = logging.getLogger("api.routes.games")
@@ -205,9 +206,9 @@ def _game_card(row: Any) -> GameCard:
         season=int(_row_get(row, "season", 0) or 0),
         game_date=game_date,
         status=_opt_str(row, "status"),
-        home_team_id=_opt_int(row, "home_team_id"),
-        away_team_id=_opt_int(row, "away_team_id"),
-        venue_id=_opt_int(row, "venue_id"),
+        home_team_id=int_or_none(_row_get(row, "home_team_id")),
+        away_team_id=int_or_none(_row_get(row, "away_team_id")),
+        venue_id=int_or_none(_row_get(row, "venue_id")),
         # The names, the venue and the records
         home_team_name=_opt_str(row, "home_team_name"),
         home_team_abbrev=_opt_str(row, "home_team_abbrev"),
@@ -215,10 +216,10 @@ def _game_card(row: Any) -> GameCard:
         away_team_abbrev=_opt_str(row, "away_team_abbrev"),
         venue_name=_opt_str(row, "venue_name"),
         venue_city=_opt_str(row, "venue_city"),
-        home_wins=_opt_int(row, "home_wins"),
-        home_losses=_opt_int(row, "home_losses"),
-        away_wins=_opt_int(row, "away_wins"),
-        away_losses=_opt_int(row, "away_losses"),
+        home_wins=int_or_none(_row_get(row, "home_wins")),
+        home_losses=int_or_none(_row_get(row, "home_losses")),
+        away_wins=int_or_none(_row_get(row, "away_wins")),
+        away_losses=int_or_none(_row_get(row, "away_losses")),
         # The EXISTS(...) lineup flag; None when the row lacks it.
         lineup_ready=bool(_row_get(row, "lineup_ready"))
         if _row_get(row, "lineup_ready") is not None
@@ -630,21 +631,21 @@ async def get_game_status_card(
         game_status=game_status,
         game_date=game_date,
         season=int(_row_get(row, "season", 0) or 0),
-        home_team_id=_opt_int(row, "home_team_id"),
-        away_team_id=_opt_int(row, "away_team_id"),
-        venue_id=_opt_int(row, "venue_id"),
+        home_team_id=int_or_none(_row_get(row, "home_team_id")),
+        away_team_id=int_or_none(_row_get(row, "away_team_id")),
+        venue_id=int_or_none(_row_get(row, "venue_id")),
         home_team_name=_opt_str(row, "home_team_name"),
         home_team_abbrev=_opt_str(row, "home_team_abbrev"),
         away_team_name=_opt_str(row, "away_team_name"),
         away_team_abbrev=_opt_str(row, "away_team_abbrev"),
         venue_name=_opt_str(row, "venue_name"),
         venue_city=_opt_str(row, "venue_city"),
-        home_wins=_opt_int(row, "home_wins"),
-        home_losses=_opt_int(row, "home_losses"),
-        away_wins=_opt_int(row, "away_wins"),
-        away_losses=_opt_int(row, "away_losses"),
-        home_score_final=_opt_int(row, "home_score_final"),
-        away_score_final=_opt_int(row, "away_score_final"),
+        home_wins=int_or_none(_row_get(row, "home_wins")),
+        home_losses=int_or_none(_row_get(row, "home_losses")),
+        away_wins=int_or_none(_row_get(row, "away_wins")),
+        away_losses=int_or_none(_row_get(row, "away_losses")),
+        home_score_final=int_or_none(_row_get(row, "home_score_final")),
+        away_score_final=int_or_none(_row_get(row, "away_score_final")),
         sim_summary=sim_summary,
         odds=None,
     )

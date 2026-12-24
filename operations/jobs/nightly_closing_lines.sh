@@ -3,11 +3,11 @@
 # operations/jobs/nightly_closing_lines.sh — load the odds of every finished
 # game that is missing them.
 #
-# The live service stores each game's closing line at first pitch. It stores no
-# opening line, and it misses every game while it is down. This job runs the
-# historical loader over this season and the last one. The loader picks only the
-# Final games with no stored opening or closing row, so a game the live service
-# missed gets both lines here, and a loaded game costs nothing.
+# The live service stores each game's closing line at first pitch, and it misses
+# every game while it is down. This job runs the historical loader over this
+# season and the last one. The loader picks only the Final games with no stored
+# closing row, so a game the live service missed gets its closing line here, and
+# a loaded game costs nothing.
 #
 # Ofelia runs it at 10:30 UTC in the app container, which holds ODDS_API_KEY
 # (deploy/ofelia/config.ini). It is its own job so a vendor outage never stops

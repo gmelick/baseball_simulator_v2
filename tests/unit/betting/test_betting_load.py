@@ -115,19 +115,19 @@ class TestHasPrice:
 
 class TestGameOffers:
     def test_one_offer_per_line_type_and_market_with_a_price(self) -> None:
-        offers = game_offers(Recorded92857(), GAME_92857, line_types=("opening", "closing"))
+        offers = game_offers(Recorded92857(), GAME_92857, line_types=("current", "closing"))
         labels = [label for label, _rows in offers]
         # The recording holds the three full-game markets; the twelve segment
         # markets read no row and give no offer.
         assert labels == [
-            "opening/moneyline",
-            "opening/runline",
-            "opening/total",
+            "current/moneyline",
+            "current/runline",
+            "current/total",
             "closing/moneyline",
             "closing/runline",
             "closing/total",
         ]
-        assert [len(rows) for _label, rows in offers] == [1, 1, 1, 10, 10, 10]
+        assert [len(rows) for _label, rows in offers] == [10, 10, 10, 10, 10, 10]
         assert all(has_price(row) for _label, rows in offers for row in rows)
 
     def test_the_markets_narrow_the_fetch(self) -> None:

@@ -38,6 +38,7 @@ from api.routes.game_models import (
 )
 from api.schemas import LiveGameStateResponse
 from db import sim_store
+from ingest.convert_values import int_or_none
 
 log = logging.getLogger("api.routes.games")
 
@@ -357,10 +358,6 @@ async def get_live_game_state(
         v = gs.get(key, default)
         return default if v is None else int(v)
 
-    def _opt_i(key: str) -> int | None:
-        v = gs.get(key)
-        return None if v is None else int(v)
-
     def _ids(key: str) -> list[int]:
         # The live service stores each roster entry as an object with a
         # ``player_id`` (GameStateBuilder._parse_roster); an older row holds bare ids.
@@ -380,13 +377,13 @@ async def get_live_game_state(
         strikes=_i("strikes"),
         home_score=_i("home_score"),
         away_score=_i("away_score"),
-        batting_team_id=_opt_i("batting_team_id"),
-        fielding_team_id=_opt_i("fielding_team_id"),
-        on_1b=_opt_i("on_1b"),
-        on_2b=_opt_i("on_2b"),
-        on_3b=_opt_i("on_3b"),
-        current_batter_id=_opt_i("current_batter_id"),
-        current_pitcher_id=_opt_i("current_pitcher_id"),
+        batting_team_id=int_or_none(gs.get("batting_team_id")),
+        fielding_team_id=int_or_none(gs.get("fielding_team_id")),
+        on_1b=int_or_none(gs.get("on_1b")),
+        on_2b=int_or_none(gs.get("on_2b")),
+        on_3b=int_or_none(gs.get("on_3b")),
+        current_batter_id=int_or_none(gs.get("current_batter_id")),
+        current_pitcher_id=int_or_none(gs.get("current_pitcher_id")),
         home_lineup=_ids("home_lineup"),
         away_lineup=_ids("away_lineup"),
         home_bullpen=_ids("home_bullpen"),

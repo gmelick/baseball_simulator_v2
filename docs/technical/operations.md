@@ -188,11 +188,10 @@ Run: the scheduler at 08:00 UTC, through `with_mark.sh nightly-rebuild`. The sch
 
 The nightly odds pass. It runs the historical odds loader over last season and this one:
 `python -m betting.historical_loader --seasons <last year> <this year>`. The loader picks
-only the Final games missing an opening or a closing row, and tries each game on two
+only the Final games missing a closing row, and tries each game on two
 nights at most, so a loaded game costs nothing.
-The live service stores each game's closing line at first pitch, but no opening line, and
-it misses every game while it is down. This pass fills both gaps. BettingPros returns
-each market's opener with every offer, so an opening line can be loaded at any time.
+The live service stores each game's closing line at first pitch, and
+it misses every game while it is down. This pass fills that gap.
 Without `ODDS_API_KEY`, the script exits 1 before it loads anything.
 
 Run: the scheduler at 10:30 UTC, inside the running `app` container (`sh /app/operations/jobs/nightly_closing_lines.sh`). The `app` container reads `ODDS_API_KEY` from `.env`. The loader is on [the betting page](betting.md#bettinghistorical_loaderpy).
