@@ -58,7 +58,6 @@ from betting.load_odds_to_db import (
     _PROP_ODDS_INSERT_SQL,
     _odds_hash,
     _prop_odds_hash,
-    _stamp_param,
     insert_game_odds_rows,
     insert_prop_odds_rows,
 )
@@ -66,6 +65,7 @@ from betting.markets import (
     GAME_MARKET_TYPES,
 )
 from betting.validate_odds import RefusalTally
+from ingest.convert_values import to_utc
 from live import follow_games as live
 from live.broadcast import ConnectionManager, _json_default
 from live.follow_games import LiveIngestionPipeline
@@ -494,7 +494,7 @@ class TestLiveCyclePersistsEveryBook:
             assert sql == _GAME_ODDS_INSERT_SQL
             assert len({row[3] for row in params}) == 10  # one row per book
             assert {row[4] for row in params} == {"current"}
-        assert p._refusal_tally().n_offered == _GAME_ROWS
+        assert p._refusal_tally().offered == _GAME_ROWS
         assert p._refusal_tally().refused == 0
 
     @pytest.mark.asyncio
@@ -502,7 +502,7 @@ class TestLiveCyclePersistsEveryBook:
         p = _bare_pipeline(_odds=Recorded99026())
         caplog.set_level(logging.INFO, logger="betting.load_odds_to_db")
         await p._persist_game_odds_cycle(GAME_99026)
-        assert p._refusal_tally().counts() == {
+        assert p._refusal_tally().counts == {
             ("three_way_two_way_team_prices", "f5_moneyline", "bettingprosconsensus"): 1,
             ("three_way_two_way_team_prices", "f5_moneyline", "caesars"): 1,
         }
@@ -570,7 +570,7 @@ class TestLiveCyclePersistsEveryBook:
         p = _bare_pipeline(_odds=_NoSchedule())
         assert await p._persist_game_odds_cycle(GAME_92857) == 0
         p._db.executemany.assert_not_awaited()
-        assert p._refusal_tally().n_offered == 0
+        assert p._refusal_tally().offered == 0
 
     @pytest.mark.asyncio
     async def test_every_game_market_is_asked_once_per_cycle(self) -> None:
@@ -986,14 +986,14 @@ class TestTheWriters:
         prop = recorded_prop_rows()[0]
         assert _prop_odds_hash(prop) == _prop_odds_hash({**prop, "book_line_at": None})
 
-    def test_stamp_param(self) -> None:
-        assert _stamp_param(None) is None
-        assert _stamp_param(_T_AT) is _T_AT
-        assert _stamp_param(datetime(2025, 9, 3, 20, 11, 43)) == _T_AT  # naive = UTC
-        assert _stamp_param("2025-09-03T20:11:43") == _T_AT
-        assert _stamp_param("2025-09-03T20:11:43+00:00") == _T_AT
-        assert _stamp_param("not a time") is None
-        assert _stamp_param(12345) is None
+    def testto_utc(self) -> None:
+        assert to_utc(None) is None
+        assert to_utc(_T_AT) is _T_AT
+        assert to_utc(datetime(2025, 9, 3, 20, 11, 43)) == _T_AT  # naive = UTC
+        assert to_utc("2025-09-03T20:11:43") == _T_AT
+        assert to_utc("2025-09-03T20:11:43+00:00") == _T_AT
+        assert to_utc("not a time") is None
+        assert to_utc(12345) is None
 
 
 class TestJsonSafety:

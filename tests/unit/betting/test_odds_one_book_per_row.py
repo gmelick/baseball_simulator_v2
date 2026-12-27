@@ -1084,15 +1084,16 @@ class TestSameLineZero:
 
     def test_the_tally(self, caplog) -> None:
         tally = RefusalTally()
-        tally.offered(40)
         pair = Refusal("equal_spreads_priced_like_a_pair", "x")
         late = Refusal("late_closing_stamp", "y")
-        tally.add(pair, "f1_runline", "hardrock")
-        tally.add(pair, "f1_runline", "hardrock")
-        tally.add(late, "moneyline", "fanduel")
+        tally.record(pair, "f1_runline", "hardrock")
+        tally.record(pair, "f1_runline", "hardrock")
+        tally.record(late, "moneyline", "fanduel")
+        for _ in range(37):
+            tally.record(None, "moneyline", "fanduel")
         assert tally.refused == 3
-        assert tally.n_offered == 40
-        assert tally.counts() == {
+        assert tally.offered == 40
+        assert tally.counts == {
             ("equal_spreads_priced_like_a_pair", "f1_runline", "hardrock"): 2,
             ("late_closing_stamp", "moneyline", "fanduel"): 1,
         }
@@ -1104,10 +1105,13 @@ class TestSameLineZero:
         assert "      hardrock: 2" in summary
         logger = logging.getLogger("test_sim555_tally")
         with caplog.at_level(logging.WARNING, logger="test_sim555_tally"):
-            assert tally.warn_if_share_above(0.05, log=logger) is True
-        assert any("3 of 40" in r.getMessage() for r in caplog.records)
-        assert tally.warn_if_share_above(0.10, log=logger) is False
-        assert RefusalTally().warn_if_share_above() is False
+            tally.warn_if_share_above(0.05, logger)
+            assert [r.getMessage() for r in caplog.records] == [
+                "the odds guard refused 3 of 40 rows (7.5%), above the 5.0% limit"
+            ]
+            tally.warn_if_share_above(0.10, logger)
+            RefusalTally().warn_if_share_above(0.0, logger)
+            assert len(caplog.records) == 1
         assert RefusalTally().summary() == "guard refusals: 0 of 0 rows offered (0.0%)"
 
 

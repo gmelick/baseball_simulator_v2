@@ -206,7 +206,7 @@ part. Import every name from its own module.
 
 ### `ingest/convert_values.py`
 
-[Source](../../ingest/convert_values.py) · 70 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
+[Source](../../ingest/convert_values.py) · 88 lines · Tests: [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_etl_historical_loader.py](../../tests/unit/ingest/test_etl_historical_loader.py), [test_bullpen_availability.py](../../tests/unit/ingest/test_bullpen_availability.py)
 
 A part of the check step: a feed value becomes a typed value. An empty string, None and a
 NaN float all read as None.
@@ -216,6 +216,7 @@ NaN float all read as None.
 | `to_float`, `to_int`, `to_bool`, `to_str` | A value as a float, an int, a bool or a stripped string. `to_int` goes through `float`, so the text `"3.0"` reads 3. | `check_pitch_rows._build_row_dict`; `check_savant_rows.py`; `to_str` also `parse_game_details.py` |
 | `int_or_none` | A value as an int. A text reads only when it is a whole number: `"3.0"` reads None. A float loses its fraction. | `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`, `decide_availability.build_rows` |
 | `int_or_zero` | `int_or_none`, with 0 for a missing value. | `parse_box_score.parse_boxscore` |
+| `to_utc` | A datetime or an ISO 8601 text as a datetime with a zone. A value with no zone is UTC. | `betting/validate_odds.py`, `betting/load_odds_to_db.py`, `betting/load_current_odds.py` |
 
 **Watch out:** the two integer converters differ on purpose. The Savant CSV files and the
 pitch feed need `to_int`. The schedule, the box and the bullpen load need `int_or_none`.

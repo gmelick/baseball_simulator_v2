@@ -1,3 +1,38 @@
+# CLEAN-UP — the load guard says each thing once (SIM-714) — 2026-12-27
+
+**Why (owner decision).** The owner asked for a review of `betting/validate_odds.py`, the load
+guard that refuses an odds row no single book could post. I proposed nine clean-ups, A to I. The
+owner approved all nine. No rule and no limit changed.
+
+**What changed (Backend Developer, Betting / Markets Analyst).**
+
+- **A. One "does this row have a price?" check.** `has_price` moved from `load_odds_to_db.py` to
+  `validate_odds.py`. It replaces `_is_empty`, its exact opposite.
+- **B. The price-column lists stand once,** in `betting/markets.py`: `GAME_PRICE_FIELDS`,
+  `PROP_PRICE_FIELDS` and `PROP_ODDS_FIELDS`. The guard and the closing hash had their own copies.
+- **C. One moneyline check.** `_check_moneyline` (was `_check_three_way`) takes both moneyline
+  kinds. `check_row` no longer repeats the missing-side check.
+- **D. One time converter.** `ingest.convert_values.to_utc` replaces `_aware` and `_stamp_param`.
+- **E. One zero-price check.** The stored-odds read of the API no longer repeats the guard's.
+- **F. Market names in place of two functions.** The guard compares with `f5_total`,
+  `team_total_home` and `team_total_away`.
+- **G. A smaller `RefusalTally`.** `record` replaces `offered(n)` and `add`. `offered` and `counts`
+  are plain attributes. `warn_if_share_above` takes its two arguments and returns nothing.
+- **H. The rule names are a type.** `Rule` is a `Literal`, so mypy catches a misspelled rule;
+  `RULES` is built from it.
+- **I. Each limit is explained once,** in the comment on its constant. `__all__` is gone. The note
+  on the placeholder team total now says that the 2024 census found the line in seven closing rows
+  too, so the rule stays although no loader reads an opening line.
+
+**The proof (QA / DevOps).** The old and the new guard read 427,444 stored odds rows, a random
+sample of the two live tables and the two archive tables. They also read altered copies of each row
+(a missing side, a price of 0, a late stamp, two lines, another market). All 15 rules fired. The
+verdicts, the messages, the closing hashes and the refusal summary were identical.
+
+**Checks.** Unit lane: 6,613 passed (the folders in the app image, the top-level guards on the
+host). `ruff` and `mypy` pass. `validate_odds.py` is 361 lines (442 before). The slow tests and the
+regression lane did not run (no engine changed).
+
 # DOCS — a function index: every function, its users and what it uses (SIM-713) — 2026-12-24
 
 **Why (owner request).** The owner asked for one place that lists every file's functions, a
