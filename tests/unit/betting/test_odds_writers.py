@@ -986,7 +986,7 @@ class TestTheWriters:
         prop = recorded_prop_rows()[0]
         assert _prop_odds_hash(prop) == _prop_odds_hash({**prop, "book_line_at": None})
 
-    def testto_utc(self) -> None:
+    def test_to_utc(self) -> None:
         assert to_utc(None) is None
         assert to_utc(_T_AT) is _T_AT
         assert to_utc(datetime(2025, 9, 3, 20, 11, 43)) == _T_AT  # naive = UTC
