@@ -47,14 +47,13 @@ from betting.load_odds_to_db import (
     _PROP_ODDS_INSERT_SQL,
     _PROP_ODDS_RESTAMP_SQL,
     game_offers,
-    has_price,
     keep_rows,
     load_odds,
     odds_source,
     prop_offers,
     write_offers,
 )
-from betting.validate_odds import RefusalTally
+from betting.validate_odds import RefusalTally, has_price
 
 
 class _RecordingPool:
@@ -190,7 +189,7 @@ class TestKeepRows:
         kept = keep_rows(rows, game_pk=GAME_92857, tally=tally)
         assert kept == rows
         assert kept[0] is not rows[0]  # a copy: the caller's row is not shared
-        assert (tally.n_offered, tally.refused) == (len(rows), 0)
+        assert (tally.offered, tally.refused) == (len(rows), 0)
 
     def test_the_book_filter_keeps_one_book(self) -> None:
         rows = recorded_game_rows("moneyline")
@@ -198,7 +197,7 @@ class TestKeepRows:
         kept = keep_rows(rows, game_pk=GAME_92857, tally=tally, book="fanduel")
         assert [row["book"] for row in kept] == ["fanduel"]
         # The other books' rows never reach the guard.
-        assert tally.n_offered == 1
+        assert tally.offered == 1
 
     def test_a_refused_row_is_counted_and_logged(self, caplog) -> None:
         # The recorded first-five moneyline: the blend (bettingprosconsensus) and Caesars (caesars)
@@ -208,11 +207,11 @@ class TestKeepRows:
         caplog.set_level(logging.INFO, logger="betting.load_odds_to_db")
         kept = keep_rows(rows, game_pk=GAME_99026, tally=tally)
         assert [row["book"] for row in kept] == ["fanduel"]
-        assert tally.counts() == {
+        assert tally.counts == {
             ("three_way_two_way_team_prices", "f5_moneyline", "bettingprosconsensus"): 1,
             ("three_way_two_way_team_prices", "f5_moneyline", "caesars"): 1,
         }
-        assert (tally.n_offered, tally.refused) == (3, 2)
+        assert (tally.offered, tally.refused) == (3, 2)
         refused = [r for r in caplog.records if r.levelno == logging.INFO]
         assert len(refused) == 2
         assert (

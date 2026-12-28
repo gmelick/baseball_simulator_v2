@@ -164,7 +164,7 @@ GAME_MARKET_NAMES: dict[str, str] = {
 }
 
 
-#: The price fields of a game row, in the ``raw.game_odds`` column order.
+#: The price and line fields of a game row, in the ``raw.game_odds`` column order.
 #: A provider returns every field, with ``None`` where the market fills none.
 GAME_ODDS_FIELDS: tuple[str, ...] = (
     "home_ml",
@@ -178,6 +178,15 @@ GAME_ODDS_FIELDS: tuple[str, ...] = (
     "over_ml",
     "under_ml",
 )
+
+
+#: The price fields of a game row (the rest of :data:`GAME_ODDS_FIELDS` are lines).
+GAME_PRICE_FIELDS: tuple[str, ...] = tuple(f for f in GAME_ODDS_FIELDS if f.endswith("_ml"))
+
+
+#: The price fields of a prop row, and its line with them.
+PROP_PRICE_FIELDS: tuple[str, ...] = ("over_ml", "under_ml")
+PROP_ODDS_FIELDS: tuple[str, ...] = ("line", *PROP_PRICE_FIELDS)
 
 
 # ---------------------------------------------------------------------------
@@ -327,6 +336,9 @@ __all__ = [
     "GAME_MARKET_SIDE",
     "GAME_MARKET_NAMES",
     "GAME_ODDS_FIELDS",
+    "GAME_PRICE_FIELDS",
+    "PROP_PRICE_FIELDS",
+    "PROP_ODDS_FIELDS",
     "BOOK_NAMES",
     "BOOK_KIND",
     "GRADED_BOOK_PREFERENCE",

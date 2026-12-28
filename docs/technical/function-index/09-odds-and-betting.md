@@ -80,27 +80,22 @@
 
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
-| `Refusal` (class) | Why the load guard refused a row. | `RefusalTally.add`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_three_way`, `_check_total`, `_check_zero_price`, `check_row`; 1 test file | — |
+| `Refusal` (class) | Why the load guard refused a row. | `RefusalTally.record`, `_check_moneyline`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_total`, `_check_zero_price`, `check_row`; 1 test file | — |
+| `has_price` | True when a game or prop row carries at least one price or line. | `check_row`, `load_odds_to_db.game_offers`, `load_odds_to_db.prop_offers`; 1 test file | — |
 | `_check_zero_price` | Refuse a row with a price of 0. | `check_row` | `Refusal` |
-| `_aware` | A datetime as an aware UTC datetime (a naive one is read as UTC). | `_check_postponement`, `_check_stamp` | — |
-| `_is_empty` | True when the row has no price field at all. | `check_row` | — |
 | `_check_runline` | *(no docstring)* | `check_row` | `Refusal`, `pricing.implied_prob_from_american` |
-| `_is_f5_game_total` | True for the first-five total of both teams (`f5_total`). | `_check_total` | — |
-| `_is_full_game_team_total` | True for a full-game team total (`team_total_home` / `team_total_away`). | `_check_total` | — |
-| `_check_total` | *(no docstring)* | `check_row` | `Refusal`, `_is_f5_game_total`, `_is_full_game_team_total` |
-| `_check_three_way` | *(no docstring)* | `check_row` | `Refusal`, `pricing.implied_prob_from_american` |
-| `_check_stamp` | *(no docstring)* | `check_row` | `Refusal`, `_aware` |
-| `_check_postponement` | Refuse a made-up game's row stamped up to 15 minutes after its postponed start. | `check_row` | `Refusal`, `_aware` |
-| `check_row` | The load guard's verdict on one row: a :class:`Refusal`, or `None` to keep it. | `betting_stored_odds._stored_rows_by_market`, `load_odds_to_db.closing_candidates`, `load_odds_to_db.keep_rows`; 5 test files | `Refusal`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_three_way`, `_check_total`, `_check_zero_price`, `_is_empty` |
-| `RefusalTally` (class) | The load guard's refusals in one run, counted by rule, market and book. | `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.load_odds`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
+| `_check_total` | Check a total, a yes / no market or a prop (`market` is `None` for a prop). | `check_row` | `Refusal` |
+| `_check_moneyline` | Check a moneyline: the two team prices, and the tie price when the row has one. | `check_row` | `Refusal`, `pricing.implied_prob_from_american` |
+| `_check_stamp` | *(no docstring)* | `check_row` | `Refusal`, `convert_values.to_utc` |
+| `_check_postponement` | Refuse a made-up game's row stamped before the game it prices was made up. | `check_row` | `Refusal`, `convert_values.to_utc` |
+| `check_row` | The load guard's verdict on one row: a :class:`Refusal`, or `None` to keep it. | `betting_stored_odds._stored_rows_by_market`, `load_odds_to_db.closing_candidates`, `load_odds_to_db.keep_rows`; 5 test files | `Refusal`, `_check_moneyline`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_total`, `_check_zero_price`, `has_price` |
+| `RefusalTally` (class) | The load guard's verdicts in one run. | `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.load_odds`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
 | `RefusalTally.__init__` | *(no docstring)* | Python calls it | — |
-| `RefusalTally.add` | Count one refused row. | not traced (a built-in type has this name) | `Refusal` |
-| `RefusalTally.offered` | Count `n` rows offered to the guard. | `betting_pricing._build_edge_reports`, `betting_pricing._price_segment_market`, `load_odds_to_db.keep_rows` | — |
-| `RefusalTally.refused` | The number of rows the guard refused. | `RefusalTally.n_offered`, `RefusalTally.summary`, `RefusalTally.warn_if_share_above`, `historical_loader.run` | — |
-| `RefusalTally.n_offered` | The number of rows offered to the guard, at least the refusals. | `RefusalTally.summary`, `RefusalTally.warn_if_share_above` | `RefusalTally.refused` |
-| `RefusalTally.counts` | (rule, market, book) → the number of refused rows. | none found | — |
-| `RefusalTally.summary` | A multi-line summary: the total, then by rule, then market, then book. | by name: `sim_jobs.SimJobRegistry._play`, `betting._summary_and_winprob`, `game._store_history_run`, `game.simulate_game_endpoint`, `game.simulate_with_override_endpoint`, `historical_loader.run`, `run_fit.main` | `RefusalTally.n_offered`, `RefusalTally.refused` |
-| `RefusalTally.warn_if_share_above` | Log a warning and return True when the refused share passes `share`. | `historical_loader.run` | `RefusalTally.n_offered`, `RefusalTally.refused` |
+| `RefusalTally.record` | Count one checked row, and its refusal when the guard refused it. | `load_odds_to_db.keep_rows` | `Refusal` |
+| `RefusalTally.refused` | The number of rows the guard refused. | `RefusalTally.refused_share`, `RefusalTally.summary`, `RefusalTally.warn_if_share_above`, `historical_loader.run` | — |
+| `RefusalTally.refused_share` | The refused share of the checked rows (0 when the guard checked none). | `RefusalTally.summary`, `RefusalTally.warn_if_share_above` | `RefusalTally.refused` |
+| `RefusalTally.summary` | A multi-line summary: the total, then by rule, then market, then book. | by name: `sim_jobs.SimJobRegistry._play`, `betting._summary_and_winprob`, `game._store_history_run`, `game.simulate_game_endpoint`, `game.simulate_with_override_endpoint`, `historical_loader.run`, `run_fit.main` | `RefusalTally.refused`, `RefusalTally.refused_share` |
+| `RefusalTally.warn_if_share_above` | Log a warning when the refused share passes `share`. | `historical_loader.run` | `RefusalTally.refused`, `RefusalTally.refused_share` |
 
 ## `betting/load_odds_to_db.py`
 
@@ -109,18 +104,16 @@
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
 | `odds_source` | The BettingPros provider every odds job reads through. | `historical_loader.run`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._odds_provider`; 4 test files | `fetch_odds.BettingProsOddsProvider` |
-| `has_price` | True when a game or prop row carries at least one price or line. | `game_offers`, `prop_offers`; 1 test file | — |
 | `_count` | *(no docstring)* | `game_offers`, `prop_offers`, `write_offers` | — |
-| `game_offers` | Every book's priced rows of each game market, one offer per line type and market. | `load_odds`, `load_current_odds.load_game_odds`; 3 test files | `_count`, `has_price`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book` |
-| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `load_odds`, `load_current_odds.load_prop_odds`; 4 test files | `_count`, `has_price`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book` |
-| `keep_rows` | The rows of one offer that the load guard keeps. | `write_offers`; 1 test file | `validate_odds.RefusalTally`, `validate_odds.RefusalTally.offered`, `validate_odds.check_row` |
+| `game_offers` | Every book's priced rows of each game market, one offer per line type and market. | `load_odds`, `load_current_odds.load_game_odds`; 3 test files | `_count`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book`, `validate_odds.has_price` |
+| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `load_odds`, `load_current_odds.load_prop_odds`; 4 test files | `_count`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book`, `validate_odds.has_price` |
+| `keep_rows` | The rows of one offer that the load guard keeps. | `write_offers`; 1 test file | `validate_odds.RefusalTally`, `validate_odds.RefusalTally.record`, `validate_odds.check_row` |
 | `write_offers` | Check each offer's rows and write the kept rows, one `executemany` per offer. | `load_odds`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`; 1 test file | `_count`, `insert_game_odds_rows`, `insert_prop_odds_rows`, `keep_rows`, `validate_odds.RefusalTally` |
 | `load_odds` | Load one game's odds: fetch every book's rows, check them, write the kept ones. | `historical_loader.run`; 3 test files | `game_offers`, `prop_offers`, `write_offers`, `validate_odds.RefusalTally` |
-| `_stamp_param` | A row's `book_line_at` as an aware datetime for the TIMESTAMPTZ column. | `game_odds_insert_args`, `prop_odds_insert_args`, `load_current_odds.scheduled_start_of`; 1 test file | — |
 | `_odds_hash` | Deterministic SHA-256 fingerprint of an odds payload. | `closing_hash`, `game_odds_insert_args`; 7 test files | — |
 | `_prop_odds_hash` | Deterministic SHA-256 fingerprint of a prop-odds payload — the prop analogue of _odds_hash(). | `closing_hash`, `prop_odds_insert_args`; 6 test files | — |
-| `game_odds_insert_args` | The bind values of one raw.game_odds INSERT, in `_GAME_ODDS_INSERT_SQL` order. | `insert_game_odds_rows` | `_odds_hash`, `_stamp_param` |
-| `prop_odds_insert_args` | The bind values of one raw.prop_odds INSERT, in `_PROP_ODDS_INSERT_SQL` order. | `insert_prop_odds_rows` | `_prop_odds_hash`, `_stamp_param` |
+| `game_odds_insert_args` | The bind values of one raw.game_odds INSERT, in `_GAME_ODDS_INSERT_SQL` order. | `insert_game_odds_rows` | `_odds_hash`, `convert_values.to_utc` |
+| `prop_odds_insert_args` | The bind values of one raw.prop_odds INSERT, in `_PROP_ODDS_INSERT_SQL` order. | `insert_prop_odds_rows` | `_prop_odds_hash`, `convert_values.to_utc` |
 | `insert_game_odds_rows` | Insert game-odds rows in one `executemany`, with the dedup. | `write_offers`; 4 test files | `game_odds_insert_args` |
 | `insert_prop_odds_rows` | Insert prop-odds rows in one `executemany`, with the dedup. | `write_offers`; 1 test file | `prop_odds_insert_args` |
 | `_as_float` | An int price as a float; any other value unchanged. | `_hash_typings` | — |
@@ -141,7 +134,7 @@
 |---|---|---|---|
 | `jsonable_odds` | An odds row made safe for `json.dumps`. | `follow_games.LiveIngestionPipeline._refresh_game_state`; 1 test file | — |
 | `odds_facts_may_be_stale` | True when the odds provider's cached facts of a schedule entry's game may be old. | `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | `schedule.is_postponed`, `schedule.was_moved` |
-| `scheduled_start_of` | A schedule entry's scheduled start as an aware UTC datetime. | `follow_games.LiveIngestionPipeline._mark_closing_rows`, `follow_games.pregame_odds_cadence_s` | `load_odds_to_db._stamp_param` |
+| `scheduled_start_of` | A schedule entry's scheduled start as an aware UTC datetime. | `follow_games.LiveIngestionPipeline._mark_closing_rows`, `follow_games.pregame_odds_cadence_s` | `convert_values.to_utc` |
 | `forget_odds_game` | Make the provider read one game's schedule and event again. | `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | `fetch_odds.BettingProsOddsProvider.forget_game` |
 | `fetch_broadcast_odds` | The one row the live refresh sends to the browser: the graded book's moneyline. | `follow_games.LiveIngestionPipeline._refresh_game_state` | `fetch_odds.BettingProsOddsProvider.get_odds` |
 | `load_game_odds` | Load every book's row of every game market of one game, now. | `follow_games.LiveIngestionPipeline._persist_game_odds_cycle` | `load_odds_to_db.game_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
@@ -185,7 +178,7 @@
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
 | `american_to_decimal` | Convert American odds to decimal odds: `+150` -&gt; 2.50, `-110` -&gt; 1.909. | `expected_value`, `stake_fraction`, `betting_stored_odds._stored_market`, `hypothetical_return.score_hypothetical_return`, `pricing.best_bettable_price`; 2 test files | — |
-| `implied_prob_from_american` | The implied probability of one price, with the vig still in it. | `devig`, `devig_one_sided`, `reference_margin_from_prices`, `fetch_odds._same_line`, `validate_odds._check_runline`, `validate_odds._check_three_way`, `market_skill._implied`, `pricing._implied`; 8 test files | — |
+| `implied_prob_from_american` | The implied probability of one price, with the vig still in it. | `devig`, `devig_one_sided`, `reference_margin_from_prices`, `fetch_odds._same_line`, `validate_odds._check_moneyline`, `validate_odds._check_runline`, `market_skill._implied`, `pricing._implied`; 8 test files | — |
 | `prob_to_american` | The fair American price of a probability: the price with no vig. | `edge_report`, `grading.score_run_line_market`; 2 test files | — |
 | `devig` | The no-vig probabilities of a market's sides, in the order given. | `_two_way`, `three_way_edge_report`, `betting_pricing._price_segment_market`, `grading.score_run_line_market`, `grading.score_segment_market_accuracy`; 5 test files | `implied_prob_from_american` |
 | `devig_one_sided` | The no-vig probability of a bet with no opposite side. | `betting_pricing._price_run_line`, `grading.score_run_line_market`; 1 test file | `implied_prob_from_american` |

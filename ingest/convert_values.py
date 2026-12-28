@@ -13,7 +13,9 @@ Two integer converters exist, because two kinds of source exist:
   box score and the bullpen load use it. :func:`int_or_zero` is the same
   converter with 0 for a missing value.
 
-Every part of the program imports its number converters from here: the loaders,
+:func:`to_utc` reads a time. A time with no zone is UTC.
+
+Every part of the program imports its converters from here: the loaders,
 the odds provider, the replay store, the simulation set-up and the API. The module
 imports only the standard library.
 """
@@ -21,6 +23,7 @@ imports only the standard library.
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -68,3 +71,18 @@ def int_or_none(v: Any) -> int | None:
 def int_or_zero(v: Any) -> int:
     """``v`` as an int; 0 when :func:`int_or_none` gives None."""
     return int_or_none(v) or 0
+
+
+def to_utc(v: Any) -> datetime | None:
+    """``v`` as a datetime with a zone; None when it is not a datetime or ISO 8601 text.
+
+    A value with no zone is read as UTC. A value with a zone keeps it.
+    """
+    if isinstance(v, str):
+        try:
+            v = datetime.fromisoformat(v.strip())
+        except ValueError:
+            return None
+    if not isinstance(v, datetime):
+        return None
+    return v if v.tzinfo is not None else v.replace(tzinfo=UTC)

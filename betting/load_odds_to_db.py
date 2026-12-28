@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
@@ -19,11 +19,15 @@ from betting.markets import (
     BATTER_PROP_STATS,
     GAME_MARKET_TYPES,
     GAME_ODDS_FIELDS,
+    GAME_PRICE_FIELDS,
     PITCHER_PROP_STATS,
+    PROP_ODDS_FIELDS,
+    PROP_PRICE_FIELDS,
     PROP_STATS,
     PropRole,
 )
-from betting.validate_odds import CLOSING_STAMP_GRACE, RefusalTally, check_row
+from betting.validate_odds import CLOSING_STAMP_GRACE, RefusalTally, check_row, has_price
+from ingest.convert_values import to_utc
 
 log = logging.getLogger("betting.load_odds_to_db")
 
@@ -46,20 +50,8 @@ def odds_source() -> BettingProsOddsProvider:
 # The load core: fetch, keep, check, write
 # ---------------------------------------------------------------------------
 
-#: The odds fields of a prop row; a row with all three empty is not a quote.
-_PROP_ODDS_FIELDS: tuple[str, ...] = ("line", "over_ml", "under_ml")
-
 #: One offer: its label for the logs, and every book's row of it.
 Offer = tuple[str, list[dict[str, Any]]]
-
-
-def has_price(row: Mapping[str, Any]) -> bool:
-    """True when a game or prop row carries at least one price or line.
-
-    A row with none is not a quote: the loaders skip it without a log line.
-    """
-    fields = _PROP_ODDS_FIELDS if row.get("prop_stat") is not None else GAME_ODDS_FIELDS
-    return any(row.get(f) is not None for f in fields)
 
 
 def _count(failures: Counter[str] | None, step: str) -> None:
@@ -150,15 +142,14 @@ def keep_rows(
     for row in rows:
         if book is not None and row.get("book") != book:
             continue
-        tally.offered()
-        refusal = check_row(row)
-        if refusal is None:
-            kept.append(dict(row))
-            continue
         prop_stat = row.get("prop_stat")
         market = str(prop_stat if prop_stat is not None else row.get("market_type"))
         row_book = str(row.get("book"))
-        tally.add(refusal, market, row_book)
+        refusal = check_row(row)
+        tally.record(refusal, market, row_book)
+        if refusal is None:
+            kept.append(dict(row))
+            continue
         shown = market if prop_stat is None else f"{market} (player {row.get('player_id')})"
         log.info(
             "refused game %s %s/%s %s: %s",
@@ -262,23 +253,6 @@ async def load_odds(
 # ---------------------------------------------------------------------------
 # Odds rows and the database
 # ---------------------------------------------------------------------------
-
-
-def _stamp_param(value: Any) -> datetime | None:
-    """A row's ``book_line_at`` as an aware datetime for the TIMESTAMPTZ column.
-
-    A naive datetime is read as UTC (the vendor stamps in UTC); ISO-8601 text is
-    parsed; anything else (``None``, a row without the key) gives ``None``.
-    """
-    if isinstance(value, datetime):
-        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-    if isinstance(value, str) and value.strip():
-        try:
-            parsed = datetime.fromisoformat(value.strip())
-        except ValueError:
-            return None
-        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
-    return None
 
 
 #: The raw.game_odds INSERT. ``odds_hash`` stays the LAST parameter (two pinned
@@ -453,7 +427,7 @@ def game_odds_insert_args(game_pk: int, odds: Mapping[str, Any]) -> tuple[Any, .
         odds.get("over_ml"),
         odds.get("under_ml"),
         odds.get("draw_ml"),  # The tie price of a three-way segment moneyline
-        _stamp_param(odds.get("book_line_at")),  # The vendor's stamp
+        to_utc(odds.get("book_line_at")),  # The vendor's stamp
         _odds_hash(dict(odds)),  # stays LAST: two pinned tests read it last
     )
 
@@ -476,7 +450,7 @@ def prop_odds_insert_args(prop: Mapping[str, Any]) -> tuple[Any, ...]:
         prop.get("book", "consensus"),
         prop.get("line_type", "current"),
         prop.get("is_sharp_book", False),
-        _stamp_param(prop.get("book_line_at")),  # The vendor's stamp
+        to_utc(prop.get("book_line_at")),  # The vendor's stamp
         _prop_odds_hash(dict(prop)),  # stays LAST
     )
 
@@ -612,31 +586,6 @@ _CLOSING_PROP_UPDATE_SQL = """
             """
 
 
-#: The price columns of a game row and of a prop row. Postgres stores a
-#: price as INTEGER. A writer may have hashed it as a float: the BettingPros
-#: provider reads every price as a float (-110.0, not -110).
-_GAME_PRICE_KEYS: tuple[str, ...] = (
-    "home_ml",
-    "away_ml",
-    "draw_ml",
-    "home_spread_ml",
-    "away_spread_ml",
-    "over_ml",
-    "under_ml",
-)
-
-
-_PROP_PRICE_KEYS: tuple[str, ...] = ("over_ml", "under_ml")
-
-
-#: The line columns. Postgres stores a line as FLOAT. A writer may have
-#: hashed a whole line as an int (5, not 5.0).
-_GAME_LINE_KEYS: tuple[str, ...] = ("home_spread", "away_spread", "total_line")
-
-
-_PROP_LINE_KEYS: tuple[str, ...] = ("line",)
-
-
 def _as_float(value: Any) -> Any:
     """An int price as a float; any other value unchanged."""
     if isinstance(value, int) and not isinstance(value, bool):
@@ -655,12 +604,14 @@ def _hash_typings(row: Mapping[str, Any], is_prop: bool) -> list[dict[str, Any]]
     """The four ways a writer may have typed the row's numbers before it hashed them.
 
     The hash writes an int as ``-110`` and a float as ``-110.000000``, so one
-    price hashes two ways. The first typing is the row as read. The last is the
+    price hashes two ways. Postgres stores a price as INTEGER and a line as FLOAT, but a
+    writer may have hashed a price as a float (the BettingPros provider reads every price
+    as one) or a whole line as an int. The first typing is the row as read. The last is the
     BettingPros provider's typing (float prices, float lines): the typing the
     nightly loader writes.
     """
-    prices = _PROP_PRICE_KEYS if is_prop else _GAME_PRICE_KEYS
-    lines = _PROP_LINE_KEYS if is_prop else _GAME_LINE_KEYS
+    prices = PROP_PRICE_FIELDS if is_prop else GAME_PRICE_FIELDS
+    lines = [f for f in (PROP_ODDS_FIELDS if is_prop else GAME_ODDS_FIELDS) if f not in prices]
     as_read = dict(row)
     int_lines = {**as_read, **{k: _as_int(as_read[k]) for k in lines if k in as_read}}
     both = {**int_lines, **{k: _as_float(as_read[k]) for k in prices if k in as_read}}

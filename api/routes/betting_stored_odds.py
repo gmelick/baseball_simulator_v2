@@ -292,8 +292,8 @@ def _stored_rows_by_market(
     default is the closing line only. Only each book's latest usable row
     counts (:func:`_latest_pregame_rows`).
     That row is kept when its book is one a bettor can use, every price and
-    line of its market is present, no price is 0 (no such American price) and
-    the load guard (:func:`betting.validate_odds.check_row`) passes it. Each
+    line of its market is present and the load guard
+    (:func:`betting.validate_odds.check_row`) passes it. Each
     market's list is sorted by :func:`_graded_order`: the first row is the
     graded book's.
 
@@ -308,8 +308,6 @@ def _stored_rows_by_market(
             continue
         columns = [c for _, price, line in sides for c in (price, line) if c is not None]
         if any(row.get(c) is None for c in columns):
-            continue
-        if any(float(row[price]) == 0.0 for _, price, _ in sides):
             continue
         if check_row(row) is not None:
             continue

@@ -27,7 +27,6 @@ from datetime import (
 from typing import Any
 
 from betting.load_odds_to_db import (
-    _stamp_param,
     game_offers,
     promote_closing_game_rows,
     promote_closing_prop_rows,
@@ -36,6 +35,7 @@ from betting.load_odds_to_db import (
 )
 from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
+from ingest.convert_values import to_utc
 from ingest.mlb.schedule import is_postponed, was_moved
 
 log = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ def scheduled_start_of(game: Mapping[str, Any]) -> datetime | None:
     The entry's ``gameDate`` is ISO 8601 UTC text ("2026-10-09T23:05:00Z").
     A missing or unreadable value gives ``None``.
     """
-    return _stamp_param(game.get("gameDate"))
+    return to_utc(game.get("gameDate"))
 
 
 def forget_odds_game(provider: Any, game_pk: Any) -> None:

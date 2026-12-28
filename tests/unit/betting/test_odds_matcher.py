@@ -1105,11 +1105,8 @@ class TestTheGuardRule:
         provider = _Stub(_745175, _745175_EVENTS, offers=_745175_OFFERS)
         tally = RefusalTally()
         for row in provider.get_odds_by_book(745175, line_type="closing", market_type="moneyline"):
-            tally.offered()
-            refusal = check_row(row)
-            if refusal is not None:
-                tally.add(refusal, row["market_type"], row["book"])
-        assert tally.counts() == {
+            tally.record(check_row(row), row["market_type"], row["book"])
+        assert tally.counts == {
             ("stamped_before_postponement", "moneyline", "bet365"): 1,
             ("stamped_before_postponement", "moneyline", "draftkings"): 1,
         }
