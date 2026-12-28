@@ -2,7 +2,7 @@
 =============================
 Unit tests for the odds hash and its migration (SIM-157).  These tests confirm:
 
-  * The hash in `betting.load_odds_to_db._odds_hash` does not depend on the
+  * The hash in `betting.load_odds_to_db.hash_odds` does not depend on the
     order of the payload's keys, and two distinct payloads get two hashes.
   * The Alembic migration `0012` chains correctly off `0011`.
 """
@@ -19,7 +19,7 @@ class TestOddsHashConsistency(unittest.TestCase):
     """The live pipeline's hash gives one fingerprint per quote."""
 
     def test_hash_is_stable_across_dict_orderings(self):
-        from betting.load_odds_to_db import _odds_hash
+        from betting.load_odds_to_db import hash_odds
 
         keys = (
             "book",
@@ -39,12 +39,12 @@ class TestOddsHashConsistency(unittest.TestCase):
         payload_a = dict.fromkeys(keys, 1)
         payload_b = {k: payload_a[k] for k in reversed(keys)}
         self.assertEqual(
-            _odds_hash(payload_a),
-            _odds_hash(payload_b),
+            hash_odds(payload_a),
+            hash_odds(payload_b),
         )
 
     def test_distinct_payloads_produce_distinct_hashes(self):
-        from betting.load_odds_to_db import _odds_hash
+        from betting.load_odds_to_db import hash_odds
 
         base = {
             "book": "consensus",
@@ -63,8 +63,8 @@ class TestOddsHashConsistency(unittest.TestCase):
         }
         modified = dict(base, home_ml=-160)  # 1pp price change → different hash
         self.assertNotEqual(
-            _odds_hash(base),
-            _odds_hash(modified),
+            hash_odds(base),
+            hash_odds(modified),
         )
 
 

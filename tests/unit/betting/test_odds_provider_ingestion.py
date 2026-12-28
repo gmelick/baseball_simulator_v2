@@ -8,7 +8,7 @@ Permanent regression suite for the live odds cycle. SIM-645 moved the load into
 thread, then ``write_offers`` into the pool. These tests check:
 
   1. The prop cycle writes its rows into raw.prop_odds, one batch per offer.
-  2. ``mark_closing_prop_lines`` stamps the closing prop line.
+  2. ``promote_closing_rows`` stamps the closing prop line.
   3. Every book the provider names is stored under its own label, with the
      provider's ``is_sharp_book`` flag unchanged.
   4. The load guard's refusals are counted and never written; a failed fetch or
@@ -57,10 +57,14 @@ from tests.bp_recorded import (  # noqa: E402
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
 from betting.load_current_odds import (  # noqa: E402
-    mark_closing_prop_lines,
     prop_roles_from_game_state,
 )
-from betting.load_odds_to_db import _prop_odds_hash, game_offers, prop_offers  # noqa: E402
+from betting.load_odds_to_db import (  # noqa: E402
+    game_offers,
+    hash_odds,
+    promote_closing_rows,
+    prop_offers,
+)
 from betting.markets import BATTER_PROP_STATS, PITCHER_PROP_STATS  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
@@ -77,7 +81,6 @@ def _make_pipeline(provider: Any = None) -> LiveIngestionPipeline:
     """
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = AsyncMock()
-    p._db.fetchval.return_value = False  # no last_seen_at column: the plain insert
     p._last_prop_fetch = {}
     p._odds = provider if provider is not None else Recorded92857()
     return p
@@ -155,14 +158,7 @@ class TestPropCycleWrites:
         assert "odds_hash" in sql, "SIM-340 dedup column not written"
         assert "ON CONFLICT" in sql, "SIM-340 dedup ON CONFLICT not used"
         assert "book_line_at" in sql, "SIM-555 stamp column not written"
-        assert "last_seen_at" not in sql  # no Alembic 0029 column: the plain insert
-
-    @pytest.mark.asyncio
-    async def test_restamp_when_the_last_seen_column_exists(self) -> None:
-        pipeline = _make_pipeline()
-        pipeline._db.fetchval.return_value = True
-        await pipeline._persist_prop_odds_cycle(GAME_92857, _make_game_state())
-        assert "last_seen_at" in pipeline._db.executemany.await_args_list[0].args[0]
+        assert "DO UPDATE SET last_seen_at = NOW()" in sql
 
     @pytest.mark.asyncio
     async def test_the_markets_follow_the_role(self) -> None:
@@ -249,7 +245,7 @@ class TestGuardAndFailures:
                 GAME_92857, {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
             )
         assert "strikeouts" in provider.calls
-        assert "prop fetch failed" in caplog.text
+        assert "odds fetch failed" in caplog.text
         assert written > 0
         assert all(bind[4] != "strikeouts" for bind in _sent(pipeline._db))
 
@@ -272,7 +268,7 @@ class TestGuardAndFailures:
 
 
 # ===========================================================================
-# AC#2 — mark_closing_prop_lines stamps closing lines
+# AC#2 — promote_closing_rows stamps closing lines
 # ===========================================================================
 
 
@@ -291,7 +287,7 @@ def _current_prop_row(row_id: int, player_id: int, *, line_type: str = "current"
         "over_ml": -115,
         "under_ml": -105,
     }
-    row["odds_hash"] = _prop_odds_hash(row)
+    row["odds_hash"] = hash_odds(row)
     return row
 
 
@@ -301,14 +297,16 @@ class TestMarkClosingPropLines:
 
     @pytest.mark.asyncio
     async def test_marks_closing_prop_lines(self) -> None:
-        """mark_closing_prop_lines promotes raw.prop_odds current->closing."""
+        """promote_closing_rows promotes raw.prop_odds current->closing."""
         pipeline = _make_pipeline()
         rows = [_current_prop_row(1, 100), _current_prop_row(2, 200)]
-        pipeline._db.fetch.side_effect = [rows, []]  # the read, then the existence check
+        pipeline._db.fetch.return_value = rows
         pipeline._db.execute.return_value = "UPDATE 2"
         first_pitch = datetime(2024, 8, 15, 19, 5, tzinfo=UTC)
 
-        updated = await mark_closing_prop_lines(pipeline._db, 745000, first_pitch)
+        updated = await promote_closing_rows(
+            pipeline._db, 745000, first_pitch, scheduled_start=None, props=True
+        )
 
         assert updated == 2
         read_sql = pipeline._db.fetch.await_args_list[0].args[0]
@@ -321,14 +319,18 @@ class TestMarkClosingPropLines:
         assert "line_type = 'closing'" in sql
         assert "line_type = 'current'" in sql
         assert ids == [1, 2]
-        assert hashes == [_prop_odds_hash({**row, "line_type": "closing"}) for row in rows]
+        assert hashes == [hash_odds({**row, "line_type": "closing"}) for row in rows]
 
     @pytest.mark.asyncio
     async def test_closing_returns_zero_when_no_rows(self) -> None:
         pipeline = _make_pipeline()
         pipeline._db.fetch.return_value = []
-        updated = await mark_closing_prop_lines(
-            pipeline._db, 745000, datetime(2024, 8, 15, tzinfo=UTC)
+        updated = await promote_closing_rows(
+            pipeline._db,
+            745000,
+            datetime(2024, 8, 15, tzinfo=UTC),
+            scheduled_start=None,
+            props=True,
         )
         assert updated == 0
         pipeline._db.execute.assert_not_awaited()
@@ -337,8 +339,12 @@ class TestMarkClosingPropLines:
     async def test_second_call_promotes_nothing(self) -> None:
         pipeline = _make_pipeline()
         pipeline._db.fetch.return_value = [_current_prop_row(1, 100, line_type="closing")]
-        updated = await mark_closing_prop_lines(
-            pipeline._db, 745000, datetime(2024, 8, 15, tzinfo=UTC)
+        updated = await promote_closing_rows(
+            pipeline._db,
+            745000,
+            datetime(2024, 8, 15, tzinfo=UTC),
+            scheduled_start=None,
+            props=True,
         )
         assert updated == 0
         pipeline._db.execute.assert_not_awaited()
@@ -346,10 +352,10 @@ class TestMarkClosingPropLines:
     @pytest.mark.asyncio
     async def test_closing_passes_game_and_pitch_time(self) -> None:
         pipeline = _make_pipeline()
-        pipeline._db.fetch.side_effect = [[_current_prop_row(1, 100)], []]
+        pipeline._db.fetch.return_value = [_current_prop_row(1, 100)]
         pipeline._db.execute.return_value = "UPDATE 1"
         first_pitch = datetime(2024, 8, 15, 19, 5, tzinfo=UTC)
-        await mark_closing_prop_lines(pipeline._db, 777, first_pitch)
+        await promote_closing_rows(pipeline._db, 777, first_pitch, scheduled_start=None, props=True)
         args = pipeline._db.fetch.await_args_list[0].args
         assert 777 in args
         assert first_pitch in args
@@ -405,11 +411,11 @@ class TestFetchCadence:
 class TestDedupHash:
     def test_identical_quotes_same_hash(self) -> None:
         a, b = recorded_prop_rows()[0], recorded_prop_rows()[0]
-        assert _prop_odds_hash(a) == _prop_odds_hash(b)
+        assert hash_odds(a) == hash_odds(b)
 
     def test_different_book_different_hash(self) -> None:
         rows = recorded_prop_rows()
-        assert len({_prop_odds_hash(r) for r in rows}) == len(rows)
+        assert len({hash_odds(r) for r in rows}) == len(rows)
 
     def test_different_line_type_different_hash(self) -> None:
         current = {r["book"]: r for r in recorded_prop_rows()}
@@ -417,9 +423,9 @@ class TestDedupHash:
         assert {r["book"] for r in closing} == set(current)
         for row in closing:
             same_book = current[row["book"]]
-            assert _prop_odds_hash(row) != _prop_odds_hash(same_book)
+            assert hash_odds(row) != hash_odds(same_book)
             # A stored opening row of the same prices has its own hash too.
-            assert _prop_odds_hash({**same_book, "line_type": "opening"}) not in (
-                _prop_odds_hash(row),
-                _prop_odds_hash(same_book),
+            assert hash_odds({**same_book, "line_type": "opening"}) not in (
+                hash_odds(row),
+                hash_odds(same_book),
             )

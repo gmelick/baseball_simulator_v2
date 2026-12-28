@@ -43,7 +43,7 @@ closing price). The model is not judged by it (owner ruling 2026-09-28).
 
 **Getting the odds in.**
 
-1. `betting.load_odds_to_db.odds_source()` builds the one odds source, `BettingProsOddsProvider`. It
+1. `BettingProsOddsProvider` is the one odds source; each of the two callers builds its own. It
    reads the vendor key from `ODDS_API_KEY`. Without the key, every BettingPros read fails
    with one plain message; the provider logs it, counts it in `read_failures` and returns
    no rows.
@@ -54,15 +54,15 @@ closing price). The model is not judged by it (owner ruling 2026-09-28).
    per book (`fetch_odds.py`). A row is written for each book that prices every side.
 4. `betting.load_odds_to_db` drops a row with no price (`has_price`), runs the load guard on the rest
    (`validate_odds.check_row`), logs and counts each refusal, and writes the kept rows of one
-   offer in one `executemany`. The odds hash skips a row already stored.
+   offer in one `executemany`. A price already stored only gets a new `last_seen_at`.
 5. Two callers run steps 3 and 4.
    * The live service ([Live service](live.md)) loads the current lines of every
      watched game once a minute, and of each Preview game every ten minutes. Its follower
      keeps the clocks and calls `betting.load_current_odds` for the load: the fetch on the
      follower's vendor thread (`game_offers`, `prop_offers`), the write on its event loop
      (`write_offers`). At first pitch it stamps each book's last pre-pitch row as
-     `closing` (`mark_closing_lines`, `mark_closing_prop_lines`).
-   * The historical loader (`python -m betting.historical_loader`) calls `load_odds` for each Final
+     `closing` (`load_odds_to_db.promote_closing_rows`).
+   * The historical loader (`python -m betting.historical_loader`) runs the same steps for each Final
      game. The scheduler's `nightly-closing-lines` job
      ([`operations/jobs/nightly_closing_lines.sh`](../../operations/jobs/nightly_closing_lines.sh)) runs it
      at 10:30 UTC over last season and this one; it loads only the games missing a
@@ -107,7 +107,7 @@ functions.
 | `PropRole` | The type of a player's role: `pitcher`, `batter` or `both`. `both` is the safe default for an unknown role or a two-way player. | `historical_loader.py`, `load_current_odds.py`, `load_odds_to_db.py`, `live/follow_games.py` |
 | `GAME_MARKET_TYPES` / `FULL_GAME_MARKET_TYPES` | The fifteen game markets; the three full-game ones (`moneyline`, `runline`, `total`). | the routes, the loaders, `validation/accuracy/`, `simulation/outputs/game_market_prices.py` |
 | `GAME_MARKET_KIND` / `GAME_MARKET_SEGMENT` / `GAME_MARKET_SIDE` / `GAME_MARKET_NAMES` | Per market: the kind (`moneyline`, `segment_moneyline`, `runline`, `total`, `yes_no`), which says the columns it fills. A `segment_moneyline` market is a first-inning or first-five moneyline; a book that refunds a tie posts two prices under it, and its row has no `draw_ml`. `LOADED_LINE_TYPES` holds the two line types a loader writes; the segment (full game, first inning, first five); the team of a team total; the display name. | the same, `validate_odds.py` |
-| `GAME_ODDS_FIELDS` / `GAME_PRICE_FIELDS` / `PROP_ODDS_FIELDS` / `PROP_PRICE_FIELDS` | The price and line columns of a game row and of a prop row; the price columns alone. | `fetch_odds.py`, `load_odds_to_db.closing_hash`, `validate_odds.py` |
+| `GAME_ODDS_FIELDS` / `GAME_PRICE_FIELDS` / `PROP_ODDS_FIELDS` / `PROP_PRICE_FIELDS` | The price and line columns of a game row and of a prop row; the price columns alone. | `fetch_odds.py`, `load_odds_to_db.hash_odds`, `validate_odds.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `BOOK_IDS_BY_NAME` / `BETTABLE_KINDS` | The books by id, their kind (sportsbook, fantasy app, exchange, prediction market, blend) and their short names. Only a sportsbook is bettable. | the `book_*` helpers, `historical_loader.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `book_display_name` / `resolve_book` | Each book's display name and its kind. `resolve_book` gives the book for a name a person typed (`Draft Kings`). To rename a book, migrate its stored rows too. | `fetch_odds.py`, `historical_loader.py`, the betting routes, `validation/accuracy/`, the probes |
 | `GRADED_BOOK_PREFERENCE` / `graded_row_order_sql` | The graded book order (DraftKings first), and as an SQL `ORDER BY` tail. | `fetch_odds.get_odds`, `api/routes/betting_stored_odds.py`, `betting_card.py`, `validation/accuracy/pricing.py`, the probes |
@@ -181,8 +181,8 @@ half the live cadence; 0 turns the caches off). `BETTINGPROS_MAX_RETRIES` (defau
 * Leave `BETTINGPROS_MAX_RETRIES` unset in the app and the live service. A retry waits with
   `time.sleep`, which stalls the live service's vendor thread. Only the historical loader
   turns retries on (`--retries`).
-* The provider reads every price as a float (`-110.0`). The closing stamp's hash
-  (`load_odds_to_db.closing_hash`) depends on that typing.
+* The provider reads every price as a float (`-110.0`); Postgres stores it as an integer.
+  `load_odds_to_db.hash_odds` writes both the same way.
 
 ### `betting/validate_odds.py`
 
@@ -203,21 +203,19 @@ formula. `zero_price` runs first, so the formula never sees a price of 0.
 
 ### `betting/load_odds_to_db.py`
 
-[Source](../../betting/load_odds_to_db.py) · 751 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py)
+[Source](../../betting/load_odds_to_db.py) · 424 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py)
 
-The one load path, the insert statements, the odds hash and the closing stamp.
+The one load path: fetch, check, write. The file also holds the odds hash and the closing stamp.
 
 | Name | What it does | Called from |
 |---|---|---|
-| `odds_source()` | A new `BettingProsOddsProvider`, the one odds source. | `historical_loader.py`, the live follower (`live/follow_games.py`) |
-| `game_offers` / `prop_offers` | Every book's priced rows, one offer per (line type, market) or per (player, market, line type). A fetch that raises is logged, counted under `fetch`, and the next market runs. These block on the network. | `load_odds`; `load_current_odds.load_game_odds`, `load_prop_odds` on the live vendor thread |
+| `game_offers` / `prop_offers` | Every book's priced rows, one offer per (line type, market) or per (player, market, line type). A fetch that raises is logged, counted under `fetch`, and the next market runs. These block on the network. | `historical_loader.run`; `load_current_odds.load_game_odds`, `load_prop_odds` on the live vendor thread |
 | `keep_rows` | The rows of one offer the guard keeps; logs each refusal at INFO and counts it. `book` keeps one book. | `write_offers` |
-| `write_offers` | Checks and writes each offer, one `executemany` per offer. A write that raises is logged, counted under `write`, and the next offer runs. Returns the rows sent. | `load_odds`; `load_current_odds.load_game_odds`, `load_prop_odds` |
-| `load_odds(conn, provider, game_pk, ...)` | Fetch, keep, check and write one game's odds. `game_markets=None` skips the game markets; `roles=None` skips the props. | `historical_loader.py` |
-| `insert_game_odds_rows` / `insert_prop_odds_rows` / `game_odds_insert_args` / `prop_odds_insert_args` | The two INSERTs, `ON CONFLICT ... DO NOTHING` on the odds hash. With `restamp`, a row the book still posts gets `last_seen_at = NOW()` instead (Alembic 0029). | `write_offers` |
-| `_odds_hash` / `_prop_odds_hash` | The SHA-256 of the row's book, line type, market and prices. The vendor stamp is not in it, so an unchanged price fetched again deduplicates. | the insert arguments |
-| `promote_closing_game_rows` / `promote_closing_prop_rows` | At first pitch: per (market, book), or per (player, prop, book), the latest pre-pitch `current` row stamped no later than the start plus 15 minutes becomes `closing`. A key that holds a closing row is done, so a second call promotes nothing. | `load_current_odds.mark_closing_lines`, `mark_closing_prop_lines` |
-| `closing_hash` / `closing_candidates` | The promoted row's new hash is the hash of the same row as `closing`, so the nightly loader's identical row deduplicates against it. | `_promote_closing_rows` |
+| `write_offers` | Checks and writes each offer, one `executemany` per offer. A write that raises is logged, counted under `write`, and the next offer runs. Returns the rows sent. | `historical_loader.run`; `load_current_odds.load_game_odds`, `load_prop_odds` |
+| `insert_odds_rows(conn, rows)` | Inserts one offer's rows, all game rows or all prop rows, in one `executemany`. A price the book still posts (the same hash) only gets `last_seen_at = NOW()`. A row that lacks a column raises. | `write_offers` |
+| `hash_odds(row)` | The SHA-256 of a game row's or a prop row's book, line type, market and prices. The vendor stamp is not in it, so an unchanged price fetched again is not stored twice. Do not change its field lists: every stored hash would stop matching. | `insert_odds_rows`, `closing_candidates` |
+| `promote_closing_rows(..., props)` | At first pitch: per (market, book), or with `props` per (player, prop, book), the latest pre-pitch `current` row stamped no later than the start plus 15 minutes becomes `closing`. One read, then one update. A key that holds a closing row is done, so a second call promotes nothing. | `LiveIngestionPipeline._mark_closing_rows` |
+| `closing_candidates` | The rows to promote, each with the hash of the same row as `closing`, so the nightly loader's identical row deduplicates against it. | `promote_closing_rows` |
 
 **Watch out:** when a row with the new closing hash already exists, the loader got there
 first, and the live row stays `current`. A key with no closing row at first pitch (a book
@@ -225,7 +223,7 @@ that first posts in play) can take an in-play row on a later promotion.
 
 ### `betting/load_current_odds.py`
 
-[Source](../../betting/load_current_odds.py) · 340 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
+[Source](../../betting/load_current_odds.py) · 258 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
 
 One game's current lines, every book: what the live service adds to the load path. The
 live follower decides when (its one-minute and ten-minute clocks, [Live service](live.md));
@@ -233,11 +231,10 @@ these functions do the load when it calls them.
 
 | Name | What it does | Called from |
 |---|---|---|
-| `load_game_odds(db, provider, game_pk, *, off_loop, tally, restamp)` | Every book's row of the fifteen game markets: `game_offers` through `off_loop` (the follower's vendor thread), then `write_offers`. Returns the rows sent. | `LiveIngestionPipeline._persist_game_odds_cycle` |
-| `load_prop_odds(db, provider, game_pk, roles, *, off_loop, tally, restamp)` | Every book's rows of each player's prop markets: the pitcher markets for a pitcher, the batter markets for a hitter, both for a two-way or unknown player. | `LiveIngestionPipeline._persist_prop_roles_cycle` |
+| `load_game_odds(db, provider, game_pk, *, off_loop, tally)` | Every book's row of the fifteen game markets: `game_offers` through `off_loop` (the follower's vendor thread), then `write_offers`. Returns the rows sent. | `LiveIngestionPipeline._persist_game_odds_cycle` |
+| `load_prop_odds(db, provider, game_pk, roles, *, off_loop, tally)` | Every book's rows of each player's prop markets: the pitcher markets for a pitcher, the batter markets for a hitter, both for a two-way or unknown player. | `LiveIngestionPipeline._persist_prop_roles_cycle` |
 | `prop_roles_from_game_state` | The players of a built game state and their roles: the pitcher on the mound, and each lineup entry by its box position. A pitcher code, a missing position or a player seen in two roles reads both. | `LiveIngestionPipeline._persist_prop_odds_cycle` |
 | `prop_roles_from_schedule` | The same from a schedule entry before first pitch: the probable pitchers, then the posted lineups by primary position. | `LiveIngestionPipeline._persist_pregame_odds` |
-| `mark_closing_lines` / `mark_closing_prop_lines` | The closing stamp at first pitch: `promote_closing_game_rows` and `promote_closing_prop_rows`, with a log line of the rows promoted. | `LiveIngestionPipeline._mark_closing_rows` |
 | `fetch_broadcast_odds` | The one row the live refresh sends to the browsers: the graded book's moneyline (`get_odds`). A blocking read, run on the vendor thread; never stored. | `LiveIngestionPipeline._refresh_game_state` |
 | `jsonable_odds` | That row made safe for JSON: the guard-only keys go (`scheduled_start`, `game_date`, `postponed_start`), and a date goes as ISO-8601 text. | `_refresh_game_state` |
 | `odds_facts_may_be_stale`, `forget_odds_game` | Whether a schedule entry says the provider's cached facts of its game may be old (postponed, suspended, moved or made up), and the call that drops them. | `LiveIngestionPipeline._sync_live_games` |
@@ -248,14 +245,14 @@ these functions do the load when it calls them.
 
 ### `betting/historical_loader.py`
 
-[Source](../../betting/historical_loader.py) · 791 lines · Tests: [test_historical_odds_load.py](../../tests/unit/betting/test_historical_odds_load.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py)
+[Source](../../betting/historical_loader.py) · 785 lines · Tests: [test_historical_odds_load.py](../../tests/unit/betting/test_historical_odds_load.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_loader_retry.py](../../tests/unit/betting/test_odds_loader_retry.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py)
 
 Loads the odds of finished games. By default it picks only the Final games of the seasons
 that are missing odds: a game with no stored row at one of the run's line types. Props
 count only for a game with lineup rows. A game the loader already tried is skipped: one
 of its rows was fetched or seen again two or more days after the game date. So each game
 gets two nightly tries. `--reload` picks every Final game. For each game
-it calls `load_odds`: the game markets, then the props of every player in
+it loads the game markets, then the props of every player in
 `raw.game_lineups` (a pitcher gets the pitcher markets, every other player the batter
 markets).
 

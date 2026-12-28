@@ -54,12 +54,10 @@ from betting.load_current_odds import (
     prop_roles_from_schedule,
 )
 from betting.load_odds_to_db import (
-    _GAME_ODDS_INSERT_SQL,
-    _PROP_ODDS_INSERT_SQL,
-    _odds_hash,
-    _prop_odds_hash,
-    insert_game_odds_rows,
-    insert_prop_odds_rows,
+    _INSERT_GAME_SQL,
+    _INSERT_PROP_SQL,
+    hash_odds,
+    insert_odds_rows,
 )
 from betting.markets import (
     GAME_MARKET_TYPES,
@@ -121,11 +119,7 @@ def _minutes_ago(minutes: float) -> datetime:
 
 
 def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
-    """A pipeline built without ``__init__`` (the tests/conftest.py idiom).
-
-    ``_last_seen_column`` is False: a database before Alembic 0029, so the plain
-    insert SQL runs.
-    """
+    """A pipeline built without ``__init__`` (the tests/conftest.py idiom)."""
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = AsyncMock()
     p._redis = None
@@ -137,7 +131,6 @@ def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
     p._completed_games = set()
     p._play_histories = {}
     p._last_prop_fetch = {}
-    p._last_seen_column = False
     for key, value in attrs.items():
         setattr(p, key, value)
     return p
@@ -153,9 +146,6 @@ def _patch_run(monkeypatch, games: list[int], roles: Any, provider: Any) -> _Rec
     async def _create_pool(*args, **kwargs):
         return pool
 
-    async def _no_column(*args, **kwargs):
-        return False
-
     import sys
     import types
 
@@ -165,8 +155,7 @@ def _patch_run(monkeypatch, games: list[int], roles: Any, provider: Any) -> _Rec
     monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
     monkeypatch.setattr(loader, "_fetch_final_games", _games)
     monkeypatch.setattr(loader, "_fetch_lineup_roles", roles)
-    monkeypatch.setattr(loader, "pg_column_exists_async", _no_column)
-    monkeypatch.setattr(loader, "odds_source", lambda: provider)
+    monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda: provider)
     return pool
 
 
@@ -320,7 +309,7 @@ class TestMissingOddsQueryRuns:
 
         monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
         monkeypatch.setattr(loader, "_fetch_final_games", _games)
-        monkeypatch.setattr(loader, "odds_source", Recorded92857)
+        monkeypatch.setattr(loader, "BettingProsOddsProvider", Recorded92857)
         base = ["--seasons", "2019"]
         assert await loader.run(loader.parse_args([*base, "--no-props"])) == 0
         assert "raw.prop_odds" not in seen[-1]["missing_sql"]
@@ -365,7 +354,7 @@ class TestLoaderRunSummary:
         assert await loader.run(args) == 0
         # One offer, one batch: FanDuel's row; the blend's and Caesars' are refused.
         ((sql, rows),) = pool.batches
-        assert sql == _GAME_ODDS_INSERT_SQL
+        assert sql == _INSERT_GAME_SQL
         assert [r[3] for r in rows] == ["fanduel"]
         text = caplog.text
         assert "guard refusals: 2 of 3 rows offered" in text
@@ -491,7 +480,7 @@ class TestLiveCyclePersistsEveryBook:
         batches = {call.args[1][0][5]: call.args for call in p._db.executemany.await_args_list}
         assert set(batches) == {"moneyline", "total", "runline"}
         for sql, params in batches.values():
-            assert sql == _GAME_ODDS_INSERT_SQL
+            assert sql == _INSERT_GAME_SQL
             assert len({row[3] for row in params}) == 10  # one row per book
             assert {row[4] for row in params} == {"current"}
         assert p._refusal_tally().offered == _GAME_ROWS
@@ -521,7 +510,7 @@ class TestLiveCyclePersistsEveryBook:
         written = await p._persist_prop_odds_cycle(GAME_92857, state)
         assert written == _MILLER_ROWS
         batches = [call.args for call in p._db.executemany.await_args_list]
-        assert {sql for sql, _rows in batches} == {_PROP_ODDS_INSERT_SQL}
+        assert {sql for sql, _rows in batches} == {_INSERT_PROP_SQL}
         by_stat = {rows[0][4]: sorted(r[8] for r in rows) for _sql, rows in batches}
         assert by_stat["hits_allowed"] == ["fanduel", "sugarhouse"]
         assert len(by_stat["strikeouts"]) == 8
@@ -540,7 +529,7 @@ class TestLiveCyclePersistsEveryBook:
         caplog.set_level(logging.WARNING, logger="betting.load_odds_to_db")
         state = {"current_pitcher_id": BRYCE_MILLER, "home_lineup": [], "away_lineup": []}
         assert await p._persist_prop_odds_cycle(GAME_92857, state) == 2  # the hits allowed
-        assert f"prop fetch failed game {GAME_92857} current/strikeouts" in caplog.text
+        assert f"odds fetch failed game {GAME_92857} current/strikeouts" in caplog.text
 
     def test_the_tally_is_created_lazily_for_a_new_built_pipeline(self) -> None:
         p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
@@ -952,39 +941,32 @@ class TestRefreshLoop:
 
 class TestTheWriters:
     @pytest.mark.asyncio
-    async def test_an_empty_batch_sends_nothing(self) -> None:
-        pool = _RecordingPool()
-        assert await insert_game_odds_rows(pool, GAME_92857, []) == 0
-        assert await insert_prop_odds_rows(pool, []) == 0
-        assert pool.batches == []
-
-    @pytest.mark.asyncio
     async def test_the_module_writers_send_one_batch_with_the_hash_last(self) -> None:
         pool = _RecordingPool()
         rows = recorded_game_rows("moneyline")
         props = recorded_prop_rows()
-        assert await insert_game_odds_rows(pool, GAME_92857, rows) == len(rows)
-        assert await insert_prop_odds_rows(pool, props) == len(props)
+        await insert_odds_rows(pool, rows)
+        await insert_odds_rows(pool, props)
         (game_sql, game_params), (prop_sql, prop_params) = pool.batches
-        assert (game_sql, prop_sql) == (_GAME_ODDS_INSERT_SQL, _PROP_ODDS_INSERT_SQL)
+        assert (game_sql, prop_sql) == (_INSERT_GAME_SQL, _INSERT_PROP_SQL)
         assert game_sql.index("book_line_at") < game_sql.index("odds_hash")
         for row, params in zip(rows, game_params, strict=True):
             assert len(params) == 19
             assert params[3] == row["book"]  # the book label
             assert params[-2] == row["book_line_at"]  # the stamp: aware UTC
-            assert params[-1] == _odds_hash(row)  # the hash, last
+            assert params[-1] == hash_odds(row)  # the hash, last
         for prop, params in zip(props, prop_params, strict=True):
             assert len(params) == 13
             assert params[8] == prop["book"]
             assert params[-2] == prop["book_line_at"]  # each book's own stamp
-            assert params[-1] == _prop_odds_hash(prop)
+            assert params[-1] == hash_odds(prop)
 
     def test_the_stamp_stays_out_of_the_hash(self) -> None:
         row = recorded_game_rows("moneyline")[0]
-        assert _odds_hash(row) == _odds_hash({**row, "book_line_at": None})
-        assert _odds_hash(row) != _odds_hash({**row, "book": "bp:99"})
+        assert hash_odds(row) == hash_odds({**row, "book_line_at": None})
+        assert hash_odds(row) != hash_odds({**row, "book": "bp:99"})
         prop = recorded_prop_rows()[0]
-        assert _prop_odds_hash(prop) == _prop_odds_hash({**prop, "book_line_at": None})
+        assert hash_odds(prop) == hash_odds({**prop, "book_line_at": None})
 
     def test_to_utc(self) -> None:
         assert to_utc(None) is None

@@ -1,3 +1,40 @@
+# CLEAN-UP — the odds loader does each thing once (SIM-715) — 2026-12-28
+
+**Why (owner decision).** The owner asked for a review of `betting/load_odds_to_db.py`, the file
+that fetches, checks and writes the odds. I proposed ten clean-ups, A to J, and an eleventh, K, in
+the API. The owner approved all eleven. The stored odds do not change.
+
+**What changed (Backend Developer, Betting / Markets Analyst).**
+
+- **A. The hash no longer guesses how a price was typed.** `hash_odds` writes every price and line
+  as a float. The closing stamp tried four typings before; all 98,628 stored current rows match
+  this one. `closing_hash`, `_hash_typings`, `_as_float` and `_as_int` are gone.
+- **B. A price the book still posts is always stamped again.** The `last_seen_at` column is there
+  since migration 0029, so the two column probes, the `restamp` option and the plain insert are gone.
+- **C. `odds_source()` is gone.** The two callers build `BettingProsOddsProvider()`.
+- **D. `load_odds` is gone.** The historical loader calls the fetch and write steps, as the live
+  service does.
+- **E. One hash function.** `hash_odds` replaces `_odds_hash` and `_prop_odds_hash`.
+- **F. One fetch step.** `game_offers` and `prop_offers` share `_fetch_offer`. The log line of a
+  failed prop fetch now reads "odds fetch failed", like a game market's.
+- **G. One insert.** `insert_odds_rows` takes game rows or prop rows. A row that lacks a column now
+  fails with a logged error. Before, a row with no book was stored as "consensus", a name no longer used.
+- **H. One closing function.** `promote_closing_rows(..., props)` replaces four functions in two files.
+- **I. The closing stamp is one read and one update.** The update itself skips a row whose closing
+  hash is already stored. A separate query did that before.
+- **J. The comments** say each rule once. The file header no longer names a caller that did not exist.
+- **K. The API has one stored-odds query.** The second one served a database before migration 0029.
+
+**The proof (QA / DevOps).** A scratch Postgres held two copies of the 136,566 stored rows of the 16
+games with current prices. The old code ran on one copy and the new code on the other. The closing
+stamp promoted the same 10,495 rows, with 5,261 loader rows planted in the way. A second call and
+46,355 rows sent through the insert also gave equal tables. The old and the new API read gave the
+same rows for every game.
+
+**Checks.** Unit lane: 6,600 passed (the folders in the app image, the top-level guards on
+the host). The slow tests (23), the regression lane (33) and the two integration files on the odds and
+live tables (21) pass. `ruff` and `mypy` pass. `load_odds_to_db.py` is 424 lines (751 before).
+
 # CLEAN-UP — the load guard says each thing once (SIM-714) — 2026-12-27
 
 **Why (owner decision).** The owner asked for a review of `betting/validate_odds.py`, the load

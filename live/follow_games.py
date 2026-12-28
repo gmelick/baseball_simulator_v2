@@ -26,17 +26,14 @@ from betting.load_current_odds import (
     jsonable_odds,
     load_game_odds,
     load_prop_odds,
-    mark_closing_lines,
-    mark_closing_prop_lines,
     odds_facts_may_be_stale,
     prop_roles_from_game_state,
     prop_roles_from_schedule,
     scheduled_start_of,
 )
-from betting.load_odds_to_db import odds_source
+from betting.load_odds_to_db import promote_closing_rows
 from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
-from db.introspect import pg_column_exists_async
 from ingest.games.parse_live_state import PlayHistory, build_live_state
 from ingest.games.write_live_state import write_live_state
 from ingest.games.write_parent_rows import (
@@ -159,7 +156,7 @@ class LiveIngestionPipeline:
         self._sim_cb: SimulationCallback | None = simulation_callback
 
         # The odds source: BettingPros; tests inject a fake here.
-        self._odds: BettingProsOddsProvider = odds_provider or odds_source()
+        self._odds: BettingProsOddsProvider = odds_provider or BettingProsOddsProvider()
 
         self._db: asyncpg.Pool | None = None
         self._redis: aioredis.Redis | None = None
@@ -398,8 +395,8 @@ class LiveIngestionPipeline:
         The first-pitch instant is the poll's own time (UTC now): the poll runs
         every 30 seconds, so the instant is at most 30 seconds after MLB
         flipped the status. The scheduled start is the entry's ``gameDate``.
-        The method calls :func:`mark_closing_lines` and
-        :func:`mark_closing_prop_lines`, logs the two counts and never raises:
+        The method calls :func:`promote_closing_rows` for the game markets and for
+        the props, logs the two counts and never raises:
         a failed promotion is logged, and the nightly closing pass repairs it.
         A restart mid-game calls it again, with a later instant. A key that
         already holds a closing row is done, so the call leaves it alone. One
@@ -415,14 +412,14 @@ class LiveIngestionPipeline:
             return 0, 0
         n_game = n_prop = 0
         try:
-            n_game = await mark_closing_lines(
-                self._db, game_pk, first_pitch_at, scheduled_start=scheduled_start
+            n_game = await promote_closing_rows(
+                self._db, game_pk, first_pitch_at, scheduled_start=scheduled_start, props=False
             )
         except Exception as exc:  # noqa: BLE001 — the poll must not stop on a failed promotion
             log.warning("closing game rows not promoted for game %s: %s", game_pk, exc)
         try:
-            n_prop = await mark_closing_prop_lines(
-                self._db, game_pk, first_pitch_at, scheduled_start=scheduled_start
+            n_prop = await promote_closing_rows(
+                self._db, game_pk, first_pitch_at, scheduled_start=scheduled_start, props=True
             )
         except Exception as exc:  # noqa: BLE001 — the poll must not stop on a failed promotion
             log.warning("closing prop rows not promoted for game %s: %s", game_pk, exc)
@@ -640,7 +637,6 @@ class LiveIngestionPipeline:
             game_pk,
             off_loop=self._off_loop,
             tally=self._refusal_tally(),
-            restamp=await self._last_seen_available(),
         )
 
     async def _persist_prop_odds_cycle(self, game_pk: int, game_state: dict) -> int:
@@ -685,7 +681,6 @@ class LiveIngestionPipeline:
             roles,
             off_loop=self._off_loop,
             tally=self._refusal_tally(),
-            restamp=await self._last_seen_available(),
         )
 
     def _should_resimulate(self, game_pk: int, feed: dict) -> tuple[bool, int]:
@@ -822,18 +817,6 @@ class LiveIngestionPipeline:
         except Exception as exc:
             log.warning("Redis cache write failed for game %s: %s", game_pk, exc)
 
-    async def _last_seen_available(self) -> bool:
-        """Whether ``raw.game_odds.last_seen_at`` exists (Alembic 0029), cached."""
-        known = getattr(self, "_last_seen_column", None)
-        if known is not None:
-            return bool(known)
-        try:
-            known = await pg_column_exists_async(self._db, "raw", "game_odds", "last_seen_at")
-        except Exception:  # noqa: BLE001 -- unknown means the plain insert
-            return False
-        self._last_seen_column = known
-        return known
-
     async def _off_loop(self, fn: Any, /, *args: Any, **kwargs: Any) -> Any:
         """Run a synchronous vendor read on the follower's one worker thread.
 
@@ -857,7 +840,7 @@ class LiveIngestionPipeline:
         """
         provider = getattr(self, "_odds", None)
         if provider is None:
-            provider = odds_source()
+            provider = BettingProsOddsProvider()
             self._odds = provider
         return provider
 

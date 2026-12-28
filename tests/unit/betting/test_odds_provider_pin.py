@@ -31,7 +31,6 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
-from betting.load_odds_to_db import odds_source  # noqa: E402
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
 
 # The environment name comes from its reader, so a rename fails the conftest check.
@@ -70,7 +69,7 @@ def test_the_vendor_seam_refuses_without_the_key(monkeypatch: pytest.MonkeyPatch
     network seam, one on ``urllib.request.urlopen``.
     """
     monkeypatch.delenv(_KEY_ENV, raising=False)
-    provider = odds_source()
+    provider = BettingProsOddsProvider()
     assert isinstance(provider, BettingProsOddsProvider), type(provider).__name__
 
     def _no_request(*args: object, **kwargs: object) -> dict:

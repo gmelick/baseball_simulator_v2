@@ -63,7 +63,7 @@ from betting.bettingpros.fetch_odds import (
     BettingProsOddsProvider,  # noqa: E402
 )
 from betting.load_current_odds import prop_roles_from_game_state  # noqa: E402
-from betting.load_odds_to_db import _prop_odds_hash, prop_offers  # noqa: E402
+from betting.load_odds_to_db import hash_odds, prop_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
     PITCHER_PROP_STATS,
@@ -175,7 +175,7 @@ class TestEveryMarketHashesApart:
     def test_every_market_hashes_differently_for_the_dedup(self) -> None:
         """One recorded strikeout row, relabelled per market, gives 15 hashes."""
         row = recorded_prop_rows(BRYCE_MILLER, "strikeouts")[0]
-        hashes = {_prop_odds_hash({**row, "prop_stat": s}) for s in PROP_STATS}
+        hashes = {hash_odds({**row, "prop_stat": s}) for s in PROP_STATS}
         assert len(hashes) == len(PROP_STATS)
 
 
@@ -228,7 +228,6 @@ def _make_pipeline() -> LiveIngestionPipeline:
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = AsyncMock()
     p._last_prop_fetch = {}
-    p._last_seen_column = False
     return p
 
 

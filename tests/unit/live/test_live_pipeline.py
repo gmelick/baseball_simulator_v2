@@ -21,7 +21,7 @@ Units covered:
     build → persist → broadcast → resim flow (orchestration)
   * _persist_game_odds_cycle / _persist_prop_roles_cycle — the load through
     betting.load_odds_to_db (game_offers / prop_offers, then write_offers) and the cadence gate
-  * mark_closing_lines / mark_closing_prop_lines — closing-line designation
+  * promote_closing_rows — closing-line designation
   * prop_roles_from_game_state (SIM-421)
   * _should_resimulate + _signal_resimulation callback dispatch
   * create_app manual /resimulate endpoint cooldown/429 (SIM-104)
@@ -58,14 +58,12 @@ from tests.bp_recorded import (  # noqa: E402
 )
 
 from betting.load_current_odds import (  # noqa: E402
-    mark_closing_lines,
-    mark_closing_prop_lines,
     prop_roles_from_game_state,
 )
 from betting.load_odds_to_db import (  # noqa: E402
-    _odds_hash,
-    _prop_odds_hash,
     game_offers,
+    hash_odds,
+    promote_closing_rows,
     prop_offers,
 )
 from betting.markets import BOOK_NAMES  # noqa: E402
@@ -578,7 +576,7 @@ class TestGameOddsCycle:
         assert mock_db_pool.executemany.await_count == len(offers)
         sql, params = mock_db_pool.executemany.await_args_list[0].args
         assert "raw.game_odds" in sql
-        assert "ON CONFLICT" in sql
+        assert "DO UPDATE SET last_seen_at = NOW()" in sql
         # The last bind is the odds_hash (64-char sha256 hex).
         assert all(isinstance(p[-1], str) and len(p[-1]) == 64 for p in params)
         # Every row is a real book's row under our name of the book.
@@ -592,21 +590,14 @@ class TestGameOddsCycle:
         assert await pipeline._persist_game_odds_cycle(GAME_92857) == 0
         assert mock_db_pool.executemany.await_count == batches
 
-    @pytest.mark.asyncio
-    async def test_restamp_follows_the_last_seen_column(self, mock_db_pool) -> None:
-        pipeline = _bare_pipeline(_db=mock_db_pool, _last_seen_column=True)
-        await pipeline._persist_game_odds_cycle(GAME_92857)
-        sql = mock_db_pool.executemany.await_args_list[0].args[0]
-        assert "last_seen_at" in sql
-
     def test_the_odds_hash_tells_two_books_apart(self) -> None:
         rows = game_offers(Recorded92857(), GAME_92857, game_markets=("moneyline",))[0][1]
-        assert len({_odds_hash(row) for row in rows}) == len(rows)
-        assert _odds_hash(rows[0]) == _odds_hash(dict(rows[0]))
+        assert len({hash_odds(row) for row in rows}) == len(rows)
+        assert hash_odds(rows[0]) == hash_odds(dict(rows[0]))
 
 
 # ===========================================================================
-# mark_closing_lines / mark_closing_prop_lines
+# promote_closing_rows
 # ===========================================================================
 
 
@@ -631,7 +622,7 @@ def _closing_game_row(row_id: int, market: str, book: str, *, line_type: str = "
         "over_ml": None,
         "under_ml": None,
     }
-    row["odds_hash"] = _odds_hash(row)
+    row["odds_hash"] = hash_odds(row)
     return row
 
 
@@ -640,15 +631,17 @@ class TestClosingLines:
     rewritten to the closing hash, and a second call promotes nothing."""
 
     @pytest.mark.asyncio
-    async def test_mark_closing_lines_promotes_one_row_per_market_and_book(self) -> None:
+    async def test_the_promotion_promotes_one_row_per_market_and_book(self) -> None:
         db = AsyncMock()
         rows = [
             _closing_game_row(1, "moneyline", "draftkings"),
             _closing_game_row(2, "moneyline", "fanduel"),
         ]
-        db.fetch.side_effect = [rows, []]  # the read, then the existence check
+        db.fetch.return_value = rows
         db.execute.return_value = "UPDATE 2"
-        n = await mark_closing_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await promote_closing_rows(
+            db, 745000, datetime(2024, 8, 15, tzinfo=UTC), scheduled_start=None, props=False
+        )
         assert n == 2
         read_sql = db.fetch.await_args_list[0].args[0]
         assert "DISTINCT ON (market_type, book)" in read_sql
@@ -659,28 +652,32 @@ class TestClosingLines:
         assert "raw.game_odds" in sql
         assert "closing" in sql
         assert ids == [1, 2]
-        assert hashes == [_odds_hash({**row, "line_type": "closing"}) for row in rows]
+        assert hashes == [hash_odds({**row, "line_type": "closing"}) for row in rows]
 
     @pytest.mark.asyncio
-    async def test_mark_closing_lines_zero_when_no_rows(self) -> None:
+    async def test_the_promotion_zero_when_no_rows(self) -> None:
         db = AsyncMock()
         db.fetch.return_value = []
-        n = await mark_closing_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await promote_closing_rows(
+            db, 745000, datetime(2024, 8, 15, tzinfo=UTC), scheduled_start=None, props=False
+        )
         assert n == 0
         db.execute.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_mark_closing_lines_second_call_promotes_nothing(self) -> None:
+    async def test_the_promotion_second_call_promotes_nothing(self) -> None:
         db = AsyncMock()
         db.fetch.return_value = [
             _closing_game_row(1, "moneyline", "draftkings", line_type="closing")
         ]
-        n = await mark_closing_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await promote_closing_rows(
+            db, 745000, datetime(2024, 8, 15, tzinfo=UTC), scheduled_start=None, props=False
+        )
         assert n == 0
         db.execute.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_mark_closing_prop_lines_returns_update_count(self) -> None:
+    async def test_a_prop_promotion_returns_update_count(self) -> None:
         db = AsyncMock()
         prop = {
             "id": 7,
@@ -695,10 +692,12 @@ class TestClosingLines:
             "over_ml": -200,
             "under_ml": 160,
         }
-        prop["odds_hash"] = _prop_odds_hash(prop)
-        db.fetch.side_effect = [[prop], []]
+        prop["odds_hash"] = hash_odds(prop)
+        db.fetch.return_value = [prop]
         db.execute.return_value = "UPDATE 1"
-        n = await mark_closing_prop_lines(db, 745000, datetime(2024, 8, 15, tzinfo=UTC))
+        n = await promote_closing_rows(
+            db, 745000, datetime(2024, 8, 15, tzinfo=UTC), scheduled_start=None, props=True
+        )
         assert n == 1
         assert "DISTINCT ON (player_id, prop_stat, book)" in db.fetch.await_args_list[0].args[0]
         sql = db.execute.await_args.args[0]

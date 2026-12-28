@@ -5,6 +5,8 @@ The route returns the book's pregame lines on a slate card and how they settled.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -20,14 +22,14 @@ def _row(
     book: str,
     market: str,
     line_type: str = "closing",
-    fetched: str = "2024-08-15T22:00:00+00:00",
+    seen: str = "2024-08-15T22:00:00+00:00",
     **cols,
 ):
     base = {
         "market_type": market,
         "book": book,
         "line_type": line_type,
-        "fetched_at": fetched,
+        "last_seen_at": datetime.fromisoformat(seen),
         "home_ml": None,
         "away_ml": None,
         "draw_ml": None,
@@ -119,8 +121,8 @@ def test_the_graded_book_wins() -> None:
 
 def test_closing_beats_current_for_one_book() -> None:
     rows = [
-        _ml("draftkings", -120, 100, line_type="current", fetched="2024-08-15T23:00:00+00:00"),
-        _ml("draftkings", -145, 125, line_type="closing", fetched="2024-08-15T22:00:00+00:00"),
+        _ml("draftkings", -120, 100, line_type="current", seen="2024-08-15T23:00:00+00:00"),
+        _ml("draftkings", -145, 125, line_type="closing", seen="2024-08-15T22:00:00+00:00"),
     ]
     body = _client(_Pool(rows, status="Preview")).get(f"/api/betting/games/{GAME}/card-odds").json()
     assert body["moneyline"]["home"] == -145.0

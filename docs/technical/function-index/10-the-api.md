@@ -381,16 +381,15 @@
 | `_graded_order` | The sort key of a book: its place on `GRADED_BOOK_PREFERENCE`, then its name. | `_stored_rows_by_market` | — |
 | `_usable_line_types` | The stored line types a game in `status` may be priced from (pure). | `_fetch_stored_rows`; 1 test file | — |
 | `_latest_pregame_rows` | Each book's latest usable row of each market (pure). | `_stored_rows_by_market`; 2 test files | `_drop_withdrawn`, `_pregame_order` |
-| `_pregame_order` | The sort key of one book's rows: a closing row first, then the newest sighting (`last_seen_at` when stored, else `fetched_at`). | `_latest_pregame_rows` | `_fetched_order` |
+| `_pregame_order` | The sort key of one book's rows: a closing row first, then the newest sighting. | `_latest_pregame_rows` | — |
 | `_drop_withdrawn` | Drop each current row not seen within :data:`CURRENT_ROW_MAX_AGE_S` of the game's newest sighting (pure). | `_latest_pregame_rows` | — |
-| `_fetched_order` | The sort key of a row's `fetched_at`: a missing stamp sorts first. | `_pregame_order` | — |
 | `_stored_rows_by_market` | The stored rows the edge math may use, by market (pure). | `_read_stored_rows`; 2 test files | `_graded_order`, `_latest_pregame_rows`, `validate_odds.check_row` |
 | `_stored_market` | The graded row and each side's best offered price (pure). | `betting_pricing._build_edge_reports`, `betting_pricing._segment_quote`; 1 test file | `_StoredMarket`, `pricing.MarketSide`, `pricing.american_to_decimal` |
 | `_reference_order` | The two-way markets that a run line listed as two separate bets reads its margin from, in order, as (market, price column, price column) (pure). | `_stored_reference_margin`, `betting_pricing._unstored_reference_margin` | — |
 | `_stored_reference_margin` | One book's two-way margin on the game (pure): its total, then its moneyline, then the flat 1.05 (`reference_margin_from_prices`). | `betting_pricing._build_edge_reports`; 1 test file | `_reference_order`, `pricing.reference_margin_from_prices` |
 | `_stored_read_markets` | The market types the stored read asks for, in the vocabulary's order (pure). | `betting_pricing._priced_edge_reports`; 1 test file | — |
 | `_read_stored_rows` | The game's usable stored rows by market (:func:`_stored_rows_by_market`). | `betting_card.get_card_odds`, `betting_pricing._priced_edge_reports` | `_fetch_stored_rows`, `_stored_rows_by_market` |
-| `_fetch_stored_rows` | (The usable line types, the stored rows) of one game, from `conn`. | `_read_stored_rows`; 1 test file | `_status_of`, `_usable_line_types` |
+| `_fetch_stored_rows` | (The usable line types, the stored rows) of one game, from `conn`. | `_read_stored_rows` | `_status_of`, `_usable_line_types` |
 | `_status_of` | The `status` of the first row, or None for no row or no status (pure). | `_fetch_stored_rows`; 1 test file | — |
 
 ## `api/routes/betting_card.py`

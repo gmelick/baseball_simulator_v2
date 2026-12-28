@@ -23,11 +23,10 @@ current row of the same book. The SQL and the pure step
 (:func:`_latest_pregame_rows`) both apply the rule, so a caller that passes
 other rows still gets no current row for a game that is not in ``Preview``.
 
-The live writer re-stamps a row's ``last_seen_at`` (Alembic 0029) on every
-pass. A book's rows sort by that stamp, so a price that moves A -> B -> A
-reads A, and a current row not seen within :data:`CURRENT_ROW_MAX_AGE_S` of
-the game's newest sighting is a withdrawn price and drops out. Before 0029 the
-read has no stamp: it sorts by ``fetched_at`` and keeps every row.
+The live writer re-stamps a row's ``last_seen_at`` on every pass. A book's rows
+sort by that stamp, so a price that moves A -> B -> A reads A. A current row not
+seen within :data:`CURRENT_ROW_MAX_AGE_S` of the game's newest sighting is a
+withdrawn price and drops out.
 
 From the usable rows:
 
@@ -50,6 +49,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from fastapi import Request
@@ -113,27 +113,11 @@ _SQL_GAME_STATUS = "SELECT status FROM raw.games WHERE game_pk = $1"
 #: (:data:`betting.markets.BETTABLE_BOOKS`), ``$4`` the allowed line
 #: types (:func:`_usable_line_types`). A closing row sorts before any current
 #: row of the same book. ``draw_ml`` is the tie price of a three-way market.
-#: This read serves a database before Alembic 0029, which has no ``last_seen_at``.
+#: A book's rows of one line type sort by when the price was last SEEN, so a price that
+#: moves A -> B -> A reads A (the third pass re-stamps A's row).
 _SQL_STORED_GAME_ODDS = """
     SELECT DISTINCT ON (market_type, book)
-           market_type, book, line_type, fetched_at,
-           home_ml, away_ml, draw_ml,
-           home_spread, home_spread_ml, away_spread, away_spread_ml,
-           total_line, over_ml, under_ml
-    FROM raw.game_odds
-    WHERE game_pk = $1
-      AND market_type = ANY($2::varchar[])
-      AND line_type = ANY($4::varchar[])
-      AND book = ANY($3::varchar[])
-    ORDER BY market_type, book, (line_type = 'closing') DESC, fetched_at DESC
-"""
-
-#: The same read with ``last_seen_at`` (Alembic 0029). A book's rows of one
-#: line type sort by when the price was last SEEN, so a price that moves
-#: A -> B -> A reads A (the third pass re-stamps A's row).
-_SQL_STORED_GAME_ODDS_SEEN = """
-    SELECT DISTINCT ON (market_type, book)
-           market_type, book, line_type, fetched_at, last_seen_at,
+           market_type, book, line_type, last_seen_at,
            home_ml, away_ml, draw_ml,
            home_spread, home_spread_ml, away_spread, away_spread_ml,
            total_line, over_ml, under_ml
@@ -143,7 +127,7 @@ _SQL_STORED_GAME_ODDS_SEEN = """
       AND line_type = ANY($4::varchar[])
       AND book = ANY($3::varchar[])
     ORDER BY market_type, book, (line_type = 'closing') DESC,
-             COALESCE(last_seen_at, fetched_at) DESC
+             last_seen_at DESC
 """
 
 #: A book's current row counts only while it was seen within two pre-game
@@ -246,41 +230,19 @@ def _latest_pregame_rows(rows: Sequence[Any], line_types: Sequence[str]) -> list
     return _drop_withdrawn(list(latest.values()))
 
 
-def _pregame_order(row: Mapping[str, Any]) -> tuple[bool, tuple[bool, Any]]:
-    """The sort key of one book's rows: a closing row first, then the newest
-    sighting (``last_seen_at`` when stored, else ``fetched_at``)."""
-    if row.get("last_seen_at") is not None:
-        return row.get("line_type") == "closing", (True, row["last_seen_at"])
-    return row.get("line_type") == "closing", _fetched_order(row)
+def _pregame_order(row: Mapping[str, Any]) -> tuple[bool, Any]:
+    """The sort key of one book's rows: a closing row first, then the newest sighting."""
+    return row["line_type"] == "closing", row["last_seen_at"]
 
 
 def _drop_withdrawn(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop each current row not seen within :data:`CURRENT_ROW_MAX_AGE_S` of
-    the game's newest sighting (pure).
-
-    Rows without ``last_seen_at`` (before Alembic 0029) are all kept."""
-    seen = [
-        r["last_seen_at"]
-        for r in rows
-        if r.get("line_type") != "closing" and r.get("last_seen_at") is not None
-    ]
+    the game's newest sighting (pure). A closing row always stays."""
+    seen = [r["last_seen_at"] for r in rows if r["line_type"] != "closing"]
     if not seen:
         return rows
-    newest = max(seen)
-
-    def fresh(r: dict[str, Any]) -> bool:
-        stamp = r.get("last_seen_at")
-        if r.get("line_type") == "closing" or stamp is None:
-            return True
-        return bool((newest - stamp).total_seconds() <= CURRENT_ROW_MAX_AGE_S)
-
-    return [r for r in rows if fresh(r)]
-
-
-def _fetched_order(row: Mapping[str, Any]) -> tuple[bool, Any]:
-    """The sort key of a row's ``fetched_at``: a missing stamp sorts first."""
-    fetched = row.get("fetched_at")
-    return (fetched is not None, fetched)
+    oldest = max(seen) - timedelta(seconds=CURRENT_ROW_MAX_AGE_S)
+    return [r for r in rows if r["line_type"] == "closing" or r["last_seen_at"] >= oldest]
 
 
 def _stored_rows_by_market(
@@ -437,12 +399,7 @@ async def _fetch_stored_rows(
     status_rows = await conn.fetch(_SQL_GAME_STATUS, int(game_pk))
     line_types = _usable_line_types(_status_of(status_rows))
     args = (int(game_pk), list(markets), BETTABLE_BOOKS, list(line_types))
-    try:
-        rows = await conn.fetch(_SQL_STORED_GAME_ODDS_SEEN, *args)
-    except Exception as exc:  # noqa: BLE001 -- before Alembic 0029: the read without the stamp
-        if "last_seen_at" not in str(exc):
-            raise
-        rows = await conn.fetch(_SQL_STORED_GAME_ODDS, *args)
+    rows = await conn.fetch(_SQL_STORED_GAME_ODDS, *args)
     return line_types, list(rows or [])
 
 

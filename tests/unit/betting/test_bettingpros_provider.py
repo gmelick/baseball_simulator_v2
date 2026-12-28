@@ -155,13 +155,6 @@ def test_get_prop_odds_unknown_stat_raises():
         _FixtureProvider().get_prop_odds_by_book(746437, 682243, "innings_pitched")
 
 
-# --------------------------------------------------------------------------- the odds source
-def test_the_odds_source_is_bettingpros():
-    from betting.load_odds_to_db import odds_source
-
-    assert isinstance(odds_source(), BettingProsOddsProvider)
-
-
 # --------------------------------------------------------------------------- SIM-536
 # Wrong-game odds: the schedule date used to query BettingPros must come from
 # `officialDate` (the local calendar date), never from truncating `gameDate` (a
