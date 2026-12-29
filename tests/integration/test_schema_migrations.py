@@ -40,7 +40,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
-from betting.load_odds_to_db import _odds_hash, _prop_odds_hash
+from betting.load_odds_to_db import hash_odds
 from betting.markets import GAME_MARKET_TYPES, PROP_STATS
 from ingest.savant.board_registry import BOARDS
 from ingest.savant.write_savant_rows import (
@@ -561,7 +561,6 @@ class TestSchemaMigrations:
             ),
         }
         for table, (names, *values) in rows.items():
-            hasher = _prop_odds_hash if table == "prop_odds" else _odds_hash
             stored = pg_connection.execute(
                 text(
                     f"SELECT t.*, {hash_sql(table, 't.book')} AS rebuilt "
@@ -574,7 +573,7 @@ class TestSchemaMigrations:
                     k: float(v) if type(v) in (int, float) and k != "player_id" else v
                     for k, v in row.items()
                 }
-                assert row["rebuilt"] == hasher(typed), row["book"]
+                assert row["rebuilt"] == hash_odds(typed), row["book"]
 
     def test_raw_etl_freshness_table_exists(self, pg_connection: sa.Connection) -> None:
         """raw.etl_data_freshness must exist. Migration 0003 creates it."""

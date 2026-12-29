@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from urllib.parse import quote
 
@@ -145,7 +146,7 @@ def _row(market, book, **prices):
         "market_type": market,
         "book": book,
         "line_type": "closing",
-        "fetched_at": 1,
+        "last_seen_at": datetime(2024, 8, 15, 18, tzinfo=UTC),
         "home_ml": None,
         "away_ml": None,
         "draw_ml": None,

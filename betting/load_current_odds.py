@@ -8,8 +8,6 @@ what the live service adds to them:
   load.
 - :func:`prop_roles_from_game_state` and :func:`prop_roles_from_schedule`: the players
   whose props a game needs, and whether each one pitches or bats.
-- :func:`mark_closing_lines` and :func:`mark_closing_prop_lines`: the closing-line stamp
-  at first pitch.
 - :func:`fetch_broadcast_odds` and :func:`jsonable_odds`: the one row the live refresh
   sends to the browsers, and its JSON form.
 - :func:`odds_facts_may_be_stale` and :func:`forget_odds_game`: when the provider's cached
@@ -26,13 +24,7 @@ from datetime import (
 )
 from typing import Any
 
-from betting.load_odds_to_db import (
-    game_offers,
-    promote_closing_game_rows,
-    promote_closing_prop_rows,
-    prop_offers,
-    write_offers,
-)
+from betting.load_odds_to_db import game_offers, prop_offers, write_offers
 from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
 from ingest.convert_values import to_utc
@@ -134,22 +126,15 @@ async def load_game_odds(
     *,
     off_loop: OffLoop,
     tally: RefusalTally,
-    restamp: bool,
 ) -> int:
     """Load every book's row of every game market of one game, now.
 
     The fetch runs through ``off_loop`` (the live service's vendor thread); the check
-    and the writes run here (:func:`betting.load_odds_to_db.write_offers`). ``restamp``
-    re-stamps a row the book still posts (Alembic 0029). Returns the rows sent.
+    and the writes run here (:func:`betting.load_odds_to_db.write_offers`). Returns the
+    rows sent.
     """
     offers = await off_loop(game_offers, provider, game_pk)
-    written = await write_offers(
-        db,
-        game_pk,
-        offers,
-        tally=tally,
-        restamp=restamp,
-    )
+    written = await write_offers(db, game_pk, offers, tally=tally)
     if written:
         log.info("persisted %d game-market rows for game %s", written, game_pk)
     return written
@@ -251,7 +236,6 @@ async def load_prop_odds(
     *,
     off_loop: OffLoop,
     tally: RefusalTally,
-    restamp: bool,
 ) -> int:
     """Load every book's rows of each player's prop markets of one game, now.
 
@@ -262,13 +246,7 @@ async def load_prop_odds(
     (:func:`betting.load_odds_to_db.write_offers`). Returns the rows sent.
     """
     offers = await off_loop(prop_offers, provider, game_pk, roles)
-    written = await write_offers(
-        db,
-        game_pk,
-        offers,
-        tally=tally,
-        restamp=restamp,
-    )
+    written = await write_offers(db, game_pk, offers, tally=tally)
     if written:
         log.info(
             "persisted %d prop rows from %d offers for game %s (%d players)",
@@ -278,63 +256,3 @@ async def load_prop_odds(
             len(roles),
         )
     return written
-
-
-async def mark_closing_lines(
-    db: Any,
-    game_pk: int,
-    first_pitch_at: datetime,
-    *,
-    scheduled_start: datetime | None = None,
-) -> int:
-    """Designate a game's closing rows in raw.game_odds.
-
-    One closing row per (market, book). Per key, the latest row fetched at
-    or before
-    ``first_pitch_at`` among the 'current' and 'closing' rows is promoted
-    when it is 'current' and the load guard keeps its stamp against
-    ``scheduled_start`` (``None`` = no stamp check). The promoted row's
-    ``odds_hash`` is rewritten to its closing hash, so the nightly loader's
-    identical row deduplicates against it. A second call promotes nothing.
-    See :func:`promote_closing_game_rows`.
-
-    The schedule poll calls this the first time it sees a game Live
-    (``LiveIngestionPipeline._mark_closing_rows``). Returns the rows promoted.
-    """
-    updated = await promote_closing_game_rows(
-        db, game_pk, first_pitch_at, scheduled_start=scheduled_start
-    )
-    if updated:
-        log.info(
-            "Closing lines designated: game %s at %s (%d rows promoted)",
-            game_pk,
-            first_pitch_at.isoformat(),
-            updated,
-        )
-    return updated
-
-
-async def mark_closing_prop_lines(
-    db: Any,
-    game_pk: int,
-    first_pitch_at: datetime,
-    *,
-    scheduled_start: datetime | None = None,
-) -> int:
-    """The prop analogue of :func:`mark_closing_lines`.
-
-    One closing row per (player, prop stat, book), by the same rule, with
-    the prop hash rewritten. See :func:`promote_closing_prop_rows`.
-    Returns the prop rows promoted.
-    """
-    updated = await promote_closing_prop_rows(
-        db, game_pk, first_pitch_at, scheduled_start=scheduled_start
-    )
-    if updated:
-        log.info(
-            "Closing prop lines designated: game %s at %s (%d rows promoted)",
-            game_pk,
-            first_pitch_at.isoformat(),
-            updated,
-        )
-    return updated

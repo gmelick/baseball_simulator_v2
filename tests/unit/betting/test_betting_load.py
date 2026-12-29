@@ -1,18 +1,15 @@
 """The one load path (SIM-645): ``betting/load_odds_to_db.py`` fetches, keeps, checks and writes.
 
-The live cycle and the historical loader both load odds through
-:func:`betting.load_odds_to_db.load_odds` (or its parts, :func:`game_offers`,
-:func:`prop_offers` and :func:`write_offers`). These tests pin each part:
+The live cycle and the historical loader both load odds through :func:`game_offers`,
+:func:`prop_offers` and :func:`write_offers`. These tests pin each part:
 
-  * ``odds_source`` is the BettingPros provider;
   * ``has_price`` tells a quote from an empty row;
   * the two fetch steps give one offer per market, drop the unpriced rows, and
     count a fetch that raises without stopping the next market;
   * ``keep_rows`` filters one book and counts and logs each refused row;
-  * ``write_offers`` sends each offer to its own INSERT, re-stamps when told,
-    counts a failed write without stopping the next offer, and counts the rows
+  * ``write_offers`` sends each offer to its own INSERT, counts a
+    failed write without stopping the next offer, and counts the rows
     per book;
-  * ``load_odds`` skips the game markets or the props when told;
   * the historical loader's ``_fetch_lineup_roles`` gives each player a role.
 
 No network and no database. The rows come from the real BettingPros provider
@@ -40,16 +37,11 @@ from tests.bp_recorded import (
 )
 
 import betting.historical_loader as history
-from betting.bettingpros.fetch_odds import BettingProsOddsProvider
 from betting.load_odds_to_db import (
-    _GAME_ODDS_INSERT_SQL,
-    _GAME_ODDS_RESTAMP_SQL,
-    _PROP_ODDS_INSERT_SQL,
-    _PROP_ODDS_RESTAMP_SQL,
+    _INSERT_GAME_SQL,
+    _INSERT_PROP_SQL,
     game_offers,
     keep_rows,
-    load_odds,
-    odds_source,
     prop_offers,
     write_offers,
 )
@@ -80,12 +72,8 @@ class _RaisingOnMoneyline(Recorded92857):
 
 
 # ===========================================================================
-# The source and the price check
+# The price check
 # ===========================================================================
-
-
-def test_odds_source_is_the_bettingpros_provider() -> None:
-    assert isinstance(odds_source(), BettingProsOddsProvider)
 
 
 class TestHasPrice:
@@ -144,7 +132,7 @@ class TestGameOffers:
         )
         assert [label for label, _rows in offers] == ["current/total"]
         assert failures == Counter({"fetch": 1})
-        assert f"game odds fetch failed game {GAME_92857} current/moneyline" in caplog.text
+        assert f"odds fetch failed game {GAME_92857} current/moneyline" in caplog.text
 
 
 class TestPropOffers:
@@ -233,23 +221,28 @@ class TestWriteOffers:
         game = recorded_game_rows("moneyline")
         props = recorded_prop_rows()
         offers = [("current/moneyline", game), ("current/strikeouts", props)]
-        written = await write_offers(pool, GAME_92857, offers, tally=RefusalTally(), restamp=False)
+        written = await write_offers(pool, GAME_92857, offers, tally=RefusalTally())
         assert written == len(game) + len(props)
         (game_sql, game_params), (prop_sql, prop_params) = pool.batches
-        assert (game_sql, prop_sql) == (_GAME_ODDS_INSERT_SQL, _PROP_ODDS_INSERT_SQL)
+        assert (game_sql, prop_sql) == (_INSERT_GAME_SQL, _INSERT_PROP_SQL)
         assert [p[3] for p in game_params] == [row["book"] for row in game]
         assert [p[8] for p in prop_params] == [row["book"] for row in props]
 
+    def test_both_inserts_stamp_a_price_the_book_still_posts(self) -> None:
+        for sql in (_INSERT_GAME_SQL, _INSERT_PROP_SQL):
+            assert "DO UPDATE SET last_seen_at = NOW()" in sql
+
     @pytest.mark.asyncio
-    async def test_restamp_picks_the_restamp_sql(self) -> None:
+    async def test_a_row_with_no_book_is_a_failed_write(self, caplog) -> None:
+        row = {k: v for k, v in recorded_game_rows("moneyline")[0].items() if k != "book"}
         pool = _RecordingPool()
-        offers = [("m", recorded_game_rows("total")), ("p", recorded_prop_rows())]
-        await write_offers(pool, GAME_92857, offers, tally=RefusalTally(), restamp=True)
-        assert [sql for sql, _params in pool.batches] == [
-            _GAME_ODDS_RESTAMP_SQL,
-            _PROP_ODDS_RESTAMP_SQL,
-        ]
-        assert "last_seen_at" in _GAME_ODDS_RESTAMP_SQL
+        failures: Counter[str] = Counter()
+        written = await write_offers(
+            pool, GAME_92857, [("m", [row])], tally=RefusalTally(), failures=failures
+        )
+        assert (written, pool.batches) == (0, [])
+        assert failures == Counter({"write": 1})
+        assert "odds write failed" in caplog.text
 
     @pytest.mark.asyncio
     async def test_a_failed_write_is_counted_and_the_next_offer_is_written(self, caplog) -> None:
@@ -264,7 +257,6 @@ class TestWriteOffers:
             GAME_92857,
             [("current/moneyline", moneyline), ("current/total", total)],
             tally=RefusalTally(),
-            restamp=False,
             failures=failures,
             written_by_book=by_book,
         )
@@ -284,7 +276,6 @@ class TestWriteOffers:
             GAME_92857,
             offers,
             tally=RefusalTally(),
-            restamp=False,
             written_by_book=by_book,
         )
         assert sum(by_book.values()) == 20
@@ -296,84 +287,9 @@ class TestWriteOffers:
         rows = Recorded99026().get_odds_by_book(GAME_99026, market_type="f5_moneyline")
         tally = RefusalTally()
         # Caesars' only row is refused: nothing is written, no empty batch is sent.
-        assert (
-            await write_offers(
-                pool, GAME_99026, [("x", rows)], tally=tally, restamp=False, book="caesars"
-            )
-            == 0
-        )
+        assert await write_offers(pool, GAME_99026, [("x", rows)], tally=tally, book="caesars") == 0
         assert pool.batches == []
         assert tally.refused == 1
-
-
-# ===========================================================================
-# The load path
-# ===========================================================================
-
-
-class TestLoadOdds:
-    @pytest.mark.asyncio
-    async def test_the_game_markets_and_the_props_load_together(self) -> None:
-        pool = _RecordingPool()
-        written = await load_odds(
-            pool,
-            Recorded92857(),
-            GAME_92857,
-            tally=RefusalTally(),
-            restamp=False,
-            roles={BRYCE_MILLER: "pitcher"},
-        )
-        assert written == 30 + 10
-        sqls = [sql for sql, _params in pool.batches]
-        assert sqls.count(_GAME_ODDS_INSERT_SQL) == 3
-        assert sqls.count(_PROP_ODDS_INSERT_SQL) == 2
-
-    @pytest.mark.asyncio
-    async def test_game_markets_none_skips_the_game_markets(self) -> None:
-        provider = Recorded92857()
-        pool = _RecordingPool()
-        written = await load_odds(
-            pool,
-            provider,
-            GAME_92857,
-            tally=RefusalTally(),
-            restamp=False,
-            game_markets=None,
-            roles={BRYCE_MILLER: "pitcher"},
-        )
-        assert written == 10
-        assert {sql for sql, _params in pool.batches} == {_PROP_ODDS_INSERT_SQL}
-        # No game market is read at all.
-        game_ids = {122, 175, 176}
-        assert not [p for path, p in provider.bp_calls if p.get("market_id") in game_ids]
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("roles", [None, {}])
-    async def test_no_roles_skips_the_props(self, roles) -> None:
-        provider = Recorded92857()
-        pool = _RecordingPool()
-        written = await load_odds(
-            pool, provider, GAME_92857, tally=RefusalTally(), restamp=False, roles=roles
-        )
-        assert written == 30
-        assert {sql for sql, _params in pool.batches} == {_GAME_ODDS_INSERT_SQL}
-        # No player is looked up.
-        assert not [p for path, p in provider.bp_calls if p.get("market_id") == 285]
-
-    @pytest.mark.asyncio
-    async def test_a_fetch_and_a_write_failure_both_reach_failures(self) -> None:
-        failures: Counter[str] = Counter()
-        written = await load_odds(
-            _RecordingPool(fail_first=True),
-            _RaisingOnMoneyline(),
-            GAME_92857,
-            tally=RefusalTally(),
-            restamp=False,
-            game_markets=("moneyline", "total", "runline"),
-            failures=failures,
-        )
-        assert failures == Counter({"fetch": 1, "write": 1})
-        assert written == 10  # the run line; the total's write failed
 
 
 # ===========================================================================

@@ -48,7 +48,6 @@ import pytest
 from tests.bp_recorded import BRYCE_MILLER, Recorded92857
 
 import betting.historical_loader as loader
-from betting.bettingpros.fetch_odds import BettingProsOddsProvider
 
 
 class _CountingProvider(Recorded92857):
@@ -156,19 +155,14 @@ def _wire(monkeypatch, provider: Any, game_pks: list[int], *, with_players: bool
     async def _roles(pool, game_pk):
         return {BRYCE_MILLER: "pitcher"} if with_players else {}
 
-    async def _no_column(*args, **kwargs):
-        return False
-
     monkeypatch.setitem(sys.modules, "asyncpg", types.SimpleNamespace(create_pool=_create_pool))
     # run() sets the offline cache time-to-live only when it is unset; pin it
     # here so monkeypatch restores the environment afterwards.
     monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
     monkeypatch.setattr(loader, "_fetch_final_games", _games)
     monkeypatch.setattr(loader, "_fetch_lineup_roles", _roles)
-    monkeypatch.setattr(loader, "pg_column_exists_async", _no_column)
-    monkeypatch.setattr(
-        loader, "odds_source", BettingProsOddsProvider if provider is None else lambda: provider
-    )
+    if provider is not None:
+        monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda: provider)
     return pool
 
 
@@ -377,7 +371,7 @@ class TestIncompleteGames:
         assert rc == loader.EXIT_INCOMPLETE
         assert done.read_text(encoding="utf-8").split() == ["746001", "746003"]
         assert rec.game_pks() == [746001, 746003]
-        assert "game odds fetch failed game 746002 closing/moneyline" in caplog.text
+        assert "odds fetch failed game 746002 closing/moneyline" in caplog.text
         assert "game 746002 is incomplete (failed fetches: 1); it stays off" in caplog.text
 
     @pytest.mark.asyncio

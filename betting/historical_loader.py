@@ -2,7 +2,7 @@
 """Load the odds of finished games: the nightly pass and the backfills.
 
 The loader walks the Final games in ``raw.games`` and loads each game's odds into
-``raw.game_odds`` and ``raw.prop_odds`` through :func:`betting.load_odds_to_db.load_odds`. It
+``raw.game_odds`` and ``raw.prop_odds`` with the steps of :mod:`betting.load_odds_to_db`. It
 loads the closing line by default (``--line-types``). No loader writes an opening line.
 
 What it writes. Each book's prices go to their own row, with our book name in ``book``
@@ -62,9 +62,11 @@ import math
 import os
 from collections import Counter
 from collections.abc import Mapping
+from functools import partial
 from typing import Any
 
-from betting.load_odds_to_db import load_odds, odds_source
+from betting.bettingpros.fetch_odds import BettingProsOddsProvider
+from betting.load_odds_to_db import game_offers, prop_offers, write_offers
 
 # The market and book vocabulary is imported, never copied.
 from betting.markets import (
@@ -80,7 +82,6 @@ from betting.markets import (
 # The load guard (pure; no I/O).
 from betting.validate_odds import RefusalTally
 from db.dsn import require_dsn
-from db.introspect import pg_column_exists_async
 
 log = logging.getLogger("betting.historical_loader")
 
@@ -310,7 +311,7 @@ def _configure_offline_cache() -> float:
 
     Only sets ``ODDS_OFFERS_CACHE_TTL_S`` when the operator left it unset, so an
     explicit value always wins. The provider reads the variable when it is
-    built (:func:`betting.load_odds_to_db.odds_source`), so this runs before that call.
+    built, so this runs before that call.
     """
     os.environ.setdefault(_OFFERS_CACHE_TTL_ENV, str(OFFLINE_OFFERS_CACHE_TTL_S))
     return float(os.environ[_OFFERS_CACHE_TTL_ENV])
@@ -509,7 +510,7 @@ async def run(args: argparse.Namespace) -> int:
     # The long offline time-to-live must be in the environment BEFORE
     # the provider is built — it reads the variable in its constructor.
     cache_ttl = _configure_offline_cache()
-    provider = odds_source()
+    provider = BettingProsOddsProvider()
     log.info(
         "SIM-435 historical odds backfill — seasons=%s provider=%s game_odds=%s props=%s "
         "game_markets=%s prop_stats=%s line_types=%s book=%s offers_cache_ttl_s=%s",
@@ -578,12 +579,14 @@ async def run(args: argparse.Namespace) -> int:
     load_failures: Counter[str] = Counter()
     try:
         pool = await asyncpg.create_pool(args.dsn, min_size=1, max_size=4)
-        # Re-stamp a stored price the book still posts (Alembic 0029), as the live
-        # writers do. A failed probe means the plain insert, as in the live service.
-        try:
-            restamp = await pg_column_exists_async(pool, "raw", "game_odds", "last_seen_at")
-        except Exception:  # noqa: BLE001 -- unknown means the plain insert
-            restamp = False
+        write = partial(
+            write_offers,
+            pool,
+            tally=tally,
+            book=book,
+            failures=load_failures,
+            written_by_book=written_by_book,
+        )
 
         for g in games:
             game_pk = g["game_pk"]
@@ -593,38 +596,29 @@ async def run(args: argparse.Namespace) -> int:
             failures_before = _read_failures(provider)
             load_failures_before = load_failures.copy()
             if not no_game_odds:
-                n_game_rows += await load_odds(
-                    pool,
+                offers = game_offers(
                     provider,
                     game_pk,
-                    tally=tally,
-                    restamp=restamp,
                     line_types=line_types,
                     game_markets=game_markets,
-                    book=book,
                     failures=load_failures,
-                    written_by_book=written_by_book,
                 )
+                n_game_rows += await write(game_pk, offers)
 
             if not args.no_props:
                 roles = await _fetch_lineup_roles(pool, game_pk)
                 if not roles:
                     log.info("skip props for game %s (no lineup rows)", game_pk)
                 else:
-                    n_prop_rows += await load_odds(
-                        pool,
+                    offers = prop_offers(
                         provider,
                         game_pk,
-                        tally=tally,
-                        restamp=restamp,
+                        roles,
                         line_types=line_types,
-                        game_markets=None,
-                        roles=roles,
                         prop_stats=prop_stats,
-                        book=book,
                         failures=load_failures,
-                        written_by_book=written_by_book,
                     )
+                    n_prop_rows += await write(game_pk, offers)
 
             n_done += 1
             # A read the provider gave up on, or a fetch or a write the

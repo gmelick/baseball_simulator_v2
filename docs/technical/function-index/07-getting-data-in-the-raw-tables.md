@@ -248,7 +248,7 @@
 | `to_str` | Convert a feed value to a stripped string; return None when it is empty. | `check_pitch_rows._build_row_dict`, `parse_game_details._first_nonblank`, `parse_game_details._resolve_venue`, `check_savant_rows.coerce_board_row`; 1 test file | — |
 | `int_or_none` | `v` as an int; None when it is missing, blank, a NaN or a text that is no whole number. | `int_or_zero`, `game_feed.get_live_game_state`, `slate._game_card`, `slate.get_game_status_card`, `snapshots.PlayByPlayEntryModel.from_dataclass`, `fetch_odds._book_line`, `fetch_odds._books_on`, `sim_store._fill_context`, +17 more; 2 test files | — |
 | `int_or_zero` | `v` as an int; 0 when :func:`int_or_none` gives None. | `parse_box_score.parse_boxscore`; 1 test file | `int_or_none` |
-| `to_utc` | `v` as a datetime with a zone; None when it is not a datetime or ISO 8601 text. | `load_current_odds.scheduled_start_of`, `load_odds_to_db.game_odds_insert_args`, `load_odds_to_db.prop_odds_insert_args`, `validate_odds._check_postponement`, `validate_odds._check_stamp`; 1 test file | — |
+| `to_utc` | `v` as a datetime with a zone; None when it is not a datetime or ISO 8601 text. | `load_current_odds.scheduled_start_of`, `load_odds_to_db.insert_odds_rows`, `validate_odds._check_postponement`, `validate_odds._check_stamp`; 1 test file | — |
 
 ## `ingest/games/check_pitch_rows.py`
 
@@ -621,4 +621,4 @@
 | `_pg_column_sql` | *(no docstring)* | `pg_column_exists`, `pg_column_exists_async` | `_ident` |
 | `pg_column_exists` | Whether `schema.table` has `column`, on a psycopg2 cursor. | `connection.exists_once`; 1 test file | `_pg_column_sql` |
 | `pg_relation_exists` | Whether `relation` (`schema.table`) exists, on a psycopg2 cursor. | `connection.exists_once`; 1 test file | `_dotted` |
-| `pg_column_exists_async` | Whether `schema.table` has `column`, on an asyncpg connection or pool. | `historical_loader.run`, `write_parent_rows.write_schedule_fields`, `follow_games.LiveIngestionPipeline._last_seen_available`; 1 test file | `_pg_column_sql` |
+| `pg_column_exists_async` | Whether `schema.table` has `column`, on an asyncpg connection or pool. | `write_parent_rows.write_schedule_fields`; 1 test file | `_pg_column_sql` |

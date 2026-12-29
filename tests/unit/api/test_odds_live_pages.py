@@ -18,6 +18,7 @@ one (one book per odds row, SIM-555). These tests pin two rules:
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -51,12 +52,16 @@ def _imp(a: float) -> float:
 # ===========================================================================
 
 
-def _stored_ml(book, home_ml, away_ml, *, line_type="closing", fetched_at=1):
+#: A stored row's ``last_seen_at`` counts in minutes from here.
+_T0 = datetime(2024, 8, 15, 18, 0, tzinfo=UTC)
+
+
+def _stored_ml(book, home_ml, away_ml, *, line_type="closing", seen=1):
     return {
         "market_type": "moneyline",
         "book": book,
         "line_type": line_type,
-        "fetched_at": fetched_at,
+        "last_seen_at": _T0 + timedelta(minutes=seen),
         "home_ml": home_ml,
         "away_ml": away_ml,
         "home_spread": None,
@@ -141,8 +146,8 @@ class TestStoredRows:
         # 8th-inning price must not price the pre-game simulation. The default
         # and every status but Preview read the closing line only.
         rows = [
-            _stored_ml("draftkings", -2500, 1100, line_type="current", fetched_at=2),
-            _stored_ml("fanduel", -2200, 1200, line_type="current", fetched_at=2),
+            _stored_ml("draftkings", -2500, 1100, line_type="current", seen=2),
+            _stored_ml("fanduel", -2200, 1200, line_type="current", seen=2),
             _stored_ml("betmgm", -150, 130, line_type="opening"),
         ]
         assert stored_odds._stored_rows_by_market(rows) == {}
@@ -162,10 +167,10 @@ class TestStoredRows:
 
     def test_in_preview_a_closing_row_beats_a_later_current_row_of_its_book(self):
         rows = [
-            _stored_ml("draftkings", -150, 130, line_type="closing", fetched_at=1),
-            _stored_ml("draftkings", -170, 150, line_type="current", fetched_at=9),
-            _stored_ml("fanduel", -145, 135, line_type="current", fetched_at=3),
-            _stored_ml("fanduel", -140, 130, line_type="current", fetched_at=2),
+            _stored_ml("draftkings", -150, 130, line_type="closing", seen=1),
+            _stored_ml("draftkings", -170, 150, line_type="current", seen=9),
+            _stored_ml("fanduel", -145, 135, line_type="current", seen=3),
+            _stored_ml("fanduel", -140, 130, line_type="current", seen=2),
         ]
         preview = stored_odds._usable_line_types("Preview")
         latest = stored_odds._latest_pregame_rows(rows, preview)
@@ -182,8 +187,8 @@ class TestStoredRows:
         # A loader run with --line-types current on a finished game stores a
         # row fetched after the closing row; the closing row still counts.
         rows = [
-            _stored_ml("draftkings", -150, 130, line_type="closing", fetched_at=1),
-            _stored_ml("draftkings", -2500, 1100, line_type="current", fetched_at=9),
+            _stored_ml("draftkings", -150, 130, line_type="closing", seen=1),
+            _stored_ml("draftkings", -2500, 1100, line_type="current", seen=9),
         ]
         by_market = stored_odds._stored_rows_by_market(rows)
         graded = by_market["moneyline"]
@@ -196,11 +201,11 @@ class TestStoredRows:
         # so B never becomes a price. In Preview (and in every other state)
         # the book's closing row, when it has one, beats its current rows.
         series = [
-            _stored_ml("draftkings", -150, 130, line_type="current", fetched_at=1),
-            _stored_ml("draftkings", -160, 140, line_type="current", fetched_at=2),
+            _stored_ml("draftkings", -150, 130, line_type="current", seen=1),
+            _stored_ml("draftkings", -160, 140, line_type="current", seen=2),
         ]
         assert stored_odds._stored_rows_by_market(series) == {}
-        closing = _stored_ml("draftkings", -155, 135, line_type="closing", fetched_at=0)
+        closing = _stored_ml("draftkings", -155, 135, line_type="closing", seen=0)
         for status in ("Final", "Preview"):
             line_types = stored_odds._usable_line_types(status)
             by_market = stored_odds._stored_rows_by_market([*series, closing], line_types)
@@ -230,10 +235,10 @@ class TestStoredRows:
 
     def test_the_latest_closing_row_of_a_book_counts(self):
         rows = [
-            _stored_ml("draftkings", -150, 130, fetched_at=1),
-            _stored_ml("draftkings", -160, 140, fetched_at=3),
-            _stored_ml("draftkings", -170, 150, fetched_at=2),
-            _stored_ml("fanduel", -145, 135, fetched_at=None),
+            _stored_ml("draftkings", -150, 130, seen=1),
+            _stored_ml("draftkings", -160, 140, seen=3),
+            _stored_ml("draftkings", -170, 150, seen=2),
+            _stored_ml("fanduel", -145, 135, seen=0),
         ]
         by_market = stored_odds._stored_rows_by_market(rows)
         assert [(r["book"], r["home_ml"]) for r in by_market["moneyline"]] == [
@@ -443,7 +448,7 @@ class TestStoredEdges:
         # A book's closing row sorts first, then its rows by when the price
         # was last seen.
         assert "(line_type = 'closing') DESC," in sql
-        assert "COALESCE(last_seen_at, fetched_at) DESC" in sql
+        assert "last_seen_at DESC" in sql
         # The book filter lists the books a bettor can use; it is never a blacklist.
         assert "AND book = ANY($3::varchar[])" in sql and "NOT (book = ANY(" not in sql
         assert args == (
@@ -628,8 +633,8 @@ class TestStoredEdges:
         # game, or one with no raw.games row, reads no current row, even from
         # a stub that returns them.
         rows = [
-            _stored_ml("draftkings", -2500, 1100, line_type="current", fetched_at=2),
-            _stored_ml("fanduel", -2200, 1200, line_type="current", fetched_at=2),
+            _stored_ml("draftkings", -2500, 1100, line_type="current", seen=2),
+            _stored_ml("fanduel", -2200, 1200, line_type="current", seen=2),
         ]
         body = (
             make_client(_StubPool(rows, status=status))
@@ -644,11 +649,11 @@ class TestStoredEdges:
         # Before first pitch the live pipeline stores every book's current
         # line; /edges prices the upcoming game from them, books named.
         rows = [
-            _stored_ml("bet365", -155, 140, line_type="current", fetched_at=2),
-            _stored_ml("fanduel", -145, 135, line_type="current", fetched_at=2),
-            _stored_ml("draftkings", -150, 130, line_type="current", fetched_at=2),
+            _stored_ml("bet365", -155, 140, line_type="current", seen=2),
+            _stored_ml("fanduel", -145, 135, line_type="current", seen=2),
+            _stored_ml("draftkings", -150, 130, line_type="current", seen=2),
             # DraftKings' earlier current row: the latest one counts.
-            _stored_ml("draftkings", -170, 150, line_type="current", fetched_at=1),
+            _stored_ml("draftkings", -170, 150, line_type="current", seen=1),
         ]
         body = (
             make_client(_StubPool(rows, status="Preview"))
@@ -678,9 +683,9 @@ class TestStoredEdges:
 
     def test_a_preview_games_closing_row_beats_its_current_row(self, make_client):
         rows = [
-            _stored_ml("draftkings", -150, 130, line_type="closing", fetched_at=1),
-            _stored_ml("draftkings", -170, 150, line_type="current", fetched_at=9),
-            _stored_ml("fanduel", -145, 135, line_type="current", fetched_at=2),
+            _stored_ml("draftkings", -150, 130, line_type="closing", seen=1),
+            _stored_ml("draftkings", -170, 150, line_type="current", seen=9),
+            _stored_ml("fanduel", -145, 135, line_type="current", seen=2),
         ]
         body = (
             make_client(_StubPool(rows, status="Preview"))
@@ -700,8 +705,8 @@ class TestStoredEdges:
         # in-play current row of the live game. Only the closing row prices
         # either side.
         rows = [
-            _stored_ml("draftkings", -150, 130, line_type="closing", fetched_at=1),
-            _stored_ml("fanduel", -2200, 1200, line_type="current", fetched_at=2),
+            _stored_ml("draftkings", -150, 130, line_type="closing", seen=1),
+            _stored_ml("fanduel", -2200, 1200, line_type="current", seen=2),
         ]
         body = (
             make_client(_StubPool(rows, status="Live"))

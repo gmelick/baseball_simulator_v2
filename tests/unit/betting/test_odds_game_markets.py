@@ -27,7 +27,7 @@ from betting.bettingpros.fetch_odds import (
     _GAME_MARKET_IDS,
     BettingProsOddsProvider,
 )
-from betting.load_odds_to_db import _odds_hash, insert_game_odds_rows, load_odds
+from betting.load_odds_to_db import game_offers, hash_odds, insert_odds_rows, write_offers
 from betting.markets import (
     FULL_GAME_MARKET_TYPES,
     GAME_MARKET_KIND,
@@ -354,22 +354,22 @@ class TestHashAndPersist:
         # so every stored two-way hash still deduplicates.
         odds = Recorded99026().get_odds_by_book(GAME_99026, market_type="f1_total")[0]
         without = {k: v for k, v in odds.items() if k != "draw_ml"}
-        assert _odds_hash(odds) == _odds_hash(without)
+        assert hash_odds(odds) == hash_odds(without)
 
     def test_draw_price_changes_the_hash(self):
         odds = _three_way_row()
         moved = dict(odds, draw_ml=odds["draw_ml"] + 10)
-        assert _odds_hash(odds) != _odds_hash(moved)
+        assert hash_odds(odds) != hash_odds(moved)
 
     @pytest.mark.asyncio
     async def test_insert_writes_draw_ml_and_keeps_the_hash_last(self):
         conn = AsyncMock()
         odds = _three_way_row()
-        await insert_game_odds_rows(conn, GAME_99026, [odds])
+        await insert_odds_rows(conn, [odds])
         sql, params = conn.executemany.await_args.args
         (args,) = params
         assert "draw_ml" in sql
-        assert args[-1] == _odds_hash(odds)
+        assert args[-1] == hash_odds(odds)
         # book_line_at sits between the tie price and the hash.
         assert args[-2] == odds["book_line_at"]
         assert args[-3] == odds["draw_ml"]
@@ -395,7 +395,6 @@ class TestLiveGameMarketCycle:
         p._db = AsyncMock()
         p._odds = provider or Recorded99026()
         p._last_game_odds_fetch = {}
-        p._last_seen_column = False
         return p
 
     @pytest.mark.asyncio
@@ -471,16 +470,10 @@ class TestLoaderGameMarkets:
         assert args.game_markets == ["first_inning_run", "team_total_home"]
 
     @pytest.mark.asyncio
-    async def test_load_odds_writes_every_market_and_line_type(self):
+    async def test_the_load_writes_every_market_and_line_type(self):
         conn = AsyncMock()
-        written = await load_odds(
-            conn,
-            Recorded99026(),
-            GAME_99026,
-            tally=RefusalTally(),
-            restamp=False,
-            line_types=("current", "closing"),
-        )
+        offers = game_offers(Recorded99026(), GAME_99026, line_types=("current", "closing"))
+        written = await write_offers(conn, GAME_99026, offers, tally=RefusalTally())
         rows = [args for call in conn.executemany.await_args_list for args in call.args[1]]
         assert written == len(rows)
         # One batch per (line type, market): twelve current and twelve closing.
@@ -492,15 +485,13 @@ class TestLoaderGameMarkets:
     async def test_a_narrowed_market_set_writes_only_those(self):
         conn = AsyncMock()
         provider = Recorded99026()
-        written = await load_odds(
-            conn,
+        offers = game_offers(
             provider,
             GAME_99026,
-            tally=RefusalTally(),
-            restamp=False,
             line_types=("closing",),
             game_markets=("first_inning_run", "f5_total"),
         )
+        written = await write_offers(conn, GAME_99026, offers, tally=RefusalTally())
         rows = [args for call in conn.executemany.await_args_list for args in call.args[1]]
         assert written == len(rows) == 3 + 2
         assert [r[5] for r in rows] == ["first_inning_run"] * 3 + ["f5_total"] * 2

@@ -27,7 +27,7 @@ entry (`was_moved`) and acts on the entry's `abstractGameState`.
 |---|---|---|---|
 | Preview | Each poll; the odds at most every ten minutes, every minute inside 15 minutes of the start | The game row first (the foreign key), then every book's current lines and the props of the probable pitchers and the posted lineups | `write_live_game_row`, `write_schedule_fields` in [`ingest/games/write_parent_rows.py`](ingest.md#ingestgameswrite_parent_rowspy); `load_game_odds`, `load_prop_odds`, `prop_roles_from_schedule` in [`betting/load_current_odds.py`](betting.md#bettingload_current_oddspy) |
 | Preview | Each poll; a feed read only when the lineups or the probables change | The game row, then the posted lineup | `load_preview_lineup` in [`ingest/lineups/load_posted_lineups.py`](ingest.md#ingestlineupsload_posted_lineupspy) |
-| Live, first time seen | Once per game | Each book's last pre-pitch row becomes `closing`; then `raw.games.first_pitch_at`; then the socket watcher starts and the first refresh runs | `mark_closing_lines`, `mark_closing_prop_lines` (betting); `record_first_pitch` (ingest) |
+| Live, first time seen | Once per game | Each book's last pre-pitch row becomes `closing`; then `raw.games.first_pitch_at`; then the socket watcher starts and the first refresh runs | `promote_closing_rows` (betting); `record_first_pitch` (ingest) |
 | Live | Each poll | A started game with no stored lineup gets its starting rows from the feed's box (once) | `load_live_lineup` (ingest) |
 | Live, socket signal | Each message on the game's push socket | The refresh below | |
 | Final, watched | Once | The watcher stops, the play history is dropped, one last refresh runs, the game joins the completed set | |
@@ -77,7 +77,7 @@ and `./operations` into it, so an edit there needs no image rebuild.
 | `raw.games` | Each game of the three-day window, with its status and the schedule's fields; `first_pitch_at` once a game turns Live. | `write_live_game_row`, `write_schedule_fields`, `record_first_pitch` |
 | `raw.game_lineups` | The published or projected starting rows of a game the final box has not reached. | `load_preview_lineup`, `load_live_lineup` |
 | `raw.players` | A player the database does not know yet, before his lineup row (the foreign key). | the lineup load's `_ensure_players` |
-| `raw.game_odds`, `raw.prop_odds` | Every book's current rows, and the closing stamp at first pitch. | `load_game_odds`, `load_prop_odds`, `mark_closing_lines`, `mark_closing_prop_lines` |
+| `raw.game_odds`, `raw.prop_odds` | Every book's current rows, and the closing stamp at first pitch. | `load_game_odds`, `load_prop_odds`, `promote_closing_rows` |
 | `sim.lineup_state` | Each live game's state, kept for 24 hours. | `write_live_state` |
 | Redis | `game_feed:{game_pk}` and `game_state:{game_pk}`; `live:heartbeat` and `live:watching`; `resim_cooldown:{game_pk}`; the channel `live:game:{game_pk}`. | the follower, `live/broadcast.py`, the app's resimulate route |
 
@@ -105,7 +105,7 @@ have no effect.
 
 ### `live/follow_games.py`
 
-[Source](../../live/follow_games.py) · 880 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/ingest/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/live/test_live_pipeline_setup.py), [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_published_lineup_writer.py](../../tests/unit/live/test_published_lineup_writer.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_live_game_upsert.py](../../tests/integration/test_live_game_upsert.py)
+[Source](../../live/follow_games.py) · 864 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/ingest/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/live/test_live_pipeline_setup.py), [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_published_lineup_writer.py](../../tests/unit/live/test_published_lineup_writer.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_live_game_upsert.py](../../tests/integration/test_live_game_upsert.py)
 
 `LiveIngestionPipeline`, the game follower. It is a class because it holds what lives
 between polls: the Postgres pool, the Redis client, the league reader, the socket
@@ -127,7 +127,7 @@ thread.
 | `_cache_to_redis` | `game_feed:{game_pk}` and `game_state:{game_pk}`. | `_refresh_game_state` |
 | `_broadcast_message` | Sends a message through the Redis publisher, else through the in-process browser sockets (`connection_manager`). | the refresh, the lineup methods, the resimulate route |
 | `_play_history`, `_lineup_memory`, `_league_json` | The game's `PlayHistory`; the run's `LineupMemory`; one league read for the lineup load. | the refresh; the lineup methods |
-| `_off_loop`, `_odds_provider`, `_refusal_tally`, `_last_seen_available` | The vendor thread; the odds provider (made on first use); the load guard's refusal tally; whether `raw.game_odds.last_seen_at` exists (Alembic 0029), cached. | the odds clocks |
+| `_off_loop`, `_odds_provider`, `_refusal_tally` | The vendor thread; the odds provider (made on first use); the load guard's refusal tally. | the odds clocks |
 | `pregame_odds_cadence_s` (a function) | The pre-game cadence of one entry: 60 seconds inside 900 seconds of the start (or past it), else 600. | `_persist_pregame_odds` |
 
 **Flags:** `BASEBALL_DB_DSN` and `REDIS_URL` (both required). `ODDS_API_KEY` (read by the

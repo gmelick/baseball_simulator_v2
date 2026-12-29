@@ -39,7 +39,7 @@
 | `_same_team_events` | The slate's events between the game's two teams, with the same home team. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._match_by_start` | `_Game`, `_normalize_name` |
 | `_match_game_two` | The vendor event of game 2 of a straight double-header with no listed start. | `BettingProsOddsProvider._match_by_start` | `_Game`, `_parse_utc` |
 | `_describe_error` | The error for a log line, with the URL's query and the API key taken out. | `BettingProsOddsProvider._http_get_json` | `client.log_target` |
-| `BettingProsOddsProvider` (class) | The BettingPros odds provider. | `load_odds_to_db.odds_source`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._odds_provider`; 13 test files | — |
+| `BettingProsOddsProvider` (class) | The BettingPros odds provider. | `historical_loader.run`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._odds_provider`; 11 test files | — |
 | `BettingProsOddsProvider.__init__` | *(no docstring)* | Python calls it | `BettingProsOddsProvider.set_retry_policy`, `_Game` |
 | `BettingProsOddsProvider.set_retry_policy` | Set the number of retries of a transient read failure and the first wait. | `BettingProsOddsProvider.__init__`, `historical_loader._hand_over_retry_policy` | — |
 | `BettingProsOddsProvider._http_get_json` | GET `url` and decode its JSON body. | `BettingProsOddsProvider._bp_get`, `BettingProsOddsProvider._mlb_get` | `_describe_error`, `client.RetryPolicy`, `client.get_json` |
@@ -81,7 +81,7 @@
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
 | `Refusal` (class) | Why the load guard refused a row. | `RefusalTally.record`, `_check_moneyline`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_total`, `_check_zero_price`, `check_row`; 1 test file | — |
-| `has_price` | True when a game or prop row carries at least one price or line. | `check_row`, `load_odds_to_db.game_offers`, `load_odds_to_db.prop_offers`; 1 test file | — |
+| `has_price` | True when a game or prop row carries at least one price or line. | `check_row`, `load_odds_to_db._fetch_offer`; 1 test file | — |
 | `_check_zero_price` | Refuse a row with a price of 0. | `check_row` | `Refusal` |
 | `_check_runline` | *(no docstring)* | `check_row` | `Refusal`, `pricing.implied_prob_from_american` |
 | `_check_total` | Check a total, a yes / no market or a prop (`market` is `None` for a prop). | `check_row` | `Refusal` |
@@ -89,7 +89,7 @@
 | `_check_stamp` | *(no docstring)* | `check_row` | `Refusal`, `convert_values.to_utc` |
 | `_check_postponement` | Refuse a made-up game's row stamped before the game it prices was made up. | `check_row` | `Refusal`, `convert_values.to_utc` |
 | `check_row` | The load guard's verdict on one row: a :class:`Refusal`, or `None` to keep it. | `betting_stored_odds._stored_rows_by_market`, `load_odds_to_db.closing_candidates`, `load_odds_to_db.keep_rows`; 5 test files | `Refusal`, `_check_moneyline`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_total`, `_check_zero_price`, `has_price` |
-| `RefusalTally` (class) | The load guard's verdicts in one run. | `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.load_odds`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
+| `RefusalTally` (class) | The load guard's verdicts in one run. | `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
 | `RefusalTally.__init__` | *(no docstring)* | Python calls it | — |
 | `RefusalTally.record` | Count one checked row, and its refusal when the guard refused it. | `load_odds_to_db.keep_rows` | `Refusal` |
 | `RefusalTally.refused` | The number of rows the guard refused. | `RefusalTally.refused_share`, `RefusalTally.summary`, `RefusalTally.warn_if_share_above`, `historical_loader.run` | — |
@@ -103,28 +103,18 @@
 
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
-| `odds_source` | The BettingPros provider every odds job reads through. | `historical_loader.run`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._odds_provider`; 4 test files | `fetch_odds.BettingProsOddsProvider` |
-| `_count` | *(no docstring)* | `game_offers`, `prop_offers`, `write_offers` | — |
-| `game_offers` | Every book's priced rows of each game market, one offer per line type and market. | `load_odds`, `load_current_odds.load_game_odds`; 3 test files | `_count`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book`, `validate_odds.has_price` |
-| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `load_odds`, `load_current_odds.load_prop_odds`; 4 test files | `_count`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book`, `validate_odds.has_price` |
+| `_fetch_offer` | The one offer that `fetch` reads, or none when no row has a price. | `game_offers`, `prop_offers` | `validate_odds.has_price` |
+| `game_offers` | Every book's priced rows of each game market, one offer per line type and market. | `historical_loader.run`, `load_current_odds.load_game_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book` |
+| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `historical_loader.run`, `load_current_odds.load_prop_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book` |
 | `keep_rows` | The rows of one offer that the load guard keeps. | `write_offers`; 1 test file | `validate_odds.RefusalTally`, `validate_odds.RefusalTally.record`, `validate_odds.check_row` |
-| `write_offers` | Check each offer's rows and write the kept rows, one `executemany` per offer. | `load_odds`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`; 1 test file | `_count`, `insert_game_odds_rows`, `insert_prop_odds_rows`, `keep_rows`, `validate_odds.RefusalTally` |
-| `load_odds` | Load one game's odds: fetch every book's rows, check them, write the kept ones. | `historical_loader.run`; 3 test files | `game_offers`, `prop_offers`, `write_offers`, `validate_odds.RefusalTally` |
-| `_odds_hash` | Deterministic SHA-256 fingerprint of an odds payload. | `closing_hash`, `game_odds_insert_args`; 7 test files | — |
-| `_prop_odds_hash` | Deterministic SHA-256 fingerprint of a prop-odds payload — the prop analogue of _odds_hash(). | `closing_hash`, `prop_odds_insert_args`; 6 test files | — |
-| `game_odds_insert_args` | The bind values of one raw.game_odds INSERT, in `_GAME_ODDS_INSERT_SQL` order. | `insert_game_odds_rows` | `_odds_hash`, `convert_values.to_utc` |
-| `prop_odds_insert_args` | The bind values of one raw.prop_odds INSERT, in `_PROP_ODDS_INSERT_SQL` order. | `insert_prop_odds_rows` | `_prop_odds_hash`, `convert_values.to_utc` |
-| `insert_game_odds_rows` | Insert game-odds rows in one `executemany`, with the dedup. | `write_offers`; 4 test files | `game_odds_insert_args` |
-| `insert_prop_odds_rows` | Insert prop-odds rows in one `executemany`, with the dedup. | `write_offers`; 1 test file | `prop_odds_insert_args` |
-| `_as_float` | An int price as a float; any other value unchanged. | `_hash_typings` | — |
-| `_as_int` | A whole-number float line as an int; any other value unchanged. | `_hash_typings` | — |
-| `_hash_typings` | The four ways a writer may have typed the row's numbers before it hashed them. | `closing_hash` | `_as_float`, `_as_int` |
-| `closing_hash` | The odds_hash of `row` as a closing row. | `closing_candidates`; 1 test file | `_hash_typings`, `_odds_hash`, `_prop_odds_hash` |
-| `closing_candidates` | PURE: the (row id, new odds_hash) of every row to promote. | `_promote_closing_rows`; 1 test file | `closing_hash`, `validate_odds.check_row` |
-| `_updated_count` | The row count of an asyncpg status string such as `'UPDATE 12'` (else 0). | `_promote_closing_rows` | — |
-| `_promote_closing_rows` | One read, one existence check per source, then one update. | `promote_closing_game_rows`, `promote_closing_prop_rows` | `_updated_count`, `closing_candidates` |
-| `promote_closing_game_rows` | Promote one game's closing rows in raw.game_odds, one per (market, book). | `load_current_odds.mark_closing_lines`; 1 test file | `_promote_closing_rows` |
-| `promote_closing_prop_rows` | The prop analogue: one closing row per (player, prop stat, book). | `load_current_odds.mark_closing_prop_lines`; 1 test file | `_promote_closing_rows` |
+| `write_offers` | Check each offer's rows and write the kept rows, one `executemany` per offer. | `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`; 3 test files | `insert_odds_rows`, `keep_rows`, `validate_odds.RefusalTally` |
+| `_insert_sql` | The insert of one odds table. | `load_odds_to_db` (module level) | — |
+| `insert_odds_rows` | Insert one offer's rows in one `executemany`; `conn` is an asyncpg pool or connection. | `write_offers`; 3 test files | `hash_odds`, `convert_values.to_utc` |
+| `hash_odds` | The fingerprint of one quote (SHA-256): the same quote always gives the same hash. | `closing_candidates`, `insert_odds_rows`; 9 test files | — |
+| `_closing_read_sql` | One pre-pitch row per `key`: its closing row when it has one, else its latest current row. | `load_odds_to_db` (module level) | — |
+| `_closing_update_sql` | Promote the rows `$1` with the new hashes `$2`. | `load_odds_to_db` (module level) | — |
+| `closing_candidates` | The (row id, new hash) of every row to promote, from the promotion's read. | `promote_closing_rows`; 1 test file | `hash_odds`, `validate_odds.check_row` |
+| `promote_closing_rows` | Promote one game's closing rows; returns how many. | `follow_games.LiveIngestionPipeline._mark_closing_rows`; 3 test files | `closing_candidates` |
 
 ## `betting/load_current_odds.py`
 
@@ -141,8 +131,6 @@
 | `prop_roles_from_game_state` | player_id → role for every player eligible for prop-line capture in a built game_state. | `follow_games.LiveIngestionPipeline._persist_prop_odds_cycle`; 3 test files | — |
 | `prop_roles_from_schedule` | player_id → role for a game that has not started, read from the hydrated schedule entry (see `SCHEDULE_HYDRATE`). | `follow_games.LiveIngestionPipeline._persist_pregame_odds`; 1 test file | — |
 | `load_prop_odds` | Load every book's rows of each player's prop markets of one game, now. | `follow_games.LiveIngestionPipeline._persist_prop_roles_cycle` | `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
-| `mark_closing_lines` | Designate a game's closing rows in raw.game_odds. | `follow_games.LiveIngestionPipeline._mark_closing_rows`; 1 test file | `load_odds_to_db.promote_closing_game_rows` |
-| `mark_closing_prop_lines` | The prop analogue of :func:`mark_closing_lines`. | `follow_games.LiveIngestionPipeline._mark_closing_rows`; 2 test files | `load_odds_to_db.promote_closing_prop_rows` |
 
 ## `betting/historical_loader.py`
 
@@ -167,7 +155,7 @@
 | `_fetch_final_games` | Return `{game_pk}` for each Final game of the seasons, in game_pk order. | `run`; 1 test file | — |
 | `_fetch_lineup_roles` | Return `player_id -> role` for every player in `game_pk`'s lineup. | `run`; 1 test file | — |
 | `_written_by_book_summary` | The rows written per book, most first, with each book's name. | `run`; 1 test file | `markets.book_display_name` |
-| `run` | *(no docstring)* | `main`; 2 test files | `_configure_offline_cache`, `_fetch_final_games`, `_fetch_lineup_roles`, `_forget_failed_lookups`, `_hand_over_retry_policy`, `_incomplete_reasons`, `_incomplete_summary`, `_missing_odds_clause`, +16 more |
+| `run` | *(no docstring)* | `main`; 2 test files | `_configure_offline_cache`, `_fetch_final_games`, `_fetch_lineup_roles`, `_forget_failed_lookups`, `_hand_over_retry_policy`, `_incomplete_reasons`, `_incomplete_summary`, `_missing_odds_clause`, +17 more |
 | `parse_args` | *(no docstring)* | `main`; 3 test files | `_select_book`, `_select_game_markets`, `_select_line_types`, `_select_prop_stats`, `_select_retry_policy` |
 | `main` | *(no docstring)* | `historical_loader` (module level) | `parse_args`, `run`, `dsn.require_dsn` |
 

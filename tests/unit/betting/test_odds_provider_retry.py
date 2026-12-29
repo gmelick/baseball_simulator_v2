@@ -47,7 +47,6 @@ from typing import Any
 import pytest
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.load_odds_to_db import odds_source
 
 _FIX = Path(__file__).resolve().parent.parent.parent / "fixtures" / "bettingpros"
 
@@ -298,14 +297,14 @@ class TestRetryPolicy:
         assert waits == [] and len(fake.requests) == 1
 
     def test_the_default_is_one_attempt(self, urlopen, monkeypatch) -> None:
-        """The live pipeline builds the provider with no arguments (``odds_source``)."""
+        """The live pipeline builds the provider with no arguments."""
         monkeypatch.delenv(BettingProsOddsProvider.MAX_RETRIES_ENV, raising=False)
         monkeypatch.delenv(BettingProsOddsProvider.RETRY_WAIT_ENV, raising=False)
         assert BettingProsOddsProvider.MAX_RETRIES_ENV == "BETTINGPROS_MAX_RETRIES"
         assert BettingProsOddsProvider.RETRY_WAIT_ENV == "BETTINGPROS_RETRY_WAIT_S"
         provider = BettingProsOddsProvider(api_key=_KEY)
         assert (provider._max_retries, provider._retry_wait_s) == (0, 2.0)
-        source_built = odds_source()
+        source_built = BettingProsOddsProvider()
         assert isinstance(source_built, BettingProsOddsProvider)
         assert source_built._max_retries == 0
         fake = urlopen(_http_error(503), _PAYLOAD)

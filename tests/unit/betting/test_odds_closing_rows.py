@@ -16,8 +16,8 @@ dates as the fallback.
 
 Idiom: the AsyncMock idiom of ``test_live_pipeline.py`` and an
 in-memory stand-in for the two odds tables (``_FakeOddsDb``) that runs the
-promotion's three statements the way Postgres would: the latest row per key,
-the existence check on the dedup index's key, and the guarded update.
+promotion's two statements the way Postgres would: the latest row per key, and
+the update that skips a row whose new hash is already stored.
 
 Run:
     pytest tests/unit/betting/test_odds_closing_rows.py -v
@@ -49,12 +49,9 @@ import betting.validate_odds as odds_row_guard
 import live.follow_games
 import live.settings as live_constants
 from betting.load_odds_to_db import (
-    _odds_hash,
-    _prop_odds_hash,
     closing_candidates,
-    closing_hash,
-    promote_closing_game_rows,
-    promote_closing_prop_rows,
+    hash_odds,
+    promote_closing_rows,
 )
 from betting.markets import (  # noqa: E402
     BOOK_NAMES,
@@ -67,6 +64,7 @@ from live.follow_games import LiveIngestionPipeline, pregame_odds_cadence_s
 GAME_PK = 776465
 SCHEDULED_START = datetime(2026, 10, 9, 23, 5, tzinfo=UTC)
 FIRST_PITCH = SCHEDULED_START + timedelta(minutes=4)
+NIGHTLY_LOAD = FIRST_PITCH + timedelta(hours=14)
 #: Twelve books, one row each per market.
 BOOKS = tuple(BOOK_NAMES)[1:13]
 #: Three pre-pitch fetch times; the last is the one that becomes the closing row.
@@ -146,7 +144,7 @@ def _game_row(
         "under_ml": None,
     }
     row.update(_prices(market, step))
-    row["odds_hash"] = _odds_hash(row)
+    row["odds_hash"] = hash_odds(row)
     return row
 
 
@@ -176,8 +174,14 @@ def _prop_row(
         "over_ml": -115 - step,
         "under_ml": -105 + step,
     }
-    row["odds_hash"] = _prop_odds_hash(row)
+    row["odds_hash"] = hash_odds(row)
     return row
+
+
+def _closing_hash(row: dict[str, Any]) -> str:
+    """The hash the promotion writes for ``row``."""
+    [(_row_id, new_hash)] = closing_candidates([row], scheduled_start=None)
+    return new_hash
 
 
 def _slate_rows() -> list[dict[str, Any]]:
@@ -227,11 +231,10 @@ def _latest_per_key(
 
 
 class _FakeOddsDb:
-    """An in-memory raw.game_odds / raw.prop_odds for the promotion's three statements.
+    """An in-memory raw.game_odds / raw.prop_odds for the promotion's two statements.
 
-    It answers the DISTINCT ON read, the existence check and the guarded update
-    as Postgres would, and it enforces the dedup index: an update that would
-    give two rows of one (game, [player,] source) the same hash raises.
+    It answers the DISTINCT ON read and the guarded update as Postgres would: a row
+    whose new hash another row of the same (game, [player,] source) holds stays current.
     """
 
     def __init__(self, rows: list[dict[str, Any]]) -> None:
@@ -243,28 +246,14 @@ class _FakeOddsDb:
         return "raw.prop_odds" in sql
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
-        if "DISTINCT ON" in sql:
-            game_pk, first_pitch, stamp_bound = args
-            assert "(line_type = 'closing') DESC" in sql
-            key = (
-                ("player_id", "prop_stat", "book")
-                if self._is_prop(sql)
-                else ("market_type", "book")
-            )
-            latest = _latest_per_key(
-                self.rows, key, first_pitch=first_pitch, stamp_bound=stamp_bound
-            )
-            return [dict(r) for r in latest if r["game_pk"] == game_pk]
-        assert "odds_hash = ANY" in sql
-        game_pk, source, hashes = args
-        return [
-            dict(r)
-            for r in self.rows
-            if r["game_pk"] == game_pk and r["source"] == source and r["odds_hash"] in hashes
-        ]
+        assert "DISTINCT ON" in sql and "(line_type = 'closing') DESC" in sql
+        game_pk, first_pitch, stamp_bound = args
+        key = ("player_id", "prop_stat", "book") if self._is_prop(sql) else ("market_type", "book")
+        latest = _latest_per_key(self.rows, key, first_pitch=first_pitch, stamp_bound=stamp_bound)
+        return [dict(r) for r in latest if r["game_pk"] == game_pk]
 
     async def execute(self, sql: str, ids: list[int], hashes: list[str]) -> str:
-        assert "UPDATE" in sql and "line_type = 'current'" in sql
+        assert "UPDATE" in sql and "line_type = 'current'" in sql and "NOT EXISTS" in sql
         self.updates += 1
         by_id = {r["id"]: r for r in self.rows}
         n = 0
@@ -273,13 +262,12 @@ class _FakeOddsDb:
             if row["line_type"] != "current":
                 continue
             index_key = ("player_id", "source") if self._is_prop(sql) else ("source",)
-            for other in self.rows:
-                if (
-                    other is not row
-                    and other["odds_hash"] == new_hash
-                    and all(other.get(k) == row.get(k) for k in index_key)
-                ):
-                    raise AssertionError("unique violation on the dedup index")
+            if any(
+                other["odds_hash"] == new_hash
+                and all(other.get(k) == row.get(k) for k in index_key)
+                for other in self.rows
+            ):
+                continue
             row["line_type"] = "closing"
             row["odds_hash"] = new_hash
             n += 1
@@ -303,14 +291,14 @@ class TestOneClosingRowPerMarketAndBook:
         assert len({(by_id[i]["market_type"], by_id[i]["book"]) for i, _ in picks}) == 180
         for row_id, new_hash in picks:
             row = by_id[row_id]
-            assert new_hash == _odds_hash({**row, "line_type": "closing"})
+            assert new_hash == hash_odds({**row, "line_type": "closing"})
             assert new_hash != row["odds_hash"]
 
     @pytest.mark.asyncio
     async def test_the_promotion_writes_them_in_one_update(self) -> None:
         db = _FakeOddsDb(_slate_rows())
-        n = await promote_closing_game_rows(
-            db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START
+        n = await promote_closing_rows(
+            db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START, props=False
         )
         assert n == 180
         assert db.updates == 1
@@ -322,8 +310,8 @@ class TestOneClosingRowPerMarketAndBook:
         row = _game_row(1, "f5_moneyline", "draftkings", FETCHES[-1])
         [(row_id, new_hash)] = closing_candidates([row], scheduled_start=SCHEDULED_START)
         assert row_id == 1
-        assert new_hash == _odds_hash({**row, "line_type": "closing"})
-        assert new_hash != _odds_hash({**row, "line_type": "closing", "draw_ml": None})
+        assert new_hash == hash_odds({**row, "line_type": "closing"})
+        assert new_hash != hash_odds({**row, "line_type": "closing", "draw_ml": None})
 
 
 # ===========================================================================
@@ -344,10 +332,14 @@ class TestSecondCallPromotesNothing:
     async def test_the_promotion_run_twice_changes_nothing_the_second_time(self) -> None:
         db = _FakeOddsDb(_slate_rows())
         assert (
-            await promote_closing_game_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 180
+            await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=False)
+            == 180
         )
         before = [dict(r) for r in db.rows]
-        assert await promote_closing_game_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 0
+        assert (
+            await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=False)
+            == 0
+        )
         assert db.rows == before
         assert db.updates == 1  # the second call sent no update
 
@@ -368,8 +360,8 @@ class TestRestartMidGame:
         )
         db = _FakeOddsDb([closing])
         assert (
-            await promote_closing_game_rows(
-                db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START
+            await promote_closing_rows(
+                db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START, props=False
             )
             == 1
         )
@@ -385,8 +377,12 @@ class TestRestartMidGame:
             3, "total", "draftkings", FIRST_PITCH + timedelta(minutes=9), step=4
         )
         db.rows.extend([in_play_stamped, in_play_unstamped])
-        n = await promote_closing_game_rows(
-            db, GAME_PK, FIRST_PITCH + timedelta(hours=2), scheduled_start=SCHEDULED_START
+        n = await promote_closing_rows(
+            db,
+            GAME_PK,
+            FIRST_PITCH + timedelta(hours=2),
+            scheduled_start=SCHEDULED_START,
+            props=False,
         )
         assert n == 0
         assert [r["id"] for r in db.rows if r["line_type"] == "closing"] == [1]
@@ -395,12 +391,15 @@ class TestRestartMidGame:
     @pytest.mark.asyncio
     async def test_a_restart_minutes_later_promotes_no_moved_price(self) -> None:
         db = _FakeOddsDb([_game_row(1, "moneyline", "draftkings", FETCHES[-1])])
-        assert await promote_closing_game_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 1
+        assert (
+            await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=False)
+            == 1
+        )
         db.rows.append(
             _game_row(2, "moneyline", "draftkings", FIRST_PITCH + timedelta(minutes=2), step=5)
         )
-        n = await promote_closing_game_rows(
-            db, GAME_PK, FIRST_PITCH + timedelta(minutes=7), scheduled_start=None
+        n = await promote_closing_rows(
+            db, GAME_PK, FIRST_PITCH + timedelta(minutes=7), scheduled_start=None, props=False
         )
         assert n == 0
         assert [(r["id"], r["line_type"]) for r in db.rows] == [(1, "closing"), (2, "current")]
@@ -408,12 +407,15 @@ class TestRestartMidGame:
     @pytest.mark.asyncio
     async def test_a_restart_promotes_no_in_play_prop_row(self) -> None:
         db = _FakeOddsDb([_prop_row(1, 100, "hits", "draftkings", FETCHES[-1])])
-        assert await promote_closing_prop_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 1
+        assert (
+            await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=True)
+            == 1
+        )
         db.rows.append(
             _prop_row(2, 100, "hits", "draftkings", FIRST_PITCH + timedelta(minutes=8), step=2)
         )
-        n = await promote_closing_prop_rows(
-            db, GAME_PK, FIRST_PITCH + timedelta(hours=1), scheduled_start=None
+        n = await promote_closing_rows(
+            db, GAME_PK, FIRST_PITCH + timedelta(hours=1), scheduled_start=None, props=True
         )
         assert n == 0
         assert [r["id"] for r in db.rows if r["line_type"] == "closing"] == [1]
@@ -460,8 +462,8 @@ class TestLateStamp:
     async def test_a_delayed_game_keeps_the_book_line_from_before_the_delay(self) -> None:
         early, late = _delayed_pair()
         db = _FakeOddsDb([early, late])
-        n = await promote_closing_game_rows(
-            db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START
+        n = await promote_closing_rows(
+            db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START, props=False
         )
         assert n == 1
         assert early["line_type"] == "closing"
@@ -471,8 +473,10 @@ class TestLateStamp:
     async def test_the_read_carries_the_stamp_bound(self) -> None:
         db = AsyncMock()
         db.fetch.return_value = []
-        await promote_closing_game_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START)
-        await promote_closing_prop_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None)
+        await promote_closing_rows(
+            db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START, props=False
+        )
+        await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=True)
         game_args = db.fetch.await_args_list[0].args
         prop_args = db.fetch.await_args_list[1].args
         assert game_args[1:] == (
@@ -515,26 +519,18 @@ class TestLateStamp:
 
 class TestExistingLoaderRow:
     @pytest.mark.asyncio
-    async def test_existing_loader_row_blocks_the_rewrite(self) -> None:
-        rows = [
-            _game_row(1, "moneyline", "draftkings", FETCHES[-1]),
-            _game_row(2, "moneyline", "fanduel", FETCHES[-1]),
-        ]
-        blocked_hash = closing_hash(rows[0])
-        db = AsyncMock()
-        db.fetch.side_effect = [rows, [{"source": "bettingpros", "odds_hash": blocked_hash}]]
-        db.execute.return_value = "UPDATE 1"
-        n = await promote_closing_game_rows(
-            db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START
+    async def test_existing_loader_row_blocks_only_its_own_rewrite(self) -> None:
+        blocked = _game_row(1, "moneyline", "draftkings", FETCHES[-1])
+        free = _game_row(2, "moneyline", "fanduel", FETCHES[-1])
+        loader_row = {**blocked, "id": 3, "line_type": "closing", "fetched_at": NIGHTLY_LOAD}
+        loader_row["odds_hash"] = hash_odds(loader_row)
+        db = _FakeOddsDb([blocked, free, loader_row])
+        n = await promote_closing_rows(
+            db, GAME_PK, FIRST_PITCH, scheduled_start=SCHEDULED_START, props=False
         )
         assert n == 1
-        check_sql, game_pk, source, hashes = db.fetch.await_args_list[1].args
-        assert "source = $2" in check_sql and "odds_hash = ANY" in check_sql
-        assert (game_pk, source) == (GAME_PK, "bettingpros")
-        assert hashes == [blocked_hash, closing_hash(rows[1])]
-        _, ids, new_hashes = db.execute.await_args.args
-        assert ids == [2]
-        assert new_hashes == [closing_hash(rows[1])]
+        assert (blocked["line_type"], free["line_type"]) == ("current", "closing")
+        assert free["odds_hash"] == hash_odds(free)
 
     @pytest.mark.asyncio
     async def test_a_loader_row_already_in_the_table_stays_the_only_closing_row(self) -> None:
@@ -543,51 +539,28 @@ class TestExistingLoaderRow:
             **promoted,
             "id": 2,
             "line_type": "closing",
-            "fetched_at": FIRST_PITCH + timedelta(hours=14),
+            "fetched_at": NIGHTLY_LOAD,
         }
-        loader_row["odds_hash"] = _odds_hash(loader_row)
+        loader_row["odds_hash"] = hash_odds(loader_row)
         db = _FakeOddsDb([promoted, loader_row])
-        assert await promote_closing_game_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 0
+        assert (
+            await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=False)
+            == 0
+        )
         assert promoted["line_type"] == "current"
-        assert db.updates == 0
-
-    @pytest.mark.asyncio
-    async def test_every_source_gets_its_own_existence_check(self) -> None:
-        rows = [
-            _game_row(1, "moneyline", "draftkings", FETCHES[-1]),
-            _game_row(2, "moneyline", "consensus", FETCHES[-1], source="mock"),
-        ]
-        db = AsyncMock()
-        db.fetch.side_effect = [rows, [], []]
-        db.execute.return_value = "UPDATE 2"
-        assert await promote_closing_game_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 2
-        sources = [c.args[2] for c in db.fetch.await_args_list[1:]]
-        assert sources == ["bettingpros", "mock"]
 
     def test_the_hash_matches_a_float_typed_writer(self) -> None:
-        """The BettingPros provider hashes a price as a float (-110.0), and the
-        table stores it as an INTEGER. The closing hash follows the writer's
-        typing, so the nightly loader's float-typed closing row deduplicates."""
-        written = _game_row(1, "total", "draftkings", FETCHES[-1])
-        as_written = {
-            **written,
-            "over_ml": float(written["over_ml"]),
-            "under_ml": float(written["under_ml"]),
-        }
-        stored = {**written, "odds_hash": _odds_hash(as_written)}
-        loaders_row = {**as_written, "line_type": "closing"}
-        assert closing_hash(stored) == _odds_hash(loaders_row)
-        assert closing_hash(stored) != _odds_hash({**written, "line_type": "closing"})
-
-    def test_a_row_with_no_stored_hash_takes_the_loader_typing(self) -> None:
-        row = {**_game_row(1, "total", "draftkings", FETCHES[-1]), "odds_hash": None}
-        float_typed = {
-            **row,
+        """The provider sends a price as a float (-110.0), and the table stores it as an
+        INTEGER. The closing hash is the same for both, so the nightly loader's closing
+        row deduplicates."""
+        stored = _game_row(1, "total", "draftkings", FETCHES[-1])
+        loaders_row = {
+            **stored,
             "line_type": "closing",
-            "over_ml": float(row["over_ml"]),
-            "under_ml": float(row["under_ml"]),
+            "over_ml": float(stored["over_ml"]),
+            "under_ml": float(stored["under_ml"]),
         }
-        assert closing_hash(row) == _odds_hash(float_typed)
+        assert _closing_hash(stored) == hash_odds(loaders_row)
 
 
 # ===========================================================================
@@ -615,28 +588,27 @@ class TestPropsPromote:
         for row_id, new_hash in picks:
             row = by_id[row_id]
             assert row["fetched_at"] == FETCHES[-1]
-            assert new_hash == _prop_odds_hash({**row, "line_type": "closing"})
+            assert new_hash == hash_odds({**row, "line_type": "closing"})
         db = _FakeOddsDb(rows)
-        assert await promote_closing_prop_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 36
-        assert await promote_closing_prop_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 0
+        assert (
+            await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=True)
+            == 36
+        )
+        assert (
+            await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=True)
+            == 0
+        )
 
     @pytest.mark.asyncio
     async def test_a_prop_loader_row_blocks_only_its_own_player(self) -> None:
-        rows = [
-            _prop_row(1, 100, "hits", "draftkings", FETCHES[-1]),
-            _prop_row(2, 200, "hits", "draftkings", FETCHES[-1]),
-        ]
-        blocked = closing_hash(rows[0])
-        db = AsyncMock()
-        db.fetch.side_effect = [
-            rows,
-            [{"player_id": 100, "source": "bettingpros", "odds_hash": blocked}],
-        ]
-        db.execute.return_value = "UPDATE 1"
-        assert await promote_closing_prop_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None) == 1
-        sql, ids, _ = db.execute.await_args.args
-        assert "raw.prop_odds" in sql
-        assert ids == [2]
+        one = _prop_row(1, 100, "hits", "draftkings", FETCHES[-1])
+        two = _prop_row(2, 200, "hits", "draftkings", FETCHES[-1])
+        loader_row = {**one, "id": 3, "line_type": "closing", "fetched_at": NIGHTLY_LOAD}
+        loader_row["odds_hash"] = hash_odds(loader_row)
+        db = _FakeOddsDb([one, two, loader_row])
+        n = await promote_closing_rows(db, GAME_PK, FIRST_PITCH, scheduled_start=None, props=True)
+        assert n == 1
+        assert (one["line_type"], two["line_type"]) == ("current", "closing")
 
 
 # ===========================================================================
@@ -718,19 +690,17 @@ class TestScheduleTrigger:
     @pytest.mark.asyncio
     async def test_mark_closing_rows_passes_the_scheduled_start(self, monkeypatch) -> None:
         p = _bare_pipeline()
-        mark_game = AsyncMock(return_value=180)
-        mark_prop = AsyncMock(return_value=900)
-        monkeypatch.setattr(live.follow_games, "mark_closing_lines", mark_game)
-        monkeypatch.setattr(live.follow_games, "mark_closing_prop_lines", mark_prop)
+        promote = AsyncMock(side_effect=[180, 900])
+        monkeypatch.setattr(live.follow_games, "promote_closing_rows", promote)
         before = datetime.now(UTC)
         counts = await p._mark_closing_rows(GAME_PK, {"gameDate": "2026-10-09T23:05:00Z"})
         assert counts == (180, 900)
-        for mock in (mark_game, mark_prop):
-            (db, game_pk, first_pitch_at), kwargs = mock.await_args
+        for call, props in zip(promote.await_args_list, (False, True), strict=True):
+            (db, game_pk, first_pitch_at), kwargs = call
             assert db is p._db
             assert game_pk == GAME_PK
             assert first_pitch_at >= before and first_pitch_at.tzinfo is not None
-            assert kwargs == {"scheduled_start": SCHEDULED_START}
+            assert kwargs == {"scheduled_start": SCHEDULED_START, "props": props}
 
     @pytest.mark.asyncio
     async def test_mark_closing_rows_logs_the_counts_and_never_raises(
@@ -740,24 +710,21 @@ class TestScheduleTrigger:
 
         caplog.set_level(logging.INFO, logger="live.follow_games")
         p = _bare_pipeline()
-        mark_prop = AsyncMock(return_value=12)
-        monkeypatch.setattr(
-            live.follow_games, "mark_closing_lines", AsyncMock(side_effect=RuntimeError("db down"))
-        )
-        monkeypatch.setattr(live.follow_games, "mark_closing_prop_lines", mark_prop)
+        promote = AsyncMock(side_effect=[RuntimeError("db down"), 12])
+        monkeypatch.setattr(live.follow_games, "promote_closing_rows", promote)
         assert await p._mark_closing_rows(GAME_PK, {}) == (0, 12)
         assert "closing game rows not promoted for game 776465: db down" in caplog.text
         assert "closing rows promoted: game 776465, 0 game rows, 12 prop rows" in caplog.text
         # No schedule start: the stamp rule is not applied.
-        assert mark_prop.await_args.kwargs == {"scheduled_start": None}
+        assert promote.await_args.kwargs == {"scheduled_start": None, "props": True}
 
     @pytest.mark.asyncio
     async def test_mark_closing_rows_without_a_pool_does_nothing(self, monkeypatch) -> None:
         p = _bare_pipeline(_db=None)
-        mark_game = AsyncMock()
-        monkeypatch.setattr(live.follow_games, "mark_closing_lines", mark_game)
+        promote = AsyncMock()
+        monkeypatch.setattr(live.follow_games, "promote_closing_rows", promote)
         assert await p._mark_closing_rows(GAME_PK, {}) == (0, 0)
-        mark_game.assert_not_awaited()
+        promote.assert_not_awaited()
 
 
 # ===========================================================================
@@ -909,7 +876,7 @@ class TestLoaderMissingOdds:
             return []
 
         monkeypatch.setattr(loader, "_fetch_final_games", _fetch)
-        monkeypatch.setattr(loader, "odds_source", Recorded92857)
+        monkeypatch.setattr(loader, "BettingProsOddsProvider", Recorded92857)
         monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
         args = loader.parse_args(["--seasons", "2026", "--line-types", "closing"])
         assert args.reload is False

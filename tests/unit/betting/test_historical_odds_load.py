@@ -7,7 +7,7 @@ SIM-435 — unit tests for (1) the BettingPros provider's CLOSING-line parsing a
 No network and no live DB:
   * the provider's _bp_get / _mlb_get seams are stubbed with the captured
     fixtures (tests/fixtures/bettingpros/) — same pattern as the SIM-405 tests;
-  * the loader's load path (betting.load_odds_to_db.load_odds) runs the real provider over
+  * the loader's load path (betting.load_odds_to_db) runs the real provider over
     the recorded responses (tests/bp_recorded.py) into a recording pool, so the
     closing writes are asserted without Postgres.
 
@@ -173,7 +173,7 @@ from tests.bp_recorded import (  # noqa: E402
 )
 
 import betting.historical_loader as loader  # noqa: E402
-from betting.load_odds_to_db import load_odds  # noqa: E402
+from betting.load_odds_to_db import game_offers, prop_offers, write_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
     PITCHER_PROP_STATS,
@@ -194,14 +194,8 @@ class _RecordingPool:
 @pytest.mark.asyncio
 async def test_the_loader_line_types_store_every_closing_row():
     pool = _RecordingPool()
-    written = await load_odds(
-        pool,
-        Recorded92857(),
-        GAME_92857,
-        tally=RefusalTally(),
-        restamp=False,
-        line_types=loader.LINE_TYPES,
-    )
+    offers = game_offers(Recorded92857(), GAME_92857, line_types=loader.LINE_TYPES)
+    written = await write_offers(pool, GAME_92857, offers, tally=RefusalTally())
     game = [(sql, rows) for sql, rows in pool.batches if "INSERT INTO raw.game_odds" in sql]
     # The loader's default is the closing line: ten books' rows on each full-game market.
     assert loader.LINE_TYPES == ("closing",)
@@ -217,16 +211,8 @@ async def test_the_loader_asks_a_pitcher_and_a_batter_only_their_own_markets():
     pool = _RecordingPool()
     provider = Recorded92857()
     roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
-    await load_odds(
-        pool,
-        provider,
-        GAME_92857,
-        tally=RefusalTally(),
-        restamp=False,
-        line_types=("closing",),
-        game_markets=None,
-        roles=roles,
-    )
+    offers = prop_offers(provider, GAME_92857, roles, line_types=("closing",))
+    await write_offers(pool, GAME_92857, offers, tally=RefusalTally())
     rows = [row for sql, batch in pool.batches if "raw.prop_odds" in sql for row in batch]
     pitcher = {row[4] for row in rows if row[1] == BRYCE_MILLER}
     batter = {row[4] for row in rows if row[1] == JULIO_RODRIGUEZ}

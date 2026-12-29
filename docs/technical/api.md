@@ -576,7 +576,7 @@ fire on them (an owner ruling on the segment markets, SIM-546).
 
 ### `api/routes/betting_stored_odds.py`
 
-[Source](../../api/routes/betting_stored_odds.py) · 466 lines · Tests: [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_live_pages.py](../../tests/unit/api/test_odds_live_pages.py), [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py)
+[Source](../../api/routes/betting_stored_odds.py) · 412 lines · Tests: [test_odds_last_seen.py](../../tests/unit/betting/test_odds_last_seen.py), [test_odds_live_pages.py](../../tests/unit/api/test_odds_live_pages.py), [test_segment_edges.py](../../tests/unit/simulation/test_segment_edges.py)
 
 The stored price source: each sportsbook's latest usable one-book row in
 `raw.game_odds` (one book per odds row, SIM-555).
