@@ -20,6 +20,7 @@ import asyncpg
 import redis.asyncio as aioredis
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
+from betting.find_prop_roles import prop_roles_from_game_state, prop_roles_from_schedule
 from betting.load_current_odds import (
     fetch_broadcast_odds,
     forget_odds_game,
@@ -27,8 +28,6 @@ from betting.load_current_odds import (
     load_game_odds,
     load_prop_odds,
     odds_facts_may_be_stale,
-    prop_roles_from_game_state,
-    prop_roles_from_schedule,
     scheduled_start_of,
 )
 from betting.load_odds_to_db import promote_closing_rows

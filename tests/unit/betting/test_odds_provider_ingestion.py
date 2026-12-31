@@ -56,9 +56,7 @@ from tests.bp_recorded import (  # noqa: E402
 )
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
-from betting.load_current_odds import (  # noqa: E402
-    prop_roles_from_game_state,
-)
+from betting.find_prop_roles import prop_roles_from_game_state  # noqa: E402
 from betting.load_odds_to_db import (  # noqa: E402
     game_offers,
     hash_odds,

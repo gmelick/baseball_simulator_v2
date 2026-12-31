@@ -691,7 +691,7 @@ class BettingProsOddsProvider:
 
     ``read_failures`` counts each failed read the provider caught. A normal
     absence (no event, no offer, a matcher decline) does not count. The
-    historical loader keeps a game whose count grew off its done-list.
+    historical loader reports a game whose count grew as incomplete.
     """
 
     # ------------------------------------------------- the settings and the constructor
@@ -729,9 +729,12 @@ class BettingProsOddsProvider:
             max_retries = int(os.environ.get(self.MAX_RETRIES_ENV, self.DEFAULT_MAX_RETRIES))
         if retry_wait_s is None:
             retry_wait_s = float(os.environ.get(self.RETRY_WAIT_ENV, self.DEFAULT_RETRY_WAIT_S))
-        self._max_retries: int = self.DEFAULT_MAX_RETRIES
-        self._retry_wait_s: float = self.DEFAULT_RETRY_WAIT_S
-        self.set_retry_policy(max_retries, retry_wait_s)
+        if max_retries < 0 or int(max_retries) != max_retries:
+            raise ValueError(f"max_retries must be a whole number >= 0, not {max_retries!r}")
+        if not retry_wait_s >= 0:  # a NaN fails this test too
+            raise ValueError(f"retry_wait_s must be >= 0 seconds, not {retry_wait_s!r}")
+        self._max_retries = int(max_retries)
+        self._retry_wait_s = float(retry_wait_s)
         self._retry_sleep: Callable[[float], None] = sleep or time.sleep
         self.read_failures = 0
 
@@ -745,20 +748,6 @@ class BettingProsOddsProvider:
         self._events_by_date_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         # The first-five exclusions already logged, per (event, market, book).
         self._f5_logged: set[tuple[int, int, str]] = set()
-
-    def set_retry_policy(self, max_retries: int, retry_wait_s: float) -> None:
-        """Set the number of retries of a transient read failure and the first wait.
-
-        ``max_retries`` is a whole number, 0 or more (0 means one attempt).
-        ``retry_wait_s`` is 0 or more seconds. Any other value raises
-        ``ValueError``.
-        """
-        if max_retries < 0 or int(max_retries) != max_retries:
-            raise ValueError(f"max_retries must be a whole number >= 0, not {max_retries!r}")
-        if not retry_wait_s >= 0:  # a NaN fails this test too
-            raise ValueError(f"retry_wait_s must be >= 0 seconds, not {retry_wait_s!r}")
-        self._max_retries = int(max_retries)
-        self._retry_wait_s = float(retry_wait_s)
 
     # ----------------------------------------------------------- the client (the reads)
     def _http_get_json(self, url: str, headers: dict[str, str] | None = None) -> dict[str, Any]:

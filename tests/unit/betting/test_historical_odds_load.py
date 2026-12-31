@@ -172,7 +172,6 @@ from tests.bp_recorded import (  # noqa: E402
     Recorded92857,
 )
 
-import betting.historical_loader as loader  # noqa: E402
 from betting.load_odds_to_db import game_offers, prop_offers, write_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
@@ -192,13 +191,12 @@ class _RecordingPool:
 
 
 @pytest.mark.asyncio
-async def test_the_loader_line_types_store_every_closing_row():
+async def test_the_closing_load_stores_every_books_row():
     pool = _RecordingPool()
-    offers = game_offers(Recorded92857(), GAME_92857, line_types=loader.LINE_TYPES)
+    offers = game_offers(Recorded92857(), GAME_92857, line_type="closing")
     written = await write_offers(pool, GAME_92857, offers, tally=RefusalTally())
     game = [(sql, rows) for sql, rows in pool.batches if "INSERT INTO raw.game_odds" in sql]
-    # The loader's default is the closing line: ten books' rows on each full-game market.
-    assert loader.LINE_TYPES == ("closing",)
+    # Ten books' rows on each full-game market.
     assert written == 3 * 10
     assert len(game) == len(pool.batches) == 3
     assert all("ON CONFLICT" in sql for sql, _rows in game)  # idempotent dedup
@@ -211,7 +209,7 @@ async def test_the_loader_asks_a_pitcher_and_a_batter_only_their_own_markets():
     pool = _RecordingPool()
     provider = Recorded92857()
     roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
-    offers = prop_offers(provider, GAME_92857, roles, line_types=("closing",))
+    offers = prop_offers(provider, GAME_92857, roles, line_type="closing")
     await write_offers(pool, GAME_92857, offers, tally=RefusalTally())
     rows = [row for sql, batch in pool.batches if "raw.prop_odds" in sql for row in batch]
     pitcher = {row[4] for row in rows if row[1] == BRYCE_MILLER}

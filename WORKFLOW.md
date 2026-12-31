@@ -417,12 +417,14 @@ separate step: the old pool builder fails on a migrated table.
 ```bat
 make load-historical-odds FLAGS="--seasons 2024"
 make load-historical-odds FLAGS="--seasons 2024 --max-games 5 --book draftkings"
+make load-historical-odds FLAGS="--games 746437 746438"
 ```
 
 The odds loader (`python -m betting.historical_loader`) writes the closing
 lines of Final games, one row per book, into `raw.game_odds` and
 `raw.prop_odds`. It needs `ODDS_API_KEY` in `.env`; without the key every game
-ends incomplete and the loader exits 1. The historical game loader
+ends incomplete and the loader exits 1. `--games` loads the games you name again:
+use it when a run ends with a list of incomplete games. The historical game loader
 writes each game's official box score as it loads the game;
 `python -m ingest.games.backfill_box_scores` backfills older games.
 

@@ -10,12 +10,11 @@ schedule time-out.
 These tests pin the loader half of the fix:
 
   * ``--retries`` (default 3) and ``--retry-wait`` (default 5 s) reach the
-    provider through ``set_retry_policy``; a bad value stops the run with the
-    parser's exit code 2; a provider without the method still runs;
+    provider's constructor; a bad value stops the run with the parser's exit code 2;
   * a game whose ``read_failures`` count grew while it loaded is INCOMPLETE:
     its rows so far stay written, the done-file does not list it, the end of
-    the run names it, and the run exits 1 (``EXIT_INCOMPLETE``), which the
-    crash-safe wrapper reads as "run again in a minute";
+    the run prints the ``--games`` command that loads it again, and the run exits 1
+    (``EXIT_INCOMPLETE``);
   * a fetch or a write the loader itself caught leaves the game incomplete too;
   * the loader drops the provider's stored failed lookups before each game, so
     a player whose read failed in one game is read again in the next;
@@ -25,7 +24,7 @@ No network and no database: the real BettingPros provider reads game 746437's
 recorded responses (``tests/bp_recorded.py``), and a subclass adds to its own
 ``read_failures`` for the games told to fail, as the provider does when it gives
 up on a read. One class (``TestTheRealProvider``) runs the plain BettingPros
-provider, as ``odds_source`` builds it, over a scripted ``urlopen``: it pins the seam between the two
+provider over a scripted ``urlopen``: it pins the seam between the two
 halves, from the flags to the provider's retry and back to the done-file.
 """
 
@@ -34,15 +33,12 @@ from __future__ import annotations
 import email.message
 import json
 import logging
-import sys
 import time
-import types
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from tests.bp_recorded import BRYCE_MILLER, Recorded92857
@@ -51,7 +47,7 @@ import betting.historical_loader as loader
 
 
 class _CountingProvider(Recorded92857):
-    """The recorded provider; it takes a retry policy and counts the reads it gave up on.
+    """The recorded provider; it counts the reads it gave up on.
 
     The rows are the real provider's over game 746437's recording. ``fail_game_odds``
     maps game_pk to the failed reads one game-odds request for that game costs;
@@ -70,18 +66,12 @@ class _CountingProvider(Recorded92857):
         raise_game_odds: set[int] | None = None,
         start_failures: int = 0,
     ) -> None:
-        # The constructor hands over the default policy: record from the start.
-        self.policies: list[tuple[int, float]] = []
         self.calls: list[str] = []
         super().__init__()
-        self.policies.clear()
         self.read_failures = start_failures
         self._fail_game_odds = dict(fail_game_odds or {})
         self._fail_props = dict(fail_props or {})
         self._raise_game_odds = set(raise_game_odds or ())
-
-    def set_retry_policy(self, max_retries: int, retry_wait_s: float) -> None:
-        self.policies.append((max_retries, retry_wait_s))
 
     def forget_failed_lookups(self) -> None:
         self.calls.append("forget")
@@ -97,21 +87,6 @@ class _CountingProvider(Recorded92857):
     def get_prop_odds_by_book(self, game_pk, player_id, prop_stat, *, line_type="current"):
         self.read_failures += self._fail_props.get(game_pk, 0)
         return super().get_prop_odds_by_book(game_pk, player_id, prop_stat, line_type=line_type)
-
-
-class _PlainProvider:
-    """A provider with neither ``set_retry_policy`` nor ``read_failures``.
-
-    Its rows are the recorded provider's.
-    """
-
-    def __init__(self) -> None:
-        self._recorded = Recorded92857()
-
-    def get_odds_by_book(self, game_pk, *, line_type="current", market_type="moneyline"):
-        return self._recorded.get_odds_by_book(
-            game_pk, line_type=line_type, market_type=market_type
-        )
 
 
 class _RecordingPool:
@@ -142,12 +117,12 @@ class _RecordingPool:
 def _wire(monkeypatch, provider: Any, game_pks: list[int], *, with_players: bool = False):
     """Point ``run()`` at ``provider``, the given games and a recording pool; no DB.
 
-    ``provider=None`` keeps a real BettingPros provider as ``odds_source``.
+    ``provider=None`` keeps the real BettingPros provider. Returns the pool.
     """
     pool = _RecordingPool()
 
-    async def _games(dsn, seasons, max_games, **kw):
-        return [{"game_pk": pk} for pk in game_pks]
+    async def _games(conn, args):
+        return list(game_pks)
 
     async def _create_pool(*args, **kwargs):
         return pool
@@ -155,27 +130,18 @@ def _wire(monkeypatch, provider: Any, game_pks: list[int], *, with_players: bool
     async def _roles(pool, game_pk):
         return {BRYCE_MILLER: "pitcher"} if with_players else {}
 
-    monkeypatch.setitem(sys.modules, "asyncpg", types.SimpleNamespace(create_pool=_create_pool))
-    # run() sets the offline cache time-to-live only when it is unset; pin it
-    # here so monkeypatch restores the environment afterwards.
-    monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
-    monkeypatch.setattr(loader, "_fetch_final_games", _games)
-    monkeypatch.setattr(loader, "_fetch_lineup_roles", _roles)
+    monkeypatch.setattr(loader.asyncpg, "create_pool", _create_pool)
+    monkeypatch.setenv("BASEBALL_DB_DSN", "dsn")
+    monkeypatch.setattr(loader, "_find_games", _games)
+    monkeypatch.setattr(loader, "prop_roles_from_lineup", _roles)
     if provider is not None:
-        monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda: provider)
+        monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda **settings: provider)
     return pool
 
 
 def _args(*extra: str, props: bool = False) -> list[str]:
-    """The command line of a one-market, one-line-type run."""
-    base = [
-        "--seasons",
-        "2024",
-        "--game-markets",
-        "moneyline",
-        "--line-types",
-        "closing",
-    ]
+    """The command line of a one-market run."""
+    base = ["--seasons", "2024", "--game-markets", "moneyline"]
     if props:
         base += ["--prop-stats", "strikeouts"]
     else:
@@ -191,8 +157,8 @@ def _args(*extra: str, props: bool = False) -> list[str]:
 class TestRetryFlags:
     def test_the_defaults_are_three_retries_and_five_seconds(self) -> None:
         args = loader.parse_args(["--seasons", "2024"])
-        assert args.retries == 3 == loader.DEFAULT_RETRIES
-        assert args.retry_wait == 5.0 == loader.DEFAULT_RETRY_WAIT_S
+        assert args.retries == 3
+        assert args.retry_wait == 5.0
 
     def test_the_flags_take_a_value(self) -> None:
         args = loader.parse_args(["--seasons", "2024", "--retries", "0", "--retry-wait", "0.5"])
@@ -216,13 +182,6 @@ class TestRetryFlags:
         assert exc.value.code == 2
         assert flags[0] in capsys.readouterr().err
 
-    def test_the_policy_check_names_the_bad_value(self) -> None:
-        assert loader._select_retry_policy(3, 5) == (3, 5.0)
-        with pytest.raises(ValueError, match="--retries must be 0 or more"):
-            loader._select_retry_policy(-1, 5.0)
-        with pytest.raises(ValueError, match="--retry-wait must be a positive number"):
-            loader._select_retry_policy(3, 0.0)
-
     def test_the_exit_codes(self) -> None:
         # 1 is also Python's exit status after an uncaught exception: the
         # wrapper runs the loader again on both, and never on 0 or 2.
@@ -234,36 +193,29 @@ class TestRetryFlags:
 # ===========================================================================
 
 
-class TestRetryPolicyHandOff:
+class TestProviderSettings:
     @pytest.mark.asyncio
-    async def test_run_hands_the_flag_values_to_the_provider(self, monkeypatch) -> None:
-        provider = _CountingProvider()
-        _wire(monkeypatch, provider, [746001])
-        args = loader.parse_args(_args("--retries", "5", "--retry-wait", "1.5"))
-        assert await loader.run(args) == 0
-        assert provider.policies == [(5, 1.5)]
-
-    @pytest.mark.asyncio
-    async def test_run_hands_over_the_defaults(self, monkeypatch, caplog) -> None:
-        provider = _CountingProvider()
-        _wire(monkeypatch, provider, [746001])
-        caplog.set_level(logging.INFO, logger="betting.historical_loader")
-        assert await loader.run(loader.parse_args(_args())) == 0
-        assert provider.policies == [(3, 5.0)]
-        assert "up to 3 retries each, the first after 5.0 s" in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_a_provider_without_a_policy_still_runs(
-        self, monkeypatch, tmp_path, caplog
+    @pytest.mark.parametrize(
+        ("flags", "retries", "wait"),
+        [([], 3, 5.0), (["--retries", "5", "--retry-wait", "1.5"], 5, 1.5)],
+    )
+    async def test_run_builds_the_provider_with_its_settings(
+        self, monkeypatch, flags, retries, wait
     ) -> None:
-        rec = _wire(monkeypatch, _PlainProvider(), [746001, 746002])
-        done = tmp_path / "load.done"
-        caplog.set_level(logging.INFO, logger="betting.historical_loader")
-        assert await loader.run(loader.parse_args(_args("--done-file", str(done)))) == 0
-        assert "_PlainProvider does not retry a failed read" in caplog.text
-        assert rec.game_pks() == [746001, 746002]
-        # No read_failures count: every game is complete.
-        assert done.read_text(encoding="utf-8").split() == ["746001", "746002"]
+        """The offers stay cached for 600 s, whatever the live service's variable says."""
+        built: list[dict[str, Any]] = []
+
+        def _build(**settings: Any) -> _CountingProvider:
+            built.append(settings)
+            return _CountingProvider()
+
+        _wire(monkeypatch, None, [746001])
+        monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "30")
+        monkeypatch.setattr(loader, "BettingProsOddsProvider", _build)
+        assert await loader.run(loader.parse_args(_args(*flags))) == 0
+        assert built == [
+            {"offers_cache_ttl_s": 600.0, "max_retries": retries, "retry_wait_s": wait}
+        ]
 
 
 # ===========================================================================
@@ -292,15 +244,9 @@ class TestIncompleteGames:
         ]
         assert len(per_game) == 1
         assert "(failed vendor reads: 2)" in per_game[0]
-        assert (
-            "stays off the done-list, so a --reload run with this done-file loads it"
-            in (per_game[0])
-        )
         summary = warnings[-1].getMessage()
-        assert summary.startswith("incomplete games: 1 ")
-        assert "746002;" in summary
-        assert "a --reload run with this done-file loads them" in summary
-        assert "(1 incomplete)" in caplog.text
+        assert summary.startswith("1 incomplete games.")
+        assert summary.endswith("python -m betting.historical_loader --games 746002")
 
     @pytest.mark.asyncio
     async def test_the_next_run_loads_only_the_incomplete_game(self, monkeypatch, tmp_path) -> None:
@@ -312,7 +258,7 @@ class TestIncompleteGames:
         rec = _wire(monkeypatch, _CountingProvider(), [746001, 746002, 746003])
         assert await loader.run(loader.parse_args(_args("--done-file", str(done)))) == 0
         assert rec.game_pks() == [746002]
-        assert loader.read_done_file(str(done)) == {746001, 746002, 746003}
+        assert loader.read_done_file(done) == {746001, 746002, 746003}
 
     @pytest.mark.asyncio
     async def test_a_failed_prop_read_also_leaves_the_game_incomplete(
@@ -337,7 +283,7 @@ class TestIncompleteGames:
         caplog.set_level(logging.INFO, logger="betting.historical_loader")
         assert await loader.run(loader.parse_args(_args("--done-file", str(done)))) == 0
         assert done.read_text(encoding="utf-8").split() == ["746001", "746002"]
-        assert "incomplete games: none" in caplog.text
+        assert "every game is complete" in caplog.text
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
     @pytest.mark.asyncio
@@ -350,12 +296,11 @@ class TestIncompleteGames:
         caplog.set_level(logging.INFO, logger="betting.historical_loader")
         assert await loader.run(loader.parse_args(_args())) == 1
         assert list(tmp_path.iterdir()) == []  # no done-file is written
-        text = caplog.text
-        assert "game 746001 is incomplete" in text
-        assert "the run lists it at the end" in text
-        assert "incomplete games: 2 (a vendor read failed after its retries, or a fetch" in text
-        assert "): 746001, 746003;" in text
-        assert "re-run with --reload and --done-file to fill them" in text
+        assert "game 746001 is incomplete (failed vendor reads: 1)" in caplog.text
+        command = caplog.records[-1].getMessage().split("python -m betting.historical_loader ")[1]
+        assert command == "--games 746001 746003"
+        # The printed command is one the parser takes.
+        assert loader.parse_args(command.split()).games == [746001, 746003]
 
     @pytest.mark.asyncio
     async def test_a_fetch_error_the_loader_caught_leaves_the_game_incomplete(
@@ -372,7 +317,7 @@ class TestIncompleteGames:
         assert done.read_text(encoding="utf-8").split() == ["746001", "746003"]
         assert rec.game_pks() == [746001, 746003]
         assert "odds fetch failed game 746002 closing/moneyline" in caplog.text
-        assert "game 746002 is incomplete (failed fetches: 1); it stays off" in caplog.text
+        assert "game 746002 is incomplete (failed fetches: 1)" in caplog.text
 
     @pytest.mark.asyncio
     async def test_a_write_error_the_loader_caught_leaves_the_game_incomplete(
@@ -400,38 +345,6 @@ class TestIncompleteGames:
         _wire(monkeypatch, provider, [746001, 746002])
         assert await loader.run(loader.parse_args(_args())) == 0
         assert provider.calls == ["forget", "odds 746001", "forget", "odds 746002"]
-
-
-# ===========================================================================
-# The helpers
-# ===========================================================================
-
-
-class TestHelpers:
-    def test_the_summary_names_at_most_twenty_games(self) -> None:
-        pks = list(range(700001, 700026))  # 25 games
-        text = loader._incomplete_summary(pks, done_file="x.done")
-        assert text.startswith("incomplete games: 25 ")
-        assert "700020 and 5 more;" in text
-        assert "700021" not in text
-        assert loader._incomplete_summary([], done_file=None) == (
-            "incomplete games: none (no vendor read, fetch or write failed)"
-        )
-
-    def test_the_reasons_name_each_kind_of_failure(self) -> None:
-        assert loader._incomplete_reasons(0, {}) == ""
-        assert loader._incomplete_reasons(0, {"fetch": 0, "write": 0}) == ""
-        assert loader._incomplete_reasons(3, {}) == "failed vendor reads: 3"
-        assert loader._incomplete_reasons(1, {"fetch": 2, "write": 1}) == (
-            "failed vendor reads: 1; failed fetches: 2; failed writes: 1"
-        )
-
-    def test_read_failures_reads_only_a_whole_number(self) -> None:
-        assert loader._read_failures(_PlainProvider()) == 0
-        assert loader._read_failures(_CountingProvider(start_failures=4)) == 4
-        # A MagicMock attribute is not a count (int() of one would read 1).
-        assert loader._read_failures(MagicMock()) == 0
-        assert loader._read_failures(types.SimpleNamespace(read_failures=True)) == 0
 
 
 # ===========================================================================
@@ -476,9 +389,9 @@ class _Vendor:
 
 
 class TestTheRealProvider:
-    """The BettingPros provider ``odds_source`` builds, driven by ``run()`` (SIM-555).
+    """The real BettingPros provider, driven by ``run()`` (SIM-555).
 
-    Only the network is fake. The flags reach ``set_retry_policy``, the
+    Only the network is fake. The flags reach the provider's constructor, the
     provider's ``_http_get_json`` retries, its ``read_failures`` grows when a
     read outlasts the retries, and the loader reads that count per game.
     """
@@ -514,7 +427,7 @@ class TestTheRealProvider:
         assert waits == [0.25, 0.5]
         assert len(fake.urls) == 4  # three attempts for game 1, one for game 2
         assert done.read_text(encoding="utf-8").split() == ["746001", "746002"]
-        assert "incomplete games: none" in caplog.text
+        assert "every game is complete" in caplog.text
 
     @pytest.mark.asyncio
     async def test_a_read_that_outlasts_the_retries_leaves_the_game_off_the_done_list(
@@ -531,8 +444,8 @@ class TestTheRealProvider:
         assert not done.exists() or done.read_text(encoding="utf-8").split() == []
         assert "game 746001 is incomplete (failed vendor reads: 1)" in caplog.text
         assert "game 746002 is incomplete (failed vendor reads: 1)" in caplog.text
-        assert "incomplete games: 2 (a vendor read failed after its retries" in caplog.text
-        assert "): 746001, 746002;" in caplog.text
+        assert "2 incomplete games." in caplog.text
+        assert "--games 746001 746002" in caplog.text
 
     @pytest.mark.asyncio
     async def test_a_player_whose_read_failed_in_one_game_loads_in_the_next(
@@ -544,7 +457,6 @@ class TestTheRealProvider:
         props. Before that, the second game got the stored failure, no count, no
         props, and went on the done-list."""
         rec = _wire(monkeypatch, None, [746001, 746002], with_players=True)
-        monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "600")  # the loader's own value
         monkeypatch.setenv("ODDS_API_KEY", "k")
         monkeypatch.delenv("BETTINGPROS_MAX_RETRIES", raising=False)
         fake = _FixtureVendor(people_failures=1)

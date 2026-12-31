@@ -62,10 +62,11 @@ from betting.bettingpros.fetch_odds import (
     _PROP_MARKET_IDS,  # noqa: E402
     BettingProsOddsProvider,  # noqa: E402
 )
-from betting.load_current_odds import prop_roles_from_game_state  # noqa: E402
+from betting.find_prop_roles import prop_roles_from_game_state  # noqa: E402
 from betting.load_odds_to_db import hash_odds, prop_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     BATTER_PROP_STATS,
+    GAME_MARKET_TYPES,
     PITCHER_PROP_STATS,
     PROP_STATS,
 )
@@ -280,14 +281,14 @@ class TestLivePipelineRoleSplit:
     def test_prop_offers_asks_each_role_for_its_markets(self) -> None:
         provider = _SpyRecorded()
         roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter", 7: "both"}
-        offers = prop_offers(provider, GAME_92857, roles, line_types=("current", "closing"))
+        offers = prop_offers(provider, GAME_92857, roles, line_type="closing")
         asked: dict[int, set[str]] = {}
         for player_id, prop_stat, _ in provider.prop_calls:
             asked.setdefault(player_id, set()).add(prop_stat)
         assert asked[BRYCE_MILLER] == set(PITCHER_PROP_STATS)
         assert asked[JULIO_RODRIGUEZ] == set(BATTER_PROP_STATS)
         assert asked[7] == set(PROP_STATS)
-        assert {lt for _, _, lt in provider.prop_calls} == {"current", "closing"}
+        assert {lt for _, _, lt in provider.prop_calls} == {"closing"}
         # The recording prices Miller's strikeouts and hits allowed and Rodriguez's
         # singles; an offer with no priced row is left out.
         stats = {(rows[0]["player_id"], rows[0]["prop_stat"]) for _, rows in offers}
@@ -716,58 +717,37 @@ class TestBettingProsLaterPageFailure:
 
 
 class TestLoaderSelection:
-    def test_no_prop_stats_means_every_market(self) -> None:
-        assert loader._select_prop_stats(None) is PROP_STATS
-        assert loader._select_prop_stats([]) is PROP_STATS
+    def test_the_default_is_every_market(self) -> None:
+        args = loader.parse_args(["--seasons", "2024"])
+        assert args.prop_stats == PROP_STATS and args.game_markets == GAME_MARKET_TYPES
 
-    def test_subset_keeps_the_canonical_order(self) -> None:
-        assert loader._select_prop_stats(["hits_allowed", "singles", "strikeouts"]) == (
-            "strikeouts",
-            "singles",
-            "hits_allowed",
-        )
-
-    def test_unknown_prop_stat_fails_loudly(self) -> None:
-        with pytest.raises(ValueError, match="Unknown prop_stat") as exc:
-            loader._select_prop_stats(["singles", "innings_pitched"])
-        assert "innings_pitched" in str(exc.value)
-        assert "hits_runs_rbis" in str(exc.value)  # the vocabulary is listed
-
-    def test_parse_args_rejects_an_unknown_prop_stat(self, capsys) -> None:
+    @pytest.mark.parametrize(
+        ("flag", "known"),
+        [("--prop-stats", "hits_runs_rbis"), ("--game-markets", "team_total_home")],
+    )
+    def test_an_unknown_market_is_a_usage_error(self, flag, known, capsys) -> None:
         with pytest.raises(SystemExit) as exc:
-            loader.parse_args(["--seasons", "2024", "--prop-stats", "nope"])
+            loader.parse_args(["--seasons", "2024", flag, "nope"])
         assert exc.value.code == 2
-        assert "Unknown prop_stat" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert flag in err and "'nope'" in err and known in err  # the known names are listed
 
     def test_parse_args_accepts_the_new_markets_pass(self) -> None:
         args = loader.parse_args(
             ["--seasons", "2024", "--no-game-odds", "--prop-stats", *_NEW_EIGHT]
         )
         assert args.no_game_odds is True
-        assert loader._select_prop_stats(args.prop_stats) == _NEW_EIGHT
-        assert args.line_types is None
-        assert loader._select_line_types(args.line_types) == ("closing",)
+        assert tuple(args.prop_stats) == _NEW_EIGHT
 
-    def test_line_types_default_subset_and_unknown(self) -> None:
-        assert loader._select_line_types(None) == loader.LINE_TYPES == ("closing",)
-        assert loader._select_line_types(["closing"]) == ("closing",)
-        assert loader._select_line_types(["closing", "current"]) == ("current", "closing")
-        with pytest.raises(ValueError, match="Unknown line_type"):
-            loader._select_line_types(["bet_placement"])
-        # No loader writes an opening line.
-        with pytest.raises(ValueError, match="Unknown line_type"):
-            loader._select_line_types(["opening"])
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            [],  # no games at all
+            ["--seasons", "2024", "--games", "746437"],  # one or the other
+            ["--seasons", "2024", "--no-props", "--no-game-odds"],  # nothing to load
+        ],
+    )
+    def test_a_run_with_nothing_to_do_is_a_usage_error(self, argv) -> None:
         with pytest.raises(SystemExit) as exc:
-            loader.parse_args(["--seasons", "2024", "--line-types", "opening"])
+            loader.parse_args(argv)
         assert exc.value.code == 2
-        with pytest.raises(SystemExit):
-            loader.parse_args(["--seasons", "2024", "--line-types", "nope"])
-
-    def test_offline_cache_ttl_applies_only_when_unset(self, monkeypatch) -> None:
-        monkeypatch.delenv("ODDS_OFFERS_CACHE_TTL_S", raising=False)
-        assert loader._configure_offline_cache() == 600.0
-        assert loader.OFFLINE_OFFERS_CACHE_TTL_S == 600
-        # The provider built afterwards reads the value.
-        assert BettingProsOddsProvider(api_key="k")._offers_cache_ttl_s == 600.0
-        monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "45")
-        assert loader._configure_offline_cache() == 45.0

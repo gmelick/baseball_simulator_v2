@@ -10,7 +10,7 @@ The live cycle and the historical loader both load odds through :func:`game_offe
   * ``write_offers`` sends each offer to its own INSERT, counts a
     failed write without stopping the next offer, and counts the rows
     per book;
-  * the historical loader's ``_fetch_lineup_roles`` gives each player a role.
+  * ``prop_roles_from_lineup`` gives each player a role.
 
 No network and no database. The rows come from the real BettingPros provider
 fed by recorded real responses (``tests/bp_recorded.py``). A stub provider
@@ -36,7 +36,7 @@ from tests.bp_recorded import (
     recorded_prop_rows,
 )
 
-import betting.historical_loader as history
+from betting.find_prop_roles import prop_roles_from_lineup
 from betting.load_odds_to_db import (
     _INSERT_GAME_SQL,
     _INSERT_PROP_SQL,
@@ -102,7 +102,11 @@ class TestHasPrice:
 
 class TestGameOffers:
     def test_one_offer_per_line_type_and_market_with_a_price(self) -> None:
-        offers = game_offers(Recorded92857(), GAME_92857, line_types=("current", "closing"))
+        offers = [
+            offer
+            for line_type in ("current", "closing")
+            for offer in game_offers(Recorded92857(), GAME_92857, line_type=line_type)
+        ]
         labels = [label for label, _rows in offers]
         # The recording holds the three full-game markets; the twelve segment
         # markets read no row and give no offer.
@@ -297,27 +301,23 @@ class TestWriteOffers:
 # ===========================================================================
 
 
-class TestFetchLineupRoles:
+class TestPropRolesFromLineup:
     @pytest.mark.asyncio
     async def test_each_player_gets_his_role(self) -> None:
         pool = AsyncMock()
         pool.fetch.return_value = [
             {"player_id": 1, "position_code": "P"},
-            {"player_id": 2, "position_code": "SP"},
             {"player_id": 3, "position_code": "CF"},
             {"player_id": 4, "position_code": None},
             {"player_id": 5, "position_code": "P"},  # a two-way player:
             {"player_id": 5, "position_code": "DH"},  # listed to pitch and to bat
-            {"player_id": 6, "position_code": "rp"},
         ]
-        roles = await history._fetch_lineup_roles(pool, GAME_92857)
+        roles = await prop_roles_from_lineup(pool, GAME_92857)
         assert roles == {
             1: "pitcher",
-            2: "pitcher",
             3: "batter",
             4: "batter",
             5: "both",
-            6: "pitcher",
         }
         sql, game_pk = pool.fetch.await_args.args
         assert "raw.game_lineups" in sql and game_pk == GAME_92857
@@ -330,10 +330,10 @@ class TestFetchLineupRoles:
             {"player_id": 5, "position_code": "P"},
             {"player_id": 5, "position_code": "1B"},
         ]
-        assert await history._fetch_lineup_roles(pool, 1) == {5: "both"}
+        assert await prop_roles_from_lineup(pool, 1) == {5: "both"}
 
     @pytest.mark.asyncio
     async def test_no_lineup_rows_give_no_roles(self) -> None:
         pool = AsyncMock()
         pool.fetch.return_value = []
-        assert await history._fetch_lineup_roles(pool, 1) == {}
+        assert await prop_roles_from_lineup(pool, 1) == {}

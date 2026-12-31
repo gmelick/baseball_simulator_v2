@@ -8,8 +8,8 @@
 
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
-| `book_display_name` | The book's display name: `'fanduel'` → `'FanDuel'`. | `betting_card._card_odds_from_rows`, `betting_pricing._books_by_market`, `markets.BetSignalModel.from_dataclass`, `markets.EdgeReportModel.from_dataclass`, `historical_loader._written_by_book_summary`, `historical_loader.run`, `report._graded_book_line`; 1 test file | — |
-| `resolve_book` | The book a person typed: `'DraftKings'` and `'draft kings'` → `'draftkings'`. | `historical_loader._select_book`, `pricing.resolve_benchmark_book`; 1 test file | — |
+| `book_display_name` | The book's display name: `'fanduel'` → `'FanDuel'`. | `betting_card._card_odds_from_rows`, `betting_pricing._books_by_market`, `markets.BetSignalModel.from_dataclass`, `markets.EdgeReportModel.from_dataclass`, `historical_loader.run`, `report._graded_book_line`; 1 test file | — |
+| `resolve_book` | The book a person typed: `'DraftKings'` and `'draft kings'` → `'draftkings'`. | `historical_loader._book`, `pricing.resolve_benchmark_book`; 1 test file | — |
 | `graded_row_order_sql` | The SQL ORDER BY tail that puts the graded book's row first. | `fatigue_probe` (module level), `manager_probe` (module level), `pricing._graded_order_sql`; 1 test file | — |
 
 ## `betting/bettingpros/fetch_odds.py`
@@ -39,9 +39,8 @@
 | `_same_team_events` | The slate's events between the game's two teams, with the same home team. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._match_by_start` | `_Game`, `_normalize_name` |
 | `_match_game_two` | The vendor event of game 2 of a straight double-header with no listed start. | `BettingProsOddsProvider._match_by_start` | `_Game`, `_parse_utc` |
 | `_describe_error` | The error for a log line, with the URL's query and the API key taken out. | `BettingProsOddsProvider._http_get_json` | `client.log_target` |
-| `BettingProsOddsProvider` (class) | The BettingPros odds provider. | `historical_loader.run`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._odds_provider`; 11 test files | — |
-| `BettingProsOddsProvider.__init__` | *(no docstring)* | Python calls it | `BettingProsOddsProvider.set_retry_policy`, `_Game` |
-| `BettingProsOddsProvider.set_retry_policy` | Set the number of retries of a transient read failure and the first wait. | `BettingProsOddsProvider.__init__`, `historical_loader._hand_over_retry_policy` | — |
+| `BettingProsOddsProvider` (class) | The BettingPros odds provider. | `historical_loader._load_game`, `historical_loader.run`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._odds_provider`; 11 test files | — |
+| `BettingProsOddsProvider.__init__` | *(no docstring)* | Python calls it | `_Game` |
 | `BettingProsOddsProvider._http_get_json` | GET `url` and decode its JSON body. | `BettingProsOddsProvider._bp_get`, `BettingProsOddsProvider._mlb_get` | `_describe_error`, `client.RetryPolicy`, `client.get_json` |
 | `BettingProsOddsProvider._bp_get` | GET a BettingPros v3 endpoint (the network seam stubbed in tests). | `BettingProsOddsProvider._events_for_date`, `BettingProsOddsProvider._fetch_offers_all_pages` | `BettingProsOddsProvider._http_get_json` |
 | `BettingProsOddsProvider._mlb_get` | GET an MLB Stats API endpoint (the network seam stubbed in tests). | `BettingProsOddsProvider._resolve_game`, `BettingProsOddsProvider._resolve_player_name` | `BettingProsOddsProvider._http_get_json` |
@@ -51,7 +50,7 @@
 | `BettingProsOddsProvider._store` | Put `payload` in `cache` under `key` after dropping every stale entry. | `BettingProsOddsProvider._events_for_date`, `BettingProsOddsProvider._note_failed_lookup`, `BettingProsOddsProvider._offers`, `run_batch.InMemoryCache.__init__`, `run_batch.InMemoryCache.clear`, `run_batch.InMemoryCache.get`, `run_batch.InMemoryCache.set` | `BettingProsOddsProvider._is_fresh` |
 | `BettingProsOddsProvider._lookup` | Return a cached lookup, or run `find` and remember what it gives. | `BettingProsOddsProvider._resolve_event`, `BettingProsOddsProvider._resolve_game`, `BettingProsOddsProvider._resolve_player_name` | `BettingProsOddsProvider._failed_recently`, `BettingProsOddsProvider._note_failed_lookup` |
 | `BettingProsOddsProvider._read_then_parse` | Run `read`, then `parse` on its answer; return `None` when either fails. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._resolve_game`, `BettingProsOddsProvider._resolve_player_name` | — |
-| `BettingProsOddsProvider.forget_failed_lookups` | Drop every stored failed lookup, so the next call reads again. | `historical_loader._forget_failed_lookups` | — |
+| `BettingProsOddsProvider.forget_failed_lookups` | Drop every stored failed lookup, so the next call reads again. | `historical_loader._load_game` | — |
 | `BettingProsOddsProvider.forget_game` | Drop every cached fact of one game, so the next call reads it again. | `load_current_odds.forget_odds_game` | — |
 | `BettingProsOddsProvider._resolve_game` | `game_pk` → what the MLB schedule says about the game, or `None`. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._guard_fields` | `BettingProsOddsProvider._lookup`, `BettingProsOddsProvider._mlb_get`, `BettingProsOddsProvider._read_then_parse`, `_Game`, `_parse_game` |
 | `BettingProsOddsProvider._events_for_date` | The BettingPros events of one date, from the per-date cache while fresh. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._match_by_start` | `BettingProsOddsProvider._bp_get`, `BettingProsOddsProvider._is_fresh`, `BettingProsOddsProvider._store` |
@@ -89,7 +88,7 @@
 | `_check_stamp` | *(no docstring)* | `check_row` | `Refusal`, `convert_values.to_utc` |
 | `_check_postponement` | Refuse a made-up game's row stamped before the game it prices was made up. | `check_row` | `Refusal`, `convert_values.to_utc` |
 | `check_row` | The load guard's verdict on one row: a :class:`Refusal`, or `None` to keep it. | `betting_stored_odds._stored_rows_by_market`, `load_odds_to_db.closing_candidates`, `load_odds_to_db.keep_rows`; 5 test files | `Refusal`, `_check_moneyline`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_total`, `_check_zero_price`, `has_price` |
-| `RefusalTally` (class) | The load guard's verdicts in one run. | `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
+| `RefusalTally` (class) | The load guard's verdicts in one run. | `historical_loader._load_game`, `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
 | `RefusalTally.__init__` | *(no docstring)* | Python calls it | — |
 | `RefusalTally.record` | Count one checked row, and its refusal when the guard refused it. | `load_odds_to_db.keep_rows` | `Refusal` |
 | `RefusalTally.refused` | The number of rows the guard refused. | `RefusalTally.refused_share`, `RefusalTally.summary`, `RefusalTally.warn_if_share_above`, `historical_loader.run` | — |
@@ -104,10 +103,10 @@
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
 | `_fetch_offer` | The one offer that `fetch` reads, or none when no row has a price. | `game_offers`, `prop_offers` | `validate_odds.has_price` |
-| `game_offers` | Every book's priced rows of each game market, one offer per line type and market. | `historical_loader.run`, `load_current_odds.load_game_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book` |
-| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `historical_loader.run`, `load_current_odds.load_prop_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book` |
+| `game_offers` | Every book's priced rows of each game market, one offer per market. | `historical_loader._load_game`, `load_current_odds.load_game_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book` |
+| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `historical_loader._load_game`, `load_current_odds.load_prop_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book` |
 | `keep_rows` | The rows of one offer that the load guard keeps. | `write_offers`; 1 test file | `validate_odds.RefusalTally`, `validate_odds.RefusalTally.record`, `validate_odds.check_row` |
-| `write_offers` | Check each offer's rows and write the kept rows, one `executemany` per offer. | `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`; 3 test files | `insert_odds_rows`, `keep_rows`, `validate_odds.RefusalTally` |
+| `write_offers` | Check each offer's rows and write the kept rows, one `executemany` per offer. | `historical_loader._load_game`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`; 3 test files | `insert_odds_rows`, `keep_rows`, `validate_odds.RefusalTally` |
 | `_insert_sql` | The insert of one odds table. | `load_odds_to_db` (module level) | — |
 | `insert_odds_rows` | Insert one offer's rows in one `executemany`; `conn` is an asyncpg pool or connection. | `write_offers`; 3 test files | `hash_odds`, `convert_values.to_utc` |
 | `hash_odds` | The fingerprint of one quote (SHA-256): the same quote always gives the same hash. | `closing_candidates`, `insert_odds_rows`; 9 test files | — |
@@ -115,6 +114,18 @@
 | `_closing_update_sql` | Promote the rows `$1` with the new hashes `$2`. | `load_odds_to_db` (module level) | — |
 | `closing_candidates` | The (row id, new hash) of every row to promote, from the promotion's read. | `promote_closing_rows`; 1 test file | `hash_odds`, `validate_odds.check_row` |
 | `promote_closing_rows` | Promote one game's closing rows; returns how many. | `follow_games.LiveIngestionPipeline._mark_closing_rows`; 3 test files | `closing_candidates` |
+
+## `betting/find_prop_roles.py`
+
+[Source](../../../betting/find_prop_roles.py)
+
+| Name | What it does | Used by | Uses |
+|---|---|---|---|
+| `_add_role` | Give a player a role; a second, different role makes it `both`. | `prop_roles_from_game_state`, `prop_roles_from_lineup`, `prop_roles_from_schedule` | — |
+| `_hitter_role` | The role of a player in a batting order: `batter`, or `both` when he may also pitch. | `prop_roles_from_game_state`, `prop_roles_from_schedule` | — |
+| `prop_roles_from_schedule` | player_id → role for a game that has not started, from its schedule entry. | `follow_games.LiveIngestionPipeline._persist_pregame_odds`; 1 test file | `_add_role`, `_hitter_role` |
+| `prop_roles_from_game_state` | player_id → role for a live game: the pitcher on the mound and both lineups. | `follow_games.LiveIngestionPipeline._persist_prop_odds_cycle`; 3 test files | `_add_role`, `_hitter_role` |
+| `prop_roles_from_lineup` | player_id → role for a finished game, from `raw.game_lineups`. | `historical_loader._load_game`; 1 test file | `_add_role` |
 
 ## `betting/load_current_odds.py`
 
@@ -128,8 +139,6 @@
 | `forget_odds_game` | Make the provider read one game's schedule and event again. | `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | `fetch_odds.BettingProsOddsProvider.forget_game` |
 | `fetch_broadcast_odds` | The one row the live refresh sends to the browser: the graded book's moneyline. | `follow_games.LiveIngestionPipeline._refresh_game_state` | `fetch_odds.BettingProsOddsProvider.get_odds` |
 | `load_game_odds` | Load every book's row of every game market of one game, now. | `follow_games.LiveIngestionPipeline._persist_game_odds_cycle` | `load_odds_to_db.game_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
-| `prop_roles_from_game_state` | player_id → role for every player eligible for prop-line capture in a built game_state. | `follow_games.LiveIngestionPipeline._persist_prop_odds_cycle`; 3 test files | — |
-| `prop_roles_from_schedule` | player_id → role for a game that has not started, read from the hydrated schedule entry (see `SCHEDULE_HYDRATE`). | `follow_games.LiveIngestionPipeline._persist_pregame_odds`; 1 test file | — |
 | `load_prop_odds` | Load every book's rows of each player's prop markets of one game, now. | `follow_games.LiveIngestionPipeline._persist_prop_roles_cycle` | `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
 
 ## `betting/historical_loader.py`
@@ -138,26 +147,18 @@
 
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
-| `_select_prop_stats` | The prop markets this run fetches, in canonical PROP_STATS order. | `parse_args`, `run`; 1 test file | — |
-| `_select_game_markets` | The game markets this run fetches, in canonical GAME_MARKET_TYPES order. | `parse_args`, `run` | — |
-| `_select_line_types` | The line types this run fetches (default: the closing line). | `parse_args`, `run`; 1 test file | — |
-| `_select_book` | The book `--book` names, or `None` for every book. | `parse_args`, `run`; 1 test file | `markets.resolve_book` |
-| `_select_retry_policy` | The `(retries, first wait)` pair this run hands the provider. | `parse_args`, `run`; 1 test file | — |
-| `_hand_over_retry_policy` | Give the provider this run's retry policy, when it takes one. | `run` | `fetch_odds.BettingProsOddsProvider.set_retry_policy` |
-| `_read_failures` | The provider's count of the failed reads it caught (0 if it keeps none). | `run`; 1 test file | — |
-| `_forget_failed_lookups` | Drop the provider's stored failed lookups before a game. | `run` | `fetch_odds.BettingProsOddsProvider.forget_failed_lookups` |
-| `_incomplete_reasons` | Why a game is incomplete, or `""` when it is complete. | `run`; 1 test file | — |
-| `_incomplete_summary` | One line that counts the incomplete games and names up to 20 of them. | `run`; 1 test file | — |
-| `_configure_offline_cache` | Set the offers-cache time-to-live for this offline job; return the value in force. | `run`; 1 test file | — |
-| `_missing_odds_clause` | The SQL that keeps only the games missing odds, and its bound values. | `run`; 1 test file | — |
-| `read_done_file` | The game_pks a crash-safe run has finished (`--done-file`). | `run`; 2 test files | — |
-| `append_done` | Record one finished game in the `--done-file`, forced to disk. | `run`; 1 test file | — |
-| `_fetch_final_games` | Return `{game_pk}` for each Final game of the seasons, in game_pk order. | `run`; 1 test file | — |
-| `_fetch_lineup_roles` | Return `player_id -> role` for every player in `game_pk`'s lineup. | `run`; 1 test file | — |
-| `_written_by_book_summary` | The rows written per book, most first, with each book's name. | `run`; 1 test file | `markets.book_display_name` |
-| `run` | *(no docstring)* | `main`; 2 test files | `_configure_offline_cache`, `_fetch_final_games`, `_fetch_lineup_roles`, `_forget_failed_lookups`, `_hand_over_retry_policy`, `_incomplete_reasons`, `_incomplete_summary`, `_missing_odds_clause`, +17 more |
-| `parse_args` | *(no docstring)* | `main`; 3 test files | `_select_book`, `_select_game_markets`, `_select_line_types`, `_select_prop_stats`, `_select_retry_policy` |
-| `main` | *(no docstring)* | `historical_loader` (module level) | `parse_args`, `run`, `dsn.require_dsn` |
+| `_book` | The book that `--book` names; an unknown name is a usage error. | `parse_args` | `markets.resolve_book` |
+| `_retries` | `--retries`: a whole number, 0 or more. | `parse_args` | — |
+| `_seconds` | `--retry-wait`: a positive number of seconds. | `parse_args` | — |
+| `parse_args` | *(no docstring)* | `main`; 4 test files | `_book`, `_retries`, `_seconds` |
+| `_missing_odds_sql` | The condition that keeps only the games missing odds; adds its values to `params`. | `_find_games` | — |
+| `_find_games` | The game_pk of each Final game this run loads, in order. | `run`; 2 test files | `_join`, `_missing_odds_sql` |
+| `read_done_file` | The games a `--done-file` lists, one game_pk per line; empty when it does not exist. | `run`; 2 test files | — |
+| `append_done` | Add one complete game to the `--done-file`, forced to disk before the next game. | `run`; 1 test file | — |
+| `_load_game` | Load one game; returns its game rows, its prop rows and what failed (`""` = complete). | `run` | `fetch_odds.BettingProsOddsProvider`, `fetch_odds.BettingProsOddsProvider.forget_failed_lookups`, `find_prop_roles.prop_roles_from_lineup`, `load_odds_to_db.game_offers`, `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
+| `_join` | *(no docstring)* | `_find_games`, `run` | — |
+| `run` | Load the games `args` picks and report; returns the exit code. | `main`; 2 test files | `_find_games`, `_join`, `_load_game`, `append_done`, `read_done_file`, `fetch_odds.BettingProsOddsProvider`, `markets.book_display_name`, `validate_odds.RefusalTally`, +3 more |
+| `main` | *(no docstring)* | `historical_loader` (module level) | `parse_args`, `run` |
 
 ## `betting/pricing.py`
 

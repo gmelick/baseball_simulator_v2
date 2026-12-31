@@ -1,3 +1,45 @@
+# CLEAN-UP — a shorter loader for finished games, and a repair option (SIM-716) — 2026-12-31
+
+**Why (owner decision).** The owner asked for a review of `betting/historical_loader.py`, and
+whether it should merge with the live service's odds loader. The two files stay separate: one is a
+command that finds finished games, the other is functions the live service calls for one game. The
+steps they share are already in `load_odds_to_db.py`. I proposed ten clean-ups, A to J, and a repair
+option, K. The owner approved all eleven.
+
+**What changed (Backend Developer, Betting / Markets Analyst).**
+
+- **A. The player roles have one file,** `betting/find_prop_roles.py`. Three functions in two files
+  decided who pitches and who bats, each with its own copy of the "seen in both roles" rule.
+- **B. The provider gets its settings when it is built.** The loader no longer changes an environment
+  variable or calls `set_retry_policy`, which is gone. It always keeps offers for 600 seconds; it
+  ignores `ODDS_OFFERS_CACHE_TTL_S`, which is the live service's setting.
+- **C. The code that only served test fakes is gone.**
+- **D. The option parser checks the options.** Five `_select_*` functions did it by hand, twice.
+  `--no-props` with `--no-game-odds` is now a usage error: it loaded nothing.
+- **E. `--line-types` is gone.** The loader loads closing lines. A "current" price of a finished game
+  is a price taken after the game.
+- **F. A simpler "missing odds" query.** The old book name `consensus` stands in no stored row, so the
+  query no longer excludes it.
+- **G. `_load_game` loads one game** and counts its own failures. `run` keeps the loop and the report.
+- **H. The game list** uses the shared connections. `--max-games` now counts the games left after the
+  done-file; before, it counted the games before it.
+- **I. `--dsn` is gone.** The address comes from `BASEBALL_DB_DSN`.
+- **J. The messages and comments** say each rule once. A night with nothing to load no longer logs a
+  warning.
+- **K. `--games` loads the named games again,** whatever they hold. A game with some closing rows counts
+  as loaded, so the nightly pass never filled the rest of an incomplete game. A run now ends with the
+  `--games` command for its incomplete games.
+
+**The proof (QA / DevOps).** The old and the new loader read the live database, read-only. They picked
+the same games in 16 runs (seven seasons and nine option sets). They gave the same roles to every
+player of 23,174 stored lineups and of 100,000 random live and schedule entries. Two full runs on recorded games
+wrote the same batches, with the same exit code. `--games` did not run against the vendor.
+
+**Checks.** Unit lane: 6,594 passed (the folders in the app image, the top-level guards on the
+host). The slow tests (23), the regression lane (33) and the two integration files on the odds and live
+tables (21) pass. The migration file and two slow tests first timed out while too many lanes ran at once;
+each passed when it ran alone. `ruff` and `mypy` pass. `historical_loader.py` is 400 lines (785 before).
+
 # CLEAN-UP — the odds loader does each thing once (SIM-715) — 2026-12-28
 
 **Why (owner decision).** The owner asked for a review of `betting/load_odds_to_db.py`, the file
