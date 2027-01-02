@@ -1,6 +1,6 @@
 """The live pipeline stores a game-odds quote once: ``raw.game_odds`` carries
 an ``odds_hash`` (SHA-256 of the quote) and a partial unique index on
-(game_pk, source, odds_hash), and ``betting.load_odds_to_db.insert_odds_rows`` inserts
+(game_pk, source, odds_hash), and ``betting.load_odds.insert_odds_rows`` inserts
 with ON CONFLICT … DO UPDATE on ``last_seen_at`` alone."""
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ class TestOddsDedup:
     # ----- Hash function semantics -----
 
     def test_odds_hash_is_deterministic(self) -> None:
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         h1 = hash_odds(
             {
@@ -111,7 +111,7 @@ class TestOddsDedup:
         assert len(h1) == 64, "SHA-256 hex digest must be 64 chars"
 
     def test_odds_hash_changes_when_line_moves(self) -> None:
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         base = {
             "home_ml": -150,
@@ -129,7 +129,7 @@ class TestOddsDedup:
 
     def test_odds_hash_normalizes_float_precision(self) -> None:
         """1.5 and 1.50 must hash identically — same line."""
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         h1 = hash_odds({"home_spread": 1.5})
         h2 = hash_odds({"home_spread": 1.50})
@@ -137,7 +137,7 @@ class TestOddsDedup:
 
     def test_an_integer_price_hashes_like_the_same_float(self) -> None:
         """Postgres gives back -110 for the -110.0 the provider sent: one quote, one hash."""
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         assert hash_odds({"home_ml": -110}) == hash_odds({"home_ml": -110.0})
         prop = {"prop_stat": "hits", "player_id": 7, "line": 1}
@@ -146,14 +146,14 @@ class TestOddsDedup:
     def test_the_hash_of_a_stored_quote_never_changes(self) -> None:
         """These two values are the hashes the tables already hold for these quotes. A
         different value would store every price a second time."""
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         assert hash_odds(_STORED_GAME_QUOTE) == _STORED_GAME_HASH
         assert hash_odds(_STORED_PROP_QUOTE) == _STORED_PROP_HASH
 
     def test_odds_hash_independent_of_dict_order(self) -> None:
         """Iteration order of the source dict must not change the hash."""
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         a = hash_odds(
             {
@@ -173,7 +173,7 @@ class TestOddsDedup:
 
     def test_odds_hash_differs_by_book(self) -> None:
         """Two books at the same price are still distinct quotes."""
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         h_consensus = hash_odds(
             {
@@ -191,7 +191,7 @@ class TestOddsDedup:
 
     def test_odds_hash_handles_missing_keys_consistently(self) -> None:
         """A payload missing every key still hashes — to a stable value."""
-        from betting.load_odds_to_db import hash_odds
+        from betting.load_odds import hash_odds
 
         h1 = hash_odds({})
         h2 = hash_odds({})
@@ -205,7 +205,7 @@ class TestOddsDedup:
         ON CONFLICT … DO UPDATE SET last_seen_at. The row is a real recorded BettingPros row."""
         from tests.bp_recorded import recorded_game_rows
 
-        from betting.load_odds_to_db import hash_odds, insert_odds_rows
+        from betting.load_odds import hash_odds, insert_odds_rows
 
         row = recorded_game_rows("moneyline")[0]
         conn = MagicMock()
@@ -226,7 +226,7 @@ class TestOddsDedup:
         index is what dedupes server-side."""
         from tests.bp_recorded import recorded_game_rows
 
-        from betting.load_odds_to_db import insert_odds_rows
+        from betting.load_odds import insert_odds_rows
 
         row = recorded_game_rows("total")[0]
         conn = MagicMock()

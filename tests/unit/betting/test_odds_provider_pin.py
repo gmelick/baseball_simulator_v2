@@ -43,7 +43,9 @@ def _make_pipeline_via_new() -> LiveIngestionPipeline:
     """Build a pipeline without ``__init__``: it holds no ``_odds`` attribute."""
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = AsyncMock()
-    p._last_prop_fetch = {}
+    p._last_odds_fetch = {}
+    p._odds_loading = set()
+    p._forgotten_entries = set()
     return p
 
 

@@ -178,9 +178,7 @@ class RedisBridge:
 def _json_default(value: Any) -> str:
     """The ``json.dumps`` fallback: a date or a datetime as ISO-8601 text.
 
-    The BettingPros rows carry ``book_line_at`` as a datetime; a bare
-    ``json.dumps`` raises ``TypeError`` on it. Any other unknown type still
-    raises, so a real bug stays loud.
+    Any other unknown type still raises, so a real bug stays loud.
     """
     if isinstance(value, date):  # a datetime is a date too
         return value.isoformat()
@@ -223,9 +221,7 @@ class ConnectionManager:
         Copy is O(N); the receive set rarely exceeds a few dozen connections.
         Dead-connection cleanup still applies to the live underlying set.
 
-        A date or a datetime in the payload goes out as ISO-8601 text
-        (the by-book odds rows carry ``book_line_at`` as a datetime); the
-        refresh loop also strips the odds row before it gets here.
+        A date or a datetime in the payload goes out as ISO-8601 text.
         """
         live_subs = self._subscriptions.get(game_pk, set())
         if not live_subs:
@@ -250,11 +246,6 @@ class ConnectionManager:
 
 # Re-simulation is triggered automatically at the end of every plate appearance.
 # A manual endpoint also allows the frontend to request a re-sim mid at-bat.
-
-
-# The odds come from BettingPros, one row per book. Each cycle
-# loads every book's row through betting.load_odds_to_db and stores each row the load
-# guard keeps.
 
 
 # Singleton shared across the FastAPI app

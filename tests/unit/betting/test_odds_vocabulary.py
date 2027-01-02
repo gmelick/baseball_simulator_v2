@@ -59,14 +59,17 @@ from betting.bettingpros.fetch_odds import (
     _PROP_MARKET_IDS,  # noqa: E402
     BettingProsOddsProvider,  # noqa: E402
 )
-from betting.find_prop_players import players_from_game_state  # noqa: E402
-from betting.load_odds_to_db import hash_odds, prop_offers  # noqa: E402
+from betting.load_odds import (  # noqa: E402
+    hash_odds,
+    players_from_game_state,  # noqa: E402
+    prop_offers,
+)
 from betting.markets import (  # noqa: E402
     GAME_MARKET_TYPES,
     PROP_STATS,
 )
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
-from live.settings import PROP_FETCH_CADENCE_S  # noqa: E402
+from live.settings import LIVE_ODDS_CADENCE_S  # noqa: E402
 
 _FIX = Path(__file__).resolve().parent.parent.parent / "fixtures" / "bettingpros"
 _MIG = _ROOT / "db" / "migrations" / "versions" / "0022_sim421_prop_odds_market_vocabulary.py"
@@ -190,7 +193,9 @@ class TestMigration0022:
 def _make_pipeline() -> LiveIngestionPipeline:
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = AsyncMock()
-    p._last_prop_fetch = {}
+    p._last_odds_fetch = {}
+    p._odds_loading = set()
+    p._forgotten_entries = set()
     return p
 
 
@@ -436,8 +441,8 @@ class TestBettingProsOffersCache:
 
     def test_game_odds_share_the_cache_too(self) -> None:
         prov = _CountingProvider(clock=_FakeClock())
-        prov.get_odds(746437, market_type="moneyline")
-        prov.get_odds(746437, market_type="moneyline", line_type="closing")
+        prov.get_odds_by_book(746437, market_type="moneyline")
+        prov.get_odds_by_book(746437, market_type="moneyline", line_type="closing")
         assert len(prov.offers_calls(122)) == 1
 
     def test_a_failed_fetch_is_not_cached(self) -> None:
@@ -452,7 +457,7 @@ class TestBettingProsOffersCache:
         monkeypatch.delenv(BettingProsOddsProvider.OFFERS_CACHE_TTL_ENV, raising=False)
         prov = BettingProsOddsProvider(api_key="k")
         assert prov._offers_cache_ttl_s == 30.0
-        assert prov._offers_cache_ttl_s < PROP_FETCH_CADENCE_S
+        assert prov._offers_cache_ttl_s < LIVE_ODDS_CADENCE_S
 
     def test_env_sets_the_ttl_and_the_argument_wins(self, monkeypatch) -> None:
         monkeypatch.setenv(BettingProsOddsProvider.OFFERS_CACHE_TTL_ENV, "12.5")
@@ -491,7 +496,7 @@ class TestBettingProsCacheEviction:
         prov.get_prop_odds_by_book(746437, 45184, "strikeouts")  # (92857, 285)
         prov.get_prop_odds_by_book(746437, 45184, "hits_allowed")  # (92857, 404)
         prov.get_prop_odds_by_book(746437, 61001, "singles")  # (92857, 295)
-        prov.get_odds(746437, market_type="moneyline")  # (92857, 122)
+        prov.get_odds_by_book(746437, market_type="moneyline")  # (92857, 122)
         assert len(prov._offers_cache) == 4
         clock.now += 31  # every entry is now stale
         prov.get_prop_odds_by_book(746437, 61001, "hits")  # a new key: (92857, 287)
@@ -530,7 +535,7 @@ class TestBettingProsCacheEviction:
         prov = _CountingProvider(clock=_FakeClock(), offers_cache_ttl_s=0)
         prov.get_prop_odds_by_book(746437, 45184, "strikeouts")
         prov.get_prop_odds_by_book(746437, 61001, "singles")
-        prov.get_odds(746437, market_type="moneyline")
+        prov.get_odds_by_book(746437, market_type="moneyline")
         assert prov._offers_cache == {}
         assert prov._events_by_date_cache == {}
 

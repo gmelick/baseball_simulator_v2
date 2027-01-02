@@ -19,14 +19,14 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.bp_recorded import GAME_99026, Recorded99026
+from tests.bp_recorded import GAME_99026, Recorded99026, book_row
 
 from betting.bettingpros.fetch_odds import (
     _BOOK_NAME_BY_ID,
     _GAME_MARKET_IDS,
     BettingProsOddsProvider,
 )
-from betting.load_odds_to_db import game_offers, hash_odds, insert_odds_rows, write_offers
+from betting.load_odds import game_offers, hash_odds, insert_odds_rows, write_offers
 from betting.markets import (
     FULL_GAME_MARKET_TYPES,
     GAME_MARKET_KIND,
@@ -37,6 +37,7 @@ from betting.markets import (
 )
 from betting.validate_odds import RefusalTally
 from live.follow_games import LiveIngestionPipeline
+from live.settings import LIVE_ODDS_CADENCE_S  # noqa: E402
 
 #: Our book name -> the BettingPros id, to find a row's book in the recorded payload.
 ID_BY_BOOK = {name: book_id for book_id, name in _BOOK_NAME_BY_ID.items()}
@@ -188,11 +189,13 @@ class TestProviderSegmentMarkets:
         return cls._line(market_id, book_id, participant=participant, selection=selection)["cost"]
 
     def test_first_inning_moneyline_is_three_way_closing(self):
-        odds = _SegmentFixtureProvider().get_odds(
-            1, market_type="f1_moneyline", line_type="closing"
+        odds = book_row(
+            _SegmentFixtureProvider().get_odds_by_book(
+                1, market_type="f1_moneyline", line_type="closing"
+            ),
+            "fanduel",
         )
         # ATL is home, TB away. FanDuel (10) prices the two teams and the tie.
-        assert odds["book"] == "fanduel"
         assert odds["home_ml"] == self._book_cost(278, 10, participant="ATL") == 300.0
         assert odds["away_ml"] == self._book_cost(278, 10, participant="TB") == 290.0
         assert odds["draw_ml"] == self._book_cost(278, 10, selection="draw") == -125.0
@@ -201,9 +204,8 @@ class TestProviderSegmentMarkets:
 
     def test_first_inning_moneyline_current_routes_each_selection(self):
         p = _SegmentFixtureProvider()
-        odds = p.get_odds(1, market_type="f1_moneyline")
+        odds = book_row(p.get_odds_by_book(1, market_type="f1_moneyline"), "fanduel")
         # FanDuel is the first book on the preference with a row; every side is its own.
-        assert odds["book"] == "fanduel"
         assert odds["home_ml"] == self._book_cost(278, 10, participant="ATL")
         assert odds["away_ml"] == self._book_cost(278, 10, participant="TB")
         assert odds["draw_ml"] == self._book_cost(278, 10, selection="draw")
@@ -211,10 +213,12 @@ class TestProviderSegmentMarkets:
     def test_first_five_moneyline_ignores_the_folded_yes_no_pair(self):
         # The live payload carries Yes / No selections beside Home / Away / Draw;
         # they are not a moneyline price and must not land in any column.
-        odds = _SegmentFixtureProvider().get_odds(
-            1, market_type="f5_moneyline", line_type="closing"
+        odds = book_row(
+            _SegmentFixtureProvider().get_odds_by_book(
+                1, market_type="f5_moneyline", line_type="closing"
+            ),
+            "fanduel",
         )
-        assert odds["book"] == "fanduel"
         assert odds["home_ml"] == self._book_cost(279, 10, participant="ATL") == 116.0
         assert odds["away_ml"] == self._book_cost(279, 10, participant="TB") == 130.0
         assert odds["draw_ml"] == self._book_cost(279, 10, selection="draw") == 460.0
@@ -224,10 +228,11 @@ class TestProviderSegmentMarkets:
         p = _SegmentFixtureProvider()
         # DraftKings (12) is the first book on the preference with a row on both.
         for market, market_id, line in (("f1_total", 280, 1.5), ("f5_total", 281, 4.5)):
-            odds = p.get_odds(1, market_type=market, line_type="closing")
+            odds = book_row(
+                p.get_odds_by_book(1, market_type=market, line_type="closing"), "draftkings"
+            )
             over = self._line(market_id, 12, selection="over")
             under = self._line(market_id, 12, selection="under")
-            assert odds["book"] == "draftkings", market
             assert over["line"] == under["line"] == line, market
             assert (odds["total_line"], odds["over_ml"], odds["under_ml"]) == (
                 line,
@@ -241,10 +246,11 @@ class TestProviderSegmentMarkets:
         # theScore Bet (33) is the first other sportsbook with a row on both markets.
         # ATL is home: it gives half a run over five innings and takes it in the first.
         for market, market_id, home_spread in (("f5_runline", 283, -0.5), ("f1_runline", 282, 0.5)):
-            odds = p.get_odds(1, market_type=market, line_type="closing")
+            odds = book_row(
+                p.get_odds_by_book(1, market_type=market, line_type="closing"), "thescorebet"
+            )
             home = self._line(market_id, 33, participant="ATL")
             away = self._line(market_id, 33, participant="TB")
-            assert odds["book"] == "thescorebet", market
             assert (home["line"], away["line"]) == (home_spread, -home_spread), market
             assert (odds["home_spread"], odds["home_spread_ml"]) == (home["line"], home["cost"])
             assert (odds["away_spread"], odds["away_spread_ml"]) == (away["line"], away["cost"])
@@ -259,10 +265,9 @@ class TestProviderSegmentMarkets:
             ("f5_team_total_away", 407, "TB", "thescorebet", 1.5),
         )
         for market, market_id, team, book, line in cases:
-            odds = p.get_odds(1, market_type=market, line_type="closing")
+            odds = book_row(p.get_odds_by_book(1, market_type=market, line_type="closing"), book)
             over = self._line(market_id, ID_BY_BOOK[book], selection="over", team=team)
             under = self._line(market_id, ID_BY_BOOK[book], selection="under", team=team)
-            assert odds["book"] == book, market
             assert over["line"] == under["line"] == line, market
             assert (odds["total_line"], odds["over_ml"], odds["under_ml"]) == (
                 line,
@@ -272,24 +277,28 @@ class TestProviderSegmentMarkets:
 
     def test_both_team_total_sides_share_one_fetch(self):
         p = _SegmentFixtureProvider()
-        p.get_odds(1, market_type="team_total_home")
-        p.get_odds(1, market_type="team_total_away")
+        p.get_odds_by_book(1, market_type="team_total_home")
+        p.get_odds_by_book(1, market_type="team_total_away")
         assert p.offers_calls == [(99026, 277)]
 
     def test_first_team_to_score_is_a_two_way_moneyline(self):
-        odds = _SegmentFixtureProvider().get_odds(
-            1, market_type="first_to_score", line_type="closing"
+        odds = book_row(
+            _SegmentFixtureProvider().get_odds_by_book(
+                1, market_type="first_to_score", line_type="closing"
+            ),
+            "thescorebet",
         )
-        assert odds["book"] == "thescorebet"
         assert odds["home_ml"] == self._book_cost(286, 33, participant="ATL") == 115.0
         assert odds["away_ml"] == self._book_cost(286, 33, participant="TB") == -150.0
         assert odds["draw_ml"] is None
 
     def test_run_in_first_inning_is_stored_as_over_under_at_half(self):
-        odds = _SegmentFixtureProvider().get_odds(
-            1, market_type="first_inning_run", line_type="closing"
+        odds = book_row(
+            _SegmentFixtureProvider().get_odds_by_book(
+                1, market_type="first_inning_run", line_type="closing"
+            ),
+            "draftkings",
         )
-        assert odds["book"] == "draftkings"
         assert odds["total_line"] == 0.5
         assert odds["over_ml"] == self._book_cost(369, 12, selection="yes") == -125.0
         assert odds["under_ml"] == self._book_cost(369, 12, selection="no") == -105.0
@@ -305,16 +314,15 @@ class TestProviderSegmentMarkets:
             assert row["over_ml"] == self._book_cost(280, book_id, selection="over")
             assert row["under_ml"] == self._book_cost(280, book_id, selection="under")
             assert row["total_line"] == 1.5
-        odds = p.get_odds(1, market_type="f1_total", line_type="closing")
-        assert odds["book"] == "draftkings"  # DraftKings: first on the preference
+        odds = book_row(rows, "draftkings")
         assert (odds["total_line"], odds["over_ml"], odds["under_ml"]) == (1.5, 205.0, -275.0)
 
     def test_a_segment_market_never_fills_another_market_field(self):
         p = _SegmentFixtureProvider()
         for m in SEGMENT_MARKETS:
-            odds = p.get_odds(1, market_type=m)
             kind = GAME_MARKET_KIND[m]
-            filled = {f for f in GAME_ODDS_FIELDS if odds[f] is not None}
+            rows = p.get_odds_by_book(1, market_type=m)
+            filled = {f for odds in rows for f in GAME_ODDS_FIELDS if odds[f] is not None}
             allowed = {
                 "moneyline": {"home_ml", "away_ml"},
                 "segment_moneyline": {"home_ml", "away_ml", "draw_ml"},
@@ -327,13 +335,12 @@ class TestProviderSegmentMarkets:
 
     def test_unknown_market_type_raises_like_a_prop(self):
         with pytest.raises(ValueError, match="Unknown market_type"):
-            _SegmentFixtureProvider().get_odds(1, market_type="sixth_inning_total")
+            _SegmentFixtureProvider().get_odds_by_book(1, market_type="sixth_inning_total")
 
     def test_missing_team_offer_leaves_the_market_empty(self):
         p = _SegmentFixtureProvider()
         p._resolve_event = lambda game_pk: {"id": 99026, "home": "NYY", "visitor": "TB"}  # type: ignore[method-assign]
-        odds = p.get_odds(1, market_type="team_total_home")
-        assert all(odds[f] is None for f in GAME_ODDS_FIELDS)
+        assert p.get_odds_by_book(1, market_type="team_total_home") == []
 
 
 # ===========================================================================
@@ -393,20 +400,22 @@ class TestLiveGameMarketCycle:
         p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
         p._db = AsyncMock()
         p._odds = provider or Recorded99026()
-        p._last_game_odds_fetch = {}
+        p._last_odds_fetch = {}
+        p._odds_loading = set()
+        p._forgotten_entries = set()
         return p
 
     @pytest.mark.asyncio
     async def test_cycle_persists_every_market_then_respects_the_cadence(self):
         p = self._pipeline()
-        assert await p._persist_game_odds_cycle(GAME_99026) == _KEPT_CURRENT_ROWS
+        assert await p._load_odds(GAME_99026, [], LIVE_ODDS_CADENCE_S) == _KEPT_CURRENT_ROWS
         # One executemany per market; no single-row insert.
         assert p._db.executemany.await_count == _CURRENT_OFFERS
         p._db.execute.assert_not_awaited()
         markets = [call.args[1][0][5] for call in p._db.executemany.await_args_list]
         assert markets == list(SEGMENT_MARKETS)
         # The gate is closed until the cadence elapses: nothing more is written.
-        assert await p._persist_game_odds_cycle(GAME_99026) == 0
+        assert await p._load_odds(GAME_99026, [], LIVE_ODDS_CADENCE_S) == 0
         assert p._db.executemany.await_count == _CURRENT_OFFERS
 
     @pytest.mark.asyncio
@@ -421,7 +430,7 @@ class TestLiveGameMarketCycle:
 
         p = self._pipeline(_Flaky())
         # The f5 total's two recorded rows are missing; every other market lands.
-        assert await p._persist_game_odds_cycle(GAME_99026) == _KEPT_CURRENT_ROWS - 2
+        assert await p._load_odds(GAME_99026, [], LIVE_ODDS_CADENCE_S) == _KEPT_CURRENT_ROWS - 2
         markets = [call.args[1][0][5] for call in p._db.executemany.await_args_list]
         assert "f5_total" not in markets
         assert len(markets) == _CURRENT_OFFERS - 1
@@ -437,7 +446,7 @@ class TestLiveGameMarketCycle:
                 raise RuntimeError("db hiccup")
 
         p._db.executemany = _executemany
-        written = await p._persist_game_odds_cycle(GAME_99026)
+        written = await p._load_odds(GAME_99026, [], LIVE_ODDS_CADENCE_S)
         assert len(calls) == _CURRENT_OFFERS
         assert written == _KEPT_CURRENT_ROWS - calls[1]
 

@@ -43,30 +43,26 @@ REDIS_TTL_DONE_S = 3600  # cache TTL for completed game states
 RESIM_COOLDOWN_S = 10
 
 
-# Prop-odds fetch cadence.  Prop lines move far more slowly than the
-# WS refresh rate (a WS message fires on every pitch).  Polling every book ×
-# player × prop on every WS signal would issue thousands of redundant writes
-# per game, so the prop fetches are gated to at most once per
-# PROP_FETCH_CADENCE_S seconds per game; the dedup hash (migration 0013)
-# collapses any identical snapshot that still slips through. The game markets
-# (all fifteen, every book) ride the same cadence.
-PROP_FETCH_CADENCE_S = 60
+#: The cadence of a live game's odds load, per game. The socket signals on every
+#: pitch; the lines move far more slowly, and one load reads every market of every
+#: player. The dedup hash (migration 0013) collapses a snapshot that did not change.
+LIVE_ODDS_CADENCE_S = 60
 
 
-#: The cadence of the pre-game odds cycle, per game. The schedule poll
+#: The cadence of the pre-game odds load, per game. The schedule poll
 #: runs every 30 seconds for every game of the day. Pre-game lines move slowly,
 #: so a game in the ``Preview`` state reads the vendor at most once every ten
-#: minutes. The in-play cycle keeps PROP_FETCH_CADENCE_S.
+#: minutes. A live game keeps LIVE_ODDS_CADENCE_S.
 PREGAME_ODDS_CADENCE_S = 600
 
 
 #: The near-start window. Closing lines move most in the last minutes,
 #: so once the scheduled start is this close (or past, while the game waits in
-#: ``Preview``), the pre-game cycle reads the vendor every
+#: ``Preview``), the pre-game load reads the vendor every
 #: PREGAME_NEAR_START_CADENCE_S instead. The live marker promotes the last row
 #: fetched before first pitch, so that row is then at most a minute old.
 PREGAME_NEAR_START_WINDOW_S = 900
 
 
 #: The pre-game cadence inside the near-start window: the live cadence.
-PREGAME_NEAR_START_CADENCE_S = PROP_FETCH_CADENCE_S
+PREGAME_NEAR_START_CADENCE_S = LIVE_ODDS_CADENCE_S

@@ -155,6 +155,11 @@ class Recorded99026(BettingProsOddsProvider):
         return load_fixture(name) if name else dict(_NO_OFFERS)
 
 
+def book_row(rows: list[dict], book: str) -> dict:
+    """The row of one book among a market's by-book rows."""
+    return next(row for row in rows if row["book"] == book)
+
+
 def recorded_game_rows(market_type: str = "moneyline", line_type: str = "current") -> list[dict]:
     """Every book's priced row of one full-game market of game 746437, as recorded."""
     rows = Recorded92857().get_odds_by_book(

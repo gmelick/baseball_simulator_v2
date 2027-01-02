@@ -1,4 +1,4 @@
-"""The one load path (SIM-645): ``betting/load_odds_to_db.py`` fetches, keeps, checks and writes.
+"""The one load path (SIM-645): ``betting/load_odds.py`` fetches, keeps, checks and writes.
 
 The live cycle and the historical loader both load odds through :func:`game_offers`,
 :func:`prop_offers` and :func:`write_offers`. These tests pin each part:
@@ -36,12 +36,12 @@ from tests.bp_recorded import (
     recorded_prop_rows,
 )
 
-from betting.find_prop_players import players_from_lineup
-from betting.load_odds_to_db import (
+from betting.load_odds import (
     _INSERT_GAME_SQL,
     _INSERT_PROP_SQL,
     game_offers,
     keep_rows,
+    players_from_lineup,
     prop_offers,
     write_offers,
 )
@@ -127,7 +127,7 @@ class TestGameOffers:
 
     def test_a_fetch_that_raises_is_counted_and_the_next_market_runs(self, caplog) -> None:
         failures: Counter[str] = Counter()
-        caplog.set_level(logging.WARNING, logger="betting.load_odds_to_db")
+        caplog.set_level(logging.WARNING, logger="betting.load_odds")
         offers = game_offers(
             _RaisingOnMoneyline(),
             GAME_92857,
@@ -196,7 +196,7 @@ class TestKeepRows:
         # post two-way team prices beside a tie price.
         rows = Recorded99026().get_odds_by_book(GAME_99026, market_type="f5_moneyline")
         tally = RefusalTally()
-        caplog.set_level(logging.INFO, logger="betting.load_odds_to_db")
+        caplog.set_level(logging.INFO, logger="betting.load_odds")
         kept = keep_rows(rows, game_pk=GAME_99026, tally=tally)
         assert [row["book"] for row in kept] == ["fanduel"]
         assert tally.counts == {
@@ -255,7 +255,7 @@ class TestWriteOffers:
         total = recorded_game_rows("total")
         failures: Counter[str] = Counter()
         by_book: Counter[str] = Counter()
-        caplog.set_level(logging.WARNING, logger="betting.load_odds_to_db")
+        caplog.set_level(logging.WARNING, logger="betting.load_odds")
         written = await write_offers(
             pool,
             GAME_92857,

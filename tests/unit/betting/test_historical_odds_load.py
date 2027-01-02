@@ -7,7 +7,7 @@ SIM-435 — unit tests for (1) the BettingPros provider's CLOSING-line parsing a
 No network and no live DB:
   * the provider's _bp_get / _mlb_get seams are stubbed with the captured
     fixtures (tests/fixtures/bettingpros/) — same pattern as the SIM-405 tests;
-  * the loader's load path (betting.load_odds_to_db) runs the real provider over
+  * the loader's load path (betting.load_odds) runs the real provider over
     the recorded responses (tests/bp_recorded.py) into a recording pool, so the
     closing writes are asserted without Postgres.
 
@@ -79,22 +79,27 @@ def test_closing_moneyline_is_one_row_per_book():
     assert len(rows) == 10  # nine sportsbooks and the vendor's blend (bettingprosconsensus)
     # Caesars (13), the old rule's pick, is one book's row: both sides its own.
     assert (rows["caesars"]["home_ml"], rows["caesars"]["away_ml"]) == (122, -145)
-    odds = prov.get_odds(746437, line_type="closing", market_type="moneyline")
+    odds = book_row(
+        prov.get_odds_by_book(746437, line_type="closing", market_type="moneyline"), "draftkings"
+    )
     assert odds["line_type"] == "closing"
-    assert odds["book"] == "draftkings"
     assert odds["home_ml"] == 120
     assert odds["away_ml"] == -142
 
 
 def test_closing_total_and_runline():
-    total = _FixtureProvider().get_odds(746437, line_type="closing", market_type="total")
-    assert total["book"] == "draftkings"
+    total = book_row(
+        _FixtureProvider().get_odds_by_book(746437, line_type="closing", market_type="total"),
+        "draftkings",
+    )
     assert total["total_line"] == 8.5
     assert total["over_ml"] == -105
     assert total["under_ml"] == -115
 
-    runline = _FixtureProvider().get_odds(746437, line_type="closing", market_type="runline")
-    assert runline["book"] == "draftkings"
+    runline = book_row(
+        _FixtureProvider().get_odds_by_book(746437, line_type="closing", market_type="runline"),
+        "draftkings",
+    )
     assert runline["home_spread"] == 1.5
     assert runline["home_spread_ml"] == -142
     assert runline["away_spread"] == -1.5
@@ -103,8 +108,12 @@ def test_closing_total_and_runline():
 
 def test_closing_and_current_read_the_same_book():
     prov = _FixtureProvider()
-    current = prov.get_odds(746437, line_type="current", market_type="moneyline")
-    closing = prov.get_odds(746437, line_type="closing", market_type="moneyline")
+    current = book_row(
+        prov.get_odds_by_book(746437, line_type="current", market_type="moneyline"), "draftkings"
+    )
+    closing = book_row(
+        prov.get_odds_by_book(746437, line_type="closing", market_type="moneyline"), "draftkings"
+    )
     # Current and closing are DraftKings' one line (120).
     assert (current["book"], current["home_ml"]) == ("draftkings", 120)
     assert (closing["book"], closing["home_ml"]) == ("draftkings", 120)
@@ -170,9 +179,10 @@ from tests.bp_recorded import (  # noqa: E402
     GAME_92857,
     JULIO_RODRIGUEZ,
     Recorded92857,
+    book_row,
 )
 
-from betting.load_odds_to_db import game_offers, prop_offers, write_offers  # noqa: E402
+from betting.load_odds import game_offers, prop_offers, write_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     PROP_STATS,
 )

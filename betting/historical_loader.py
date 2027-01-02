@@ -2,7 +2,7 @@
 """Load the closing odds of finished games: the nightly pass, the backfills and the repairs.
 
 For each game the loader fetches every book's closing lines, checks them and writes them
-(:mod:`betting.load_odds_to_db`): the game markets, then the props of every player in
+(:mod:`betting.load_odds`): the game markets, then the props of every player in
 ``raw.game_lineups``. A price already stored is not added again.
 
 Which games:
@@ -48,8 +48,7 @@ from typing import Any
 import asyncpg
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.find_prop_players import players_from_lineup
-from betting.load_odds_to_db import game_offers, prop_offers, write_offers
+from betting.load_odds import game_offers, players_from_lineup, prop_offers, write_offers
 from betting.markets import (
     BOOK_NAMES,
     GAME_MARKET_TYPES,

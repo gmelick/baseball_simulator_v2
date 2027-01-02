@@ -19,8 +19,8 @@ Units covered:
     cleanup (SIM-103)
   * LiveIngestionPipeline._refresh_game_state — the WS-signal → REST-refetch →
     build → persist → broadcast → resim flow (orchestration)
-  * _persist_game_odds_cycle / _persist_player_props_cycle — the load through
-    betting.load_odds_to_db (game_offers / prop_offers, then write_offers) and the cadence gate
+  * _load_odds — the load through
+    betting.load_odds (game_offers / prop_offers, then write_offers) and the cadence gate
   * promote_closing_rows — closing-line designation
   * players_from_game_state (SIM-421)
   * _should_resimulate + _signal_resimulation callback dispatch
@@ -57,10 +57,10 @@ from tests.bp_recorded import (  # noqa: E402
     Recorded92857,
 )
 
-from betting.find_prop_players import players_from_game_state  # noqa: E402
-from betting.load_odds_to_db import (  # noqa: E402
+from betting.load_odds import (  # noqa: E402
     game_offers,
     hash_odds,
+    players_from_game_state,  # noqa: E402
     promote_closing_rows,
     prop_offers,
 )
@@ -76,7 +76,10 @@ from ingest.games.parse_live_state import (  # noqa: E402
 from live.app import create_app
 from live.broadcast import ConnectionManager  # noqa: E402
 from live.follow_games import LiveIngestionPipeline
-from live.settings import RESIM_COOLDOWN_S  # noqa: E402
+from live.settings import (
+    LIVE_ODDS_CADENCE_S,
+    RESIM_COOLDOWN_S,  # noqa: E402
+)
 
 # ===========================================================================
 # Helpers
@@ -102,7 +105,9 @@ def _bare_pipeline(**attrs) -> LiveIngestionPipeline:
     p._last_resim_at_bat = {}
     p._completed_games = set()
     p._play_histories = {}
-    p._last_prop_fetch = {}
+    p._last_odds_fetch = {}
+    p._odds_loading = set()
+    p._forgotten_entries = set()
     for k, v in attrs.items():
         setattr(p, k, v)
     return p
@@ -471,7 +476,7 @@ class TestRefreshGameState:
         assert gp == game_pk
         assert payload["type"] == "game_state_update"
         assert "game_state" in payload
-        assert "odds" in payload
+        assert "odds" not in payload  # SIM-717: no page reads it
         # SIM-555: the payload survives a bare json.dumps (the WS wire format).
         json.dumps(payload)
         # The sample feed's currentPlay is complete → resim triggered.
@@ -562,7 +567,7 @@ class TestGameOddsCycle:
     @pytest.mark.asyncio
     async def test_cycle_writes_every_kept_book_row_one_batch_per_offer(self, mock_db_pool) -> None:
         pipeline = _bare_pipeline(_db=mock_db_pool)
-        written = await pipeline._persist_game_odds_cycle(GAME_92857)
+        written = await pipeline._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S)
         offers = game_offers(Recorded92857(), GAME_92857)
         # The recording holds the three full-game markets.
         assert {label for label, _ in offers} == {
@@ -583,9 +588,9 @@ class TestGameOddsCycle:
     @pytest.mark.asyncio
     async def test_cycle_is_throttled_within_the_cadence(self, mock_db_pool) -> None:
         pipeline = _bare_pipeline(_db=mock_db_pool)
-        assert await pipeline._persist_game_odds_cycle(GAME_92857) > 0
+        assert await pipeline._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S) > 0
         batches = mock_db_pool.executemany.await_count
-        assert await pipeline._persist_game_odds_cycle(GAME_92857) == 0
+        assert await pipeline._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S) == 0
         assert mock_db_pool.executemany.await_count == batches
 
     def test_the_odds_hash_tells_two_books_apart(self) -> None:
@@ -720,11 +725,13 @@ class TestPropOddsCycle:
     async def test_prop_cycle_writes_the_recorded_rows_when_gate_open(self, mock_db_pool) -> None:
         players = [BRYCE_MILLER, JULIO_RODRIGUEZ]
         pipeline = _bare_pipeline(_db=mock_db_pool)
-        written = await pipeline._persist_player_props_cycle(GAME_92857, players)
-        offers = prop_offers(Recorded92857(), GAME_92857, players)
+        written = await pipeline._load_odds(GAME_92857, players, LIVE_ODDS_CADENCE_S)
+        offers = game_offers(Recorded92857(), GAME_92857)
+        offers += prop_offers(Recorded92857(), GAME_92857, players)
         assert written == _kept_count(offers) > 0
         assert mock_db_pool.executemany.await_count == len(offers)
-        sent = [row for call in mock_db_pool.executemany.await_args_list for row in call.args[1]]
+        calls = mock_db_pool.executemany.await_args_list
+        sent = [row for call in calls if "raw.prop_odds" in call.args[0] for row in call.args[1]]
         # player_id and prop_stat are the second and fifth binds of the prop INSERT.
         stats = {(row[1], row[4]) for row in sent}
         assert (BRYCE_MILLER, "strikeouts") in stats
@@ -740,20 +747,13 @@ class TestPropOddsCycle:
     ) -> None:
         pipeline = _bare_pipeline(_db=mock_db_pool)
         # Pretend we just fetched a moment ago — gate must be closed.
-        pipeline._last_prop_fetch[745000] = datetime.now(UTC)
-        written = await pipeline._persist_prop_odds_cycle(745000, sample_game_state)
+        pipeline._last_odds_fetch[745000] = datetime.now(UTC)
+        written = await pipeline._load_odds(
+            745000, players_from_game_state(sample_game_state), LIVE_ODDS_CADENCE_S
+        )
         assert written == 0
         mock_db_pool.execute.assert_not_awaited()
         mock_db_pool.executemany.assert_not_awaited()
-
-    @pytest.mark.asyncio
-    async def test_prop_cycle_no_players_does_not_stamp_clock(self, mock_db_pool) -> None:
-        pipeline = _bare_pipeline(_db=mock_db_pool)
-        empty_state = {"current_pitcher_id": None, "home_lineup": [], "away_lineup": []}
-        written = await pipeline._persist_prop_odds_cycle(745000, empty_state)
-        assert written == 0
-        # No eligible players → clock not stamped, so a later signal retries.
-        assert 745000 not in pipeline._last_prop_fetch
 
 
 # ===========================================================================

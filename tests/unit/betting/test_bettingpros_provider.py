@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 import pytest
+from tests.bp_recorded import book_row
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider, _normalize_name
 from betting.markets import BETTABLE_BOOKS
@@ -84,17 +85,17 @@ def test_normalize_name_strips_accents_and_punct():
 
 # --------------------------------------------------------------------------- get_odds
 def test_get_odds_moneyline():
-    odds = _FixtureProvider().get_odds(746437, market_type="moneyline")
+    odds = book_row(
+        _FixtureProvider().get_odds_by_book(746437, market_type="moneyline"), "draftkings"
+    )
     assert odds["source"] == "bettingpros"
     assert odds["is_mock"] is False
-    assert odds["book"] == "draftkings"  # DraftKings: first on the graded-book preference
     assert odds["home_ml"] == 120  # DET
     assert odds["away_ml"] == -142  # SEA
 
 
 def test_get_odds_total():
-    odds = _FixtureProvider().get_odds(746437, market_type="total")
-    assert odds["book"] == "draftkings"
+    odds = book_row(_FixtureProvider().get_odds_by_book(746437, market_type="total"), "draftkings")
     assert odds["total_line"] == 8.5
     assert odds["over_ml"] == -105
     assert odds["under_ml"] == -115
@@ -103,8 +104,9 @@ def test_get_odds_total():
 
 
 def test_get_odds_runline():
-    odds = _FixtureProvider().get_odds(746437, market_type="runline")
-    assert odds["book"] == "draftkings"
+    odds = book_row(
+        _FixtureProvider().get_odds_by_book(746437, market_type="runline"), "draftkings"
+    )
     assert odds["home_spread"] == 1.5
     assert odds["home_spread_ml"] == -142
     assert odds["away_spread"] == -1.5
@@ -119,11 +121,6 @@ def test_get_odds_by_book_carries_each_book_and_echoes_line_type():
 
 
 def test_get_odds_unresolvable_game_returns_empty():
-    odds = _FixtureProvider(schedule_empty=True).get_odds(999999)
-    assert odds["home_ml"] is None
-    assert odds["away_ml"] is None
-    assert odds["source"] == "bettingpros"  # shape preserved
-    assert odds["book"] == "consensus"
     assert _FixtureProvider(schedule_empty=True).get_odds_by_book(999999) == []
 
 
