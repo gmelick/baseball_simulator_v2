@@ -20,6 +20,7 @@ import asyncpg
 import redis.asyncio as aioredis
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
+from betting.find_prop_players import players_from_game_state, players_from_schedule
 from betting.load_current_odds import (
     fetch_broadcast_odds,
     forget_odds_game,
@@ -27,12 +28,9 @@ from betting.load_current_odds import (
     load_game_odds,
     load_prop_odds,
     odds_facts_may_be_stale,
-    prop_roles_from_game_state,
-    prop_roles_from_schedule,
     scheduled_start_of,
 )
 from betting.load_odds_to_db import promote_closing_rows
-from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
 from ingest.games.parse_live_state import PlayHistory, build_live_state
 from ingest.games.write_live_state import write_live_state
@@ -567,7 +565,7 @@ class LiveIngestionPipeline:
         When the gate opens, the method runs the two cycles the live refresh
         runs: :meth:`_persist_game_odds_cycle` (every book's row of every game
         market) and the prop cycle, whose players come from
-        :func:`prop_roles_from_schedule` (the probable pitchers, then the
+        :func:`players_from_schedule` (the probable pitchers, then the
         posted lineups). The rows are ``line_type='current'``, exactly as the
         live cycle writes them.
 
@@ -603,7 +601,7 @@ class LiveIngestionPipeline:
         written = 0
         try:
             written += await self._persist_game_odds_cycle(game_pk)
-            written += await self._persist_prop_roles_cycle(game_pk, prop_roles_from_schedule(game))
+            written += await self._persist_player_props_cycle(game_pk, players_from_schedule(game))
         except Exception as exc:  # noqa: BLE001 — a detached task must not raise
             log.warning("pre-game odds cycle failed for game %s: %s", game_pk, exc)
         return written
@@ -642,17 +640,17 @@ class LiveIngestionPipeline:
     async def _persist_prop_odds_cycle(self, game_pk: int, game_state: dict) -> int:
         """The prop cycle of a live game: its players from the built game state.
 
-        Called on every refresh; :meth:`_persist_prop_roles_cycle` keeps the
+        Called on every refresh; :meth:`_persist_player_props_cycle` keeps the
         one-minute clock. Returns the prop rows sent.
         """
-        return await self._persist_prop_roles_cycle(game_pk, prop_roles_from_game_state(game_state))
+        return await self._persist_player_props_cycle(game_pk, players_from_game_state(game_state))
 
-    async def _persist_prop_roles_cycle(self, game_pk: int, roles: Mapping[int, PropRole]) -> int:
-        """The prop cycle for a given role map (player_id → role).
+    async def _persist_player_props_cycle(self, game_pk: int, player_ids: list[int]) -> int:
+        """The prop cycle for the given players.
 
         Shared by the live refresh and the pre-game cycle (:meth:`_persist_pregame_odds`),
-        whose roles come from the schedule. One per-game clock (``_last_prop_fetch``)
-        gates both, so a game never pays the prop reads twice in one minute. A map with
+        whose players come from the schedule. One per-game clock (``_last_prop_fetch``)
+        gates both, so a game never pays the prop reads twice in one minute. A list with
         no players does not stamp the clock, so the next signal tries again.
         :func:`betting.load_current_odds.load_prop_odds` does the load.
         """
@@ -666,8 +664,6 @@ class LiveIngestionPipeline:
             # Cadence gate closed — too soon since the last prop fetch.
             return 0
 
-        roles = dict(roles)
-        player_ids = list(roles)
         if not player_ids:
             # Nothing to price yet (e.g. lineups not posted) — don't stamp the
             # cadence clock so the next signal retries promptly.
@@ -678,7 +674,7 @@ class LiveIngestionPipeline:
             self._db,
             self._odds_provider(),
             game_pk,
-            roles,
+            player_ids,
             off_loop=self._off_loop,
             tally=self._refusal_tally(),
         )

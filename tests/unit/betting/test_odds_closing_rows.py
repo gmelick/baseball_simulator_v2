@@ -37,13 +37,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import betting.historical_loader
+import betting.historical_loader as loader
 
 _ROOT = Path(__file__).resolve().parents[3]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from tests.bp_recorded import Recorded92857
 
 import betting.validate_odds as odds_row_guard
 import live.follow_games
@@ -764,7 +763,7 @@ class TestPregameCadence:
             p = _bare_pipeline()
             p._last_pregame_fetch = {1: now - timedelta(seconds=90)}
             p._persist_game_odds_cycle = AsyncMock(return_value=3)
-            p._persist_prop_roles_cycle = AsyncMock(return_value=0)
+            p._persist_player_props_cycle = AsyncMock(return_value=0)
             written = await p._persist_pregame_odds(1, game)
             assert (written == 3) is expect_read
             assert p._persist_game_odds_cycle.await_count == (1 if expect_read else 0)
@@ -775,117 +774,44 @@ class TestPregameCadence:
 # ===========================================================================
 
 
-def _load_loader() -> Any:
-    return betting.historical_loader
-
-
 class TestLoaderMissingOdds:
-    """The loader picks only the Final games missing odds, unless ``--reload``."""
+    """The loader picks only the Final games missing odds, unless told otherwise.
+
+    ``tests/unit/betting/test_odds_writers.py`` runs the query on a database.
+    """
+
+    @staticmethod
+    async def _query(*argv: str) -> tuple[str, tuple]:
+        conn = AsyncMock()
+        conn.fetch.return_value = []
+        await loader._find_games(conn, loader.parse_args(list(argv)))
+        sql, *params = conn.fetch.await_args.args
+        return sql, tuple(params)
 
     @pytest.mark.asyncio
-    async def test_the_game_query_carries_the_missing_clause(self, monkeypatch) -> None:
-        loader = _load_loader()
-        seen: list[tuple[str, tuple]] = []
-
-        class _Conn:
-            async def fetch(self, sql: str, *params: Any) -> list:
-                seen.append((sql, params))
-                return []
-
-            async def close(self) -> None:
-                return None
-
-        async def _connect(dsn: str) -> _Conn:
-            return _Conn()
-
-        import types
-
-        monkeypatch.setitem(sys.modules, "asyncpg", types.SimpleNamespace(connect=_connect))
-        await loader._fetch_final_games("dsn", [2026], None)
-        assert "EXISTS" not in seen[-1][0] and seen[-1][1] == ()
-        sql, params = loader._missing_odds_clause(
-            line_types=("closing",), game_odds=True, props=False
-        )
-        await loader._fetch_final_games("dsn", [2026], None, missing_sql=sql, missing_params=params)
-        assert sql in seen[-1][0]
-        assert seen[-1][1] == ("closing",)
-
-    def test_each_line_type_and_table_is_checked(self) -> None:
-        loader = _load_loader()
-        sql, params = loader._missing_odds_clause(
-            line_types=("closing",), game_odds=True, props=True
-        )
-        assert sql.startswith("AND (") and " OR " in sql
+    async def test_the_default_run_checks_both_tables(self) -> None:
+        sql, params = await self._query("--seasons", "2025", "2026")
         assert "NOT EXISTS (SELECT 1 FROM raw.game_odds t" in sql
         # Props count only for a game with lineup rows.
-        assert "raw.game_lineups" in sql and "raw.prop_odds" in sql
-        assert "t.book <> 'consensus'" in sql
-        assert params == ["closing", "closing"]
-
-    def test_a_tried_game_is_skipped(self) -> None:
-        loader = _load_loader()
-        sql, params = loader._missing_odds_clause(
-            line_types=("closing",), game_odds=True, props=False
-        )
-        assert sql.startswith(
-            "AND (NOT EXISTS (SELECT 1 FROM raw.game_odds t WHERE t.game_pk = "
-            "raw.games.game_pk AND t.line_type = $1 AND t.book <> 'consensus')) AND NOT ("
-        )
+        assert "raw.game_lineups" in sql and "NOT EXISTS (SELECT 1 FROM raw.prop_odds t" in sql
         # A game the loader tried two or more days after the game date is skipped.
-        assert "COALESCE(t.last_seen_at, t.fetched_at) >= raw.games.game_date + 2" in sql
-        assert params == ["closing"]
-
-    def test_a_book_and_a_market_subset_narrow_the_check(self) -> None:
-        loader = _load_loader()
-        sql, params = loader._missing_odds_clause(
-            line_types=("closing",),
-            game_odds=True,
-            props=True,
-            book="draftkings",
-            game_markets=("moneyline",),
-            prop_stats=("singles",),
-        )
-        assert "t.book = $1" in sql and "consensus" not in sql
-        assert "t.market_type = ANY($2)" in sql and "t.prop_stat = ANY($3)" in sql
-        assert params == ["draftkings", ["moneyline"], ["singles"], "closing", "closing"]
-
-    def test_a_full_market_set_adds_no_market_filter(self) -> None:
-        loader = _load_loader()
-        sql, _ = loader._missing_odds_clause(
-            line_types=("closing",),
-            game_odds=True,
-            props=True,
-            game_markets=GAME_MARKET_TYPES,
-            prop_stats=PROP_STATS,
-        )
-        assert "market_type" not in sql and "prop_stat" not in sql
-
-    def test_a_run_that_writes_no_table_has_no_clause(self) -> None:
-        loader = _load_loader()
-        assert loader._missing_odds_clause(
-            line_types=("closing",), game_odds=False, props=False
-        ) == ("", [])
+        assert sql.count("COALESCE(t.last_seen_at, t.fetched_at) >= g.game_date + 2") == 2
+        assert params == ([2025, 2026], list(GAME_MARKET_TYPES), list(PROP_STATS))
 
     @pytest.mark.asyncio
-    async def test_run_passes_the_clause_and_reload_drops_it(self, monkeypatch) -> None:
-        loader = _load_loader()
-        seen: list[dict[str, Any]] = []
+    async def test_a_book_and_a_market_subset_narrow_the_check(self) -> None:
+        sql, params = await self._query(
+            *("--seasons", "2026", "--book", "draftkings"),
+            *("--game-markets", "moneyline", "--prop-stats", "singles"),
+        )
+        assert sql.count("t.book = $2") == 4  # both tables, missing and tried
+        assert params == ([2026], "draftkings", ["moneyline"], ["singles"])
 
-        async def _fetch(dsn: str, seasons: list[int], max_games: Any, **kw: Any) -> list:
-            seen.append(kw)
-            return []
-
-        monkeypatch.setattr(loader, "_fetch_final_games", _fetch)
-        monkeypatch.setattr(loader, "BettingProsOddsProvider", Recorded92857)
-        monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
-        args = loader.parse_args(["--seasons", "2026", "--line-types", "closing"])
-        assert args.reload is False
-        assert await loader.run(args) == 0
-        assert seen[-1]["missing_sql"].startswith("AND (")
-        assert seen[-1]["missing_params"] == ["closing", "closing"]
-        args = loader.parse_args(["--seasons", "2026", "--reload"])
-        assert await loader.run(args) == 0
-        assert seen[-1]["missing_sql"] == "" and seen[-1]["missing_params"] == []
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("argv", [("--seasons", "2026", "--reload"), ("--games", "746437")])
+    async def test_reload_and_named_games_skip_the_check(self, argv) -> None:
+        sql, params = await self._query(*argv)
+        assert "EXISTS" not in sql and len(params) == 1
 
 
 _SCRIPT = _ROOT / "operations" / "jobs" / "nightly_closing_lines.sh"

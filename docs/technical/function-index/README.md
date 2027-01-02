@@ -14,12 +14,12 @@ Every function, class and method of every Python program file: what it does, wha
 | [6. Profiles and pools: the DuckDB layer](06-profiles-and-pools-the-duckdb-layer.md) | 36 | 107 | 0 |
 | [7. Getting data in: the raw tables](07-getting-data-in-the-raw-tables.md) | 42 | 327 | 24 |
 | [8. Running many games and reading the results](08-running-many-games-and-reading-the-results.md) | 17 | 303 | 37 |
-| [9. Odds and betting](09-odds-and-betting.md) | 7 | 143 | 8 |
+| [9. Odds and betting](09-odds-and-betting.md) | 8 | 136 | 8 |
 | [10. The API](10-the-api.md) | 38 | 435 | 153 |
 | [11. Game day: the live service](11-game-day-the-live-service.md) | 5 | 64 | 23 |
 | [13. Operations: the stack, the nightly jobs, the backups](13-operations-the-stack-the-nightly-jobs-the-backups.md) | 16 | 149 | 1 |
 | [14. Measurement and maintenance tools](14-measurement-and-maintenance-tools.md) | 51 | 690 | 237 |
-| **All** | **276** | **2,955** | **593** |
+| **All** | **277** | **2,948** | **593** |
 
 ## How to read a row
 

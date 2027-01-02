@@ -6,8 +6,6 @@ what the live service adds to them:
 - :func:`load_game_odds` and :func:`load_prop_odds`: one game's game markets and player
   props now, every book. The live service decides when (its cadence clocks); these do the
   load.
-- :func:`prop_roles_from_game_state` and :func:`prop_roles_from_schedule`: the players
-  whose props a game needs, and whether each one pitches or bats.
 - :func:`fetch_broadcast_odds` and :func:`jsonable_odds`: the one row the live refresh
   sends to the browsers, and its JSON form.
 - :func:`odds_facts_may_be_stale` and :func:`forget_odds_game`: when the provider's cached
@@ -17,7 +15,7 @@ what the live service adds to them:
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import (
     date,
     datetime,
@@ -25,7 +23,6 @@ from datetime import (
 from typing import Any
 
 from betting.load_odds_to_db import game_offers, prop_offers, write_offers
-from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
 from ingest.convert_values import to_utc
 from ingest.mlb.schedule import is_postponed, was_moved
@@ -35,11 +32,6 @@ log = logging.getLogger(__name__)
 #: Runs a synchronous vendor read off the event loop and returns its result (the live
 #: service passes its one vendor thread).
 OffLoop = Callable[..., Awaitable[Any]]
-
-
-#: Boxscore position codes that mark a pitcher (P; some feeds use
-#: SP / RP; TWP is a two-way player).
-_PITCHER_POSITION_CODES = frozenset({"P", "SP", "RP", "TWP"})
 
 
 #: The by-book row keys that serve the load guard and the logs only. They are
@@ -140,112 +132,22 @@ async def load_game_odds(
     return written
 
 
-def prop_roles_from_game_state(game_state: dict) -> dict[int, PropRole]:
-    """
-    player_id → role for every player eligible for prop-line
-    capture in a built game_state.
-
-    Props are offered on the pitcher on the mound and on the batters in
-    both lineups.  We pull:
-      * current_pitcher_id → ``pitcher``
-      * every player_id in home_lineup / away_lineup → ``batter``,
-        read from the entry's boxscore ``position``
-
-    The safe default is ``both`` (every market is requested):
-      * a lineup entry with no ``position`` (the role is unknown);
-      * a lineup entry whose position is a pitcher code — a two-way
-        player bats AND pitches;
-      * a player seen in two roles (the current pitcher who also bats).
-
-    The dict keeps insertion order, is None-filtered and de-duplicated, so
-    a fixed game_state always yields the same ids in the same order (keeps
-    the dedup hash and tests stable).
-    """
-    roles: dict[int, PropRole] = {}
-    cp = game_state.get("current_pitcher_id")
-    if cp:
-        roles[int(cp)] = "pitcher"
-    for side in ("home_lineup", "away_lineup"):
-        for entry in game_state.get(side, []) or []:
-            pid = entry.get("player_id")
-            if not pid:
-                continue
-            pid = int(pid)
-            position = str(entry.get("position") or "").upper()
-            if not position or position in _PITCHER_POSITION_CODES:
-                role: PropRole = "both"
-            else:
-                role = "batter"
-            if pid in roles and roles[pid] != role:
-                role = "both"
-            roles[pid] = role
-    return roles
-
-
-def prop_roles_from_schedule(game: Mapping[str, Any]) -> dict[int, PropRole]:
-    """
-    player_id → role for a game that has not started, read from
-    the hydrated schedule entry (see ``SCHEDULE_HYDRATE``).
-
-    A game before first pitch has no live feed, so the roles come from the
-    schedule:
-      * each side's probable pitcher (``teams.<side>.probablePitcher``)
-        → ``pitcher``;
-      * each posted lineup player (``lineups.homePlayers`` /
-        ``lineups.awayPlayers``) → ``batter``, or ``both`` when
-        the player's primary position is a pitcher code or is missing.
-
-    A player seen in two roles is ``both``, as in
-    :func:`prop_roles_from_game_state`. Before the lineups are posted the
-    map holds the probable pitchers only; it is empty when neither is
-    known. The order is fixed (home pitcher, away pitcher, home lineup,
-    away lineup), so a fixed entry always gives the same ids.
-    """
-    roles: dict[int, PropRole] = {}
-
-    def _add(pid: Any, role: PropRole) -> None:
-        if not pid:
-            return
-        pid = int(pid)
-        if pid in roles and roles[pid] != role:
-            role = "both"
-        roles[pid] = role
-
-    teams = game.get("teams") or {}
-    for side in ("home", "away"):
-        pitcher = (teams.get(side) or {}).get("probablePitcher") or {}
-        _add(pitcher.get("id"), "pitcher")
-    lineups = game.get("lineups") or {}
-    for key in ("homePlayers", "awayPlayers"):
-        for player in lineups.get(key) or []:
-            position = str(
-                ((player or {}).get("primaryPosition") or {}).get("abbreviation") or ""
-            ).upper()
-            role: PropRole = (
-                "both" if not position or position in _PITCHER_POSITION_CODES else "batter"
-            )
-            _add((player or {}).get("id"), role)
-    return roles
-
-
 async def load_prop_odds(
     db: Any,
     provider: Any,
     game_pk: int,
-    roles: Mapping[int, PropRole],
+    player_ids: Sequence[int],
     *,
     off_loop: OffLoop,
     tally: RefusalTally,
 ) -> int:
     """Load every book's rows of each player's prop markets of one game, now.
 
-    ``roles`` maps each player to a role: the pitcher markets for a
-    pitcher, the batter markets for a hitter, both for a two-way or unknown player.
-    The fetch runs through ``off_loop`` (:func:`betting.load_odds_to_db.prop_offers`);
+    Every player is asked for every market. The fetch runs through ``off_loop`` (:func:`betting.load_odds_to_db.prop_offers`);
     the load guard checks each row and each offer's kept rows go in one batch
     (:func:`betting.load_odds_to_db.write_offers`). Returns the rows sent.
     """
-    offers = await off_loop(prop_offers, provider, game_pk, roles)
+    offers = await off_loop(prop_offers, provider, game_pk, player_ids)
     written = await write_offers(db, game_pk, offers, tally=tally)
     if written:
         log.info(
@@ -253,6 +155,6 @@ async def load_prop_odds(
             written,
             len(offers),
             game_pk,
-            len(roles),
+            len(player_ids),
         )
     return written

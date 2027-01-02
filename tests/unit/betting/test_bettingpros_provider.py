@@ -482,13 +482,13 @@ class _CountingFailures(BettingProsOddsProvider):
 
 
 def _one_loader_game(provider: BettingProsOddsProvider, players: int = 20) -> None:
-    from betting.markets import BATTER_PROP_STATS, GAME_MARKET_TYPES
+    from betting.markets import GAME_MARKET_TYPES, PROP_STATS
 
     for line_type in ("current", "closing"):
         for market in GAME_MARKET_TYPES:
             provider.get_odds_by_book(999005, line_type=line_type, market_type=market)
         for player in range(players):
-            for stat in BATTER_PROP_STATS:
+            for stat in PROP_STATS:
                 provider.get_prop_odds_by_book(999005, 600000 + player, stat, line_type=line_type)
 
 

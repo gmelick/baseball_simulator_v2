@@ -21,7 +21,6 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.bp_recorded import GAME_99026, Recorded99026
 
-import betting.historical_loader
 from betting.bettingpros.fetch_odds import (
     _BOOK_NAME_BY_ID,
     _GAME_MARKET_IDS,
@@ -449,30 +448,14 @@ class TestLiveGameMarketCycle:
 
 
 class TestLoaderGameMarkets:
-    def _loader(self):
-        return betting.historical_loader
-
-    def test_default_is_every_market(self):
-        loader = self._loader()
-        assert loader._select_game_markets(None) == GAME_MARKET_TYPES
-
-    def test_subset_keeps_canonical_order_and_rejects_unknown(self):
-        loader = self._loader()
-        assert loader._select_game_markets(["f5_total", "f1_total"]) == ("f1_total", "f5_total")
-        with pytest.raises(ValueError, match="Unknown market_type"):
-            loader._select_game_markets(["f1_total", "seventh_inning_total"])
-
-    def test_parse_args_accepts_game_markets(self):
-        loader = self._loader()
-        args = loader.parse_args(
-            ["--seasons", "2024", "--game-markets", "first_inning_run", "team_total_home"]
-        )
-        assert args.game_markets == ["first_inning_run", "team_total_home"]
-
     @pytest.mark.asyncio
     async def test_the_load_writes_every_market_and_line_type(self):
         conn = AsyncMock()
-        offers = game_offers(Recorded99026(), GAME_99026, line_types=("current", "closing"))
+        offers = [
+            offer
+            for line_type in ("current", "closing")
+            for offer in game_offers(Recorded99026(), GAME_99026, line_type=line_type)
+        ]
         written = await write_offers(conn, GAME_99026, offers, tally=RefusalTally())
         rows = [args for call in conn.executemany.await_args_list for args in call.args[1]]
         assert written == len(rows)
@@ -488,7 +471,7 @@ class TestLoaderGameMarkets:
         offers = game_offers(
             provider,
             GAME_99026,
-            line_types=("closing",),
+            line_type="closing",
             game_markets=("first_inning_run", "f5_total"),
         )
         written = await write_offers(conn, GAME_99026, offers, tally=RefusalTally())

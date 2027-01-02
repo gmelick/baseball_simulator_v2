@@ -52,7 +52,7 @@
 | `LeagueFeed.get_json` | GET `url` and parse its JSON body. | by name: `LeagueFeed.game_feed_payload`, `LeagueFeed.schedule_payload`, `similarity.get_pitcher_similarity_distribution`, `fill_missing_venues._fetch_venue_id`, `follow_games.LiveIngestionPipeline._fetch_feed`, `follow_games.LiveIngestionPipeline._league_json`, `follow_games.LiveIngestionPipeline._sync_live_games` | — |
 | `LeagueFeed.schedule_payload` | The raw schedule response for `start..end`. | `slate._slate_schedule_payload` | `schedule.schedule_params` |
 | `LeagueFeed.game_feed_payload` | The raw live feed of one game. | `game_feed._league_game_payload` | — |
-| `LeagueFeed.close` | Close the session, if one is open. | by name: `get`, `auth.authenticate_websocket`, `bundle_watch.duckdb_writer_free`, `startup.close_resources`, `startup.open_read_only_pool`, `game._replay_call`, `historical_loader._fetch_final_games`, `historical_loader.run`, +78 more | — |
+| `LeagueFeed.close` | Close the session, if one is open. | by name: `get`, `auth.authenticate_websocket`, `bundle_watch.duckdb_writer_free`, `startup.close_resources`, `startup.open_read_only_pool`, `game._replay_call`, `historical_loader.run`, `build_bundle._build`, +77 more | — |
 
 ## `ingest/mlb/schedule.py`
 
@@ -602,7 +602,7 @@
 
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
-| `require_dsn` | Return the connection string in the variable `var`, stripped. | `attach_pg`, `historical_loader.main`, `load_bullpen_availability.main`, `backfill_box_scores.main`, `connection.open_connections`, `load_leaderboards.main`, `load_nightly.main`, `load_pitch_tracking.main`, +10 more; 2 test files | — |
+| `require_dsn` | Return the connection string in the variable `var`, stripped. | `attach_pg`, `historical_loader.run`, `load_bullpen_availability.main`, `backfill_box_scores.main`, `connection.open_connections`, `load_leaderboards.main`, `load_nightly.main`, `load_pitch_tracking.main`, +10 more; 2 test files | — |
 | `dsn_label` | Return `host[:port]/dbname` for a log line, never the user or the password. | `accuracy_comparison.run`; 1 test file | — |
 | `_redact` | Replace the DSN (and its password) in `text`; DuckDB quotes the DSN in an ATTACH error. | `attach_pg`; 1 test file | — |
 | `attach_pg` | Attach Postgres read-only as the catalog `pg`; a no-op when `pg` is attached. | `compute_workload._load_workload_records`, `connection.open_connection`, `rebuild_pitch_pool._check_only`, `rebuild_pitch_pool._rebuild`, `rebuild_steal_pool._check_only`, `rebuild_steal_pool._rebuild`, `measure_filter_cells.open_connection`, `pool_window_census.main`; 2 test files | `_redact`, `require_dsn` |

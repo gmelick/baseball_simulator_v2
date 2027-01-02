@@ -461,9 +461,11 @@ the edge and the expected value. The files follow the steps of the work.
 3. [betting/validate_odds.py](../../betting/validate_odds.py): the load guard.
 4. [betting/load_odds_to_db.py](../../betting/load_odds_to_db.py): the one load path, the odds hash and the
    closing stamp.
-5. [betting/historical_loader.py](../../betting/historical_loader.py): the loader of finished games, which
+5. [betting/find_prop_players.py](../../betting/find_prop_players.py): the players whose props a
+   game needs.
+6. [betting/historical_loader.py](../../betting/historical_loader.py): the loader of finished games, which
    the nightly pass runs for the closing lines.
-6. [betting/pricing.py](../../betting/pricing.py): implied probability, margin removal,
+7. [betting/pricing.py](../../betting/pricing.py): implied probability, margin removal,
    edge and expected value, then the bet signal's gate, stake and rank.
 
 **Check.**

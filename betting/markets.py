@@ -2,39 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 # ---------------------------------------------------------------------------
 # The prop markets
 # ---------------------------------------------------------------------------
 
-#: The pitcher markets. A pitcher gets these and never a batter market.
-PITCHER_PROP_STATS: tuple[str, ...] = (
-    "strikeouts",
-    "earned_runs",
-    "walks",
-    "outs_recorded",
-    "hits_allowed",
-)
-
-
-#: The batter markets. A batter gets these and never a pitcher market.
-#: Trap: ``hits`` is the batter market; ``hits_allowed`` is the pitcher market.
-BATTER_PROP_STATS: tuple[str, ...] = (
-    "hits",
-    "home_runs",
-    "total_bases",
-    "rbis",
-    "singles",
-    "doubles",
-    "triples",
-    "runs",
-    "stolen_bases",
-    "hits_runs_rbis",
-)
-
-
-#: Every prop market, in the canonical order.
+#: Every prop market, in the canonical order. Every player is asked for every one.
+#: Trap: ``hits`` is a batter's hits; the hits a pitcher allows are ``hits_allowed``.
 PROP_STATS: tuple[str, ...] = (
     "strikeouts",
     "hits",
@@ -52,12 +25,6 @@ PROP_STATS: tuple[str, ...] = (
     "outs_recorded",
     "hits_allowed",
 )
-
-
-#: The role of a prop-eligible player. A pitcher is asked only for the pitcher
-#: markets and a hitter only for the batter markets. "both" is the safe default:
-#: a player whose role is unknown, or a two-way player, is asked for every market.
-PropRole = Literal["pitcher", "batter", "both"]
 
 
 # ---------------------------------------------------------------------------
@@ -325,10 +292,7 @@ def graded_row_order_sql(param: str) -> str:
 
 
 __all__ = [
-    "PropRole",
     "PROP_STATS",
-    "PITCHER_PROP_STATS",
-    "BATTER_PROP_STATS",
     "GAME_MARKET_TYPES",
     "FULL_GAME_MARKET_TYPES",
     "GAME_MARKET_KIND",

@@ -13,8 +13,8 @@ pin the provider half of the fix:
     a floor on the wait. Any other failure raises at once, and after the last retry
     the original error propagates;
   * the default is one attempt (``BETTINGPROS_MAX_RETRIES`` unset), so the live
-    pipeline keeps today's behaviour; ``set_retry_policy``
-    refuses a bad value;
+    pipeline makes one attempt; the constructor refuses a
+    bad value;
   * ``read_failures`` grows by one at each place the provider catches a failed read,
     and not for a legitimate absence (no event, a matcher decline, a people answer
     without the player, a slate the matcher cannot read, an empty offer list, a player
@@ -325,27 +325,13 @@ class TestRetryPolicy:
         explicit, _ = _provider(max_retries=5, retry_wait_s=1.0)
         assert (explicit._max_retries, explicit._retry_wait_s) == (5, 1.0)
 
-    def test_set_retry_policy_changes_the_policy(self, urlopen) -> None:
-        provider, waits = _provider(max_retries=0, retry_wait_s=2.0)
-        provider.set_retry_policy(3, 5.0)
-        assert (provider._max_retries, provider._retry_wait_s) == (3, 5.0)
-        urlopen(_http_error(502), _http_error(503), _PAYLOAD)
-        assert _read(provider) == _PAYLOAD
-        assert waits == [5.0, 10.0]
-        provider.set_retry_policy(0, 0.0)  # zero is allowed on both
-        assert (provider._max_retries, provider._retry_wait_s) == (0, 0.0)
-
     @pytest.mark.parametrize(
         ("max_retries", "retry_wait_s"),
         [(-1, 2.0), (1.5, 2.0), (3, -0.1), (3, float("nan"))],
     )
-    def test_set_retry_policy_refuses_a_bad_value(
+    def test_the_constructor_refuses_a_bad_value(
         self, max_retries: Any, retry_wait_s: float
     ) -> None:
-        provider, _ = _provider(max_retries=2, retry_wait_s=1.0)
-        with pytest.raises(ValueError):
-            provider.set_retry_policy(max_retries, retry_wait_s)
-        assert (provider._max_retries, provider._retry_wait_s) == (2, 1.0)  # unchanged
         with pytest.raises(ValueError):
             BettingProsOddsProvider(
                 api_key=_KEY, max_retries=max_retries, retry_wait_s=retry_wait_s

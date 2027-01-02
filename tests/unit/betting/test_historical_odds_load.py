@@ -172,11 +172,9 @@ from tests.bp_recorded import (  # noqa: E402
     Recorded92857,
 )
 
-import betting.historical_loader as loader  # noqa: E402
 from betting.load_odds_to_db import game_offers, prop_offers, write_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
-    BATTER_PROP_STATS,
-    PITCHER_PROP_STATS,
+    PROP_STATS,
 )
 from betting.validate_odds import RefusalTally  # noqa: E402
 
@@ -192,13 +190,12 @@ class _RecordingPool:
 
 
 @pytest.mark.asyncio
-async def test_the_loader_line_types_store_every_closing_row():
+async def test_the_closing_load_stores_every_books_row():
     pool = _RecordingPool()
-    offers = game_offers(Recorded92857(), GAME_92857, line_types=loader.LINE_TYPES)
+    offers = game_offers(Recorded92857(), GAME_92857, line_type="closing")
     written = await write_offers(pool, GAME_92857, offers, tally=RefusalTally())
     game = [(sql, rows) for sql, rows in pool.batches if "INSERT INTO raw.game_odds" in sql]
-    # The loader's default is the closing line: ten books' rows on each full-game market.
-    assert loader.LINE_TYPES == ("closing",)
+    # Ten books' rows on each full-game market.
     assert written == 3 * 10
     assert len(game) == len(pool.batches) == 3
     assert all("ON CONFLICT" in sql for sql, _rows in game)  # idempotent dedup
@@ -207,17 +204,18 @@ async def test_the_loader_line_types_store_every_closing_row():
 
 
 @pytest.mark.asyncio
-async def test_the_loader_asks_a_pitcher_and_a_batter_only_their_own_markets():
+async def test_each_player_gets_the_markets_the_vendor_prices_him_in():
     pool = _RecordingPool()
     provider = Recorded92857()
-    roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
-    offers = prop_offers(provider, GAME_92857, roles, line_types=("closing",))
+    players = [BRYCE_MILLER, JULIO_RODRIGUEZ]
+    offers = prop_offers(provider, GAME_92857, players, line_type="closing")
     await write_offers(pool, GAME_92857, offers, tally=RefusalTally())
     rows = [row for sql, batch in pool.batches if "raw.prop_odds" in sql for row in batch]
     pitcher = {row[4] for row in rows if row[1] == BRYCE_MILLER}
     batter = {row[4] for row in rows if row[1] == JULIO_RODRIGUEZ}
-    assert pitcher == {"strikeouts", "hits_allowed"} <= set(PITCHER_PROP_STATS)
-    assert batter == {"singles"} <= set(BATTER_PROP_STATS)
-    # Each player reads only his own markets: the pitcher five, the batter ten.
+    assert pitcher == {"strikeouts", "hits_allowed"}
+    assert batter == {"singles"}
+    # The vendor is read once per market, not once per player.
     market_ids = [p["market_id"] for path, p in provider.bp_calls if path == "offers"]
-    assert len(set(market_ids)) == len(PITCHER_PROP_STATS) + len(BATTER_PROP_STATS)
+    first_pages = [p for path, p in provider.bp_calls if path == "offers" and "page" not in p]
+    assert len(set(market_ids)) == len(first_pages) == len(PROP_STATS)

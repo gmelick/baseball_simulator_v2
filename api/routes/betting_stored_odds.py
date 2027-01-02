@@ -14,9 +14,8 @@ on the game's status in ``raw.games``:
   * any other game (live, final, or with no ``raw.games`` row) reads its
     ``closing`` rows only. The routes simulate the game from its first
     pitch, so only a pre-game price fits. A live game's current rows are
-    in-play prices, and a loader run with ``--line-types current`` on a
-    finished game stores a price taken after the game. The load guard
-    refuses a closing row stamped after the scheduled start.
+    in-play prices. The load guard refuses a closing row stamped after
+    the scheduled start.
 
 Per (market, book) the latest usable row counts, and a closing row beats any
 current row of the same book. The SQL and the pure step

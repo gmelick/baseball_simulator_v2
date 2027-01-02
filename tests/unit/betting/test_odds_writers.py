@@ -29,8 +29,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections import Counter
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -47,11 +47,11 @@ from tests.bp_recorded import (
 
 import betting.historical_loader as loader
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
+from betting.find_prop_players import players_from_schedule
 from betting.load_current_odds import (
     forget_odds_game,
     jsonable_odds,
     odds_facts_may_be_stale,
-    prop_roles_from_schedule,
 )
 from betting.load_odds_to_db import (
     _INSERT_GAME_SQL,
@@ -136,26 +136,21 @@ def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
     return p
 
 
-def _patch_run(monkeypatch, games: list[int], roles: Any, provider: Any) -> _RecordingPool:
+def _patch_run(monkeypatch, games: list[int], players: Any, provider: Any) -> _RecordingPool:
     """Wire ``loader.run`` to ``games``, a lineup reader and ``provider``; no database."""
     pool = _RecordingPool()
 
-    async def _games(dsn, seasons, max_games, **kw):
-        return [{"game_pk": pk} for pk in games]
+    async def _games(conn, args):
+        return list(games)
 
     async def _create_pool(*args, **kwargs):
         return pool
 
-    import sys
-    import types
-
-    monkeypatch.setitem(sys.modules, "asyncpg", types.SimpleNamespace(create_pool=_create_pool))
-    # run() sets the offline cache time-to-live only when it is unset; pin
-    # it here so monkeypatch restores the environment afterwards.
-    monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
-    monkeypatch.setattr(loader, "_fetch_final_games", _games)
-    monkeypatch.setattr(loader, "_fetch_lineup_roles", roles)
-    monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda: provider)
+    monkeypatch.setattr(loader.asyncpg, "create_pool", _create_pool)
+    monkeypatch.setenv("BASEBALL_DB_DSN", "dsn")
+    monkeypatch.setattr(loader, "_find_games", _games)
+    monkeypatch.setattr(loader, "players_from_lineup", players)
+    monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda **settings: provider)
     return pool
 
 
@@ -165,25 +160,23 @@ def _patch_run(monkeypatch, games: list[int], roles: Any, provider: Any) -> _Rec
 
 
 class TestLoaderBookFlag:
-    def test_select_book(self) -> None:
-        assert loader._select_book(None) is None
-        assert loader._select_book("  ") is None
-        assert loader._select_book("draftkings") == "draftkings"
-        assert loader._select_book("DraftKings") == "draftkings"
-        assert loader._select_book("Hard Rock") == "hardrock"
-        with pytest.raises(ValueError, match="Unknown book"):
-            loader._select_book("pinnacle-ish")
-        with pytest.raises(ValueError, match="Unknown book"):
-            loader._select_book("consensus")
+    @pytest.mark.parametrize(
+        ("typed", "book"),
+        [("draftkings", "draftkings"), ("FanDuel", "fanduel"), ("Hard Rock", "hardrock")],
+    )
+    def test_the_flag_takes_a_name_a_person_types(self, typed, book) -> None:
+        assert loader.parse_args(["--seasons", "2024", "--book", typed]).book == book
 
-    def test_parse_args_accepts_a_book_and_rejects_an_unknown_one(self, capsys) -> None:
-        args = loader.parse_args(["--seasons", "2024", "--book", "FanDuel"])
-        assert args.book == "FanDuel"
+    def test_no_flag_means_every_book(self) -> None:
         assert loader.parse_args(["--seasons", "2024"]).book is None
+
+    @pytest.mark.parametrize("typed", ["nobook", "consensus", " "])
+    def test_an_unknown_book_is_a_usage_error(self, typed, capsys) -> None:
         with pytest.raises(SystemExit) as exc:
-            loader.parse_args(["--seasons", "2024", "--book", "nobook"])
+            loader.parse_args(["--seasons", "2024", "--book", typed])
         assert exc.value.code == 2
-        assert "Unknown book" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "unknown book" in err and "draftkings" in err  # the known names are listed
 
 
 class TestMissingOddsQueryRuns:
@@ -194,10 +187,7 @@ class TestMissingOddsQueryRuns:
     """
 
     @pytest.fixture
-    def duck(self, monkeypatch):
-        import sys
-        import types
-
+    def duck(self):
         import duckdb
 
         con = duckdb.connect()
@@ -207,10 +197,10 @@ class TestMissingOddsQueryRuns:
             "home_score_final INTEGER, away_score_final INTEGER, game_date DATE)"
         )
         con.execute("CREATE TABLE raw.game_lineups (game_pk INTEGER)")
-        for table in ("prop_odds", "game_odds"):
+        for table, column in (("prop_odds", "prop_stat"), ("game_odds", "market_type")):
             con.execute(
                 f"CREATE TABLE raw.{table} (game_pk INTEGER, line_type VARCHAR, book VARCHAR, "
-                "fetched_at TIMESTAMP, last_seen_at TIMESTAMP)"
+                f"fetched_at TIMESTAMP, last_seen_at TIMESTAMP, {column} VARCHAR)"
             )
         # Every game is played on 2026-08-01; game 10 is the tried one.
         for pk in range(1, 11):
@@ -229,7 +219,7 @@ class TestMissingOddsQueryRuns:
             # 2: nothing stored
             3: [("closing", "draftkings")],  # the live service's closing row
             4: [("current", "draftkings")],  # the live service's current rows only
-            5: [("closing", "consensus"), ("opening", "consensus")],  # old consensus rows
+            5: [("opening", "draftkings")],  # an opening row only
             6: full,
             7: full,
             8: full,
@@ -240,7 +230,7 @@ class TestMissingOddsQueryRuns:
             1: full,
             3: [("closing", "draftkings")],
             4: [("current", "draftkings")],
-            5: [("closing", "consensus"), ("opening", "consensus")],
+            5: [("opening", "draftkings")],
             6: [("closing", "draftkings")],
             # 7: no lineup, so no props; 8: lineup but no prop rows
             9: [("closing", "fanduel"), ("opening", "fanduel")],
@@ -248,11 +238,14 @@ class TestMissingOddsQueryRuns:
         # Every row is from game day, the live service's day, so no game counts as
         # tried; game 10's closing row was seen again three days later.
         game_day, later = "2026-08-01 23:00:00", "2026-08-04 10:30:00"
-        for table, rows in (("game_odds", game_rows), ("prop_odds", prop_rows)):
+        for table, rows, market in (
+            ("game_odds", game_rows, "moneyline"),
+            ("prop_odds", prop_rows, "strikeouts"),
+        ):
             con.executemany(
-                f"INSERT INTO raw.{table} VALUES (?, ?, ?, ?, ?)",
+                f"INSERT INTO raw.{table} VALUES (?, ?, ?, ?, ?, ?)",
                 [
-                    [pk, lt, book, game_day, later if pk == 10 else None]
+                    [pk, lt, book, game_day, later if pk == 10 else None, market]
                     for pk, lst in rows.items()
                     for lt, book in lst
                 ],
@@ -264,81 +257,62 @@ class TestMissingOddsQueryRuns:
                 names = [d[0] for d in cur.description]
                 return [dict(zip(names, row, strict=True)) for row in cur.fetchall()]
 
-            async def close(self):
-                return None
+        return _Conn()
 
-        async def _connect(dsn):
-            return _Conn()
-
-        monkeypatch.setitem(sys.modules, "asyncpg", types.SimpleNamespace(connect=_connect))
-        return con
-
-    async def _pks(self, **kw: Any) -> list[int]:
-        opts = {"line_types": ("closing",), "game_odds": True, "props": True, **kw}
-        sql, params = loader._missing_odds_clause(**opts)
-        games = await loader._fetch_final_games(
-            "dsn", [2026], None, missing_sql=sql, missing_params=params
-        )
-        return [g["game_pk"] for g in games]
+    async def _pks(self, conn: Any, *flags: str) -> list[int]:
+        argv = flags if "--games" in flags else ("--seasons", "2026", *flags)
+        return await loader._find_games(conn, loader.parse_args(list(argv)))
 
     @pytest.mark.asyncio
     async def test_an_every_book_run_picks_the_games_missing_a_row(self, duck) -> None:
         # 1, 3, 6 and 9 hold a book's closing row in both tables. 4 holds current
-        # rows only, and 5 the old consensus rows only. 7 has no lineup, so it needs
+        # rows only, and 5 an opening row only. 7 has no lineup, so it needs
         # no prop rows. 8 lacks its prop rows. 10 lacks its props, but the loader
         # already tried it.
-        assert await self._pks() == [2, 4, 5, 8]
+        assert await self._pks(duck) == [2, 4, 5, 8]
 
     @pytest.mark.asyncio
     async def test_a_book_run_counts_that_books_rows(self, duck) -> None:
         # Game 10 was tried for DraftKings only, so a FanDuel run picks it.
-        assert await self._pks(book="fanduel") == [1, 2, 3, 4, 5, 6, 7, 8, 10]
-        assert await self._pks(book="draftkings") == [2, 4, 5, 8, 9]
+        assert await self._pks(duck, "--book", "fanduel") == [1, 2, 3, 4, 5, 6, 7, 8, 10]
+        assert await self._pks(duck, "--book", "draftkings") == [2, 4, 5, 8, 9]
 
     @pytest.mark.asyncio
-    async def test_a_no_props_run_reads_the_game_rows_only(self, duck) -> None:
-        assert await self._pks(props=False) == [2, 4, 5]
+    async def test_a_one_table_run_reads_that_table_only(self, duck) -> None:
+        assert await self._pks(duck, "--no-props") == [2, 4, 5]
+        # Games 7 and 10 have no lineup rows, so they never lack props.
+        assert await self._pks(duck, "--no-game-odds") == [2, 4, 5, 8]
 
     @pytest.mark.asyncio
-    async def test_run_passes_its_line_types_and_the_no_props_switch(self, monkeypatch) -> None:
-        seen: list[dict[str, Any]] = []
+    async def test_a_market_subset_counts_only_its_markets(self, duck) -> None:
+        # Every stored game row is a moneyline: a total run lacks every untried game.
+        flags = ("--no-props", "--game-markets")
+        assert await self._pks(duck, *flags, "total") == list(range(1, 10))
+        assert await self._pks(duck, *flags, "moneyline", "total") == [2, 4, 5]
+        flags = ("--no-game-odds", "--prop-stats")
+        assert await self._pks(duck, *flags, "singles") == [1, 2, 3, 4, 5, 6, 8, 9]
 
-        async def _games(dsn, seasons, max_games, **kw):
-            seen.append(kw)
-            return []
+    @pytest.mark.asyncio
+    async def test_reload_picks_every_final_game(self, duck) -> None:
+        assert await self._pks(duck, "--reload") == list(range(1, 11))
+        assert await self._pks(duck, "--seasons", "2025", "--reload") == []
 
-        monkeypatch.setenv("ODDS_OFFERS_CACHE_TTL_S", "0")
-        monkeypatch.setattr(loader, "_fetch_final_games", _games)
-        monkeypatch.setattr(loader, "BettingProsOddsProvider", Recorded92857)
-        base = ["--seasons", "2019"]
-        assert await loader.run(loader.parse_args([*base, "--no-props"])) == 0
-        assert "raw.prop_odds" not in seen[-1]["missing_sql"]
-        assert seen[-1]["missing_params"] == ["closing"]
-        assert await loader.run(loader.parse_args([*base, "--line-types", "closing"])) == 0
-        assert "raw.prop_odds" in seen[-1]["missing_sql"]
-        assert seen[-1]["missing_params"] == ["closing", "closing"]
+    @pytest.mark.asyncio
+    async def test_named_games_load_whatever_they_hold(self, duck, caplog) -> None:
+        # Game 1 is full and game 10 was tried: both load again. 99 is no game.
+        assert await self._pks(duck, "--games", "10", "1", "99") == [1, 10]
+        assert "not a Final game in raw.games, skipped: 99" in caplog.text
 
 
 class TestLoaderRunSummary:
-    def test_rows_by_book_summary_names_each_book(self) -> None:
-        text = loader._written_by_book_summary(
-            Counter({"fanduel": 5, "bettingprosconsensus": 7, "consensus": 1})
-        )
-        lines = text.splitlines()
-        assert lines[0] == "rows written by book:"
-        assert lines[1] == "  bettingprosconsensus (BettingPros Consensus): 7"
-        assert lines[2] == "  fanduel (FanDuel): 5"
-        assert lines[3] == "  consensus: 1"
-        assert loader._written_by_book_summary(Counter()) == "rows written by book: none"
-
     @pytest.mark.asyncio
     async def test_run_logs_the_guard_summary_and_the_rows_by_book(
         self, monkeypatch, caplog
     ) -> None:
-        async def _roles(pool, game_pk):
+        async def _players(pool, game_pk):
             raise AssertionError("a --no-props run reads no lineup")
 
-        pool = _patch_run(monkeypatch, [GAME_99026], _roles, Recorded99026())
+        pool = _patch_run(monkeypatch, [GAME_99026], _players, Recorded99026())
         caplog.set_level(logging.INFO, logger="betting.historical_loader")
         args = loader.parse_args(
             [
@@ -346,8 +320,6 @@ class TestLoaderRunSummary:
                 "2026",
                 "--game-markets",
                 "f5_moneyline",
-                "--line-types",
-                "closing",
                 "--no-props",
             ]
         )
@@ -359,18 +331,17 @@ class TestLoaderRunSummary:
         text = caplog.text
         assert "guard refusals: 2 of 3 rows offered" in text
         assert "three_way_two_way_team_prices: 2" in text
-        assert "rows written by book:" in text
-        assert "fanduel (FanDuel): 1" in text
+        assert "rows by book: FanDuel 1" in text
         # 2 of 3 is above the 5% limit: the run warns.
         assert "the odds guard refused 2 of 3 rows" in text
 
     @pytest.mark.asyncio
     async def test_run_loads_the_game_markets_then_each_players_props(self, monkeypatch) -> None:
-        async def _roles(pool, game_pk):
-            return {BRYCE_MILLER: "pitcher"}
+        async def _players(pool, game_pk):
+            return [BRYCE_MILLER]
 
-        pool = _patch_run(monkeypatch, [GAME_92857], _roles, Recorded92857())
-        args = loader.parse_args(["--seasons", "2024", "--line-types", "current"])
+        pool = _patch_run(monkeypatch, [GAME_92857], _players, Recorded92857())
+        args = loader.parse_args(["--games", str(GAME_92857)])
         assert await loader.run(args) == 0
         game = [rows for sql, rows in pool.batches if "raw.game_odds" in sql]
         props = [rows for sql, rows in pool.batches if "raw.prop_odds" in sql]
@@ -386,9 +357,8 @@ class TestLoaderDoneFile:
     it finished and load again the one a crash cut off."""
 
     def test_read_and_append_round_trip(self, tmp_path) -> None:
-        path = str(tmp_path / "load.done")
+        path = tmp_path / "load.done"
         assert loader.read_done_file(path) == set()  # a missing file is empty
-        assert loader.read_done_file(None) == set()
         loader.append_done(path, 746001)
         loader.append_done(path, 746002)
         # A line a crash cut short, a blank line and junk are ignored.
@@ -399,10 +369,9 @@ class TestLoaderDoneFile:
 
     def test_parse_args_takes_the_done_file(self) -> None:
         args = loader.parse_args(["--seasons", "2024", "--done-file", "scripts/x.done"])
-        assert args.done_file == "scripts/x.done"
+        assert args.done_file == Path("scripts/x.done")
         assert loader.parse_args(["--seasons", "2024"]).done_file is None
 
-    @pytest.mark.asyncio
     @pytest.mark.asyncio
     async def test_run_skips_the_listed_games_and_lists_each_finished_game(
         self, monkeypatch, tmp_path, caplog
@@ -411,11 +380,11 @@ class TestLoaderDoneFile:
         done.write_text("776466\n", encoding="utf-8")
         loaded: list[int] = []
 
-        async def _roles(pool, game_pk):
+        async def _players(pool, game_pk):
             loaded.append(game_pk)
-            return {}
+            return []
 
-        _patch_run(monkeypatch, [776465, 776466, 776467], _roles, Recorded92857())
+        _patch_run(monkeypatch, [776465, 776466, 776467], _players, Recorded92857())
         caplog.set_level(logging.INFO, logger="betting.historical_loader")
         args = loader.parse_args(
             [
@@ -423,8 +392,6 @@ class TestLoaderDoneFile:
                 "2025",
                 "--game-markets",
                 "moneyline",
-                "--line-types",
-                "closing",
                 "--done-file",
                 str(done),
             ]
@@ -433,7 +400,7 @@ class TestLoaderDoneFile:
         # The listed game is skipped; the other two load, in order.
         assert loaded == [776465, 776467]
         assert done.read_text(encoding="utf-8").split() == ["776466", "776465", "776467"]
-        assert "1 games already finished, 1 skipped here" in caplog.text
+        assert "lists 1 finished games" in caplog.text and "2 games to load" in caplog.text
 
     @pytest.mark.asyncio
     async def test_a_game_cut_off_is_not_listed(self, monkeypatch, tmp_path) -> None:
@@ -441,27 +408,25 @@ class TestLoaderDoneFile:
         game off the list, so the next run loads it again."""
         done = tmp_path / "load.done"
 
-        async def _roles(pool, game_pk):
+        async def _players(pool, game_pk):
             if game_pk == 776466:
                 raise RuntimeError("the host went down")
-            return {}
+            return []
 
-        _patch_run(monkeypatch, [776465, 776466], _roles, Recorded92857())
+        _patch_run(monkeypatch, [776465, 776466], _players, Recorded92857())
         args = loader.parse_args(
             [
                 "--seasons",
                 "2025",
                 "--game-markets",
                 "moneyline",
-                "--line-types",
-                "closing",
                 "--done-file",
                 str(done),
             ]
         )
         with pytest.raises(RuntimeError):
             await loader.run(args)
-        assert loader.read_done_file(str(done)) == {776465}
+        assert loader.read_done_file(done) == {776465}
 
 
 # ===========================================================================
@@ -577,38 +542,24 @@ class TestPregameCycle:
     ``Preview`` state stored no ``current`` row until it started.
     """
 
-    def test_the_roles_come_from_the_hydrated_schedule(self) -> None:
+    def test_the_players_come_from_the_hydrated_schedule(self) -> None:
         game = {
             "teams": {
                 "home": {"probablePitcher": {"id": 682243}},
                 "away": {"probablePitcher": {"id": 605400}},
             },
             "lineups": {
-                "homePlayers": [
-                    {"id": 1, "primaryPosition": {"abbreviation": "DH"}},
-                    {"id": 2, "primaryPosition": {"abbreviation": "twp"}},  # a two-way player
-                    {"id": 3},  # no position: the safe default
-                    {"id": 682243, "primaryPosition": {"abbreviation": "P"}},  # the starter bats
-                ],
-                "awayPlayers": [{"id": 4, "primaryPosition": {"abbreviation": "SS"}}, {"id": None}],
+                "homePlayers": [{"id": 1}, {"id": 2}, {"id": 682243}],  # the starter bats
+                "awayPlayers": [{"id": 4}, {"id": None}, None],
             },
         }
-        roles = prop_roles_from_schedule(game)
-        assert roles == {
-            682243: "both",
-            605400: "pitcher",
-            1: "batter",
-            2: "both",
-            3: "both",
-            4: "batter",
-        }
-        assert list(roles) == [682243, 605400, 1, 2, 3, 4]
+        assert players_from_schedule(game) == [682243, 605400, 1, 2, 4]
 
     def test_before_the_lineups_post_only_the_probable_pitchers_are_asked(self) -> None:
         game = {"teams": {"home": {"probablePitcher": {"id": 7}}, "away": {}}}
-        assert prop_roles_from_schedule(game) == {7: "pitcher"}
-        assert prop_roles_from_schedule({}) == {}
-        assert prop_roles_from_schedule({"lineups": None}) == {}
+        assert players_from_schedule(game) == [7]
+        assert players_from_schedule({}) == []
+        assert players_from_schedule({"lineups": None}) == []
 
     @pytest.mark.asyncio
     async def test_the_pregame_cycle_stores_every_book_before_first_pitch(self) -> None:

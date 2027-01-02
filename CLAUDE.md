@@ -373,7 +373,8 @@ and the three paths (a simulation request, game day, the nightly builds).
 - `betting/` — the odds and the pricing, one file per step: `markets.py` (our market names
   and book names), `bettingpros/fetch_odds.py` (the vendor's ids, the HTTP client, the game
   match and one row per book), `validate_odds.py` (the load guard), `load_odds_to_db.py`
-  (the one load path and the closing stamp), `historical_loader.py` (finished games; the nightly
+  (the one load path and the closing stamp), `find_prop_players.py` (whose props a game needs),
+  `load_current_odds.py` (one live game), `historical_loader.py` (finished games; the nightly
   pass) and `pricing.py` (the no-vig probabilities, the edge, the EV and the bet signal).
 - `api/` — `app/` (`main.py` and `startup.py`, the boot: `uvicorn api.app.main:app`;
   `auth.py`, `state.py`, `sim_jobs.py`, `bundle_watch.py` and the middleware), `routes/`

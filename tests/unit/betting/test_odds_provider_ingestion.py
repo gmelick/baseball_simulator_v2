@@ -56,16 +56,13 @@ from tests.bp_recorded import (  # noqa: E402
 )
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
-from betting.load_current_odds import (  # noqa: E402
-    prop_roles_from_game_state,
-)
+from betting.find_prop_players import players_from_game_state  # noqa: E402
 from betting.load_odds_to_db import (  # noqa: E402
     game_offers,
     hash_odds,
     promote_closing_rows,
     prop_offers,
 )
-from betting.markets import BATTER_PROP_STATS, PITCHER_PROP_STATS  # noqa: E402
 from betting.validate_odds import check_row  # noqa: E402
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
 
@@ -89,8 +86,7 @@ def _make_pipeline(provider: Any = None) -> LiveIngestionPipeline:
 def _make_game_state() -> dict:
     """A game_state with the recorded game's players.
 
-    Bryce Miller pitches; three hitters bat at position-player codes, so the
-    cycle splits the markets by role (SIM-421).
+    Bryce Miller pitches; three hitters bat.
     """
     return {
         "game_pk": GAME_92857,
@@ -105,8 +101,8 @@ def _make_game_state() -> dict:
 
 def _expected_offers() -> list:
     """The prop offers the recorded game gives for :func:`_make_game_state`."""
-    roles = prop_roles_from_game_state(_make_game_state())
-    return prop_offers(Recorded92857(), GAME_92857, roles)
+    players = players_from_game_state(_make_game_state())
+    return prop_offers(Recorded92857(), GAME_92857, players)
 
 
 def _kept(offers) -> int:
@@ -161,17 +157,6 @@ class TestPropCycleWrites:
         assert "DO UPDATE SET last_seen_at = NOW()" in sql
 
     @pytest.mark.asyncio
-    async def test_the_markets_follow_the_role(self) -> None:
-        pipeline = _make_pipeline()
-        await pipeline._persist_prop_odds_cycle(GAME_92857, _make_game_state())
-        for bind in _sent(pipeline._db):
-            player_id, prop_stat = bind[1], bind[4]
-            if player_id == BRYCE_MILLER:
-                assert prop_stat in PITCHER_PROP_STATS
-            else:
-                assert prop_stat in BATTER_PROP_STATS
-
-    @pytest.mark.asyncio
     async def test_cycle_noop_when_no_players(self) -> None:
         """No eligible players (lineups not posted) → no prop writes, cadence
         clock NOT stamped so the next signal retries promptly."""
@@ -192,8 +177,7 @@ class TestMultiBookSharpFlag:
     @pytest.mark.asyncio
     async def test_every_book_is_stored_under_its_own_label(self) -> None:
         pipeline = _make_pipeline()
-        roles = {BRYCE_MILLER: "pitcher"}
-        await pipeline._persist_prop_roles_cycle(GAME_92857, roles)
+        await pipeline._persist_player_props_cycle(GAME_92857, [BRYCE_MILLER])
         books = {bind[8] for bind in _sent(pipeline._db) if bind[4] == "strikeouts"}
         recorded = {r["book"] for r in recorded_prop_rows() if check_row(r) is None}
         assert books == recorded
@@ -210,7 +194,7 @@ class TestMultiBookSharpFlag:
     async def test_the_sharp_flag_is_the_providers(self) -> None:
         """is_sharp_book (the eleventh bind) is the provider's flag, unchanged."""
         pipeline = _make_pipeline()
-        await pipeline._persist_prop_roles_cycle(GAME_92857, {BRYCE_MILLER: "pitcher"})
+        await pipeline._persist_player_props_cycle(GAME_92857, [BRYCE_MILLER])
         flags = {r["book"]: r["is_sharp_book"] for r in recorded_prop_rows()}
         for bind in _sent(pipeline._db):
             if bind[4] == "strikeouts":
@@ -241,8 +225,8 @@ class TestGuardAndFailures:
         provider = _RaisingPropProvider("strikeouts")
         pipeline = _make_pipeline(provider)
         with caplog.at_level(logging.WARNING, logger="betting.load_odds_to_db"):
-            written = await pipeline._persist_prop_roles_cycle(
-                GAME_92857, {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
+            written = await pipeline._persist_player_props_cycle(
+                GAME_92857, [BRYCE_MILLER, JULIO_RODRIGUEZ]
             )
         assert "strikeouts" in provider.calls
         assert "odds fetch failed" in caplog.text
