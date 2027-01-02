@@ -269,7 +269,7 @@ gunzip step. [test_etl_hardening.py](../../tests/unit/ingest/test_etl_hardening.
 
 ### `ingest/mlb/schedule.py`
 
-[Source](../../ingest/mlb/schedule.py) · 341 lines · Tests: [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py)
+[Source](../../ingest/mlb/schedule.py) · 359 lines · Tests: [test_schedule_client.py](../../tests/unit/ingest/test_schedule_client.py), [test_game_loader_steps.py](../../tests/unit/ingest/test_game_loader_steps.py), [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py)
 
 The one parser of the league schedule, and the one status mapper. The day slate takes its
 games from the schedule, not from the database (owner ruling 2026-08-29). The parser is
@@ -282,7 +282,8 @@ pure: it reads no network and no database. The tests run it on recorded answers 
 | `parse_schedule`, `parse_game` | One schedule answer to `ScheduleGame` records. `parse_schedule` logs and skips a malformed entry, so one bad entry never fails the day. | `parse_schedule`: `api/routes/slate.py`. `parse_game`: `parse_schedule`, `load_posted_lineups.py`, `write_parent_rows.write_schedule_fields` |
 | `card_state_of`, `card_state`, `card_state_from_raw` | The four card states the slate draws: `scheduled`, `live`, `final`, `postponed`. `card_state_from_raw` maps a stored `raw.games.status` when the schedule read fails. | `card_state_of`: `card_state`, `game_feed.feed_state`. `card_state`: `games_slate.py`, `load_posted_lineups.py`. `card_state_from_raw`: `games_slate.py` |
 | `schedule_params` | The query of one schedule request: every type in `GAME_TYPES`, the date window and the hydrate (`DEFAULT_HYDRATE`). | `LeagueFeed.schedule_payload`, `LiveIngestionPipeline._sync_live_games` |
-| `is_postponed`, `was_moved` | `is_postponed`: the detailed state starts with "Postponed", or the coded state is `D`. `was_moved`: a moved entry. The entry the game moved TO does not match. | `is_postponed`: `played_index`, `fetch_odds.py`, `betting/load_current_odds.py`. `was_moved`: `find_missing_games.final_games`, `LiveIngestionPipeline._sync_live_games`, `load_current_odds.py` |
+| `is_postponed`, `was_moved` | `is_postponed`: the detailed state starts with "Postponed", or the coded state is `D`. `was_moved`: a moved entry. The entry the game moved TO does not match. | `is_postponed`: `played_index`, `fetch_odds.py`, `game_facts_may_be_stale`. `was_moved`: `find_missing_games.final_games`, `LiveIngestionPipeline._sync_live_games`, `game_facts_may_be_stale` |
+| `game_facts_may_be_stale` | True when facts read earlier about the entry's game may be old: a moved or postponed entry, or a made-up or resumed game before its first pitch. | `LiveIngestionPipeline._forget_moved_game` |
 | `schedule_entries`, `played_index` | Every `(date, game)` entry of one answer; the index of the PLAYED entry of a game the schedule lists twice. The played entry is the first that is not postponed. | `fetch_odds.py`; `fetch_rosters._resolve_game_meta` |
 | `_date`, `_datetime`, `_player`, `_team` | The small parsers of one entry. | `parse_game` |
 

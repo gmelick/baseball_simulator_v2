@@ -13,7 +13,7 @@ thread, then ``write_offers`` into the pool. These tests check:
      provider's ``is_sharp_book`` flag unchanged.
   4. The load guard's refusals are counted and never written; a failed fetch or
      a failed write is logged and the cycle goes on.
-  5. The fetch cadence throttles the fetches to PROP_FETCH_CADENCE_S per game.
+  5. The fetch cadence throttles the fetches to LIVE_ODDS_CADENCE_S per game.
   6. The dedup hash tells books and line types apart.
 
 No made-up price: the provider is the real BettingPros provider over the
@@ -27,6 +27,7 @@ Run:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import pathlib
 import sys
@@ -65,6 +66,7 @@ from betting.load_odds_to_db import (  # noqa: E402
 )
 from betting.validate_odds import check_row  # noqa: E402
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
+from live.settings import LIVE_ODDS_CADENCE_S  # noqa: E402
 
 # ===========================================================================
 # Helpers
@@ -78,7 +80,9 @@ def _make_pipeline(provider: Any = None) -> LiveIngestionPipeline:
     """
     p = LiveIngestionPipeline.__new__(LiveIngestionPipeline)
     p._db = AsyncMock()
-    p._last_prop_fetch = {}
+    p._last_odds_fetch = {}
+    p._odds_loading = set()
+    p._forgotten_entries = set()
     p._odds = provider if provider is not None else Recorded92857()
     return p
 
@@ -100,25 +104,31 @@ def _make_game_state() -> dict:
 
 
 def _expected_offers() -> list:
-    """The prop offers the recorded game gives for :func:`_make_game_state`."""
+    """The offers the recorded game gives for :func:`_make_game_state`: games, then props."""
     players = players_from_game_state(_make_game_state())
-    return prop_offers(Recorded92857(), GAME_92857, players)
+    provider = Recorded92857()
+    return game_offers(provider, GAME_92857) + prop_offers(provider, GAME_92857, players)
 
 
 def _kept(offers) -> int:
     return sum(1 for _label, rows in offers for row in rows if check_row(row) is None)
 
 
-def _sent(db: AsyncMock) -> list[tuple]:
-    """Every bind tuple the pool's ``executemany`` received, in call order."""
-    return [row for call in db.executemany.await_args_list for row in call.args[1]]
+def _sent(db: AsyncMock, table: str = "raw.prop_odds") -> list[tuple]:
+    """Every bind tuple the pool's ``executemany`` received for ``table``, in call order."""
+    return [
+        row
+        for call in db.executemany.await_args_list
+        if table in call.args[0]
+        for row in call.args[1]
+    ]
 
 
-class _RaisingPropProvider:
+class _RaisingPropProvider(Recorded92857):
     """A control-flow stub: one prop market raises, the rest are the recording's rows."""
 
     def __init__(self, failing_stat: str) -> None:
-        self._real = Recorded92857()
+        super().__init__()
         self._failing_stat = failing_stat
         self.calls: list[str] = []
 
@@ -126,7 +136,7 @@ class _RaisingPropProvider:
         self.calls.append(prop_stat)
         if prop_stat == self._failing_stat:
             raise TimeoutError("simulated vendor time-out")
-        return self._real.get_prop_odds_by_book(game_pk, player_id, prop_stat, line_type=line_type)
+        return super().get_prop_odds_by_book(game_pk, player_id, prop_stat, line_type=line_type)
 
 
 # ===========================================================================
@@ -139,17 +149,22 @@ class TestPropCycleWrites:
     async def test_cycle_writes_every_kept_row_one_batch_per_offer(self) -> None:
         """The core SIM-340 regression: the live cycle MUST persist its prop rows."""
         pipeline = _make_pipeline()
-        written = await pipeline._persist_prop_odds_cycle(GAME_92857, _make_game_state())
+        written = await pipeline._load_odds(
+            GAME_92857, players_from_game_state(_make_game_state()), LIVE_ODDS_CADENCE_S
+        )
         offers = _expected_offers()
         assert written == _kept(offers) > 0
         assert pipeline._db.executemany.await_count == len(offers)
-        assert len(_sent(pipeline._db)) == written
+        sent = _sent(pipeline._db) + _sent(pipeline._db, "raw.game_odds")
+        assert len(sent) == written
 
     @pytest.mark.asyncio
     async def test_cycle_writes_to_prop_odds_table(self) -> None:
         pipeline = _make_pipeline()
-        await pipeline._persist_prop_odds_cycle(GAME_92857, _make_game_state())
-        sql = pipeline._db.executemany.await_args_list[0].args[0]
+        await pipeline._load_odds(
+            GAME_92857, players_from_game_state(_make_game_state()), LIVE_ODDS_CADENCE_S
+        )
+        sql = pipeline._db.executemany.await_args_list[-1].args[0]  # the props come last
         assert "raw.prop_odds" in sql
         assert "odds_hash" in sql, "SIM-340 dedup column not written"
         assert "ON CONFLICT" in sql, "SIM-340 dedup ON CONFLICT not used"
@@ -157,15 +172,12 @@ class TestPropCycleWrites:
         assert "DO UPDATE SET last_seen_at = NOW()" in sql
 
     @pytest.mark.asyncio
-    async def test_cycle_noop_when_no_players(self) -> None:
-        """No eligible players (lineups not posted) → no prop writes, cadence
-        clock NOT stamped so the next signal retries promptly."""
+    async def test_a_game_with_no_players_loads_its_game_markets(self) -> None:
         pipeline = _make_pipeline()
-        empty_state = {"current_pitcher_id": None, "home_lineup": [], "away_lineup": []}
-        written = await pipeline._persist_prop_odds_cycle(GAME_92857, empty_state)
-        assert written == 0
-        pipeline._db.executemany.assert_not_awaited()
-        assert GAME_92857 not in pipeline._last_prop_fetch
+        written = await pipeline._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S)
+        assert written == _kept(game_offers(Recorded92857(), GAME_92857)) > 0
+        sent = [call.args[0] for call in pipeline._db.executemany.await_args_list]
+        assert all("raw.game_odds" in sql for sql in sent)
 
 
 # ===========================================================================
@@ -177,7 +189,7 @@ class TestMultiBookSharpFlag:
     @pytest.mark.asyncio
     async def test_every_book_is_stored_under_its_own_label(self) -> None:
         pipeline = _make_pipeline()
-        await pipeline._persist_player_props_cycle(GAME_92857, [BRYCE_MILLER])
+        await pipeline._load_odds(GAME_92857, [BRYCE_MILLER], LIVE_ODDS_CADENCE_S)
         books = {bind[8] for bind in _sent(pipeline._db) if bind[4] == "strikeouts"}
         recorded = {r["book"] for r in recorded_prop_rows() if check_row(r) is None}
         assert books == recorded
@@ -186,15 +198,20 @@ class TestMultiBookSharpFlag:
     @pytest.mark.asyncio
     async def test_each_batch_is_one_player_and_one_market(self) -> None:
         pipeline = _make_pipeline()
-        await pipeline._persist_prop_odds_cycle(GAME_92857, _make_game_state())
-        for call in pipeline._db.executemany.await_args_list:
+        await pipeline._load_odds(
+            GAME_92857, players_from_game_state(_make_game_state()), LIVE_ODDS_CADENCE_S
+        )
+        calls = pipeline._db.executemany.await_args_list
+        batches = [call for call in calls if "raw.prop_odds" in call.args[0]]
+        assert batches
+        for call in batches:
             assert len({(bind[1], bind[4]) for bind in call.args[1]}) == 1
 
     @pytest.mark.asyncio
     async def test_the_sharp_flag_is_the_providers(self) -> None:
         """is_sharp_book (the eleventh bind) is the provider's flag, unchanged."""
         pipeline = _make_pipeline()
-        await pipeline._persist_player_props_cycle(GAME_92857, [BRYCE_MILLER])
+        await pipeline._load_odds(GAME_92857, [BRYCE_MILLER], LIVE_ODDS_CADENCE_S)
         flags = {r["book"]: r["is_sharp_book"] for r in recorded_prop_rows()}
         for bind in _sent(pipeline._db):
             if bind[4] == "strikeouts":
@@ -211,13 +228,13 @@ class TestGuardAndFailures:
     async def test_the_guard_counts_a_refusal_and_never_writes_it(self) -> None:
         """The segment recording holds two rows the load guard refuses."""
         pipeline = _make_pipeline(Recorded99026())
-        written = await pipeline._persist_game_odds_cycle(GAME_99026)
+        written = await pipeline._load_odds(GAME_99026, [], LIVE_ODDS_CADENCE_S)
         offers = game_offers(Recorded99026(), GAME_99026)
         refused = sum(1 for _l, rows in offers for row in rows if check_row(row) is not None)
         assert refused > 0
         tally = pipeline._refusal_tally()
         assert tally.refused == refused
-        assert written == _kept(offers) == len(_sent(pipeline._db))
+        assert written == _kept(offers) == len(_sent(pipeline._db, "raw.game_odds"))
 
     @pytest.mark.asyncio
     async def test_a_failed_prop_fetch_is_logged_and_the_cycle_goes_on(self, caplog) -> None:
@@ -225,8 +242,8 @@ class TestGuardAndFailures:
         provider = _RaisingPropProvider("strikeouts")
         pipeline = _make_pipeline(provider)
         with caplog.at_level(logging.WARNING, logger="betting.load_odds_to_db"):
-            written = await pipeline._persist_player_props_cycle(
-                GAME_92857, [BRYCE_MILLER, JULIO_RODRIGUEZ]
+            written = await pipeline._load_odds(
+                GAME_92857, [BRYCE_MILLER, JULIO_RODRIGUEZ], LIVE_ODDS_CADENCE_S
             )
         assert "strikeouts" in provider.calls
         assert "odds fetch failed" in caplog.text
@@ -240,7 +257,9 @@ class TestGuardAndFailures:
         first_batch = sum(1 for row in offers[0][1] if check_row(row) is None)
         pipeline._db.executemany.side_effect = [OSError("connection lost")] + [None] * 100
         with caplog.at_level(logging.WARNING, logger="betting.load_odds_to_db"):
-            written = await pipeline._persist_prop_odds_cycle(GAME_92857, _make_game_state())
+            written = await pipeline._load_odds(
+                GAME_92857, players_from_game_state(_make_game_state()), LIVE_ODDS_CADENCE_S
+            )
         assert "odds write failed" in caplog.text
         assert written == _kept(offers) - first_batch
 
@@ -354,37 +373,73 @@ class TestMarkClosingPropLines:
 class TestFetchCadence:
     @pytest.mark.asyncio
     async def test_cadence_skips_second_immediate_call(self) -> None:
-        """A second cycle within PROP_FETCH_CADENCE_S must be a no-op."""
+        """A second cycle within LIVE_ODDS_CADENCE_S must be a no-op."""
         pipeline = _make_pipeline()
         state = _make_game_state()
 
-        first = await pipeline._persist_prop_odds_cycle(GAME_92857, state)
+        first = await pipeline._load_odds(
+            GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S
+        )
         assert first > 0
         calls_after_first = pipeline._db.executemany.await_count
 
-        second = await pipeline._persist_prop_odds_cycle(GAME_92857, state)
+        second = await pipeline._load_odds(
+            GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S
+        )
         assert second == 0, "cadence gate did not throttle the immediate re-fetch"
         assert pipeline._db.executemany.await_count == calls_after_first
 
     @pytest.mark.asyncio
     async def test_cadence_allows_call_after_window(self) -> None:
-        """Once PROP_FETCH_CADENCE_S has elapsed, the next cycle fetches again."""
+        """Once LIVE_ODDS_CADENCE_S has elapsed, the next cycle fetches again."""
         pipeline = _make_pipeline()
         state = _make_game_state()
 
-        await pipeline._persist_prop_odds_cycle(GAME_92857, state)
+        await pipeline._load_odds(GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S)
         # Backdate the last-fetch stamp well beyond the cadence window.
-        pipeline._last_prop_fetch[GAME_92857] = datetime.now(UTC) - timedelta(hours=1)
+        pipeline._last_odds_fetch[GAME_92857] = datetime.now(UTC) - timedelta(hours=1)
 
-        again = await pipeline._persist_prop_odds_cycle(GAME_92857, state)
+        again = await pipeline._load_odds(
+            GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S
+        )
         assert again > 0, "cadence gate stayed closed after the window elapsed"
 
     @pytest.mark.asyncio
-    async def test_the_game_cycle_has_its_own_clock(self) -> None:
+    async def test_a_game_never_runs_two_loads_at_once(self) -> None:
+        """A load can outlast the cadence; the next signal must not queue another."""
         pipeline = _make_pipeline()
-        await pipeline._persist_prop_odds_cycle(GAME_92857, _make_game_state())
-        assert await pipeline._persist_game_odds_cycle(GAME_92857) > 0
-        assert await pipeline._persist_game_odds_cycle(GAME_92857) == 0
+        release = asyncio.Event()
+        reads: list[str] = []
+
+        async def _slow_vendor(fetch, *args):
+            reads.append(fetch.__name__)
+            await release.wait()
+            return []
+
+        pipeline._off_loop = _slow_vendor
+        running = asyncio.create_task(pipeline._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S))
+        await asyncio.sleep(0)
+        pipeline._last_odds_fetch[GAME_92857] = datetime.now(UTC) - timedelta(hours=1)
+        assert await pipeline._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S) == 0
+        assert reads == ["game_offers"]
+        # Another game is not held back.
+        other = asyncio.create_task(pipeline._load_odds(1, [], LIVE_ODDS_CADENCE_S))
+        await asyncio.sleep(0)
+        assert reads == ["game_offers", "game_offers"]
+        release.set()
+        await asyncio.gather(running, other)
+        assert pipeline._odds_loading == set()
+
+    @pytest.mark.asyncio
+    async def test_a_failed_load_is_logged_and_frees_the_game(self, caplog) -> None:
+        pipeline = _make_pipeline()
+        pipeline._off_loop = AsyncMock(side_effect=RuntimeError("vendor down"))
+        with caplog.at_level(logging.WARNING, logger="live.follow_games"):
+            assert await pipeline._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S) == 0
+        assert f"odds load failed for game {GAME_92857}: vendor down" in caplog.text
+        assert pipeline._odds_loading == set()
+        # The clock is set before the load, so a failed load waits the full cadence too.
+        assert GAME_92857 in pipeline._last_odds_fetch
 
 
 # ===========================================================================

@@ -20,13 +20,11 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, NamedTuple, TypeVar
 
 from betting.markets import (
-    BETTABLE_BOOKS,
     BOOK_NAMES,
     GAME_MARKET_KIND,
     GAME_MARKET_SIDE,
     GAME_MARKET_TYPES,
     GAME_ODDS_FIELDS,
-    GRADED_BOOK_PREFERENCE,
     LOADED_LINE_TYPES,
     PROP_STATS,
 )
@@ -1407,29 +1405,6 @@ class BettingProsOddsProvider:
             self.read_failures += 1  # The first-inning read failed
             return []
         return _rows(base, kind, sides, excluded=excluded)
-
-    def get_odds(
-        self,
-        game_pk: int,
-        *,
-        line_type: str = "current",
-        market_type: str = "moneyline",
-    ) -> dict[str, Any]:
-        """The graded book's row of one game market: the row the live service broadcasts.
-
-        The graded book is the first book on ``GRADED_BOOK_PREFERENCE`` with a
-        row, else the first other sportsbook. The blend, the fantasy apps and
-        the exchanges never count. With no such row, every price is ``None``.
-        """
-        rows = self.get_odds_by_book(game_pk, line_type=line_type, market_type=market_type)
-        by_book = {row["book"]: row for row in reversed(rows)}
-        for book in GRADED_BOOK_PREFERENCE:
-            if book in by_book:
-                return dict(by_book[book])
-        for row in rows:
-            if row["book"] in BETTABLE_BOOKS:
-                return dict(row)
-        return _base_game_row(game_pk, line_type, market_type)
 
     def get_prop_odds_by_book(
         self,

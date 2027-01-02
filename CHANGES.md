@@ -1,3 +1,43 @@
+# CLEAN-UP — the live odds load in one function, and two fixes in the live service (SIM-717) — 2027-01-02
+
+**Why (owner decision).** The owner asked for a review of `betting/load_current_odds.py`, the live
+service's odds loader. I proposed eight changes, A to H. The owner approved all eight. The odds rows
+that the service stores for a load do not change.
+
+**What changed (Backend Developer, Data Engineer, Betting / Markets Analyst).**
+
+- **A. The live update to the browser carries no odds.** It held one moneyline row that no page reads.
+  `fetch_broadcast_odds` and `jsonable_odds` are gone, and so is a vendor read that ran before each
+  live state was saved.
+- **B. The provider's `get_odds` is gone.** Only A called it. The tests read `get_odds_by_book`.
+- **C. One load and one clock.** `load_current_odds` replaces `load_game_odds` and `load_prop_odds`.
+  `_load_odds` in the live service replaces three methods, and one clock per game replaces three. A
+  game with no known player now waits for the next load to ask for props: a minute while it is live,
+  up to ten minutes before it starts. `PROP_FETCH_CADENCE_S` is now `LIVE_ODDS_CADENCE_S`.
+- **D. `forget_odds_game` is gone.** The provider always has `forget_game`.
+- **E. `scheduled_start_of` is gone.** Its callers use `to_utc`.
+- **F. The rule for old game facts moved** to `ingest/mlb/schedule.py`, as `game_facts_may_be_stale`.
+- **G. A fix: a made-up game keeps its facts while it is played.** The postponed entry stays in the
+  three-day window, so every poll dropped the game's start and its vendor event, in play too. The
+  service now drops them once per status, date and start of an entry.
+- **H. A fix: the browser no longer waits for the odds.** The refresh loaded the odds first and sent
+  the new state after. In the stored October 2026 rows a load took about 1 second at the median, 9
+  seconds at the 90th percentile and 23 seconds at most, with one or two games a day. The load is now
+  its own task. It also left the refresh lock, which drops the signals of a running refresh. A game
+  whose load still runs starts no second one.
+
+**The proof (QA / DevOps).** The old and the new live service ran the pre-game load, the live load and
+the whole refresh on two recorded games. They wrote the same rows in the same batches, refused the
+same rows and made the same vendor requests. Before, 8 and 12 batches were written before the browser
+got its update; now none. A test holds the vendor and sends two signals: both updates go out. The
+new service did not run on a live game; the season has not started.
+
+**Checks.** The unit lane (6,575 tests in the app image, the document guards on the host), the slow
+tests (23), the regression lane (33) and the live service's database test (3) pass. One slow-test run
+stopped on an error while it collected a file that this change does not touch; the file passed before
+and after, alone. It looks like the known random memory fault. `ruff` and `mypy` pass.
+`load_current_odds.py` is 49 lines (160 before), `follow_games.py` 800 (860 before).
+
 # CLEAN-UP — a shorter loader for finished games, and a repair option (SIM-716) — 2026-12-31
 
 **Why (owner decision).** The owner asked for a review of `betting/historical_loader.py`, and

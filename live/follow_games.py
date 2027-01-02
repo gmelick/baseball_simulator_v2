@@ -21,17 +21,10 @@ import redis.asyncio as aioredis
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
 from betting.find_prop_players import players_from_game_state, players_from_schedule
-from betting.load_current_odds import (
-    fetch_broadcast_odds,
-    forget_odds_game,
-    jsonable_odds,
-    load_game_odds,
-    load_prop_odds,
-    odds_facts_may_be_stale,
-    scheduled_start_of,
-)
+from betting.load_current_odds import load_current_odds
 from betting.load_odds_to_db import promote_closing_rows
 from betting.validate_odds import RefusalTally
+from ingest.convert_values import to_utc
 from ingest.games.parse_live_state import PlayHistory, build_live_state
 from ingest.games.write_live_state import write_live_state
 from ingest.games.write_parent_rows import (
@@ -42,16 +35,16 @@ from ingest.games.write_parent_rows import (
 from ingest.lineups.load_posted_lineups import LineupMemory, load_live_lineup, load_preview_lineup
 from ingest.mlb import client as mlb_client
 from ingest.mlb.client import LeagueFeed
-from ingest.mlb.schedule import schedule_params, was_moved
+from ingest.mlb.schedule import game_facts_may_be_stale, schedule_params, was_moved
 from live.broadcast import connection_manager
 from live.mlb_socket import MLBGameWebSocket
 from live.settings import (
     _EASTERN,
     HTTP_TIMEOUT_S,
+    LIVE_ODDS_CADENCE_S,
     PREGAME_NEAR_START_CADENCE_S,
     PREGAME_NEAR_START_WINDOW_S,
     PREGAME_ODDS_CADENCE_S,
-    PROP_FETCH_CADENCE_S,
     REDIS_TTL_DONE_S,
     REDIS_TTL_LIVE_S,
     SCHEDULE_HYDRATE,
@@ -76,14 +69,14 @@ log = logging.getLogger(__name__)
 
 
 def pregame_odds_cadence_s(game: Mapping[str, Any], now: datetime) -> int:
-    """PURE: the pre-game cycle's cadence in seconds for one schedule entry.
+    """PURE: the pre-game odds load's cadence in seconds for one schedule entry.
 
     Inside PREGAME_NEAR_START_WINDOW_S of the scheduled start, or past the
     start while the game still waits in ``Preview`` (a delay), the cadence is
     PREGAME_NEAR_START_CADENCE_S (60 s). Further out, or with no readable
     start, it is PREGAME_ODDS_CADENCE_S (600 s). ``now`` is an aware datetime.
     """
-    start = scheduled_start_of(game)
+    start = to_utc(game.get("gameDate"))
     if start is None:
         return PREGAME_ODDS_CADENCE_S
     if (start - now).total_seconds() <= PREGAME_NEAR_START_WINDOW_S:
@@ -181,15 +174,13 @@ class LiveIngestionPipeline:
         # Per-game play history (made on first use), so each refresh parses
         # only the plays that are new.
         self._play_histories: dict[int, PlayHistory] = {}
-        # Per-game timestamp of the last prop-odds fetch cycle.  The
-        # WS feed signals on every pitch; prop lines move far more slowly, so
-        # _persist_prop_odds_cycle() consults this map and skips the fetch
-        # unless PROP_FETCH_CADENCE_S seconds have elapsed for this game.
-        self._last_prop_fetch: dict[int, datetime] = {}
-        # The same cadence clock for every game market.
-        self._last_game_odds_fetch: dict[int, datetime] = {}
-        # The pre-game cycle's own clock per game (PREGAME_ODDS_CADENCE_S).
-        self._last_pregame_fetch: dict[int, datetime] = {}
+        # game_pk -> the start of its last odds load. The socket signals on every
+        # pitch; the lines move far more slowly, so _load_odds() reads this clock.
+        self._last_odds_fetch: dict[int, datetime] = {}
+        # The games whose odds load is running: a game never runs two at once.
+        self._odds_loading: set[int] = set()
+        # The schedule entries whose game the odds provider already forgot.
+        self._forgotten_entries: set[tuple[Any, ...]] = set()
         # The load guard's refusals, counted by rule, market and book.
         self._odds_refusals: RefusalTally = RefusalTally()
 
@@ -275,10 +266,10 @@ class LiveIngestionPipeline:
         """Poll today's schedule: watch the live games, close the finished ones.
 
         A game that has not started (``Preview``) gets the pre-game
-        odds cycle (:meth:`_persist_pregame_odds`), so every book's current
+        odds load (:meth:`_persist_pregame_odds`), so every book's current
         line is stored before first pitch, not only once the game is live. An
-        entry of a postponed, suspended or made-up game first drops the odds
-        provider's cached facts of that game (:func:`odds_facts_may_be_stale`).
+        entry of a postponed, suspended or made-up game first makes the odds
+        provider forget that game (:meth:`_forget_moved_game`).
         """
         # Yesterday through tomorrow in Eastern time, the league's day. The
         # container's clock is UTC, so date.today() would read tomorrow's
@@ -296,8 +287,7 @@ class LiveIngestionPipeline:
 
         for date_entry in data.get("dates", []):
             for game in date_entry.get("games", []):
-                if odds_facts_may_be_stale(game):
-                    forget_odds_game(self._odds_provider(), game.get("gamePk"))
+                self._forget_moved_game(game)
                 if was_moved(game):
                     continue
 
@@ -338,8 +328,8 @@ class LiveIngestionPipeline:
 
                 elif status == "Preview":
                     # Store every book's current line before first
-                    # pitch. The pre-game cycle keeps its own ten-minute clock
-                    # per game (PREGAME_ODDS_CADENCE_S), so most polls read
+                    # pitch. Each game loads at most once every ten minutes
+                    # (PREGAME_ODDS_CADENCE_S), so most polls read
                     # nothing from the vendor. The task upserts the game row
                     # itself before its first odds INSERT (the foreign key).
                     asyncio.create_task(self._persist_pregame_odds(game_pk, game))
@@ -363,6 +353,29 @@ class LiveIngestionPipeline:
                     self._completed_games.add(game_pk)
 
         await self._write_heartbeat(sorted(current_live))
+
+    def _forget_moved_game(self, game: Mapping[str, Any]) -> None:
+        """Make the odds provider read a moved or made-up game again, once per change.
+
+        The provider keeps a found game for the process lifetime. The poll sees the
+        same entry every 30 seconds, and the entry of a game's first date stays in
+        the window while the made-up game is played. So each entry counts once; a new
+        status or a new date is a new entry.
+        """
+        if not game_facts_may_be_stale(game):
+            return
+        status = game.get("status") or {}
+        entry = (
+            game["gamePk"],
+            game.get("gameDate"),
+            game.get("rescheduleGameDate"),
+            game.get("resumeGameDate"),
+            status.get("codedGameState"),
+            status.get("detailedState"),
+        )
+        if entry not in self._forgotten_entries:
+            self._forgotten_entries.add(entry)
+            self._odds_provider().forget_game(game["gamePk"])
 
     async def _broadcast_message(self, game_pk: int, payload: dict) -> None:
         """Send a browser-bound message.
@@ -404,7 +417,7 @@ class LiveIngestionPipeline:
         Returns (game rows promoted, prop rows promoted).
         """
         first_pitch_at = datetime.now(UTC)
-        scheduled_start = scheduled_start_of(game)
+        scheduled_start = to_utc(game.get("gameDate"))
         if getattr(self, "_db", None) is None:
             log.warning("closing rows not promoted for game %s: no database pool", game_pk)
             return 0, 0
@@ -454,15 +467,13 @@ class LiveIngestionPipeline:
           2. Build game_state JSONB
           3. Upsert sim.lineup_state
           4. Cache to Redis
-          5. Fetch odds
+          5. Start the odds load
           6. Broadcast to frontend WS clients
           7. Signal re-simulation if warranted
 
-        The one odds row fetched here goes to the broadcast only. The
-        stored odds come from :meth:`_persist_game_odds_cycle` (every book's
-        row of every game market, on the cadence) and
-        :meth:`_persist_prop_odds_cycle`. Before first pitch the same two
-        cycles run from the schedule poll (:meth:`_persist_pregame_odds`).
+        The odds load (:meth:`_load_odds`) is its own task. The refresh does not wait
+        for the vendor, so a slow load neither delays the broadcast nor holds the lock
+        that drops the signals of a running refresh.
         """
         lock = self._refresh_locks.setdefault(game_pk, asyncio.Lock())
         if lock.locked():
@@ -478,8 +489,6 @@ class LiveIngestionPipeline:
                 # The game's play history grows with each refresh, so only the
                 # new plays are parsed.
                 game_state = await build_live_state(self._db, self._play_history(game_pk), feed)
-                odds = await self._off_loop(fetch_broadcast_odds, self._odds_provider(), game_pk)
-
                 await write_live_state(self._db, game_pk, game_state)
                 # Pass both feed (for _fetch_feed fallback) and
                 # game_state (for resimulate endpoint) — see _cache_to_redis.
@@ -489,16 +498,13 @@ class LiveIngestionPipeline:
                     game_state,
                     feed["gameData"]["status"]["abstractGameState"],
                 )
-                # Every market the book posts goes into the odds table (owner
-                # ruling 2026-09-12): every book's row of all fifteen game
-                # markets, on the prop cadence gate (60 s), never the per-pitch
-                # signal. The ``odds`` row above is not stored.
-                await self._persist_game_odds_cycle(game_pk)
-                # The player-prop odds, on the same refresh cycle.
-                # _persist_prop_odds_cycle() throttles itself to
-                # PROP_FETCH_CADENCE_S per game, so it does not fire on every
-                # pitch signal of the socket.
-                await self._persist_prop_odds_cycle(game_pk, game_state)
+                # Every market the book posts is stored (owner ruling 2026-09-12),
+                # at most once a minute per game, not on every pitch.
+                asyncio.create_task(
+                    self._load_odds(
+                        game_pk, players_from_game_state(game_state), LIVE_ODDS_CADENCE_S
+                    )
+                )
 
                 # Determine whether this update marks the end of a plate
                 # appearance before broadcasting, so the frontend knows whether
@@ -508,13 +514,10 @@ class LiveIngestionPipeline:
                 # Broadcast full payload to all frontend subscribers.
                 # resim_triggered=True tells the frontend to show a loading
                 # indicator while it waits for new simulation results.
-                # The odds row goes out JSON-safe (no guard-only keys;
-                # the stamp as ISO-8601 text).
                 broadcast_payload = {
                     "type": "game_state_update",
                     "game_pk": game_pk,
                     "game_state": game_state,
-                    "odds": jsonable_odds(odds),
                     "resim_triggered": pa_ended,
                 }
                 await self._broadcast_message(game_pk, broadcast_payload)
@@ -547,64 +550,66 @@ class LiveIngestionPipeline:
         return None
 
     async def _persist_pregame_odds(self, game_pk: int, game: Mapping[str, Any]) -> int:
-        """Store every book's current lines for a game before first pitch.
+        """Store every book's current lines of a game before first pitch.
 
-        ``_sync_live_games`` calls this on every schedule poll (every 30
-        seconds) for each game in the ``Preview`` state; ``game`` is the
-        game's hydrated schedule entry. The method has its own clock per game
-        (``_last_pregame_fetch``): inside PREGAME_ODDS_CADENCE_S (ten minutes)
-        of the last pass it returns 0 and calls neither cycle, so a game reads
-        the vendor at most once every ten minutes before first pitch. Inside
-        15 minutes of the entry's scheduled start the cadence is one
-        minute (:func:`pregame_odds_cadence_s`), so the row the live marker
-        promotes to closing at first pitch is fresh. The
-        clock is set before the cycles run, so a failed pass also waits the
-        full cadence, and a second poll that arrives while a pass is still
-        running reads nothing.
+        ``_sync_live_games`` calls this on every poll for each ``Preview`` game;
+        ``game`` is its hydrated schedule entry, which gives the players (the probable
+        pitchers, then the posted lineups) and the cadence
+        (:func:`pregame_odds_cadence_s`). Returns the rows sent.
+        """
+        cadence_s = pregame_odds_cadence_s(game, datetime.now(UTC))
+        return await self._load_odds(game_pk, players_from_schedule(game), cadence_s, entry=game)
 
-        When the gate opens, the method runs the two cycles the live refresh
-        runs: :meth:`_persist_game_odds_cycle` (every book's row of every game
-        market) and the prop cycle, whose players come from
-        :func:`players_from_schedule` (the probable pitchers, then the
-        posted lineups). The rows are ``line_type='current'``, exactly as the
-        live cycle writes them.
+    async def _load_odds(
+        self,
+        game_pk: int,
+        player_ids: list[int],
+        cadence_s: int,
+        *,
+        entry: Mapping[str, Any] | None = None,
+    ) -> int:
+        """Load one game's current odds, unless a load ran inside ``cadence_s`` seconds.
 
-        The method runs as a detached task, so it logs a failure instead of
-        raising it. Returns the rows sent (0 while the gate is closed).
+        The pre-game poll and the live refresh share one clock per game. The clock is
+        set before the load, so a failed load also waits the full cadence. A load can
+        outlast the cadence (every game shares the one vendor thread), so a game whose
+        load still runs starts no second one.
 
-        Review fix (2026-09-28): once the gate opens, the method first upserts
-        the game's ``raw.games`` row and waits for it. ``raw.game_odds.game_pk``
-        references ``raw.games``, and the schedule poll starts this task
-        before its own upsert task, so on a game's first poll of the day the
-        odds INSERT reached Postgres before the game row and failed the
-        foreign key, and the ten-minute clock kept the moneyline from a retry.
-        A failed upsert is logged and the cycles still run (the game row may
-        exist already).
+        ``entry`` is the schedule entry of a game that has not started. Its
+        ``raw.games`` row is written first: ``raw.game_odds`` references that table, and
+        on a game's first poll the row may not exist yet. A failed write is logged and
+        the load goes on, because the row may exist already.
+
+        The method runs as a detached task, so it logs a failure instead of raising.
+        Returns the rows sent.
         """
         now = datetime.now(UTC)
-        # Created lazily: the tests build the pipeline with __new__.
-        clock = getattr(self, "_last_pregame_fetch", None)
-        if clock is None:
-            clock = {}
-            self._last_pregame_fetch = clock
-        last = clock.get(game_pk)
-        # One minute apart inside 15 minutes of the scheduled start.
-        cadence = pregame_odds_cadence_s(game, now)
-        if last is not None and (now - last).total_seconds() < cadence:
+        last = self._last_odds_fetch.get(game_pk)
+        if game_pk in self._odds_loading:
             return 0
-        clock[game_pk] = now
-        if game.get("gamePk") is not None:
-            try:
-                await self._upsert_game_record(dict(game))
-            except Exception as exc:  # noqa: BLE001 — a detached task must not raise
-                log.warning("pre-game game-row upsert failed for game %s: %s", game_pk, exc)
-        written = 0
+        if last is not None and (now - last).total_seconds() < cadence_s:
+            return 0
+        self._last_odds_fetch[game_pk] = now
+        self._odds_loading.add(game_pk)
         try:
-            written += await self._persist_game_odds_cycle(game_pk)
-            written += await self._persist_player_props_cycle(game_pk, players_from_schedule(game))
+            if entry is not None and entry.get("gamePk") is not None:
+                try:
+                    await self._upsert_game_record(dict(entry))
+                except Exception as exc:  # noqa: BLE001 — the row may exist already
+                    log.warning("pre-game game-row upsert failed for game %s: %s", game_pk, exc)
+            return await load_current_odds(
+                self._db,
+                self._odds_provider(),
+                game_pk,
+                player_ids,
+                off_loop=self._off_loop,
+                tally=self._refusal_tally(),
+            )
         except Exception as exc:  # noqa: BLE001 — a detached task must not raise
-            log.warning("pre-game odds cycle failed for game %s: %s", game_pk, exc)
-        return written
+            log.warning("odds load failed for game %s: %s", game_pk, exc)
+            return 0
+        finally:
+            self._odds_loading.discard(game_pk)
 
     async def _upsert_game_record(self, game: dict) -> None:
         """Write the game's ``raw.games`` row from its schedule entry (``write_live_game_row``)."""
@@ -613,71 +618,6 @@ class LiveIngestionPipeline:
             columns = ScheduleColumns()
             self._schedule_columns = columns
         await write_live_game_row(self._db, game, columns)
-
-    async def _persist_game_odds_cycle(self, game_pk: int) -> int:
-        """Load every book's row of every game market, at most once a minute per game.
-
-        The clock is this method's; :func:`betting.load_current_odds.load_game_odds`
-        does the load. Returns the rows sent (0 while the cadence gate is closed).
-        """
-        now = datetime.now(UTC)
-        clock = getattr(self, "_last_game_odds_fetch", None)
-        if clock is None:
-            clock = {}
-            self._last_game_odds_fetch = clock
-        last = clock.get(game_pk)
-        if last is not None and (now - last).total_seconds() < PROP_FETCH_CADENCE_S:
-            return 0
-        clock[game_pk] = now
-        return await load_game_odds(
-            self._db,
-            self._odds_provider(),
-            game_pk,
-            off_loop=self._off_loop,
-            tally=self._refusal_tally(),
-        )
-
-    async def _persist_prop_odds_cycle(self, game_pk: int, game_state: dict) -> int:
-        """The prop cycle of a live game: its players from the built game state.
-
-        Called on every refresh; :meth:`_persist_player_props_cycle` keeps the
-        one-minute clock. Returns the prop rows sent.
-        """
-        return await self._persist_player_props_cycle(game_pk, players_from_game_state(game_state))
-
-    async def _persist_player_props_cycle(self, game_pk: int, player_ids: list[int]) -> int:
-        """The prop cycle for the given players.
-
-        Shared by the live refresh and the pre-game cycle (:meth:`_persist_pregame_odds`),
-        whose players come from the schedule. One per-game clock (``_last_prop_fetch``)
-        gates both, so a game never pays the prop reads twice in one minute. A list with
-        no players does not stamp the clock, so the next signal tries again.
-        :func:`betting.load_current_odds.load_prop_odds` does the load.
-        """
-        now = datetime.now(UTC)
-        clock = getattr(self, "_last_prop_fetch", None)
-        if clock is None:
-            clock = {}
-            self._last_prop_fetch = clock
-        last = clock.get(game_pk)
-        if last is not None and (now - last).total_seconds() < PROP_FETCH_CADENCE_S:
-            # Cadence gate closed — too soon since the last prop fetch.
-            return 0
-
-        if not player_ids:
-            # Nothing to price yet (e.g. lineups not posted) — don't stamp the
-            # cadence clock so the next signal retries promptly.
-            return 0
-
-        clock[game_pk] = now
-        return await load_prop_odds(
-            self._db,
-            self._odds_provider(),
-            game_pk,
-            player_ids,
-            off_loop=self._off_loop,
-            tally=self._refusal_tally(),
-        )
 
     def _should_resimulate(self, game_pk: int, feed: dict) -> tuple[bool, int]:
         """

@@ -322,6 +322,24 @@ def was_moved(entry: Mapping[str, Any]) -> bool:
     return "rescheduleGameDate" in entry or "resumeGameDate" in entry
 
 
+def game_facts_may_be_stale(entry: Mapping[str, Any]) -> bool:
+    """True when facts read earlier about this entry's game may be old.
+
+    A reader that keeps a game's start keeps the original one after a postponement.
+    Three kinds of entry say that the facts changed:
+
+      * the entry of the first date of a moved game (:func:`was_moved`);
+      * a postponed entry with no new date yet (:func:`is_postponed`);
+      * a made-up or resumed game before its first pitch (``rescheduledFrom`` /
+        ``resumedFrom`` while ``Preview``). A reader of a few days around today can
+        miss the entry of the first date; this one catches the game on its new date.
+    """
+    if was_moved(entry) or is_postponed(entry):
+        return True
+    made_up = "rescheduledFrom" in entry or "resumedFrom" in entry
+    return made_up and (entry.get("status") or {}).get("abstractGameState") == "Preview"
+
+
 def schedule_entries(data: Mapping[str, Any]) -> list[tuple[Any, Mapping[str, Any]]]:
     """Every ``(date, game)`` entry of one schedule answer, in order."""
     return [

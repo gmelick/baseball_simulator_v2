@@ -110,7 +110,7 @@ functions.
 | `GAME_ODDS_FIELDS` / `GAME_PRICE_FIELDS` / `PROP_ODDS_FIELDS` / `PROP_PRICE_FIELDS` | The price and line columns of a game row and of a prop row; the price columns alone. | `fetch_odds.py`, `load_odds_to_db.hash_odds`, `validate_odds.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `BOOK_IDS_BY_NAME` / `BETTABLE_KINDS` | The books by id, their kind (sportsbook, fantasy app, exchange, prediction market, blend) and their short names. Only a sportsbook is bettable. | the `book_*` helpers, `historical_loader.py` |
 | `BOOK_NAMES` / `BOOK_KIND` / `book_display_name` / `resolve_book` | Each book's display name and its kind. `resolve_book` gives the book for a name a person typed (`Draft Kings`). To rename a book, migrate its stored rows too. | `fetch_odds.py`, `historical_loader.py`, the betting routes, `validation/accuracy/`, the probes |
-| `GRADED_BOOK_PREFERENCE` / `graded_row_order_sql` | The graded book order (DraftKings first), and as an SQL `ORDER BY` tail. | `fetch_odds.get_odds`, `api/routes/betting_stored_odds.py`, `betting_card.py`, `validation/accuracy/pricing.py`, the probes |
+| `GRADED_BOOK_PREFERENCE` / `graded_row_order_sql` | The graded book order (DraftKings first), and as an SQL `ORDER BY` tail. | `api/routes/betting_stored_odds.py`, `betting_card.py`, `validation/accuracy/pricing.py`, the probes |
 | `BETTABLE_BOOKS` | The sportsbooks, whose prices a bettor can take. A reader keeps only these rows, so an old mixed `consensus` row never reaches it. | `betting_stored_odds.py`, `validation/accuracy/pricing.py`, the probes |
 | `ODDS_ROW_VERSION` | The stamp of the one-book-per-row format (`sim555.2`) that an accuracy report records. | `validation/accuracy/pricing.py` |
 
@@ -121,7 +121,7 @@ one is missing.
 
 ### `betting/bettingpros/fetch_odds.py`
 
-[Source](../../betting/bettingpros/fetch_odds.py) · 1489 lines · Tests: [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
+[Source](../../betting/bettingpros/fetch_odds.py) · 1464 lines · Tests: [test_odds_matcher.py](../../tests/unit/betting/test_odds_matcher.py), [test_bettingpros_provider.py](../../tests/unit/betting/test_bettingpros_provider.py), [test_odds_one_book_per_row.py](../../tests/unit/betting/test_odds_one_book_per_row.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_retry.py](../../tests/unit/betting/test_odds_provider_retry.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py)
 
 Gets BettingPros' odds for a game and builds one row per book. The module holds the
 market ids, the first-five rules, the pure functions that turn a market's selections into
@@ -140,13 +140,12 @@ through `self`. Every part logs as `betting.bettingpros`.
 | `_GAME_MARKET_IDS` / `_PROP_MARKET_IDS` | Our market name → the vendor's market id. Two import-time guards fail when the keys differ from `GAME_MARKET_TYPES` or `PROP_STATS`. | the row builders |
 | `BettingProsOddsProvider.get_odds_by_book` | One row per book for one game market and line type. An unknown market raises `ValueError`; a game with no match gives `[]`. | `load_odds_to_db.game_offers` |
 | `BettingProsOddsProvider.get_prop_odds_by_book` | One row per book for one player's prop market. | `load_odds_to_db.prop_offers` |
-| `BettingProsOddsProvider.get_odds` | The graded book's row of one market, else the first other sportsbook's, else a row of `None` prices. The live service broadcasts it and never stores it. | `load_current_odds.fetch_broadcast_odds` |
 | `_http_get_json` | One GET through `ingest.mlb.client.get_json` with the provider's retry policy. It retries a transient failure (a time-out, a dropped connection, HTTP 408, 425, 429 or 5xx), waits twice as long each time (at most 60 s, a `Retry-After` included), and removes the key from the retry's log line. | `_bp_get`, `_mlb_get` |
 | `_describe_error(exc, url, api_key)` | A function beside the class: the error text of a retry's log line, without the URL's query (`ingest.mlb.client.log_target`) and the API key. | `_http_get_json` |
 | `_bp_get` / `_mlb_get` | The two network seams the tests stub: a BettingPros v3 read (it raises at once with no key) and an MLB Stats API read. | every read |
 | `_BP_BASE` | The BettingPros v3 API root, beside the class. | `_bp_get` |
 | `_is_fresh` / `_store` / `_failed_recently` / `_note_failed_lookup` | The time-to-live caches: a stored entry stays fresh for `ODDS_OFFERS_CACHE_TTL_S`; a store first drops the stale entries. | the lookups and the cached reads |
-| `forget_game` / `forget_failed_lookups` | Drop one game's cached facts; drop every stored failed lookup. | `load_current_odds.forget_odds_game`; `historical_loader.py` before each game |
+| `forget_game` / `forget_failed_lookups` | Drop one game's cached facts; drop every stored failed lookup. | `LiveIngestionPipeline._forget_moved_game`; `historical_loader.py` before each game |
 | `_Game` / `_parse_game` | What the MLB schedule says about one game, from one `schedule?gamePk=` answer: the official date, the two teams and the start; for a special game, a suspended game's resumption dates and starts, the postponed start, the double-header code, and whether the start is a placeholder. The played entry wins over a postponed one (`ingest.mlb.schedule.played_index`, shared with the bullpen load). An answer with no entry raises `LookupError`. | `_resolve_game` |
 | `_resolve_game` | Game → its `_Game`, cached. The date is `officialDate`, never the UTC `gameDate`. | `_resolve_event`, `_guard_fields` |
 | `_lookup` / `_read_then_parse` | The shared steps of the three lookups (game, event, player). `_lookup` keeps a found value for the process lifetime and a failure for one time-to-live. `_read_then_parse` logs a failure and counts only a failed read in `read_failures`. | `_resolve_game`, `_resolve_event`, `_resolve_player_name` |
@@ -165,7 +164,7 @@ through `self`. Every part logs as `betting.bettingpros`.
 | `PROP_EXCLUDED_WINDOWS` / `prop_excluded_books` | The dated prop rule: DraftKings' hits lines of 2024-08-23 to 2024-09-05 are hits + runs + RBIs lines, so they get no row. | `get_prop_odds_by_book` |
 | `_sides` | Function: a market's selections keyed by side (home, away, draw, over, under, yes, no). A total and a prop share the over and under rule. | `get_odds_by_book`, `get_prop_odds_by_book` |
 | `_rows` / `_fill` | Functions: one row per book for a market's sides: a row for each book with a usable line on every required side. A three-way row takes the tie price when the book quotes one. The provider refuses a line type outside `LOADED_LINE_TYPES` (`_check_line_type`). `_fill` writes one book's prices into the columns of the market kind. `book_line_at` is the newest stamp of the row's sides. | `get_odds_by_book`, `get_prop_odds_by_book` |
-| `_base_game_row` | Function: a game market's row with no book's prices; `get_odds` returns it when no sportsbook has a row. | `get_odds_by_book`, `get_odds` |
+| `_base_game_row` | Function: a game market's row with no book's prices. | `get_odds_by_book` |
 
 A found game, event or player stays cached for the process lifetime. A failed lookup stays
 for one cache lifetime (`ODDS_OFFERS_CACHE_TTL_S`). A read that raised adds 1 to
@@ -210,7 +209,7 @@ The one load path: fetch, check, write. The file also holds the odds hash and th
 |---|---|---|
 | `game_offers` / `prop_offers` | Every book's priced rows, for one line type: one offer per market or per (player, market). Every player is asked for every market; the provider reads each market once for all players. A fetch that raises is logged, counted under `fetch`, and the next market runs. These block on the network. | `historical_loader.run`; `load_current_odds.load_game_odds`, `load_prop_odds` on the live vendor thread |
 | `keep_rows` | The rows of one offer the guard keeps; logs each refusal at INFO and counts it. `book` keeps one book. | `write_offers` |
-| `write_offers` | Checks and writes each offer, one `executemany` per offer. A write that raises is logged, counted under `write`, and the next offer runs. Returns the rows sent. | `historical_loader.run`; `load_current_odds.load_game_odds`, `load_prop_odds` |
+| `write_offers` | Checks and writes each offer, one `executemany` per offer. A write that raises is logged, counted under `write`, and the next offer runs. Returns the rows sent. | `historical_loader.run`; `load_current_odds` |
 | `insert_odds_rows(conn, rows)` | Inserts one offer's rows, all game rows or all prop rows, in one `executemany`. A price the book still posts (the same hash) only gets `last_seen_at = NOW()`. A row that lacks a column raises. | `write_offers` |
 | `hash_odds(row)` | The SHA-256 of a game row's or a prop row's book, line type, market and prices. The vendor stamp is not in it, so an unchanged price fetched again is not stored twice. Do not change its field lists: every stored hash would stop matching. | `insert_odds_rows`, `closing_candidates` |
 | `promote_closing_rows(..., props)` | At first pitch: per (market, book), or with `props` per (player, prop, book), the latest pre-pitch `current` row stamped no later than the start plus 15 minutes becomes `closing`. One read, then one update. A key that holds a closing row is done, so a second call promotes nothing. | `LiveIngestionPipeline._mark_closing_rows` |
@@ -231,25 +230,20 @@ and a two-way player gets his pitcher and his batter odds.
 | Name | What it does | Called from |
 |---|---|---|
 | `players_from_schedule` | From a schedule entry before first pitch: the probable pitchers, then the posted lineups. | `LiveIngestionPipeline._persist_pregame_odds` |
-| `players_from_game_state` | From a built game state: the pitcher on the mound, then the two lineups. | `LiveIngestionPipeline._persist_prop_odds_cycle` |
+| `players_from_game_state` | From a built game state: the pitcher on the mound, then the two lineups. | `LiveIngestionPipeline._refresh_game_state` |
 | `players_from_lineup` | From `raw.game_lineups`, for a finished game. | `historical_loader._load_game` |
 
 ### `betting/load_current_odds.py`
 
-[Source](../../betting/load_current_odds.py) · 160 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
+[Source](../../betting/load_current_odds.py) · 49 lines · Tests: [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py)
 
 One game's current lines, every book: what the live service adds to the load path. The
-live follower decides when (its one-minute and ten-minute clocks, [Live service](live.md));
-these functions do the load when it calls them.
+live follower decides when ([Live service](live.md)); this
+function does the load when it calls it.
 
 | Name | What it does | Called from |
 |---|---|---|
-| `load_game_odds(db, provider, game_pk, *, off_loop, tally)` | Every book's row of the fifteen game markets: `game_offers` through `off_loop` (the follower's vendor thread), then `write_offers`. Returns the rows sent. | `LiveIngestionPipeline._persist_game_odds_cycle` |
-| `load_prop_odds(db, provider, game_pk, player_ids, *, off_loop, tally)` | Every book's rows of each player's fifteen prop markets. | `LiveIngestionPipeline._persist_player_props_cycle` |
-| `fetch_broadcast_odds` | The one row the live refresh sends to the browsers: the graded book's moneyline (`get_odds`). A blocking read, run on the vendor thread; never stored. | `LiveIngestionPipeline._refresh_game_state` |
-| `jsonable_odds` | That row made safe for JSON: the guard-only keys go (`scheduled_start`, `game_date`, `postponed_start`), and a date goes as ISO-8601 text. | `_refresh_game_state` |
-| `odds_facts_may_be_stale`, `forget_odds_game` | Whether a schedule entry says the provider's cached facts of its game may be old (postponed, suspended, moved or made up), and the call that drops them. | `LiveIngestionPipeline._sync_live_games` |
-| `scheduled_start_of` | A schedule entry's `gameDate` as an aware UTC datetime, or None. | the closing stamp; the pre-game cadence |
+| `load_current_odds(db, provider, game_pk, player_ids, *, off_loop, tally)` | Every book's rows of one game: the fifteen game markets, then each player's fifteen prop markets. Each fetch runs through `off_loop` (the follower's vendor thread), then `write_offers`. Returns the rows sent. | `LiveIngestionPipeline._load_odds` |
 
 **Watch out:** the load guard's refusals of the live loads collect in the follower's one
 `RefusalTally` for the life of the process.

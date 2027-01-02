@@ -30,7 +30,7 @@
 | `_same_line` | Return True when two lines have the same line and prices within the twin gap. | `BettingProsOddsProvider._f5_exclusions`; 1 test file | `pricing.implied_prob_from_american`, `convert_values.to_float` |
 | `_sides` | Return the market's selections keyed by side; the first selection of a side wins. | `BettingProsOddsProvider.get_odds_by_book`, `BettingProsOddsProvider.get_prop_odds_by_book` | — |
 | `_fill` | Write one book's quote into the columns of the market kind. | `_rows` | — |
-| `_base_game_row` | Return a game market's row with no book's prices: every price and line is `None`. | `BettingProsOddsProvider.get_odds`, `BettingProsOddsProvider.get_odds_by_book` | — |
+| `_base_game_row` | Return a game market's row with no book's prices: every price and line is `None`. | `BettingProsOddsProvider.get_odds_by_book` | — |
 | `_rows` | Return one row per book for a market's sides. | `BettingProsOddsProvider.get_odds_by_book`, `BettingProsOddsProvider.get_prop_odds_by_book` | `_book_line`, `_book_name`, `_books_on`, `_fill`, `_stamp`, `convert_values.to_float` |
 | `_Game` (class) | What the MLB schedule says about one game. | `BettingProsOddsProvider.__init__`, `BettingProsOddsProvider._match_by_start`, `BettingProsOddsProvider._resolve_game`, `_match_game_two`, `_parse_game`, `_same_team_events`; 3 test files | — |
 | `_parse_utc` | Parse a UTC timestamp from either source as a naive datetime, or return `None`. | `BettingProsOddsProvider._guard_fields`, `BettingProsOddsProvider._match_by_start`, `_match_game_two`, `_parse_game`, `_stamp` | — |
@@ -51,7 +51,7 @@
 | `BettingProsOddsProvider._lookup` | Return a cached lookup, or run `find` and remember what it gives. | `BettingProsOddsProvider._resolve_event`, `BettingProsOddsProvider._resolve_game`, `BettingProsOddsProvider._resolve_player_name` | `BettingProsOddsProvider._failed_recently`, `BettingProsOddsProvider._note_failed_lookup` |
 | `BettingProsOddsProvider._read_then_parse` | Run `read`, then `parse` on its answer; return `None` when either fails. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._resolve_game`, `BettingProsOddsProvider._resolve_player_name` | — |
 | `BettingProsOddsProvider.forget_failed_lookups` | Drop every stored failed lookup, so the next call reads again. | `historical_loader._load_game` | — |
-| `BettingProsOddsProvider.forget_game` | Drop every cached fact of one game, so the next call reads it again. | `load_current_odds.forget_odds_game` | — |
+| `BettingProsOddsProvider.forget_game` | Drop every cached fact of one game, so the next call reads it again. | `follow_games.LiveIngestionPipeline._forget_moved_game` | — |
 | `BettingProsOddsProvider._resolve_game` | `game_pk` → what the MLB schedule says about the game, or `None`. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._guard_fields` | `BettingProsOddsProvider._lookup`, `BettingProsOddsProvider._mlb_get`, `BettingProsOddsProvider._read_then_parse`, `_Game`, `_parse_game` |
 | `BettingProsOddsProvider._events_for_date` | The BettingPros events of one date, from the per-date cache while fresh. | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._match_by_start` | `BettingProsOddsProvider._bp_get`, `BettingProsOddsProvider._is_fresh`, `BettingProsOddsProvider._store` |
 | `BettingProsOddsProvider._resolve_event` | `game_pk` → its BettingPros event, or `None`. | `BettingProsOddsProvider.get_odds_by_book`, `BettingProsOddsProvider.get_prop_odds_by_book` | `BettingProsOddsProvider._find_event`, `BettingProsOddsProvider._lookup` |
@@ -69,8 +69,7 @@
 | `BettingProsOddsProvider._f1_twin_sides` | Return the first-inning selections that match a first-five market's sides. | `BettingProsOddsProvider._f5_exclusions` | `BettingProsOddsProvider._f1_selections` |
 | `BettingProsOddsProvider._log_f5_exclusion` | Log a first-five exclusion at INFO, once per event, market and book. | `BettingProsOddsProvider._f5_exclusions` | — |
 | `BettingProsOddsProvider._f5_exclusions` | Return the books whose first-five entry is really a first-inning bet. | `BettingProsOddsProvider.get_odds_by_book` | `BettingProsOddsProvider._f1_twin_sides`, `BettingProsOddsProvider._log_f5_exclusion`, `_book_line`, `_book_name`, `_books_on`, `_same_line`, `f5_excluded_books` |
-| `BettingProsOddsProvider.get_odds_by_book` | Return one row per book for one game market and line type. | `BettingProsOddsProvider.get_odds`, `load_odds_to_db.game_offers` | `BettingProsOddsProvider._f5_exclusions`, `BettingProsOddsProvider._guard_fields`, `BettingProsOddsProvider._resolve_event`, `BettingProsOddsProvider._selections`, `BettingProsOddsProvider._team_offer_selections`, `_FirstInningReadError`, `_base_game_row`, `_check_line_type`, +2 more |
-| `BettingProsOddsProvider.get_odds` | The graded book's row of one game market: the row the live service broadcasts. | `load_current_odds.fetch_broadcast_odds` | `BettingProsOddsProvider.get_odds_by_book`, `_base_game_row` |
+| `BettingProsOddsProvider.get_odds_by_book` | Return one row per book for one game market and line type. | `load_odds_to_db.game_offers` | `BettingProsOddsProvider._f5_exclusions`, `BettingProsOddsProvider._guard_fields`, `BettingProsOddsProvider._resolve_event`, `BettingProsOddsProvider._selections`, `BettingProsOddsProvider._team_offer_selections`, `_FirstInningReadError`, `_base_game_row`, `_check_line_type`, +2 more |
 | `BettingProsOddsProvider.get_prop_odds_by_book` | Return one row per book for one player's prop market. | `load_odds_to_db.prop_offers` | `BettingProsOddsProvider._find_player_offer`, `BettingProsOddsProvider._guard_fields`, `BettingProsOddsProvider._resolve_event`, `BettingProsOddsProvider._resolve_player_name`, `_check_line_type`, `_rows`, `_sides`, `prop_excluded_books` |
 
 ## `betting/validate_odds.py`
@@ -88,7 +87,7 @@
 | `_check_stamp` | *(no docstring)* | `check_row` | `Refusal`, `convert_values.to_utc` |
 | `_check_postponement` | Refuse a made-up game's row stamped before the game it prices was made up. | `check_row` | `Refusal`, `convert_values.to_utc` |
 | `check_row` | The load guard's verdict on one row: a :class:`Refusal`, or `None` to keep it. | `betting_stored_odds._stored_rows_by_market`, `load_odds_to_db.closing_candidates`, `load_odds_to_db.keep_rows`; 5 test files | `Refusal`, `_check_moneyline`, `_check_postponement`, `_check_runline`, `_check_stamp`, `_check_total`, `_check_zero_price`, `has_price` |
-| `RefusalTally` (class) | The load guard's verdicts in one run. | `historical_loader._load_game`, `historical_loader.run`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
+| `RefusalTally` (class) | The load guard's verdicts in one run. | `historical_loader._load_game`, `historical_loader.run`, `load_current_odds.load_current_odds`, `load_odds_to_db.keep_rows`, `load_odds_to_db.write_offers`, `follow_games.LiveIngestionPipeline.__init__`, `follow_games.LiveIngestionPipeline._refusal_tally`; 6 test files | — |
 | `RefusalTally.__init__` | *(no docstring)* | Python calls it | — |
 | `RefusalTally.record` | Count one checked row, and its refusal when the guard refused it. | `load_odds_to_db.keep_rows` | `Refusal` |
 | `RefusalTally.refused` | The number of rows the guard refused. | `RefusalTally.refused_share`, `RefusalTally.summary`, `RefusalTally.warn_if_share_above`, `historical_loader.run` | — |
@@ -103,10 +102,10 @@
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
 | `_fetch_offer` | The one offer that `fetch` reads, or none when no row has a price. | `game_offers`, `prop_offers` | `validate_odds.has_price` |
-| `game_offers` | Every book's priced rows of each game market, one offer per market. | `historical_loader._load_game`, `load_current_odds.load_game_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book` |
-| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `historical_loader._load_game`, `load_current_odds.load_prop_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book` |
+| `game_offers` | Every book's priced rows of each game market, one offer per market. | `historical_loader._load_game`, `load_current_odds.load_current_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_odds_by_book` |
+| `prop_offers` | Every book's priced rows of each player's prop markets, one offer per market. | `historical_loader._load_game`, `load_current_odds.load_current_odds`; 5 test files | `_fetch_offer`, `fetch_odds.BettingProsOddsProvider.get_prop_odds_by_book` |
 | `keep_rows` | The rows of one offer that the load guard keeps. | `write_offers`; 1 test file | `validate_odds.RefusalTally`, `validate_odds.RefusalTally.record`, `validate_odds.check_row` |
-| `write_offers` | Check each offer's rows and write the kept rows, one `executemany` per offer. | `historical_loader._load_game`, `load_current_odds.load_game_odds`, `load_current_odds.load_prop_odds`; 3 test files | `insert_odds_rows`, `keep_rows`, `validate_odds.RefusalTally` |
+| `write_offers` | Check each offer's rows and write the kept rows, one `executemany` per offer. | `historical_loader._load_game`, `load_current_odds.load_current_odds`; 3 test files | `insert_odds_rows`, `keep_rows`, `validate_odds.RefusalTally` |
 | `_insert_sql` | The insert of one odds table. | `load_odds_to_db` (module level) | — |
 | `insert_odds_rows` | Insert one offer's rows in one `executemany`; `conn` is an asyncpg pool or connection. | `write_offers`; 3 test files | `hash_odds`, `convert_values.to_utc` |
 | `hash_odds` | The fingerprint of one quote (SHA-256): the same quote always gives the same hash. | `closing_candidates`, `insert_odds_rows`; 9 test files | — |
@@ -123,7 +122,7 @@
 |---|---|---|---|
 | `_unique_ids` | The ids in order, each one once, without the missing ones. | `players_from_game_state`, `players_from_schedule` | — |
 | `players_from_schedule` | The players of a game that has not started, from its schedule entry. | `follow_games.LiveIngestionPipeline._persist_pregame_odds`; 1 test file | `_unique_ids` |
-| `players_from_game_state` | The players of a live game: the pitcher on the mound, then both lineups. | `follow_games.LiveIngestionPipeline._persist_prop_odds_cycle`; 3 test files | `_unique_ids` |
+| `players_from_game_state` | The players of a live game: the pitcher on the mound, then both lineups. | `follow_games.LiveIngestionPipeline._refresh_game_state`; 4 test files | `_unique_ids` |
 | `players_from_lineup` | The players of a finished game, from `raw.game_lineups`. | `historical_loader._load_game`; 1 test file | — |
 
 ## `betting/load_current_odds.py`
@@ -132,13 +131,7 @@
 
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
-| `jsonable_odds` | An odds row made safe for `json.dumps`. | `follow_games.LiveIngestionPipeline._refresh_game_state`; 1 test file | — |
-| `odds_facts_may_be_stale` | True when the odds provider's cached facts of a schedule entry's game may be old. | `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | `schedule.is_postponed`, `schedule.was_moved` |
-| `scheduled_start_of` | A schedule entry's scheduled start as an aware UTC datetime. | `follow_games.LiveIngestionPipeline._mark_closing_rows`, `follow_games.pregame_odds_cadence_s` | `convert_values.to_utc` |
-| `forget_odds_game` | Make the provider read one game's schedule and event again. | `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | `fetch_odds.BettingProsOddsProvider.forget_game` |
-| `fetch_broadcast_odds` | The one row the live refresh sends to the browser: the graded book's moneyline. | `follow_games.LiveIngestionPipeline._refresh_game_state` | `fetch_odds.BettingProsOddsProvider.get_odds` |
-| `load_game_odds` | Load every book's row of every game market of one game, now. | `follow_games.LiveIngestionPipeline._persist_game_odds_cycle` | `load_odds_to_db.game_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
-| `load_prop_odds` | Load every book's rows of each player's prop markets of one game, now. | `follow_games.LiveIngestionPipeline._persist_player_props_cycle` | `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
+| `load_current_odds` | Load every book's row of one game's game markets and of each player's props, now. | `follow_games.LiveIngestionPipeline._load_odds`; 1 test file | `load_odds_to_db.game_offers`, `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
 
 ## `betting/historical_loader.py`
 

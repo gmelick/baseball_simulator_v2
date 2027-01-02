@@ -222,36 +222,76 @@ def test_messages_go_through_the_configured_publisher() -> None:
     assert redis.published[0][0] == "live:game:4"
 
 
-def test_vendor_reads_run_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The refresh reads the broadcast odds row on the vendor thread, not the loop."""
-    import threading
-
+def _refreshing_pipeline(monkeypatch: pytest.MonkeyPatch, provider: Any) -> Any:
+    """A pipeline whose refresh needs no network and no database."""
     from live import follow_games
 
     p = _pipeline()
     p._refresh_locks = {}
     p._last_resim_at_bat = {}
-    seen: list[str] = []
-
-    class _Provider:
-        def get_odds(self, game_pk: int) -> dict:
-            seen.append(threading.current_thread().name)
-            return {"game_pk": game_pk}
-
-    p._odds = _Provider()
+    p._last_odds_fetch = {}
+    p._odds_loading = set()
+    p._odds = provider
     feed = {"gamePk": 12, "gameData": {"status": {"abstractGameState": "Live"}}, "liveData": {}}
     p._fetch_feed = AsyncMock(return_value=feed)
     monkeypatch.setattr(follow_games, "build_live_state", AsyncMock(return_value={}))
     monkeypatch.setattr(follow_games, "write_live_state", AsyncMock())
     p._cache_to_redis = AsyncMock()
-    p._persist_game_odds_cycle = AsyncMock(return_value=0)
-    p._persist_prop_odds_cycle = AsyncMock(return_value=0)
     p._broadcast_message = AsyncMock()
+    return p
 
-    asyncio.run(p._refresh_game_state(12))
+
+def test_vendor_reads_run_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refresh's odds load reads the vendor on the vendor thread, not the loop."""
+    import threading
+
+    seen: set[str] = set()
+
+    class _Provider:
+        def get_odds_by_book(self, game_pk: int, **kw: Any) -> list[dict]:
+            seen.add(threading.current_thread().name)
+            return []
+
+    p = _refreshing_pipeline(monkeypatch, _Provider())
+
+    async def refresh() -> None:
+        await p._refresh_game_state(12)
+        await asyncio.gather(*asyncio.all_tasks() - {asyncio.current_task()})
+
+    asyncio.run(refresh())
+    assert seen and all(name.startswith("odds-vendor") for name in seen)
+
+
+def test_a_slow_vendor_holds_back_neither_the_update_nor_the_next_signal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SIM-717: the refresh loaded the odds before it sent the new state, inside the
+    lock that drops the signals of a running refresh."""
+    import threading
+
+    vendor = threading.Event()
+
+    class _SlowProvider:
+        def get_odds_by_book(self, game_pk: int, **kw: Any) -> list[dict]:
+            vendor.wait(timeout=10)
+            return []
+
+    p = _refreshing_pipeline(monkeypatch, _SlowProvider())
+
+    async def two_signals() -> None:
+        try:
+            await asyncio.wait_for(p._refresh_game_state(12), timeout=5)
+            await asyncio.wait_for(p._refresh_game_state(12), timeout=5)
+            assert p._broadcast_message.await_count == 2
+            await asyncio.sleep(0)  # let the detached loads start
+            assert p._odds_loading == {12}  # the one load still runs
+        finally:
+            vendor.set()
+        await asyncio.gather(*asyncio.all_tasks() - {asyncio.current_task()})
+
+    asyncio.run(two_signals())
     payload = p._broadcast_message.await_args.args[1]
-    assert payload["odds"] == {"game_pk": 12}
-    assert seen and seen[0].startswith("odds-vendor")
+    assert set(payload) == {"type", "game_pk", "game_state", "resim_triggered"}
 
 
 def test_the_websocket_retains_and_releases_the_bridge() -> None:

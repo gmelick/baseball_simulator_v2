@@ -74,8 +74,9 @@
 | `card_state` | The card state of a schedule game: scheduled, live, final or postponed. | `slate._schedule_card`, `slate.get_game_status_card`, `load_posted_lineups._load_live_lineup`, `load_posted_lineups._load_preview_lineup`; 1 test file | `ScheduleGame`, `card_state_of` |
 | `card_state_from_raw` | The card state of a stored `raw.games.status` value, for a failed schedule read. | `slate._slate_from_db`; 1 test file | — |
 | `schedule_params` | The query parameters of one schedule request. | `client.LeagueFeed.schedule_payload`, `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | — |
-| `is_postponed` | True when a schedule entry is a postponed game. | `played_index`, `fetch_odds._parse_game`, `load_current_odds.odds_facts_may_be_stale`; 2 test files | — |
-| `was_moved` | True when the league moved this entry's game to a later entry. | `load_current_odds.odds_facts_may_be_stale`, `find_missing_games.final_games`, `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | — |
+| `is_postponed` | True when a schedule entry is a postponed game. | `game_facts_may_be_stale`, `played_index`, `fetch_odds._parse_game`; 2 test files | — |
+| `was_moved` | True when the league moved this entry's game to a later entry. | `game_facts_may_be_stale`, `find_missing_games.final_games`, `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | — |
+| `game_facts_may_be_stale` | True when facts read earlier about this entry's game may be old. | `follow_games.LiveIngestionPipeline._forget_moved_game` | `is_postponed`, `was_moved` |
 | `schedule_entries` | Every `(date, game)` entry of one schedule answer, in order. | `fetch_odds._parse_game`, `fetch_rosters._resolve_game_meta` | — |
 | `played_index` | The index of the PLAYED entry of one game's schedule entries. | `fetch_odds._parse_game`, `fetch_rosters._resolve_game_meta` | `is_postponed` |
 
@@ -248,7 +249,7 @@
 | `to_str` | Convert a feed value to a stripped string; return None when it is empty. | `check_pitch_rows._build_row_dict`, `parse_game_details._first_nonblank`, `parse_game_details._resolve_venue`, `check_savant_rows.coerce_board_row`; 1 test file | — |
 | `int_or_none` | `v` as an int; None when it is missing, blank, a NaN or a text that is no whole number. | `int_or_zero`, `game_feed.get_live_game_state`, `slate._game_card`, `slate.get_game_status_card`, `snapshots.PlayByPlayEntryModel.from_dataclass`, `fetch_odds._book_line`, `fetch_odds._books_on`, `sim_store._fill_context`, +17 more; 2 test files | — |
 | `int_or_zero` | `v` as an int; 0 when :func:`int_or_none` gives None. | `parse_box_score.parse_boxscore`; 1 test file | `int_or_none` |
-| `to_utc` | `v` as a datetime with a zone; None when it is not a datetime or ISO 8601 text. | `load_current_odds.scheduled_start_of`, `load_odds_to_db.insert_odds_rows`, `validate_odds._check_postponement`, `validate_odds._check_stamp`; 1 test file | — |
+| `to_utc` | `v` as a datetime with a zone; None when it is not a datetime or ISO 8601 text. | `load_odds_to_db.insert_odds_rows`, `validate_odds._check_postponement`, `validate_odds._check_stamp`, `follow_games.LiveIngestionPipeline._mark_closing_rows`, `follow_games.pregame_odds_cadence_s`; 1 test file | — |
 
 ## `ingest/games/check_pitch_rows.py`
 

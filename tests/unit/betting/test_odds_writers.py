@@ -47,11 +47,9 @@ from tests.bp_recorded import (
 
 import betting.historical_loader as loader
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.find_prop_players import players_from_schedule
+from betting.find_prop_players import players_from_game_state, players_from_schedule
 from betting.load_current_odds import (
-    forget_odds_game,
-    jsonable_odds,
-    odds_facts_may_be_stale,
+    load_current_odds,
 )
 from betting.load_odds_to_db import (
     _INSERT_GAME_SQL,
@@ -64,10 +62,9 @@ from betting.markets import (
 )
 from betting.validate_odds import RefusalTally
 from ingest.convert_values import to_utc
-from live import follow_games as live
 from live.broadcast import ConnectionManager, _json_default
 from live.follow_games import LiveIngestionPipeline
-from live.settings import PREGAME_ODDS_CADENCE_S, PROP_FETCH_CADENCE_S, SCHEDULE_HYDRATE
+from live.settings import LIVE_ODDS_CADENCE_S, PREGAME_ODDS_CADENCE_S, SCHEDULE_HYDRATE
 
 #: A vendor stamp, for the stamp parser.
 _T_AT = datetime(2025, 9, 3, 20, 11, 43, tzinfo=UTC)
@@ -130,7 +127,9 @@ def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
     p._last_resim_at_bat = {}
     p._completed_games = set()
     p._play_histories = {}
-    p._last_prop_fetch = {}
+    p._last_odds_fetch = {}
+    p._odds_loading = set()
+    p._forgotten_entries = set()
     for key, value in attrs.items():
         setattr(p, key, value)
     return p
@@ -438,7 +437,7 @@ class TestLiveCyclePersistsEveryBook:
     @pytest.mark.asyncio
     async def test_the_live_cycle_persists_every_book(self) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
-        written = await p._persist_game_odds_cycle(GAME_92857)
+        written = await p._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S)
         # The moneyline, the total and the run line: ten books each.
         assert written == _GAME_ROWS
         p._db.execute.assert_not_awaited()
@@ -455,7 +454,7 @@ class TestLiveCyclePersistsEveryBook:
     async def test_the_guard_sits_in_front_of_the_live_cycle(self, caplog) -> None:
         p = _bare_pipeline(_odds=Recorded99026())
         caplog.set_level(logging.INFO, logger="betting.load_odds_to_db")
-        await p._persist_game_odds_cycle(GAME_99026)
+        await p._load_odds(GAME_99026, [], LIVE_ODDS_CADENCE_S)
         assert p._refusal_tally().counts == {
             ("three_way_two_way_team_prices", "f5_moneyline", "bettingprosconsensus"): 1,
             ("three_way_two_way_team_prices", "f5_moneyline", "caesars"): 1,
@@ -472,9 +471,12 @@ class TestLiveCyclePersistsEveryBook:
     async def test_the_live_prop_cycle_persists_every_book(self) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
         state = {"current_pitcher_id": BRYCE_MILLER, "home_lineup": [], "away_lineup": []}
-        written = await p._persist_prop_odds_cycle(GAME_92857, state)
-        assert written == _MILLER_ROWS
-        batches = [call.args for call in p._db.executemany.await_args_list]
+        written = await p._load_odds(
+            GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S
+        )
+        assert written == _GAME_ROWS + _MILLER_ROWS
+        calls = p._db.executemany.await_args_list
+        batches = [call.args for call in calls if "raw.prop_odds" in call.args[0]]
         assert {sql for sql, _rows in batches} == {_INSERT_PROP_SQL}
         by_stat = {rows[0][4]: sorted(r[8] for r in rows) for _sql, rows in batches}
         assert by_stat["hits_allowed"] == ["fanduel", "sugarhouse"]
@@ -493,7 +495,10 @@ class TestLiveCyclePersistsEveryBook:
         p = _bare_pipeline(_odds=_Broken())
         caplog.set_level(logging.WARNING, logger="betting.load_odds_to_db")
         state = {"current_pitcher_id": BRYCE_MILLER, "home_lineup": [], "away_lineup": []}
-        assert await p._persist_prop_odds_cycle(GAME_92857, state) == 2  # the hits allowed
+        written = await p._load_odds(
+            GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S
+        )
+        assert written == _GAME_ROWS + 2  # the two hits-allowed rows
         assert f"odds fetch failed game {GAME_92857} current/strikeouts" in caplog.text
 
     def test_the_tally_is_created_lazily_for_a_new_built_pipeline(self) -> None:
@@ -505,7 +510,8 @@ class TestLiveCyclePersistsEveryBook:
     def test_the_constructor_builds_the_tally_and_the_game_odds_clock(self) -> None:
         p = LiveIngestionPipeline(dsn="postgresql://x", redis_url="redis://x:6379")
         assert isinstance(p._odds_refusals, RefusalTally)
-        assert p._last_game_odds_fetch == {}
+        assert p._last_odds_fetch == {} and p._odds_loading == set()
+        assert p._forgotten_entries == set()
         assert isinstance(p._odds, BettingProsOddsProvider)
 
     def test_a_bare_pipeline_reads_bettingpros(self) -> None:
@@ -522,7 +528,7 @@ class TestLiveCyclePersistsEveryBook:
 
         # The game is on no schedule: every market reads no row.
         p = _bare_pipeline(_odds=_NoSchedule())
-        assert await p._persist_game_odds_cycle(GAME_92857) == 0
+        assert await p._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S) == 0
         p._db.executemany.assert_not_awaited()
         assert p._refusal_tally().offered == 0
 
@@ -531,7 +537,7 @@ class TestLiveCyclePersistsEveryBook:
         """The live cycle asks for all fifteen markets, the full-game three included."""
         provider = _Counting()
         p = _bare_pipeline(_odds=provider)
-        await p._persist_game_odds_cycle(GAME_92857)
+        await p._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S)
         assert provider.reads == list(GAME_MARKET_TYPES)
 
 
@@ -578,38 +584,27 @@ class TestPregameCycle:
         assert await p._persist_pregame_odds(GAME_92857, game) == 0
         # The live refresh shares the two cycle clocks with the pre-game cycle.
         state = {"current_pitcher_id": BRYCE_MILLER, "home_lineup": [], "away_lineup": []}
-        assert await p._persist_prop_odds_cycle(GAME_92857, state) == 0
-        assert await p._persist_game_odds_cycle(GAME_92857) == 0
+        assert (
+            await p._load_odds(GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S) == 0
+        )
+        assert await p._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S) == 0
         p._db.executemany.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_no_known_player_leaves_the_prop_clock_open(self) -> None:
+    async def test_a_player_named_later_is_loaded_at_the_next_pass(self) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
         assert await p._persist_pregame_odds(GAME_92857, {}) == _GAME_ROWS  # game markets only
-        assert GAME_92857 not in p._last_prop_fetch
-        # The probable pitcher is named. Inside the pre-game cadence the next
-        # poll still reads nothing.
         game = {"teams": {"away": {"probablePitcher": {"id": BRYCE_MILLER}}}}
-        assert await p._persist_pregame_odds(GAME_92857, game) == 0
-        # Ten minutes on, the pass stores his props at once. The game markets
-        # add nothing: only the pre-game clock is moved back here, so their
-        # own one-minute clock is still closed.
-        p._last_pregame_fetch[GAME_92857] = _minutes_ago(PREGAME_ODDS_CADENCE_S / 60 + 1)
-        assert await p._persist_pregame_odds(GAME_92857, game) == _MILLER_ROWS
-        # The live refresh can also store them at once: the prop clock stayed open.
-        p2 = _bare_pipeline(_odds=Recorded92857())
-        assert await p2._persist_pregame_odds(GAME_92857, {}) == _GAME_ROWS
-        state = {"current_pitcher_id": BRYCE_MILLER, "home_lineup": [], "away_lineup": []}
-        assert await p2._persist_prop_odds_cycle(GAME_92857, state) == _MILLER_ROWS
+        assert await p._persist_pregame_odds(GAME_92857, game) == 0  # inside the cadence
+        p._last_odds_fetch[GAME_92857] = _minutes_ago(PREGAME_ODDS_CADENCE_S / 60 + 1)
+        assert await p._persist_pregame_odds(GAME_92857, game) == _GAME_ROWS + _MILLER_ROWS
 
     @pytest.mark.asyncio
     async def test_the_pregame_cadence_is_ten_minutes_per_game(self) -> None:
-        """Review item: the 30-second schedule poll started the pre-game cycle
-        for every game; only the cycles' 60-second clocks throttled it, so a
-        game read the vendor every minute all day. The pre-game pass now has
-        its own ten-minute clock per game, checked before either cycle."""
+        """The poll runs every 30 seconds; before a game nears its start, its odds are
+        read at most every ten minutes."""
         assert PREGAME_ODDS_CADENCE_S == 600
-        assert PREGAME_ODDS_CADENCE_S > PROP_FETCH_CADENCE_S
+        assert PREGAME_ODDS_CADENCE_S > LIVE_ODDS_CADENCE_S
 
         provider = _Counting()
         p = _bare_pipeline(_odds=provider)
@@ -617,51 +612,37 @@ class TestPregameCycle:
         assert await p._persist_pregame_odds(GAME_92857, game) > 0
         first_pass = len(provider.reads)
         assert first_pass > 0
-        # Two minutes on (past the cycles' 60-second clocks, inside the
-        # pre-game cadence): no cycle runs, so the vendor is not read.
-        p._last_pregame_fetch[GAME_92857] = _minutes_ago(2)
-        p._last_game_odds_fetch[GAME_92857] = _minutes_ago(2)
-        p._last_prop_fetch[GAME_92857] = _minutes_ago(2)
+        # Two minutes on, inside the pre-game cadence: the vendor is not read.
+        p._last_odds_fetch[GAME_92857] = _minutes_ago(2)
         assert await p._persist_pregame_odds(GAME_92857, game) == 0
         assert len(provider.reads) == first_pass
         # Each game keeps its own clock: another game is read at once.
         await p._persist_pregame_odds(2, game)
         assert len(provider.reads) == 2 * first_pass
         # Past the cadence the pass runs again.
-        p._last_pregame_fetch[GAME_92857] = _minutes_ago(11)
+        p._last_odds_fetch[GAME_92857] = _minutes_ago(11)
         assert await p._persist_pregame_odds(GAME_92857, game) > 0
         assert len(provider.reads) == 3 * first_pass
 
     @pytest.mark.asyncio
-    async def test_the_pregame_clock_is_created_lazily(self) -> None:
-        p = _bare_pipeline(_odds=Recorded92857())
-        assert not hasattr(p, "_last_pregame_fetch")
-        await p._persist_pregame_odds(1, {})
-        assert set(p._last_pregame_fetch) == {1}
-
-    def test_the_constructor_builds_the_pregame_clock(self) -> None:
-        p = LiveIngestionPipeline(dsn="postgresql://x", redis_url="redis://x:6379")
-        assert p._last_pregame_fetch == {}
-
-    @pytest.mark.asyncio
     async def test_the_live_cycle_keeps_its_one_minute_cadence(self) -> None:
-        """The in-play refresh does not read the pre-game clock: a game that
-        has just started refreshes its lines on the 60-second cadence."""
+        """The two passes share one clock, each with its own cadence: a game that has
+        just started refreshes its lines every minute."""
         p = _bare_pipeline(_odds=Recorded92857())
         assert await p._persist_pregame_odds(GAME_92857, {}) == _GAME_ROWS
         # The game starts two minutes later: the live cycle reads again.
-        p._last_game_odds_fetch[GAME_92857] = _minutes_ago(2)
-        assert p._last_pregame_fetch[GAME_92857] > _minutes_ago(3)
-        assert await p._persist_game_odds_cycle(GAME_92857) == _GAME_ROWS
+        p._last_odds_fetch[GAME_92857] = _minutes_ago(2)
+        assert await p._persist_pregame_odds(GAME_92857, {}) == 0
+        assert await p._load_odds(GAME_92857, [], LIVE_ODDS_CADENCE_S) == _GAME_ROWS
 
     @pytest.mark.asyncio
     async def test_a_failure_is_logged_not_raised(self, caplog) -> None:
         p = _bare_pipeline(_odds=Recorded92857())
-        p._persist_game_odds_cycle = AsyncMock(side_effect=RuntimeError("vendor down"))
+        p._off_loop = AsyncMock(side_effect=RuntimeError("vendor down"))
         caplog.set_level(logging.WARNING, logger="live.follow_games")
         game = {"teams": {"home": {"probablePitcher": {"id": BRYCE_MILLER}}}}
         assert await p._persist_pregame_odds(1, game) == 0
-        assert "pre-game odds cycle failed for game 1: vendor down" in caplog.text
+        assert "odds load failed for game 1: vendor down" in caplog.text
 
     @pytest.mark.asyncio
     async def test_the_game_row_is_upserted_before_the_first_odds_insert(self) -> None:
@@ -834,6 +815,7 @@ class TestPregameCycle:
         p = _bare_pipeline(_http=_Http(), _odds=provider)
         p._upsert_game_record = AsyncMock()
         p._persist_pregame_odds = AsyncMock(return_value=0)
+        p._write_preview_lineup = AsyncMock()
         await p._sync_live_games()
         for _ in range(3):  # let the created tasks run
             await asyncio.sleep(0)
@@ -848,46 +830,64 @@ class TestPregameCycle:
         # (the made-up, the regular and the resumed game) get the pre-game cycle.
         assert [c.args[0] for c in p._persist_pregame_odds.await_args_list] == [23, 25, 27]
 
-    def test_a_provider_without_forget_game_is_skipped(self) -> None:
-        p = _bare_pipeline(_odds=object())  # a provider object with no forget_game
-        forget_odds_game(p._odds_provider(), 21)  # no call, no error
-        forget_odds_game(p._odds_provider(), None)
-        assert not odds_facts_may_be_stale({"gamePk": 1, "status": {}})
+    def test_an_entry_makes_the_provider_forget_the_game_once(self) -> None:
+        """SIM-717: the postponed entry stays in the three-day window while the made-up
+        game is played. Every poll dropped the live game's facts because of it."""
+        provider = MagicMock(spec=BettingProsOddsProvider)
+        p = _bare_pipeline(_odds=provider)
+
+        def polls(*entries: dict) -> int:
+            """The times the provider forgets the game over three polls."""
+            provider.forget_game.reset_mock()
+            for _ in range(3):
+                for entry in entries:
+                    p._forget_moved_game(entry)
+            return provider.forget_game.call_count
+
+        first_date = {
+            "gamePk": 21,
+            "gameDate": "2024-07-12T23:05:00Z",
+            "status": {"codedGameState": "D", "detailedState": "Postponed"},
+        }
+        assert polls(first_date) == 1  # postponed, with no new date
+        first_date = {**first_date, "rescheduleGameDate": "2024-07-13"}
+        made_up = {
+            "gamePk": 21,
+            "gameDate": "2024-07-13T17:05:00Z",
+            "rescheduledFrom": "2024-07-12T23:05:00Z",
+            "status": {"abstractGameState": "Preview", "detailedState": "Scheduled"},
+        }
+        assert polls(first_date, made_up) == 2  # the new date, and the new entry
+        made_up = {**made_up, "gameDate": "2024-07-13T20:05:00Z"}
+        assert polls(first_date, made_up) == 1  # a new start
+        made_up = {**made_up, "status": {"abstractGameState": "Live"}}
+        assert polls(first_date, made_up) == 0  # in play: the facts stay
+        assert polls({"gamePk": 22, "status": {"abstractGameState": "Preview"}}) == 0
 
 
-class TestRefreshLoop:
+class TestTheLoad:
     @pytest.mark.asyncio
-    async def test_the_per_pitch_row_is_broadcast_json_safe_and_not_persisted(
-        self, mock_db_pool, mock_redis, sample_feed, monkeypatch
-    ) -> None:
-        sent: list[tuple[int, dict]] = []
-
-        async def _capture(game_pk, payload):
-            json.dumps(payload)  # the wire format: a bare dumps must succeed
-            sent.append((game_pk, payload))
-
-        monkeypatch.setattr(live.connection_manager, "broadcast", _capture)
-        sample_feed["gamePk"] = GAME_92857
-        p = _bare_pipeline(_db=mock_db_pool, _redis=mock_redis, _odds=Recorded92857())
-
-        async def _fetch_feed(_pk):
-            return sample_feed
-
-        p._fetch_feed = _fetch_feed
-        await p._refresh_game_state(GAME_92857)
-
-        assert sent, "the refresh loop did not broadcast"
-        odds = sent[-1][1]["odds"]
-        assert odds["book"] == "draftkings"  # the graded book's moneyline
-        assert (odds["home_ml"], odds["away_ml"]) == (120, -142)
-        assert odds["book_line_at"] == "2024-08-15T17:05:41+00:00"
-        assert "scheduled_start" not in odds and "game_date" not in odds
-        assert "postponed_start" not in odds  # SIM-555: a guard-only key too
-        # SIM-555: the per-pitch row is not persisted; the cycle writes batches.
-        assert not any(
-            "raw.game_odds" in str(c.args[0]) for c in mock_db_pool.execute.await_args_list
+    async def test_the_game_markets_are_written_before_the_props_are_fetched(self) -> None:
+        steps: list[str] = []
+        db = AsyncMock()
+        db.executemany.side_effect = lambda sql, rows: steps.append(
+            "game rows" if "raw.game_odds" in sql else "prop rows"
         )
-        assert mock_db_pool.executemany.await_count >= 1
+
+        async def _off_loop(fetch, *args):
+            steps.append(fetch.__name__)
+            return fetch(*args)
+
+        written = await load_current_odds(
+            db,
+            Recorded92857(),
+            GAME_92857,
+            [BRYCE_MILLER],
+            off_loop=_off_loop,
+            tally=RefusalTally(),
+        )
+        assert written == _GAME_ROWS + _MILLER_ROWS
+        assert steps == ["game_offers"] + ["game rows"] * 3 + ["prop_offers"] + ["prop rows"] * 2
 
 
 class TestTheWriters:
@@ -930,20 +930,6 @@ class TestTheWriters:
 
 
 class TestJsonSafety:
-    def test_a_bettingpros_row_needs_the_conversion(self) -> None:
-        row = recorded_game_rows("moneyline", line_type="closing")[0]
-        assert isinstance(row["book_line_at"], datetime)
-        assert isinstance(row["scheduled_start"], datetime)
-        with pytest.raises(TypeError):
-            json.dumps(row)
-        safe = jsonable_odds(row)
-        decoded = json.loads(json.dumps(safe))
-        assert decoded["book_line_at"] == row["book_line_at"].isoformat()
-        assert "scheduled_start" not in decoded and "game_date" not in decoded
-        assert "postponed_start" in row and "postponed_start" not in decoded  # SIM-555
-        assert decoded["home_ml"] == row["home_ml"]
-        assert jsonable_odds(None) == {}
-
     @pytest.mark.asyncio
     async def test_the_broadcast_survives_a_datetime_in_the_payload(self) -> None:
         cm = ConnectionManager()

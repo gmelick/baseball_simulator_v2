@@ -627,7 +627,9 @@ def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
     p._last_resim_at_bat = {}
     p._completed_games = set()
     p._play_histories = {}
-    p._last_prop_fetch = {}
+    p._last_odds_fetch = {}
+    p._odds_loading = set()
+    p._forgotten_entries = set()
     for key, value in attrs.items():
         setattr(p, key, value)
     return p
@@ -739,7 +741,7 @@ class TestPregameCadence:
         assert pregame_odds_cadence_s(ten_minutes_out, now) == 60
         assert pregame_odds_cadence_s(two_hours_out, now) == 600
         assert (
-            live_constants.PREGAME_NEAR_START_CADENCE_S == live_constants.PROP_FETCH_CADENCE_S == 60
+            live_constants.PREGAME_NEAR_START_CADENCE_S == live_constants.LIVE_ODDS_CADENCE_S == 60
         )
         assert live_constants.PREGAME_NEAR_START_WINDOW_S == 15 * 60
 
@@ -755,18 +757,18 @@ class TestPregameCadence:
         assert pregame_odds_cadence_s({"gameDate": "not a date"}, start) == 600
 
     @pytest.mark.asyncio
-    async def test_the_pregame_pass_reads_at_the_picked_cadence(self) -> None:
+    async def test_the_pregame_pass_reads_at_the_picked_cadence(self, monkeypatch) -> None:
         now = datetime.now(UTC)
         near = {"gameDate": (now + timedelta(minutes=10)).isoformat()}
         far = {"gameDate": (now + timedelta(hours=2)).isoformat()}
         for game, expect_read in ((near, True), (far, False)):
             p = _bare_pipeline()
-            p._last_pregame_fetch = {1: now - timedelta(seconds=90)}
-            p._persist_game_odds_cycle = AsyncMock(return_value=3)
-            p._persist_player_props_cycle = AsyncMock(return_value=0)
+            p._last_odds_fetch = {1: now - timedelta(seconds=90)}
+            load = AsyncMock(return_value=3)
+            monkeypatch.setattr(live.follow_games, "load_current_odds", load)
             written = await p._persist_pregame_odds(1, game)
             assert (written == 3) is expect_read
-            assert p._persist_game_odds_cycle.await_count == (1 if expect_read else 0)
+            assert load.await_count == (1 if expect_read else 0)
 
 
 # ===========================================================================
