@@ -14,19 +14,16 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from functools import partial
 from typing import Any
 
 from betting.markets import (
-    BATTER_PROP_STATS,
     GAME_MARKET_TYPES,
     GAME_ODDS_FIELDS,
-    PITCHER_PROP_STATS,
     PROP_ODDS_FIELDS,
     PROP_STATS,
-    PropRole,
 )
 from betting.validate_odds import CLOSING_STAMP_GRACE, RefusalTally, check_row, has_price
 from ingest.convert_values import to_utc
@@ -83,7 +80,7 @@ def game_offers(
 def prop_offers(
     provider: Any,
     game_pk: int,
-    roles: Mapping[int, PropRole],
+    player_ids: Iterable[int],
     *,
     line_type: str = "current",
     prop_stats: Sequence[str] = PROP_STATS,
@@ -91,15 +88,13 @@ def prop_offers(
 ) -> list[Offer]:
     """Every book's priced rows of each player's prop markets, one offer per market.
 
-    A pitcher is asked only for the pitcher markets of ``prop_stats`` and a batter only
-    for the batter markets; any other role is asked for every market. A failed fetch does
-    not stop the next market (:func:`_fetch_offer`).
+    Every player is asked for every market of ``prop_stats``: a player without a price in a
+    market gives no offer, and the provider reads each market once for all players. A failed
+    fetch does not stop the next market (:func:`_fetch_offer`).
     """
-    role_markets = {"pitcher": PITCHER_PROP_STATS, "batter": BATTER_PROP_STATS}
     offers: list[Offer] = []
-    for player_id, role in roles.items():
-        allowed = role_markets.get(role, prop_stats)
-        for prop_stat in (s for s in prop_stats if s in allowed):
+    for player_id in player_ids:
+        for prop_stat in prop_stats:
             fetch = partial(
                 provider.get_prop_odds_by_book, game_pk, player_id, prop_stat, line_type=line_type
             )

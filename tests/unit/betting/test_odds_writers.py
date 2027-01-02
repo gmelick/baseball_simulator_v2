@@ -47,7 +47,7 @@ from tests.bp_recorded import (
 
 import betting.historical_loader as loader
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.find_prop_roles import prop_roles_from_schedule
+from betting.find_prop_players import players_from_schedule
 from betting.load_current_odds import (
     forget_odds_game,
     jsonable_odds,
@@ -136,7 +136,7 @@ def _bare_pipeline(**attrs: Any) -> LiveIngestionPipeline:
     return p
 
 
-def _patch_run(monkeypatch, games: list[int], roles: Any, provider: Any) -> _RecordingPool:
+def _patch_run(monkeypatch, games: list[int], players: Any, provider: Any) -> _RecordingPool:
     """Wire ``loader.run`` to ``games``, a lineup reader and ``provider``; no database."""
     pool = _RecordingPool()
 
@@ -149,7 +149,7 @@ def _patch_run(monkeypatch, games: list[int], roles: Any, provider: Any) -> _Rec
     monkeypatch.setattr(loader.asyncpg, "create_pool", _create_pool)
     monkeypatch.setenv("BASEBALL_DB_DSN", "dsn")
     monkeypatch.setattr(loader, "_find_games", _games)
-    monkeypatch.setattr(loader, "prop_roles_from_lineup", roles)
+    monkeypatch.setattr(loader, "players_from_lineup", players)
     monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda **settings: provider)
     return pool
 
@@ -309,10 +309,10 @@ class TestLoaderRunSummary:
     async def test_run_logs_the_guard_summary_and_the_rows_by_book(
         self, monkeypatch, caplog
     ) -> None:
-        async def _roles(pool, game_pk):
+        async def _players(pool, game_pk):
             raise AssertionError("a --no-props run reads no lineup")
 
-        pool = _patch_run(monkeypatch, [GAME_99026], _roles, Recorded99026())
+        pool = _patch_run(monkeypatch, [GAME_99026], _players, Recorded99026())
         caplog.set_level(logging.INFO, logger="betting.historical_loader")
         args = loader.parse_args(
             [
@@ -337,10 +337,10 @@ class TestLoaderRunSummary:
 
     @pytest.mark.asyncio
     async def test_run_loads_the_game_markets_then_each_players_props(self, monkeypatch) -> None:
-        async def _roles(pool, game_pk):
-            return {BRYCE_MILLER: "pitcher"}
+        async def _players(pool, game_pk):
+            return [BRYCE_MILLER]
 
-        pool = _patch_run(monkeypatch, [GAME_92857], _roles, Recorded92857())
+        pool = _patch_run(monkeypatch, [GAME_92857], _players, Recorded92857())
         args = loader.parse_args(["--games", str(GAME_92857)])
         assert await loader.run(args) == 0
         game = [rows for sql, rows in pool.batches if "raw.game_odds" in sql]
@@ -380,11 +380,11 @@ class TestLoaderDoneFile:
         done.write_text("776466\n", encoding="utf-8")
         loaded: list[int] = []
 
-        async def _roles(pool, game_pk):
+        async def _players(pool, game_pk):
             loaded.append(game_pk)
-            return {}
+            return []
 
-        _patch_run(monkeypatch, [776465, 776466, 776467], _roles, Recorded92857())
+        _patch_run(monkeypatch, [776465, 776466, 776467], _players, Recorded92857())
         caplog.set_level(logging.INFO, logger="betting.historical_loader")
         args = loader.parse_args(
             [
@@ -408,12 +408,12 @@ class TestLoaderDoneFile:
         game off the list, so the next run loads it again."""
         done = tmp_path / "load.done"
 
-        async def _roles(pool, game_pk):
+        async def _players(pool, game_pk):
             if game_pk == 776466:
                 raise RuntimeError("the host went down")
-            return {}
+            return []
 
-        _patch_run(monkeypatch, [776465, 776466], _roles, Recorded92857())
+        _patch_run(monkeypatch, [776465, 776466], _players, Recorded92857())
         args = loader.parse_args(
             [
                 "--seasons",
@@ -542,38 +542,24 @@ class TestPregameCycle:
     ``Preview`` state stored no ``current`` row until it started.
     """
 
-    def test_the_roles_come_from_the_hydrated_schedule(self) -> None:
+    def test_the_players_come_from_the_hydrated_schedule(self) -> None:
         game = {
             "teams": {
                 "home": {"probablePitcher": {"id": 682243}},
                 "away": {"probablePitcher": {"id": 605400}},
             },
             "lineups": {
-                "homePlayers": [
-                    {"id": 1, "primaryPosition": {"abbreviation": "DH"}},
-                    {"id": 2, "primaryPosition": {"abbreviation": "twp"}},  # a two-way player
-                    {"id": 3},  # no position: the safe default
-                    {"id": 682243, "primaryPosition": {"abbreviation": "P"}},  # the starter bats
-                ],
-                "awayPlayers": [{"id": 4, "primaryPosition": {"abbreviation": "SS"}}, {"id": None}],
+                "homePlayers": [{"id": 1}, {"id": 2}, {"id": 682243}],  # the starter bats
+                "awayPlayers": [{"id": 4}, {"id": None}, None],
             },
         }
-        roles = prop_roles_from_schedule(game)
-        assert roles == {
-            682243: "both",
-            605400: "pitcher",
-            1: "batter",
-            2: "both",
-            3: "both",
-            4: "batter",
-        }
-        assert list(roles) == [682243, 605400, 1, 2, 3, 4]
+        assert players_from_schedule(game) == [682243, 605400, 1, 2, 4]
 
     def test_before_the_lineups_post_only_the_probable_pitchers_are_asked(self) -> None:
         game = {"teams": {"home": {"probablePitcher": {"id": 7}}, "away": {}}}
-        assert prop_roles_from_schedule(game) == {7: "pitcher"}
-        assert prop_roles_from_schedule({}) == {}
-        assert prop_roles_from_schedule({"lineups": None}) == {}
+        assert players_from_schedule(game) == [7]
+        assert players_from_schedule({}) == []
+        assert players_from_schedule({"lineups": None}) == []
 
     @pytest.mark.asyncio
     async def test_the_pregame_cycle_stores_every_book_before_first_pitch(self) -> None:

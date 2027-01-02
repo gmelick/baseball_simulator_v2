@@ -48,7 +48,7 @@ from typing import Any
 import asyncpg
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.find_prop_roles import prop_roles_from_lineup
+from betting.find_prop_players import players_from_lineup
 from betting.load_odds_to_db import game_offers, prop_offers, write_offers
 from betting.markets import (
     BOOK_NAMES,
@@ -302,14 +302,14 @@ async def _load_game(
             )
         )
     if not args.no_props:
-        roles = await prop_roles_from_lineup(conn, game_pk)
-        if not roles:
+        players = await players_from_lineup(conn, game_pk)
+        if not players:
             log.info("game %s has no lineup rows, so no props", game_pk)
         prop_rows = await write(
             prop_offers(
                 provider,
                 game_pk,
-                roles,
+                players,
                 line_type="closing",
                 prop_stats=args.prop_stats,
                 failures=failures,

@@ -25,7 +25,7 @@ entry (`was_moved`) and acts on the entry's `abstractGameState`.
 
 | Status | When | The step it calls | Where the step lives |
 |---|---|---|---|
-| Preview | Each poll; the odds at most every ten minutes, every minute inside 15 minutes of the start | The game row first (the foreign key), then every book's current lines and the props of the probable pitchers and the posted lineups | `write_live_game_row`, `write_schedule_fields` in [`ingest/games/write_parent_rows.py`](ingest.md#ingestgameswrite_parent_rowspy); `load_game_odds`, `load_prop_odds`, `prop_roles_from_schedule` in [`betting/load_current_odds.py`](betting.md#bettingload_current_oddspy) |
+| Preview | Each poll; the odds at most every ten minutes, every minute inside 15 minutes of the start | The game row first (the foreign key), then every book's current lines and the props of the probable pitchers and the posted lineups | `write_live_game_row`, `write_schedule_fields` in [`ingest/games/write_parent_rows.py`](ingest.md#ingestgameswrite_parent_rowspy); `load_game_odds`, `load_prop_odds`, `players_from_schedule` in [`betting/load_current_odds.py`](betting.md#bettingload_current_oddspy) |
 | Preview | Each poll; a feed read only when the lineups or the probables change | The game row, then the posted lineup | `load_preview_lineup` in [`ingest/lineups/load_posted_lineups.py`](ingest.md#ingestlineupsload_posted_lineupspy) |
 | Live, first time seen | Once per game | Each book's last pre-pitch row becomes `closing`; then `raw.games.first_pitch_at`; then the socket watcher starts and the first refresh runs | `promote_closing_rows` (betting); `record_first_pitch` (ingest) |
 | Live | Each poll | A started game with no stored lineup gets its starting rows from the feed's box (once) | `load_live_lineup` (ingest) |
@@ -48,7 +48,7 @@ while a refresh of the same game runs.
 5. Cache the feed and the state in Redis: 60 seconds while live, an hour once Final.
 6. Load every book's game markets and the props of the players in the state, each at
    most once a minute per game (`load_game_odds`, `load_prop_odds`,
-   `prop_roles_from_game_state`).
+   `players_from_game_state`).
 7. Publish `game_state_update` on the game's Redis channel. At the end of a plate
    appearance (`about.isComplete`, once per at-bat) set `resim_triggered` and call the
    simulation callback; with no callback, log the signal.
@@ -105,7 +105,7 @@ have no effect.
 
 ### `live/follow_games.py`
 
-[Source](../../live/follow_games.py) · 864 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/ingest/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/live/test_live_pipeline_setup.py), [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_published_lineup_writer.py](../../tests/unit/live/test_published_lineup_writer.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_live_game_upsert.py](../../tests/integration/test_live_game_upsert.py)
+[Source](../../live/follow_games.py) · 860 lines · Tests: [test_live_pipeline.py](../../tests/unit/live/test_live_pipeline.py), [test_live_pipeline_bugs.py](../../tests/unit/ingest/test_live_pipeline_bugs.py), [test_live_pipeline_setup.py](../../tests/unit/live/test_live_pipeline_setup.py), [test_live_bridge.py](../../tests/unit/live/test_live_bridge.py), [test_odds_closing_rows.py](../../tests/unit/betting/test_odds_closing_rows.py), [test_odds_writers.py](../../tests/unit/betting/test_odds_writers.py), [test_odds_game_markets.py](../../tests/unit/betting/test_odds_game_markets.py), [test_odds_provider_ingestion.py](../../tests/unit/betting/test_odds_provider_ingestion.py), [test_odds_provider_pin.py](../../tests/unit/betting/test_odds_provider_pin.py), [test_odds_vocabulary.py](../../tests/unit/betting/test_odds_vocabulary.py), [test_published_lineup_writer.py](../../tests/unit/live/test_published_lineup_writer.py), [test_venue_id_fallback.py](../../tests/unit/ingest/test_venue_id_fallback.py), [test_live_game_upsert.py](../../tests/integration/test_live_game_upsert.py)
 
 `LiveIngestionPipeline`, the game follower. It is a class because it holds what lives
 between polls: the Postgres pool, the Redis client, the league reader, the socket
@@ -120,7 +120,7 @@ thread.
 | `_fetch_feed` | The game's feed through `LeagueFeed`; on an `aiohttp.ClientError`, the Redis copy. | `_refresh_game_state`, the resimulate route |
 | `_mark_closing_rows` | The first time the poll sees a game Live: the two closing stamps with the poll's time as first pitch and the entry's `gameDate` as the scheduled start. It logs the counts and never raises. | `_sync_live_games` |
 | `_persist_pregame_odds` | Before first pitch: its clock, the game row (awaited: the foreign key), then the two odds passes. It never raises. | `_sync_live_games` |
-| `_persist_game_odds_cycle`, `_persist_prop_odds_cycle`, `_persist_prop_roles_cycle` | The one-minute clocks of the game markets and the props; each open clock calls the betting step. | `_refresh_game_state`, `_persist_pregame_odds` |
+| `_persist_game_odds_cycle`, `_persist_prop_odds_cycle`, `_persist_player_props_cycle` | The one-minute clocks of the game markets and the props; each open clock calls the betting step. | `_refresh_game_state`, `_persist_pregame_odds` |
 | `_upsert_game_record` | The game row from a schedule entry (`write_live_game_row`), with the follower's `ScheduleColumns` record. | `_sync_live_games`, `_persist_pregame_odds`, `_write_preview_lineup` |
 | `_write_preview_lineup`, `_write_live_lineup` | Call the lineup load, then publish `lineup_published`. The preview path writes the game row first. | `_sync_live_games` |
 | `_should_resimulate`, `_signal_resimulation` | True once per completed plate appearance; the callback, or a log line. | `_refresh_game_state`, the resimulate route |

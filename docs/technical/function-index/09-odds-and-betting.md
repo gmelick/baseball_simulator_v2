@@ -115,17 +115,16 @@
 | `closing_candidates` | The (row id, new hash) of every row to promote, from the promotion's read. | `promote_closing_rows`; 1 test file | `hash_odds`, `validate_odds.check_row` |
 | `promote_closing_rows` | Promote one game's closing rows; returns how many. | `follow_games.LiveIngestionPipeline._mark_closing_rows`; 3 test files | `closing_candidates` |
 
-## `betting/find_prop_roles.py`
+## `betting/find_prop_players.py`
 
-[Source](../../../betting/find_prop_roles.py)
+[Source](../../../betting/find_prop_players.py)
 
 | Name | What it does | Used by | Uses |
 |---|---|---|---|
-| `_add_role` | Give a player a role; a second, different role makes it `both`. | `prop_roles_from_game_state`, `prop_roles_from_lineup`, `prop_roles_from_schedule` | — |
-| `_hitter_role` | The role of a player in a batting order: `batter`, or `both` when he may also pitch. | `prop_roles_from_game_state`, `prop_roles_from_schedule` | — |
-| `prop_roles_from_schedule` | player_id → role for a game that has not started, from its schedule entry. | `follow_games.LiveIngestionPipeline._persist_pregame_odds`; 1 test file | `_add_role`, `_hitter_role` |
-| `prop_roles_from_game_state` | player_id → role for a live game: the pitcher on the mound and both lineups. | `follow_games.LiveIngestionPipeline._persist_prop_odds_cycle`; 3 test files | `_add_role`, `_hitter_role` |
-| `prop_roles_from_lineup` | player_id → role for a finished game, from `raw.game_lineups`. | `historical_loader._load_game`; 1 test file | `_add_role` |
+| `_unique_ids` | The ids in order, each one once, without the missing ones. | `players_from_game_state`, `players_from_schedule` | — |
+| `players_from_schedule` | The players of a game that has not started, from its schedule entry. | `follow_games.LiveIngestionPipeline._persist_pregame_odds`; 1 test file | `_unique_ids` |
+| `players_from_game_state` | The players of a live game: the pitcher on the mound, then both lineups. | `follow_games.LiveIngestionPipeline._persist_prop_odds_cycle`; 3 test files | `_unique_ids` |
+| `players_from_lineup` | The players of a finished game, from `raw.game_lineups`. | `historical_loader._load_game`; 1 test file | — |
 
 ## `betting/load_current_odds.py`
 
@@ -139,7 +138,7 @@
 | `forget_odds_game` | Make the provider read one game's schedule and event again. | `follow_games.LiveIngestionPipeline._sync_live_games`; 1 test file | `fetch_odds.BettingProsOddsProvider.forget_game` |
 | `fetch_broadcast_odds` | The one row the live refresh sends to the browser: the graded book's moneyline. | `follow_games.LiveIngestionPipeline._refresh_game_state` | `fetch_odds.BettingProsOddsProvider.get_odds` |
 | `load_game_odds` | Load every book's row of every game market of one game, now. | `follow_games.LiveIngestionPipeline._persist_game_odds_cycle` | `load_odds_to_db.game_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
-| `load_prop_odds` | Load every book's rows of each player's prop markets of one game, now. | `follow_games.LiveIngestionPipeline._persist_prop_roles_cycle` | `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
+| `load_prop_odds` | Load every book's rows of each player's prop markets of one game, now. | `follow_games.LiveIngestionPipeline._persist_player_props_cycle` | `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
 
 ## `betting/historical_loader.py`
 
@@ -155,7 +154,7 @@
 | `_find_games` | The game_pk of each Final game this run loads, in order. | `run`; 2 test files | `_join`, `_missing_odds_sql` |
 | `read_done_file` | The games a `--done-file` lists, one game_pk per line; empty when it does not exist. | `run`; 2 test files | — |
 | `append_done` | Add one complete game to the `--done-file`, forced to disk before the next game. | `run`; 1 test file | — |
-| `_load_game` | Load one game; returns its game rows, its prop rows and what failed (`""` = complete). | `run` | `fetch_odds.BettingProsOddsProvider`, `fetch_odds.BettingProsOddsProvider.forget_failed_lookups`, `find_prop_roles.prop_roles_from_lineup`, `load_odds_to_db.game_offers`, `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
+| `_load_game` | Load one game; returns its game rows, its prop rows and what failed (`""` = complete). | `run` | `fetch_odds.BettingProsOddsProvider`, `fetch_odds.BettingProsOddsProvider.forget_failed_lookups`, `find_prop_players.players_from_lineup`, `load_odds_to_db.game_offers`, `load_odds_to_db.prop_offers`, `load_odds_to_db.write_offers`, `validate_odds.RefusalTally` |
 | `_join` | *(no docstring)* | `_find_games`, `run` | — |
 | `run` | Load the games `args` picks and report; returns the exit code. | `main`; 2 test files | `_find_games`, `_join`, `_load_game`, `append_done`, `read_done_file`, `fetch_odds.BettingProsOddsProvider`, `markets.book_display_name`, `validate_odds.RefusalTally`, +3 more |
 | `main` | *(no docstring)* | `historical_loader` (module level) | `parse_args`, `run` |

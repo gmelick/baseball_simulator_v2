@@ -8,8 +8,14 @@ option, K. The owner approved all eleven.
 
 **What changed (Backend Developer, Betting / Markets Analyst).**
 
-- **A. The player roles have one file,** `betting/find_prop_roles.py`. Three functions in two files
-  decided who pitches and who bats, each with its own copy of the "seen in both roles" rule.
+- **A. The player roles are gone (owner's review, 2027-01-02).** Three functions in two files decided
+  who pitches and who bats, and a player was asked only for his role's markets. Now
+  `betting/find_prop_players.py` lists the players, and every player is asked for every prop market.
+  The provider reads each market once for all players, so this adds no vendor reads once the lineups
+  are posted. Before that, a game's odds pass also reads the ten batter markets. This fixes a defect:
+  the stored lineup holds a two-way player once, so the loader of finished games asked Shohei Ohtani
+  for half his markets in each of the 106 games he started as the pitcher since 2021. Those games
+  keep their gaps until `--games` loads them again.
 - **B. The provider gets its settings when it is built.** The loader no longer changes an environment
   variable or calls `set_retry_policy`, which is gone. It always keeps offers for 600 seconds; it
   ignores `ODDS_OFFERS_CACHE_TTL_S`, which is the live service's setting.
@@ -31,11 +37,12 @@ option, K. The owner approved all eleven.
   `--games` command for its incomplete games.
 
 **The proof (QA / DevOps).** The old and the new loader read the live database, read-only. They picked
-the same games in 16 runs (seven seasons and nine option sets). They gave the same roles to every
-player of 23,174 stored lineups and of 100,000 random live and schedule entries. Two full runs on recorded games
-wrote the same batches, with the same exit code. `--games` did not run against the vendor.
+the same games in 16 runs (seven seasons and nine option sets). They listed the same
+players for 23,174 stored lineups and 100,000 random live and schedule entries. On a recorded game they gave
+the same rows. Two full runs on recorded games wrote the same batches, with the same exit code.
+No stored game has a starting pitcher and a batter with the same name, which the provider would mix up. `--games` did not run against the vendor.
 
-**Checks.** Unit lane: 6,594 passed (the folders in the app image, the top-level guards on the
+**Checks.** Unit lane: 6,586 passed (the folders in the app image, the top-level guards on the
 host). The slow tests (23), the regression lane (33) and the two integration files on the odds and live
 tables (21) pass. The migration file and two slow tests first timed out while too many lanes ran at once;
 each passed when it ran alone. `ruff` and `mypy` pass. `historical_loader.py` is 400 lines (785 before).

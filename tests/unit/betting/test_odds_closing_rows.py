@@ -763,7 +763,7 @@ class TestPregameCadence:
             p = _bare_pipeline()
             p._last_pregame_fetch = {1: now - timedelta(seconds=90)}
             p._persist_game_odds_cycle = AsyncMock(return_value=3)
-            p._persist_prop_roles_cycle = AsyncMock(return_value=0)
+            p._persist_player_props_cycle = AsyncMock(return_value=0)
             written = await p._persist_pregame_odds(1, game)
             assert (written == 3) is expect_read
             assert p._persist_game_odds_cycle.await_count == (1 if expect_read else 0)

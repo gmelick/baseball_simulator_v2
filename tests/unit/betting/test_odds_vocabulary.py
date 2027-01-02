@@ -12,9 +12,7 @@ What this file pins:
   2. Every market hashes to its own dedup key.
   3. Alembic migration 0022 lists the 15 values and its downgrade deletes the
      rows of the eight new markets before it restores the seven-value CHECK.
-  4. ``prop_offers`` asks a pitcher for the pitcher markets only and a
-     hitter for the batter markets only; an unknown role gets every market. The
-     live pipeline's roles follow it, over the real provider
+  4. ``prop_offers`` asks every player for every market, over the real provider
      fed by recorded responses (``tests/bp_recorded.py``).
   5. The BettingPros provider prices a new batter market and a new pitcher
      market from captured-shape fixtures; its offers cache collapses repeat
@@ -24,9 +22,8 @@ What this file pins:
      provider stays bounded; a paged batter market reaches the players on
      page 2, and a failure on page 2 keeps the page-1 players priced without
      caching the partial market.
-  6. The historical loader's ``--prop-stats`` narrows the markets (an unknown
-     value stops the run), ``--line-types`` narrows the line types, and the
-     offline cache time-to-live is applied only when the operator left it unset.
+  6. The historical loader's ``--prop-stats`` and ``--game-markets`` narrow the markets; an
+     unknown value stops the run.
 
 No network and no live DB: the provider's ``_bp_get`` / ``_mlb_get`` seams are
 stubbed with fixtures under ``tests/fixtures/bettingpros/``; the pipeline is
@@ -62,12 +59,10 @@ from betting.bettingpros.fetch_odds import (
     _PROP_MARKET_IDS,  # noqa: E402
     BettingProsOddsProvider,  # noqa: E402
 )
-from betting.find_prop_roles import prop_roles_from_game_state  # noqa: E402
+from betting.find_prop_players import players_from_game_state  # noqa: E402
 from betting.load_odds_to_db import hash_odds, prop_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
-    BATTER_PROP_STATS,
     GAME_MARKET_TYPES,
-    PITCHER_PROP_STATS,
     PROP_STATS,
 )
 from live.follow_games import LiveIngestionPipeline  # noqa: E402
@@ -121,33 +116,6 @@ class TestVocabularySingleSource:
         assert PROP_STATS == _ORIGINAL_SEVEN + _NEW_EIGHT
         assert len(PROP_STATS) == 15
 
-    def test_pitcher_and_batter_tuples_partition_the_vocabulary(self) -> None:
-        assert set(PITCHER_PROP_STATS) | set(BATTER_PROP_STATS) == set(PROP_STATS)
-        assert not set(PITCHER_PROP_STATS) & set(BATTER_PROP_STATS)
-        assert PITCHER_PROP_STATS == (
-            "strikeouts",
-            "earned_runs",
-            "walks",
-            "outs_recorded",
-            "hits_allowed",
-        )
-        assert BATTER_PROP_STATS == (
-            "hits",
-            "home_runs",
-            "total_bases",
-            "rbis",
-            "singles",
-            "doubles",
-            "triples",
-            "runs",
-            "stolen_bases",
-            "hits_runs_rbis",
-        )
-
-    def test_hits_is_a_batter_market_and_hits_allowed_a_pitcher_market(self) -> None:
-        assert "hits" in BATTER_PROP_STATS
-        assert "hits_allowed" in PITCHER_PROP_STATS
-
     def test_bettingpros_market_ids_equal_the_vocabulary_and_the_contract(self) -> None:
         assert set(_PROP_MARKET_IDS) == set(PROP_STATS)
         assert _PROP_MARKET_IDS == _CONTRACT_MARKET_IDS
@@ -155,13 +123,7 @@ class TestVocabularySingleSource:
         assert len(set(_PROP_MARKET_IDS.values())) == len(_PROP_MARKET_IDS)
 
     def test_source_exports_the_vocabulary(self) -> None:
-        for name in (
-            "PROP_STATS",
-            "PITCHER_PROP_STATS",
-            "BATTER_PROP_STATS",
-            "PropRole",
-        ):
-            assert name in odds_provider.__all__
+        assert "PROP_STATS" in odds_provider.__all__
 
     def test_historical_loader_imports_the_source_tuple(self) -> None:
         assert loader.PROP_STATS is odds_provider.PROP_STATS
@@ -221,7 +183,7 @@ class TestMigration0022:
 
 
 # ===========================================================================
-# 4. The live pipeline's pitcher / batter split
+# 4. Every player is asked for every prop market
 # ===========================================================================
 
 
@@ -232,92 +194,53 @@ def _make_pipeline() -> LiveIngestionPipeline:
     return p
 
 
-class TestLivePipelineRoleSplit:
-    def test_roles_from_positions(self) -> None:
+class TestEveryPlayerEveryMarket:
+    def test_the_live_players_are_the_pitcher_then_the_lineups_each_once(self) -> None:
         state = {
-            "current_pitcher_id": 999,
-            "home_lineup": [
-                {"player_id": 1, "position": "CF"},
-                {"player_id": 2, "position": "DH"},
-                {"player_id": 3},  # no position → unknown
-                {"player_id": 4, "position": "P"},  # a two-way player batting
-            ],
-            "away_lineup": [{"player_id": 5, "position": "c"}],  # lower case tolerated
+            "current_pitcher_id": 660271,  # a two-way player, also in the lineup
+            "home_lineup": [{"player_id": 1, "position": "CF"}, {"player_id": 660271}],
+            "away_lineup": [{"player_id": 5}, {"player_id": None}, {}],
         }
-        roles = prop_roles_from_game_state(state)
-        assert list(roles) == [999, 1, 2, 3, 4, 5]  # order-stable, pitcher first
-        assert roles[999] == "pitcher"
-        assert roles[1] == "batter"
-        assert roles[2] == "batter"
-        assert roles[3] == "both"
-        assert roles[4] == "both"
-        assert roles[5] == "batter"
+        assert players_from_game_state(state) == [660271, 1, 5]
 
-    def test_current_pitcher_who_also_bats_gets_both(self) -> None:
-        state = {
-            "current_pitcher_id": 660271,
-            "home_lineup": [{"player_id": 660271, "position": "DH"}],
-            "away_lineup": [],
-        }
-        roles = prop_roles_from_game_state(state)
-        assert roles == {660271: "both"}
-
-    @pytest.mark.parametrize(
-        ("role", "expected"),
-        [
-            ("pitcher", ["hits_allowed", "strikeouts"]),
-            ("batter", ["singles", "hits"]),
-            ("both", ["hits_allowed", "singles", "strikeouts", "hits"]),
-            ("something-else", ["hits_allowed", "singles", "strikeouts", "hits"]),
-        ],
-    )
-    def test_prop_offers_keeps_a_subset_in_the_callers_order(self, role, expected) -> None:
-        """``hits`` (batter) and ``hits_allowed`` (pitcher) never cross."""
+    def test_prop_offers_asks_every_player_for_every_market(self) -> None:
         provider = _SpyRecorded()
-        narrowed = ("hits_allowed", "singles", "strikeouts", "hits")
-        prop_offers(provider, GAME_92857, {7: role}, prop_stats=narrowed)
-        assert [stat for _, stat, _ in provider.prop_calls] == expected
-
-    def test_prop_offers_asks_each_role_for_its_markets(self) -> None:
-        provider = _SpyRecorded()
-        roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter", 7: "both"}
-        offers = prop_offers(provider, GAME_92857, roles, line_type="closing")
-        asked: dict[int, set[str]] = {}
-        for player_id, prop_stat, _ in provider.prop_calls:
-            asked.setdefault(player_id, set()).add(prop_stat)
-        assert asked[BRYCE_MILLER] == set(PITCHER_PROP_STATS)
-        assert asked[JULIO_RODRIGUEZ] == set(BATTER_PROP_STATS)
-        assert asked[7] == set(PROP_STATS)
-        assert {lt for _, _, lt in provider.prop_calls} == {"closing"}
-        # The recording prices Miller's strikeouts and hits allowed and Rodriguez's
-        # singles; an offer with no priced row is left out.
-        stats = {(rows[0]["player_id"], rows[0]["prop_stat"]) for _, rows in offers}
-        assert stats == {
+        players = [BRYCE_MILLER, JULIO_RODRIGUEZ]
+        offers = prop_offers(provider, GAME_92857, players, line_type="closing")
+        assert provider.prop_calls == [(p, s, "closing") for p in players for s in PROP_STATS]
+        # A player gets an offer only in the markets the vendor prices him in.
+        assert {(rows[0]["player_id"], rows[0]["prop_stat"]) for _, rows in offers} == {
             (BRYCE_MILLER, "strikeouts"),
             (BRYCE_MILLER, "hits_allowed"),
             (JULIO_RODRIGUEZ, "singles"),
         }
         assert all(r["source"] == "bettingpros" for _, rows in offers for r in rows)
 
-    @pytest.mark.asyncio
-    async def test_cycle_never_asks_a_hitter_for_a_pitcher_market(self) -> None:
-        pipeline = _make_pipeline()
+    def test_prop_offers_keeps_a_subset_in_the_callers_order(self) -> None:
         provider = _SpyRecorded()
-        pipeline._odds = provider
-        state = {
-            "game_pk": GAME_92857,
-            "current_pitcher_id": BRYCE_MILLER,
-            "home_lineup": [{"player_id": JULIO_RODRIGUEZ, "position": "CF"}],
-            "away_lineup": [{"player_id": 2, "position": "SS"}],
-        }
-        written = await pipeline._persist_prop_odds_cycle(GAME_92857, state)
-        for player_id, prop_stat, _ in provider.prop_calls:
-            if player_id == BRYCE_MILLER:
-                assert prop_stat in PITCHER_PROP_STATS
-            else:
-                assert prop_stat in BATTER_PROP_STATS
-        sent = [row for call in pipeline._db.executemany.await_args_list for row in call.args[1]]
-        assert written == len(sent) > 0
+        prop_offers(provider, GAME_92857, [7], prop_stats=("hits_allowed", "singles"))
+        assert [stat for _, stat, _ in provider.prop_calls] == ["hits_allowed", "singles"]
+
+    def test_a_two_way_player_gets_his_pitcher_and_his_batter_odds(self) -> None:
+        """He stands once in ``raw.game_lineups``, so a role gave him half his odds."""
+
+        class _TwoWay(_SpyRecorded):
+            def _resolve_player_name(self, player_id):
+                return "two way"
+
+            def _find_player_offer(self, event_id, market_id, player_name):
+                names = {
+                    _PROP_MARKET_IDS["strikeouts"]: BRYCE_MILLER,
+                    _PROP_MARKET_IDS["singles"]: JULIO_RODRIGUEZ,
+                }
+                if market_id not in names:
+                    return None
+                real = Recorded92857()
+                name = real._resolve_player_name(names[market_id])
+                return real._find_player_offer(event_id, market_id, name)
+
+        offers = prop_offers(_TwoWay(), GAME_92857, [660271])
+        assert [rows[0]["prop_stat"] for _, rows in offers] == ["strikeouts", "singles"]
 
 
 class _SpyRecorded(Recorded92857):

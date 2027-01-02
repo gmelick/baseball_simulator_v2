@@ -127,13 +127,13 @@ def _wire(monkeypatch, provider: Any, game_pks: list[int], *, with_players: bool
     async def _create_pool(*args, **kwargs):
         return pool
 
-    async def _roles(pool, game_pk):
-        return {BRYCE_MILLER: "pitcher"} if with_players else {}
+    async def _players(pool, game_pk):
+        return [BRYCE_MILLER] if with_players else []
 
     monkeypatch.setattr(loader.asyncpg, "create_pool", _create_pool)
     monkeypatch.setenv("BASEBALL_DB_DSN", "dsn")
     monkeypatch.setattr(loader, "_find_games", _games)
-    monkeypatch.setattr(loader, "prop_roles_from_lineup", _roles)
+    monkeypatch.setattr(loader, "players_from_lineup", _players)
     if provider is not None:
         monkeypatch.setattr(loader, "BettingProsOddsProvider", lambda **settings: provider)
     return pool

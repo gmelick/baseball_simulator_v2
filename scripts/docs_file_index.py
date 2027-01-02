@@ -285,7 +285,7 @@ STAGES: list[tuple[int, str, str, list[str]]] = [
             "betting/bettingpros/fetch_odds.py",
             "betting/validate_odds.py",
             "betting/load_odds_to_db.py",
-            "betting/find_prop_roles.py",
+            "betting/find_prop_players.py",
             "betting/load_current_odds.py",
             "betting/historical_loader.py",
             "betting/pricing.py",

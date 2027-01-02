@@ -19,10 +19,10 @@ Units covered:
     cleanup (SIM-103)
   * LiveIngestionPipeline._refresh_game_state — the WS-signal → REST-refetch →
     build → persist → broadcast → resim flow (orchestration)
-  * _persist_game_odds_cycle / _persist_prop_roles_cycle — the load through
+  * _persist_game_odds_cycle / _persist_player_props_cycle — the load through
     betting.load_odds_to_db (game_offers / prop_offers, then write_offers) and the cadence gate
   * promote_closing_rows — closing-line designation
-  * prop_roles_from_game_state (SIM-421)
+  * players_from_game_state (SIM-421)
   * _should_resimulate + _signal_resimulation callback dispatch
   * create_app manual /resimulate endpoint cooldown/429 (SIM-104)
   * __init__ runtime guards (SIM-106 sync-callback, SIM-153 missing DSN/Redis)
@@ -57,7 +57,7 @@ from tests.bp_recorded import (  # noqa: E402
     Recorded92857,
 )
 
-from betting.find_prop_roles import prop_roles_from_game_state  # noqa: E402
+from betting.find_prop_players import players_from_game_state  # noqa: E402
 from betting.load_odds_to_db import (  # noqa: E402
     game_offers,
     hash_odds,
@@ -703,33 +703,25 @@ class TestClosingLines:
 
 
 # ===========================================================================
-# The prop-odds cycle: roles, cadence, prop_offers then write_offers (SIM-340)
+# The prop-odds cycle: players, cadence, prop_offers then write_offers (SIM-340)
 # ===========================================================================
 
 
 class TestPropOddsCycle:
-    def test_prop_roles_from_game_state_dedupes_and_filters(self, sample_game_state) -> None:
-        roles = prop_roles_from_game_state(sample_game_state)
-        ids = list(roles)
-        # current_pitcher_id (999) first, then the lineups; order-stable, no dupes.
-        assert ids[0] == 999
-        assert roles[999] == "pitcher"
-        # The lineup entries carry no position: the role is unknown, so "both".
-        assert all(roles[pid] == "both" for pid in (401, 402, 501, 502))
-        assert len(ids) == len(set(ids))
+    def test_players_from_game_state_dedupes_and_filters(self, sample_game_state) -> None:
+        # The pitcher on the mound first, then the lineups; each player once.
+        assert players_from_game_state(sample_game_state) == [999, 401, 402, 501, 502]
 
-    def test_prop_roles_from_game_state_empty_when_no_players(self) -> None:
-        roles = prop_roles_from_game_state(
-            {"current_pitcher_id": None, "home_lineup": [], "away_lineup": []}
-        )
-        assert roles == {}
+    def test_players_from_game_state_empty_when_no_players(self) -> None:
+        empty_state = {"current_pitcher_id": None, "home_lineup": [], "away_lineup": []}
+        assert players_from_game_state(empty_state) == []
 
     @pytest.mark.asyncio
     async def test_prop_cycle_writes_the_recorded_rows_when_gate_open(self, mock_db_pool) -> None:
-        roles = {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"}
+        players = [BRYCE_MILLER, JULIO_RODRIGUEZ]
         pipeline = _bare_pipeline(_db=mock_db_pool)
-        written = await pipeline._persist_prop_roles_cycle(GAME_92857, roles)
-        offers = prop_offers(Recorded92857(), GAME_92857, roles)
+        written = await pipeline._persist_player_props_cycle(GAME_92857, players)
+        offers = prop_offers(Recorded92857(), GAME_92857, players)
         assert written == _kept_count(offers) > 0
         assert mock_db_pool.executemany.await_count == len(offers)
         sent = [row for call in mock_db_pool.executemany.await_args_list for row in call.args[1]]
@@ -737,7 +729,7 @@ class TestPropOddsCycle:
         stats = {(row[1], row[4]) for row in sent}
         assert (BRYCE_MILLER, "strikeouts") in stats
         assert (JULIO_RODRIGUEZ, "singles") in stats
-        # A pitcher is never asked for a batter market, nor a batter for a pitcher one.
+        # Each player is stored only in the markets the vendor prices him in.
         assert all(stat != "singles" for pid, stat in stats if pid == BRYCE_MILLER)
         assert all(stat != "hits_allowed" for pid, stat in stats if pid == JULIO_RODRIGUEZ)
         mock_db_pool.execute.assert_not_awaited()

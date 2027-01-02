@@ -10,7 +10,7 @@ The live cycle and the historical loader both load odds through :func:`game_offe
   * ``write_offers`` sends each offer to its own INSERT, counts a
     failed write without stopping the next offer, and counts the rows
     per book;
-  * ``prop_roles_from_lineup`` gives each player a role.
+  * ``players_from_lineup`` lists a finished game's players.
 
 No network and no database. The rows come from the real BettingPros provider
 fed by recorded real responses (``tests/bp_recorded.py``). A stub provider
@@ -36,7 +36,7 @@ from tests.bp_recorded import (
     recorded_prop_rows,
 )
 
-from betting.find_prop_roles import prop_roles_from_lineup
+from betting.find_prop_players import players_from_lineup
 from betting.load_odds_to_db import (
     _INSERT_GAME_SQL,
     _INSERT_PROP_SQL,
@@ -145,7 +145,7 @@ class TestPropOffers:
         offers = prop_offers(
             provider,
             GAME_92857,
-            {BRYCE_MILLER: "pitcher", JULIO_RODRIGUEZ: "batter"},
+            [BRYCE_MILLER, JULIO_RODRIGUEZ],
         )
         assert [label for label, _rows in offers] == [
             f"current/strikeouts (player {BRYCE_MILLER})",
@@ -162,7 +162,7 @@ class TestPropOffers:
                 return super().get_prop_odds_by_book(game_pk, player_id, prop_stat, **kw)
 
         failures: Counter[str] = Counter()
-        offers = prop_offers(_Raising(), GAME_92857, {BRYCE_MILLER: "pitcher"}, failures=failures)
+        offers = prop_offers(_Raising(), GAME_92857, [BRYCE_MILLER], failures=failures)
         assert [label for label, _rows in offers] == [
             f"current/hits_allowed (player {BRYCE_MILLER})"
         ]
@@ -297,43 +297,21 @@ class TestWriteOffers:
 
 
 # ===========================================================================
-# The historical loader's lineup roles
+# The historical loader's players
 # ===========================================================================
 
 
-class TestPropRolesFromLineup:
+class TestPlayersFromLineup:
     @pytest.mark.asyncio
-    async def test_each_player_gets_his_role(self) -> None:
+    async def test_it_lists_the_games_players(self) -> None:
         pool = AsyncMock()
-        pool.fetch.return_value = [
-            {"player_id": 1, "position_code": "P"},
-            {"player_id": 3, "position_code": "CF"},
-            {"player_id": 4, "position_code": None},
-            {"player_id": 5, "position_code": "P"},  # a two-way player:
-            {"player_id": 5, "position_code": "DH"},  # listed to pitch and to bat
-        ]
-        roles = await prop_roles_from_lineup(pool, GAME_92857)
-        assert roles == {
-            1: "pitcher",
-            3: "batter",
-            4: "batter",
-            5: "both",
-        }
+        pool.fetch.return_value = [{"player_id": 1}, {"player_id": 3}]
+        assert await players_from_lineup(pool, GAME_92857) == [1, 3]
         sql, game_pk = pool.fetch.await_args.args
-        assert "raw.game_lineups" in sql and game_pk == GAME_92857
+        assert "DISTINCT player_id" in sql and game_pk == GAME_92857
 
     @pytest.mark.asyncio
-    async def test_the_order_of_the_two_rows_does_not_matter(self) -> None:
-        pool = AsyncMock()
-        pool.fetch.return_value = [
-            {"player_id": 5, "position_code": "DH"},
-            {"player_id": 5, "position_code": "P"},
-            {"player_id": 5, "position_code": "1B"},
-        ]
-        assert await prop_roles_from_lineup(pool, 1) == {5: "both"}
-
-    @pytest.mark.asyncio
-    async def test_no_lineup_rows_give_no_roles(self) -> None:
+    async def test_a_game_with_no_lineup_has_no_players(self) -> None:
         pool = AsyncMock()
         pool.fetch.return_value = []
-        assert await prop_roles_from_lineup(pool, 1) == {}
+        assert await players_from_lineup(pool, 1) == []

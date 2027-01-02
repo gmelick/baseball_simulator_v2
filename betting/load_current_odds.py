@@ -15,7 +15,7 @@ what the live service adds to them:
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import (
     date,
     datetime,
@@ -23,7 +23,6 @@ from datetime import (
 from typing import Any
 
 from betting.load_odds_to_db import game_offers, prop_offers, write_offers
-from betting.markets import PropRole
 from betting.validate_odds import RefusalTally
 from ingest.convert_values import to_utc
 from ingest.mlb.schedule import is_postponed, was_moved
@@ -137,20 +136,18 @@ async def load_prop_odds(
     db: Any,
     provider: Any,
     game_pk: int,
-    roles: Mapping[int, PropRole],
+    player_ids: Sequence[int],
     *,
     off_loop: OffLoop,
     tally: RefusalTally,
 ) -> int:
     """Load every book's rows of each player's prop markets of one game, now.
 
-    ``roles`` maps each player to a role: the pitcher markets for a
-    pitcher, the batter markets for a hitter, both for a two-way or unknown player.
-    The fetch runs through ``off_loop`` (:func:`betting.load_odds_to_db.prop_offers`);
+    Every player is asked for every market. The fetch runs through ``off_loop`` (:func:`betting.load_odds_to_db.prop_offers`);
     the load guard checks each row and each offer's kept rows go in one batch
     (:func:`betting.load_odds_to_db.write_offers`). Returns the rows sent.
     """
-    offers = await off_loop(prop_offers, provider, game_pk, roles)
+    offers = await off_loop(prop_offers, provider, game_pk, player_ids)
     written = await write_offers(db, game_pk, offers, tally=tally)
     if written:
         log.info(
@@ -158,6 +155,6 @@ async def load_prop_odds(
             written,
             len(offers),
             game_pk,
-            len(roles),
+            len(player_ids),
         )
     return written
