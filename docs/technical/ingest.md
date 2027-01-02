@@ -216,7 +216,7 @@ NaN float all read as None.
 | `to_float`, `to_int`, `to_bool`, `to_str` | A value as a float, an int, a bool or a stripped string. `to_int` goes through `float`, so the text `"3.0"` reads 3. | `check_pitch_rows._build_row_dict`; `check_savant_rows.py`; `to_str` also `parse_game_details.py` |
 | `int_or_none` | A value as an int. A text reads only when it is a whole number: `"3.0"` reads None. A float loses its fraction. | `ingest/mlb/schedule.py`, `ingest/mlb/game_feed.py`, `decide_availability.build_rows` |
 | `int_or_zero` | `int_or_none`, with 0 for a missing value. | `parse_box_score.parse_boxscore` |
-| `to_utc` | A datetime or an ISO 8601 text as a datetime with a zone. A value with no zone is UTC. | `betting/validate_odds.py`, `betting/load_odds_to_db.py`, `betting/load_current_odds.py` |
+| `to_utc` | A datetime or an ISO 8601 text as a datetime with a zone. A value with no zone is UTC. | `betting/validate_odds.py`, `betting/load_odds.py`, `live/follow_games.py` |
 
 **Watch out:** the two integer converters differ on purpose. The Savant CSV files and the
 pitch feed need `to_int`. The schedule, the box and the bullpen load need `int_or_none`.

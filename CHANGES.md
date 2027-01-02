@@ -25,6 +25,9 @@ that the service stores for a load do not change.
   seconds at the 90th percentile and 23 seconds at most, with one or two games a day. The load is now
   its own task. It also left the refresh lock, which drops the signals of a running refresh. A game
   whose load still runs starts no second one.
+- **I. One file loads a game's odds (owner's question, 2027-01-02).** `find_prop_players.py` (57 lines)
+  and `load_current_odds.py` (49 lines) are folded into `load_odds_to_db.py`, which is now
+  `load_odds.py`. No function changes. `historical_loader.py` stays the command for finished games.
 
 **The proof (QA / DevOps).** The old and the new live service ran the pre-game load, the live load and
 the whole refresh on two recorded games. They wrote the same rows in the same batches, refused the
@@ -36,7 +39,8 @@ new service did not run on a live game; the season has not started.
 tests (23), the regression lane (33) and the live service's database test (3) pass. One slow-test run
 stopped on an error while it collected a file that this change does not touch; the file passed before
 and after, alone. It looks like the known random memory fault. `ruff` and `mypy` pass.
-`load_current_odds.py` is 49 lines (160 before), `follow_games.py` 800 (860 before).
+`load_odds.py` is 492 lines; the three files it replaces held 628. `follow_games.py`
+is 803 lines (860 before). Every lane but the slow tests ran again after change I.
 
 # CLEAN-UP — a shorter loader for finished games, and a repair option (SIM-716) — 2026-12-31
 

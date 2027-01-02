@@ -7,7 +7,7 @@ SIM-435 — unit tests for (1) the BettingPros provider's CLOSING-line parsing a
 No network and no live DB:
   * the provider's _bp_get / _mlb_get seams are stubbed with the captured
     fixtures (tests/fixtures/bettingpros/) — same pattern as the SIM-405 tests;
-  * the loader's load path (betting.load_odds_to_db) runs the real provider over
+  * the loader's load path (betting.load_odds) runs the real provider over
     the recorded responses (tests/bp_recorded.py) into a recording pool, so the
     closing writes are asserted without Postgres.
 
@@ -182,7 +182,7 @@ from tests.bp_recorded import (  # noqa: E402
     book_row,
 )
 
-from betting.load_odds_to_db import game_offers, prop_offers, write_offers  # noqa: E402
+from betting.load_odds import game_offers, prop_offers, write_offers  # noqa: E402
 from betting.markets import (  # noqa: E402
     PROP_STATS,
 )

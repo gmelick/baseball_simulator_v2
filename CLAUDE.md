@@ -369,13 +369,12 @@ and the three paths (a simulation request, game day, the nightly builds).
   `follow_games.py` (every 30 seconds, act on each game's status), `app.py` (its small web app),
   `settings.py` (the cadences), `mlb_socket.py` (the league's change signal) and `broadcast.py`
   (the Redis channel to the browsers). The work it triggers lives in `ingest/` (the live game
-  state, the lineups) and `betting/` (`load_current_odds.py`).
+  state, the lineups) and `betting/` (`load_odds.py`).
 - `betting/` — the odds and the pricing, one file per step: `markets.py` (our market names
   and book names), `bettingpros/fetch_odds.py` (the vendor's ids, the HTTP client, the game
-  match and one row per book), `validate_odds.py` (the load guard), `load_odds_to_db.py`
-  (the one load path and the closing stamp), `find_prop_players.py` (whose props a game needs),
-  `load_current_odds.py` (one live game), `historical_loader.py` (finished games; the nightly
-  pass) and `pricing.py` (the no-vig probabilities, the edge, the EV and the bet signal).
+  match and one row per book), `validate_odds.py` (the load guard), `load_odds.py`
+  (one game's load: its players, the fetch, the check, the write and the closing stamp),
+  `historical_loader.py` (finished games; the nightly pass) and `pricing.py` (the no-vig probabilities, the edge, the EV and the bet signal).
 - `api/` — `app/` (`main.py` and `startup.py`, the boot: `uvicorn api.app.main:app`;
   `auth.py`, `state.py`, `sim_jobs.py`, `bundle_watch.py` and the middleware), `routes/`
   (`game.py`, `slate.py`, `game_feed.py`, `game_runs.py`, `game_models.py`, `betting*.py`,

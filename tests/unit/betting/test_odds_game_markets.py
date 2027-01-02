@@ -26,7 +26,7 @@ from betting.bettingpros.fetch_odds import (
     _GAME_MARKET_IDS,
     BettingProsOddsProvider,
 )
-from betting.load_odds_to_db import game_offers, hash_odds, insert_odds_rows, write_offers
+from betting.load_odds import game_offers, hash_odds, insert_odds_rows, write_offers
 from betting.markets import (
     FULL_GAME_MARKET_TYPES,
     GAME_MARKET_KIND,

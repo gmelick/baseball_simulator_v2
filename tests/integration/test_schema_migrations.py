@@ -40,7 +40,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
-from betting.load_odds_to_db import hash_odds
+from betting.load_odds import hash_odds
 from betting.markets import GAME_MARKET_TYPES, PROP_STATS
 from ingest.savant.board_registry import BOARDS
 from ingest.savant.write_savant_rows import (

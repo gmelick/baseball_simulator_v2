@@ -20,7 +20,7 @@ Units covered:
   * LiveIngestionPipeline._refresh_game_state — the WS-signal → REST-refetch →
     build → persist → broadcast → resim flow (orchestration)
   * _load_odds — the load through
-    betting.load_odds_to_db (game_offers / prop_offers, then write_offers) and the cadence gate
+    betting.load_odds (game_offers / prop_offers, then write_offers) and the cadence gate
   * promote_closing_rows — closing-line designation
   * players_from_game_state (SIM-421)
   * _should_resimulate + _signal_resimulation callback dispatch
@@ -57,10 +57,10 @@ from tests.bp_recorded import (  # noqa: E402
     Recorded92857,
 )
 
-from betting.find_prop_players import players_from_game_state  # noqa: E402
-from betting.load_odds_to_db import (  # noqa: E402
+from betting.load_odds import (  # noqa: E402
     game_offers,
     hash_odds,
+    players_from_game_state,  # noqa: E402
     promote_closing_rows,
     prop_offers,
 )

@@ -47,7 +47,7 @@ if str(_ROOT) not in sys.path:
 import betting.validate_odds as odds_row_guard
 import live.follow_games
 import live.settings as live_constants
-from betting.load_odds_to_db import (
+from betting.load_odds import (
     closing_candidates,
     hash_odds,
     promote_closing_rows,

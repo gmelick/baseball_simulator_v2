@@ -1,9 +1,10 @@
-"""Load the odds into the database: fetch, check, write, and stamp the closing lines.
+"""Load a game's odds into the database: players, fetch, check, write, closing stamp.
 
-The live service and the historical loader both run the same steps. :func:`game_offers`
-and :func:`prop_offers` fetch every book's rows of a game and drop the rows with no price.
-:func:`write_offers` runs the load guard on them and writes the kept rows. The fetch blocks
-on the network, so the live service runs it on its vendor thread.
+The live service and the historical loader both run these steps. The ``players_from_*``
+functions list whose props a game needs. :func:`game_offers` and :func:`prop_offers` fetch
+every book's rows of a game and drop the rows with no price. :func:`write_offers` runs the
+load guard on them and writes the kept rows. The fetch blocks on the network, so the live
+service runs it on its vendor thread: :func:`load_current_odds` is its load of one game.
 
 At first pitch the live service calls :func:`promote_closing_rows`, which turns each book's
 last price into its closing row.
@@ -14,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -28,10 +29,61 @@ from betting.markets import (
 from betting.validate_odds import CLOSING_STAMP_GRACE, RefusalTally, check_row, has_price
 from ingest.convert_values import to_utc
 
-log = logging.getLogger("betting.load_odds_to_db")
+log = logging.getLogger(__name__)
 
 #: One offer: its label for the logs, and every book's row of it.
 Offer = tuple[str, list[dict[str, Any]]]
+
+#: Runs a synchronous vendor read off the event loop and returns its result (the live
+#: service passes its one vendor thread).
+OffLoop = Callable[..., Awaitable[Any]]
+
+# ---------------------------------------------------------------------------
+# The players whose props a game needs. Every player is asked for every prop market, so no
+# function looks at his position.
+# ---------------------------------------------------------------------------
+
+
+def _unique_ids(player_ids: Iterable[Any]) -> list[int]:
+    """The ids in order, each one once, without the missing ones."""
+    return list(dict.fromkeys(int(player_id) for player_id in player_ids if player_id))
+
+
+def players_from_schedule(game: Mapping[str, Any]) -> list[int]:
+    """The players of a game that has not started, from its schedule entry.
+
+    Each side's probable pitcher, then the two posted lineups. Before the lineups are
+    posted the list holds the probable pitchers only; it is empty when neither is known.
+    """
+    teams = game.get("teams") or {}
+    lineups = game.get("lineups") or {}
+    pitchers = [(teams.get(side) or {}).get("probablePitcher") or {} for side in ("home", "away")]
+    hitters = [
+        player or {}
+        for side in ("homePlayers", "awayPlayers")
+        for player in lineups.get(side) or []
+    ]
+    return _unique_ids(player.get("id") for player in pitchers + hitters)
+
+
+def players_from_game_state(game_state: Mapping[str, Any]) -> list[int]:
+    """The players of a live game: the pitcher on the mound, then both lineups."""
+    hitters = [
+        entry.get("player_id")
+        for side in ("home_lineup", "away_lineup")
+        for entry in game_state.get(side) or []
+    ]
+    return _unique_ids([game_state.get("current_pitcher_id"), *hitters])
+
+
+async def players_from_lineup(conn: Any, game_pk: int) -> list[int]:
+    """The players of a finished game, from ``raw.game_lineups``."""
+    rows = await conn.fetch(
+        "SELECT DISTINCT player_id FROM raw.game_lineups WHERE game_pk = $1 ORDER BY player_id",
+        game_pk,
+    )
+    return [int(row["player_id"]) for row in rows]
+
 
 # ---------------------------------------------------------------------------
 # Fetch
@@ -178,6 +230,35 @@ async def write_offers(
         if written_by_book is not None:
             written_by_book.update(str(row["book"]) for row in kept)
     return written
+
+
+async def load_current_odds(
+    db: Any,
+    provider: Any,
+    game_pk: int,
+    player_ids: Sequence[int],
+    *,
+    off_loop: OffLoop,
+    tally: RefusalTally,
+) -> int:
+    """Load every book's row of one game's game markets and of each player's props, now.
+
+    The game markets are fetched and written first, then the props. The fetches run
+    through ``off_loop``; the check and the writes run here. Returns the rows sent.
+    """
+    offers = await off_loop(game_offers, provider, game_pk)
+    game_rows = await write_offers(db, game_pk, offers, tally=tally)
+    offers = await off_loop(prop_offers, provider, game_pk, player_ids)
+    prop_rows = await write_offers(db, game_pk, offers, tally=tally)
+    if game_rows or prop_rows:
+        log.info(
+            "persisted %d game-market rows and %d prop rows for game %s (%d players)",
+            game_rows,
+            prop_rows,
+            game_pk,
+            len(player_ids),
+        )
+    return game_rows + prop_rows
 
 
 #: The columns a game row and a prop row fill, in the order of the insert. The provider sets

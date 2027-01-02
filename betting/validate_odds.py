@@ -1,6 +1,6 @@
 """The load guard: it refuses an odds row that cannot be one bet.
 
-The one load path (:func:`betting.load_odds_to_db.keep_rows`) calls :func:`check_row` on
+The one load path (:func:`betting.load_odds.keep_rows`) calls :func:`check_row` on
 every priced row before the write. It logs a refused row, skips it, and counts it
 in a :class:`RefusalTally`. The API's stored-odds read calls :func:`check_row`
 again. The module does no I/O.

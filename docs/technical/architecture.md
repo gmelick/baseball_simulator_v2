@@ -261,7 +261,7 @@ user's changes ([`simulation/what_if.py`](../../simulation/what_if.py),
    service re-fetches the game's feed, rebuilds the game state, and writes `raw.games`
    and `sim.lineup_state`.
 4. The service stores every book's current BettingPros odds in `raw.game_odds` and
-   `raw.prop_odds` through `betting.load_current_odds`, and promotes each game's closing rows at first
+   `raw.prop_odds` through `betting.load_odds`, and promotes each game's closing rows at first
    pitch ([betting.md](betting.md)).
 5. The service publishes each browser-bound message on the Redis channel
    `live:game:{game_pk}`. The app's bridge subscribes while a browser watches the game

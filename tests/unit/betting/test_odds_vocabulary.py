@@ -59,8 +59,11 @@ from betting.bettingpros.fetch_odds import (
     _PROP_MARKET_IDS,  # noqa: E402
     BettingProsOddsProvider,  # noqa: E402
 )
-from betting.find_prop_players import players_from_game_state  # noqa: E402
-from betting.load_odds_to_db import hash_odds, prop_offers  # noqa: E402
+from betting.load_odds import (  # noqa: E402
+    hash_odds,
+    players_from_game_state,  # noqa: E402
+    prop_offers,
+)
 from betting.markets import (  # noqa: E402
     GAME_MARKET_TYPES,
     PROP_STATS,

@@ -2,13 +2,13 @@
 
 These tests drive the writer half of the SIM-555 build plan
 (``docs/audit/2026-09-25-sim555-one-book-per-odds-row-plan.md`` §5.4, test 14), on
-the one load path of SIM-645 (``betting/load_odds_to_db.py``):
+the one load path of SIM-645 (``betting/load_odds.py``):
 
   * the historical loader (``betting/historical_loader.py``): ``--book`` restricts a run
     to one book; the resume query counts only the one-row-per-book rows; the
     done-file; the run's guard summary and its rows by book;
   * the live cycle (``live/follow_games.py``, loading through
-    ``betting/load_current_odds.py``) persists every book's row of every game
+    ``betting/load_odds.py``) persists every book's row of every game
     market and of every prop offer, one batch per offer, with the guard in
     front; the per-pitch row is not stored;
   * ``book_line_at`` reaches both INSERTs with ``odds_hash`` still the LAST
@@ -47,15 +47,14 @@ from tests.bp_recorded import (
 
 import betting.historical_loader as loader
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider
-from betting.find_prop_players import players_from_game_state, players_from_schedule
-from betting.load_current_odds import (
-    load_current_odds,
-)
-from betting.load_odds_to_db import (
+from betting.load_odds import (
     _INSERT_GAME_SQL,
     _INSERT_PROP_SQL,
     hash_odds,
     insert_odds_rows,
+    load_current_odds,
+    players_from_game_state,
+    players_from_schedule,
 )
 from betting.markets import (
     GAME_MARKET_TYPES,
@@ -453,7 +452,7 @@ class TestLiveCyclePersistsEveryBook:
     @pytest.mark.asyncio
     async def test_the_guard_sits_in_front_of_the_live_cycle(self, caplog) -> None:
         p = _bare_pipeline(_odds=Recorded99026())
-        caplog.set_level(logging.INFO, logger="betting.load_odds_to_db")
+        caplog.set_level(logging.INFO, logger="betting.load_odds")
         await p._load_odds(GAME_99026, [], LIVE_ODDS_CADENCE_S)
         assert p._refusal_tally().counts == {
             ("three_way_two_way_team_prices", "f5_moneyline", "bettingprosconsensus"): 1,
@@ -493,7 +492,7 @@ class TestLiveCyclePersistsEveryBook:
                 return super().get_prop_odds_by_book(game_pk, player_id, prop_stat, **kw)
 
         p = _bare_pipeline(_odds=_Broken())
-        caplog.set_level(logging.WARNING, logger="betting.load_odds_to_db")
+        caplog.set_level(logging.WARNING, logger="betting.load_odds")
         state = {"current_pitcher_id": BRYCE_MILLER, "home_lineup": [], "away_lineup": []}
         written = await p._load_odds(
             GAME_92857, players_from_game_state(state), LIVE_ODDS_CADENCE_S

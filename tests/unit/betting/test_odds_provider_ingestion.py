@@ -4,7 +4,7 @@ test_odds_provider_ingestion.py
 SIM-340 — Real odds provider + prop ingestion (multi-book, sharp flag, cadence)
 
 Permanent regression suite for the live odds cycle. SIM-645 moved the load into
-``betting.load_odds_to_db``: the cycle runs ``game_offers`` / ``prop_offers`` on the vendor
+``betting.load_odds``: the cycle runs ``game_offers`` / ``prop_offers`` on the vendor
 thread, then ``write_offers`` into the pool. These tests check:
 
   1. The prop cycle writes its rows into raw.prop_odds, one batch per offer.
@@ -57,10 +57,10 @@ from tests.bp_recorded import (  # noqa: E402
 )
 
 from betting.bettingpros.fetch_odds import BettingProsOddsProvider  # noqa: E402
-from betting.find_prop_players import players_from_game_state  # noqa: E402
-from betting.load_odds_to_db import (  # noqa: E402
+from betting.load_odds import (  # noqa: E402
     game_offers,
     hash_odds,
+    players_from_game_state,  # noqa: E402
     promote_closing_rows,
     prop_offers,
 )
@@ -241,7 +241,7 @@ class TestGuardAndFailures:
         """SIM-645: a prop fetch error no longer escapes the live cycle."""
         provider = _RaisingPropProvider("strikeouts")
         pipeline = _make_pipeline(provider)
-        with caplog.at_level(logging.WARNING, logger="betting.load_odds_to_db"):
+        with caplog.at_level(logging.WARNING, logger="betting.load_odds"):
             written = await pipeline._load_odds(
                 GAME_92857, [BRYCE_MILLER, JULIO_RODRIGUEZ], LIVE_ODDS_CADENCE_S
             )
@@ -256,7 +256,7 @@ class TestGuardAndFailures:
         offers = _expected_offers()
         first_batch = sum(1 for row in offers[0][1] if check_row(row) is None)
         pipeline._db.executemany.side_effect = [OSError("connection lost")] + [None] * 100
-        with caplog.at_level(logging.WARNING, logger="betting.load_odds_to_db"):
+        with caplog.at_level(logging.WARNING, logger="betting.load_odds"):
             written = await pipeline._load_odds(
                 GAME_92857, players_from_game_state(_make_game_state()), LIVE_ODDS_CADENCE_S
             )
